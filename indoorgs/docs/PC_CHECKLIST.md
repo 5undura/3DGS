@@ -71,13 +71,22 @@
 ## 5. GUI (D)
 - [ ] Osmo HEVC 10bit 영상이 동선 화면에서 재생되는지 (Chrome·Edge). 안 되면 USAGE.md 문제 해결의 H.264 미리보기 변환 안내(ffmpeg: `F:\Sample\tools\ffmpeg_tool`)가 통하는지
 
+## 5½. 추출 최대 장수 (11-29)
+- [ ] 복도 1 새 프로젝트(또는 `indoorgs_c1` 에서 `--rerun extract`, 예전 frames 는 `frames_prev_<시각>` 으로 남음)로 `& $IG run <proj> --until extract`:
+  로그 "후보 N장이 최대 1100장보다 많아 M장으로 줄임 … 가장 긴 빈틈 …초" 한 줄, `frames\done.json` `count` <= 1100, `thin.max_gap_s`(기대 1.5 안팎),
+  `thin.forced_kept`, `thin.read_seconds`(1번째 읽기)와 전체 추출 시간(두 번 읽음, 예전 한 번 읽기보다 얼마나 느는지). 사진 몇 장 열어 흐린 게 없는지, 도는 곳이 촘촘한지
+- [ ] 이어서 `--until register`: 매칭·정합 시간과 등록 장수 (기대: 예전 1,100장처럼 몇 시간 안, 대부분 등록)
+- [ ] path.json 고정점에 `point`·`s` 둘 다 넣은 파일로 prior: 멈추지 않고 경고 "point 와 s 가 둘 다 있어 point 를 씀" 이 `colmap\priors_warnings.json` 에
+
 ## 실제 영상 첫 시도 기록 (11-28~29, 4차 복도 1, 이 PC 3060 Ti 8GB)
 - `indoorgs check`: 처음엔 Brush "20.0", LichtFeld "0.01" 로 보였음 → `--version` 으로 읽게 고침 (d90a3ac). 경로에 한글(`4차`)이 있으면 경고만 나오고 진행은 됨
 - 추출: 기본 `min_diff 4` → **3,333장** ("3000장 넘음" 경고), `min_diff 9` → 2,878장. 빈틈 메우기 강제 프레임(200장 안팎) 때문에 잘 안 줄어듦.
   예전 4차 정합은 1,100장 → 장수를 맞추려면 min_diff 만으로는 부족 (최대 장수 옵션이 있으면 좋겠음 → 제안)
+  → **11-29 `extract.max_frames` 기본 1100 으로 자동 솎기 구현** (위 5½ 확인)
 - 2,878장 두 번 정합: 매칭 단계에서 멈춤 (이 PC 로는 10시간 넘을 것으로 봄). 중간 결과 `F:\Sample\4차\up\indoorgs_c1`
 - 시험용 412장: 위 2,878장을 이름 순 7장마다 1장 → `F:\Sample\4차\up\indoorgs_c1_400` (`frames\done.json` 에 subset 표시, 추출은 건너뜀). 정합 전, 사람이 그린 도면·동선 기다리는 중
 - path.json 고정점에 `point` 와 `s` 를 둘 다 넣으면 prior 단계에서 "point 와 s 중 하나만" 오류로 멈춤 (GUI 로 그리면 해당 없음)
+  → 11-29 고침: point 를 쓰고 경고만
 - 도면·동선 자동 초안 (사람이 안 그렸을 때 시험용): 예전 정합 `prev_1\1b`(순간이동 25장 제외) + `tools/layout_v4.json` 변환.
   Unity y 가 아래라 위아래를 뒤집어야 함(카메라 아래 방향으로 확인). 점 밀도 두 줄 = 벽 → 복도 1 박스 폭 2.5 m, 길이 23.6 m, 천장 2.85 m, 카메라 높이 1.49 m.
   스크립트 `indoorgs_c1\floorplan\derive_from_prev1b.py`. 예전 정합에서 나온 동선이라 새 정합과 비교할 때는 같은 출처임에 주의

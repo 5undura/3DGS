@@ -33,7 +33,7 @@ gpu_profile: 8gb             # 8gb / 12gb
 sections:
   - name: section1           # 영문·숫자·_·- (폴더 이름)
     video: D:/capture/1.MP4
-extract: {min_diff: 4, sharp_ratio: 0.8}
+extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # max_frames: 최대 장수 (0 = 제한 없음)
 register: {matcher: sequential, mapper: incremental, use_floorplan_prior: true}
 train: {trainer: brush, preset: default}
 fill: {holes_only: true}

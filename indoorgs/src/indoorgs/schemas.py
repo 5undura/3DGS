@@ -162,18 +162,23 @@ class CameraPath:
     camera_height: float = 1.4
     sigma_xy: float = 0.5
     sigma_z: float = 0.3
+    notes: list[str] = field(default_factory=list)   # 읽을 때 고친 것 (prior 가 경고로 보여 줌)
 
 
 def parse_path(d: dict) -> CameraPath:
     _check_version(d, "path.json")
-    anchors = []
+    anchors, notes = [], []
     for i, a in enumerate(d.get("anchors") or []):
         where = f"path.json anchors[{i}]"
-        if ("point" in a) == ("s" in a):
-            raise SchemaError(f"{where}: point 와 s 중 하나만")
+        has_p, has_s = a.get("point") is not None, a.get("s") is not None
+        if not has_p and not has_s:
+            raise SchemaError(f"{where}: point 나 s 가 있어야 함")
+        if has_p and has_s:      # 둘 다면 point(도면 위 위치)를 씀. 멈추지 않고 알림만
+            notes.append(f"{where}: point 와 s 가 둘 다 있어 point 를 씀 (s={a['s']} 무시)")
+            has_s = False
         anchors.append(Anchor(float(a["t"]),
-                              _xy(a["point"], where + ".point") if "point" in a else None,
-                              float(a["s"]) if "s" in a else None))
+                              _xy(a["point"], where + ".point") if has_p else None,
+                              float(a["s"]) if has_s else None))
     if len(anchors) < 2:
         raise SchemaError("path.json: 고정점(anchors)은 최소 2개 (시작·끝)")
     stroke = d.get("stroke")
@@ -184,7 +189,7 @@ def parse_path(d: dict) -> CameraPath:
     elif any(a.point is None for a in anchors):
         raise SchemaError("path.json: stroke 가 없으면 모든 고정점에 point 가 있어야 함")
     return CameraPath(anchors, stroke, float(d.get("camera_height", 1.4)),
-                      float(d.get("sigma_xy", 0.5)), float(d.get("sigma_z", 0.3)))
+                      float(d.get("sigma_xy", 0.5)), float(d.get("sigma_z", 0.3)), notes)
 
 
 # ---------------- 공통 읽기·쓰기 ----------------

@@ -98,6 +98,12 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 
 프레임 파일명은 `f_<순번 5자리>_<원본 프레임 번호 6자리>.jpg`. 시간(초) = 원본 프레임 번호 / fps.
 
+최대 장수 (`extract.max_frames`, 기본 1100, 0 = 제한 없음 = 위 예시 그대로, 11-29): 영상을 두 번 읽음 (1번째 후보·프레임 간 움직임만, 2번째 고른 것만 저장, 순번은 이어짐).
+`args.max_frames` 와 함께 `"candidates"`(후보 수), `"forced_candidates"`, `"forced"`(남긴 강제 수), `"thin"` 이 붙음:
+`{"method": "time_motion_bins", "applied", "budget", "candidates", "kept", "forced_candidates", "forced_kept", "bins", "time_weight",
+"gap_limit_s", "max_gap_s", "cand_max_gap_s", "filled", "removed", "over_budget", "motion", "read_seconds"}` (`applied: false` 면 앞 다섯 개와 `forced_kept` 만).
+바꾼 max_frames 는 `--rerun extract` 로만 적용 (이전 frames 는 `frames_prev_<시각>`). 끝난 추출이 max_frames 보다 많으면 로그에 알림만.
+
 ### floorplan/plan.json (B가 씀)
 
 ```json
@@ -128,6 +134,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 
 - `stroke`: 브러시로 그린 선(걸은 순서). 없으면 고정점들을 직선으로 이은 것.
 - `anchors`: 고정점. `point`(도면 좌표)는 선 위 가장 가까운 곳으로 붙고, `s`는 선 시작부터의 거리(m). `t`는 영상 시간(초).
+  둘 다 있으면 `point` 를 쓰고 prior 경고(`priors_warnings.json`)에 한 줄 (11-29, 예전엔 오류). 둘 다 없으면(또는 null) 오류.
 - 고정점 사이는 선을 따라 일정한 속도. 첫 고정점 전·마지막 뒤는 그 자리에 멈춘 것으로 본다. 멈춤은 같은 위치에 고정점 두 개.
 
 ### sections/<name>/scope.json (GUI 가 씀, 선택)

@@ -33,6 +33,10 @@ class Section:
 class ExtractCfg:
     min_diff: float = 4.0
     sharp_ratio: float = 0.8
+    # 최대 장수 (0 = 제한 없음). 넘으면 시간·움직임(회전) 기준으로 고르게 솎음 (stages/extract.thin_candidates).
+    # 1100: 예전 4차 복도 1 정합이 1,100장(1,084 등록)으로 잘 됐고 매칭 25분. 2,878장은 3060 Ti 에서 매칭 10시간 넘게 멈춤,
+    # 방 1,380장도 한 번 정합 약 9 h (experiments/e2e_v4/SPEED.md). 사진 수에 정합 시간이 초선형으로 늘어남
+    max_frames: int = 1100
 
 
 @dataclass
@@ -281,6 +285,9 @@ def parse(data: dict) -> ProjectConfig:
             v = getattr(v, p)
         if v not in allowed:
             raise ConfigError(f"{'.'.join(path)} = {v!r}: {sorted(allowed)} 중 하나")
+    mf = cfg.extract.max_frames
+    if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
+        raise ConfigError(f"extract.max_frames = {mf!r}: 0(제한 없음) 또는 50 이상 정수")
     st = cfg.register.pass1_stride
     if isinstance(st, bool) or not isinstance(st, int) or st < 1:
         raise ConfigError(f"register.pass1_stride = {st!r}: 1 이상 정수")

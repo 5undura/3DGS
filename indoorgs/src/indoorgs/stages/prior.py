@@ -33,6 +33,7 @@ class Prior(Stage):
         plan = schemas.load_plan(ctx.project.plan_json)
         cam = schemas.load_path(p.path_json)
         priors, warnings = build_priors(cam, frames, fps)
+        warnings = list(cam.notes) + list(warnings)   # path.json 읽을 때 고친 것 (예: point·s 둘 다)
         outside = [f["image"] for f in priors["frames"] if plan.room_at(f["xyz"][0], f["xyz"][1]) is None]
         if outside:
             warnings.append(f"동선 위치가 어느 방에도 안 들어가는 프레임 {len(outside)}장 (예: {outside[0]}). 동선이나 방 크기 확인")
