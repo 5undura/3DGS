@@ -78,6 +78,8 @@ class SectionPaths:
             return self.train_run(trainer, preset)
         return self.train / f"{trainer}_{preset}_{runs[-1][0] + 1}"
     @property
+    def scope_json(self) -> Path: return self.root / "scope.json"
+    @property
     def fill(self) -> Path: return self.root / "fill"
     @property
     def fill_ply(self) -> Path: return self.fill / "holes_backdrop.ply"
@@ -122,4 +124,29 @@ class Project:
         out = []
         if not str(self.root).isascii():
             out.append(f"프로젝트 경로에 영문이 아닌 글자가 있음: {self.root} (COLMAP·OpenCV 가 실패할 수 있음)")
+        out += self.scope_warnings()
+        return out
+
+    def scope_warnings(self) -> list[str]:
+        """구간 촬영 범위(project.yaml rooms·scope.json) 검사: 도면에 없는 방, 두 곳에 다르게 적음."""
+        from . import schemas, scope
+        out = []
+        try:
+            plan = schemas.load_plan(self.plan_json) if self.has_space else None
+        except Exception:  # noqa: BLE001  (도면 오류는 다른 곳에서 알림)
+            plan = None
+        for s, sp in self.sections():
+            try:
+                rooms, origin = scope.manual_rooms(s, sp)
+            except scope.ScopeError as e:
+                out.append(str(e))
+                continue
+            if not rooms:
+                continue
+            if plan is None:
+                out.append(f"구간 {s.name}: 촬영 범위({origin}) {rooms} 가 있지만 plan.json 이 없어 안 씀")
+                continue
+            _, bad = scope.check_rooms(plan, rooms)
+            if bad:
+                out.append(f"구간 {s.name}: 촬영 범위({origin})의 방 {bad} 이 plan.json 에 없음")
         return out

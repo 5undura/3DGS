@@ -90,6 +90,7 @@
           <button data-tool="pan" class="on" title="화면 이동, 고정점 끌기">이동</button>
           <button data-tool="draw" title="끌어서 동선 다시 그리기">브러시</button>
           <button data-tool="anchor" title="선 위를 클릭하면 영상 현재 시간의 고정점">고정점</button>
+          <button data-tool="scope" title="방을 클릭해 이 구간 촬영 범위에 넣기·빼기">범위</button>
         </div>
         <button id="path-clear">선 지우기</button>
         <button id="path-fit">전체 보기</button>
@@ -107,6 +108,9 @@
       <div id="path-video-msg" class="muted small"></div>
       <div class="row small"><span>현재 <b id="path-time">0.0</b> 초</span>
         <button id="path-add-here" title="현재 시간 위치(예상)에 고정점">현재 시간에 고정점</button></div>
+      <h3>촬영 범위</h3>
+      <div class="small" id="path-scope"></div>
+      <div class="row small"><button id="path-scope-auto" title="수동 범위를 지우고 카메라·동선이 들어 있는 방으로">자동(동선 기준)</button></div>
       <h3>고정점</h3>
       <table class="grid small" id="path-anchors"></table>
       <h3>설정</h3>

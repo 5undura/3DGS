@@ -13,6 +13,11 @@
      최상위 "section_keys": {"<구간>": "<키>"} 로 이어 줌. p_건물 = M[:3,:3] p + M[:3,3] (realign_layout.py 와 같은 수식).
      unity_fix_4x4 (Unity 좌표에서 나중에 곱하던 보정)는 적용하지 않고 layout.json notes 에 적음.
 3. 구간이 하나뿐이면 단위 행렬.
+겹치는 곳 자르기 (merge.crop_to_scope, 도면 좌표 구간이 둘 이상일 때만): 구간마다 촬영 범위 방(scope.json·project.yaml
+rooms = "manual", 없으면 카메라가 들어 있는 방 = "auto", scope.py)의 바닥 다각형 + crop_margin 밖 스플랫 중심을 뺌
+(복도 영상이 문 너머로 본 방 = 그 방 구간과 중복). 범위 방의 문 중심 수평 문 폭/2 + crop_door 안은 늘 남김 (이음매).
+높이로는 안 자름. 구간 변환(plan_align·ICP)을 곱한 도면 좌표에서 판정. 입력 PLY 는 그대로, layout.json sections[].crop 에
+kept·dropped 기록. layout.json 배치(도면 좌표 아님) 구간은 안 자름.
 쓰기 전에 사용자가 둔 layout.json 은 merged/layout_input_<시각>.json 으로 옮겨 보존.
 """
 from __future__ import annotations
@@ -140,6 +145,45 @@ def plan_align_matrix(project, paths) -> tuple[np.ndarray | None, str]:
                f"면 잔차 RMS {pal.get('rms_before_m')} -> {pal.get('rms_after_m')} m")
 
 
+def scope_rooms(sec, paths, plan, log=lambda m: None) -> tuple[list[str], str, dict]:
+    """자를 범위 방. 수동(scope.resolve) > walls/planes.json rooms(자동으로 만든 것) > 카메라 위치. 기록 dict."""
+    from .. import scope
+    rooms, source, rec = scope.resolve(plan, sec, paths, None, log)      # 수동 아니면 rooms = []
+    if source == "manual":
+        return rooms, source, rec
+    if paths.planes_json.exists():
+        try:
+            d = schemas.read_json(paths.planes_json)
+            if d.get("rooms_source", "auto") == "auto" and d.get("rooms"):
+                ok, _ = scope.check_rooms(plan, d["rooms"])
+                if ok:
+                    return ok, "auto", {"rooms_source": "auto", "basis": "walls/planes.json"}
+        except Exception:  # noqa: BLE001
+            pass
+    from ..walls.planes import rooms_for_cameras
+    C = scope.camera_centers(paths)
+    if C is None or not len(C):
+        return [], "auto", {"rooms_source": "auto", "basis": "카메라 없음 (정합 모델 없음)"}
+    return rooms_for_cameras(plan, C), "auto", {"rooms_source": "auto", "basis": "cameras"}
+
+
+def crop_mask(P: np.ndarray, plan, rooms, margin: float, door_m: float) -> tuple[np.ndarray, list[str]]:
+    """도면 좌표 점 P (N, 3) 중 rooms 바닥 다각형 + margin 안, 또는 그 방들 문 근처(문 폭/2 + door_m)인 것. (mask, 문 id)"""
+    from ..walls.planes import DOOR_TOL_ROOM, in_polygon
+    keep = np.zeros(len(P), bool)
+    polys = [r.floor for r in plan.rooms if r.id in rooms]
+    for poly in polys:
+        keep |= in_polygon(P[:, 0], P[:, 1], poly, margin)
+    doors = []
+    for d in plan.doors:
+        mine = bool(set(d.rooms) & set(rooms)) if d.rooms else any(
+            in_polygon(np.array([d.center[0]]), np.array([d.center[1]]), poly, DOOR_TOL_ROOM)[0] for poly in polys)
+        if mine:
+            keep |= np.hypot(P[:, 0] - d.center[0], P[:, 1] - d.center[1]) < d.width / 2 + door_m
+            doors.append(d.id)
+    return keep, doors
+
+
 class Merge(Stage):
     name = "merge"
     scope = "project"
@@ -186,8 +230,8 @@ class Merge(Stage):
             return StageResult(False, f"배치가 없는 구간 {lost}: 도면 정합(plan.json + pose_prior_mapper)이나 "
                                       "merged/layout.json 에 구간별 matrix_4x4 를 넣을 것")
         # 문 근처 미세 정렬 (도면 좌표 구간끼리)
-        if len(on_plan) > 1:
-            plan = schemas.load_plan(pr.plan_json)
+        plan = schemas.load_plan(pr.plan_json) if len(on_plan) > 1 else None
+        if plan is not None:
             if plan.doors:
                 pts = {}
                 for n in on_plan:
@@ -201,12 +245,46 @@ class Merge(Stage):
                     layout[n].update(rec)
                     if not np.allclose(T, np.eye(4)):
                         layout[n]["source"] += "+icp"
+        # 겹치는 곳 자르기 (도면 좌표 구간이 둘 이상)
+        masks: dict[str, np.ndarray] = {}
+        mc = pr.cfg.merge
+        if mc.crop_to_scope and plan is not None:
+            secmap = {s.name: (s, p) for s, p in secs}
+            for n in on_plan:
+                try:
+                    rooms, src_kind, rec = scope_rooms(*secmap[n], plan, ctx.log)
+                except Exception as e:  # noqa: BLE001  (scope.ScopeError, scope.json 오류)
+                    return StageResult(False, f"{n}: 촬영 범위 오류: {e}")
+                if not rooms:
+                    layout[n]["crop"] = {"applied": False, **rec, "reason": "범위 방 없음"}
+                    notes.append(f"{n}: 자르지 않음 (범위 방 없음, {rec.get('basis', '')})")
+                    continue
+                M = layout[n]["matrix"]
+                P = plyio.read_xyz(plys[n])
+                if not np.allclose(M, np.eye(4)):
+                    P = align.apply(M, P)
+                keep, doors = crop_mask(P, plan, rooms, mc.crop_margin, mc.crop_door)
+                k, dropped = int(keep.sum()), int(len(keep) - keep.sum())
+                masks[n] = keep
+                layout[n]["crop"] = {"applied": True, "rooms": rooms, **rec, "doors_kept": doors,
+                                     "margin_m": mc.crop_margin, "door_m": mc.crop_door,
+                                     "kept": k, "dropped": dropped}
+                msg = (f"{n}: 범위 밖 스플랫 {dropped:,}개 뺌, {k:,}개 남김 (방 {rooms}, {src_kind}, "
+                       f"여유 {mc.crop_margin} m, 문 {doors})")
+                notes.append(msg)
+                ctx.log(msg)
+                del P
+        elif mc.crop_to_scope and on_plan:
+            notes.append("자르지 않음: 도면 좌표 구간이 하나뿐 (겹칠 구간 없음)")
+        elif not mc.crop_to_scope and len(on_plan) > 1:
+            notes.append("자르지 않음: merge.crop_to_scope 꺼짐")
         # 합치기
         items = [(plys[n], None if np.allclose(layout[n]["matrix"], np.eye(4)) else layout[n]["matrix"]) for n in names]
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", plyio.ShNotRotatedWarning)
             res = plyio.merge_files(pr.building_ply, items,
-                                    comments=["comment IndoorGS merged building", "comment Vertical axis: see layout.json"])
+                                    comments=["comment IndoorGS merged building", "comment Vertical axis: see layout.json"],
+                                    masks=[masks.get(n) for n in names])
         for w in {str(w.message) for w in caught}:
             ctx.log("경고: " + w)
             notes.append(w)

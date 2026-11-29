@@ -1,7 +1,8 @@
 """3½. 벽 면 맞추기·초기 점 심기 (diagnose 뒤, train 앞). data_clean/ + plan.json -> walls/planes.json, data_seed/
 
 도면을 정합 전에 잡은 이유의 두 번째 절반: 정합 결과가 도면 좌표(pose_prior_mapper)이면
-1) 구간 카메라가 들어 있는 방의 벽·바닥·천장 면을 plan.json 에서 만들고 (walls/planes.py)
+1) 구간 촬영 범위 방(scope.json·project.yaml rooms, 없으면 카메라가 들어 있는 방, scope.py)의
+   벽·바닥·천장 면을 plan.json 에서 만들고 (walls/planes.py). planes.json rooms_source = "manual" | "auto"
 2) 그 면 근처의 COLMAP 점으로 실제 면 위치를 다시 맞춘 뒤 (walls/refine.py, 줄자 도면 오차·축척 오차 흡수)
 3) 흰 벽처럼 점이 없는 면에 사진 색으로 초기 점을 심어 data_seed/ 를 만든다 (walls/seed.py).
    맞춘 면(fit source "fit"·"infer")에만 심음: 도면 그대로인 면은 실제 위치를 몰라 실제 벽 앞·뒤에 가짜 면을 만듦.
@@ -135,9 +136,21 @@ class Walls(Stage):
         m = cmodel.read_model(src / "sparse" / "0")
         plan = schemas.load_plan(ctx.project.plan_json)
         centers = np.array([im.center for im in m.images.values()]) if m.images else np.zeros((0, 3))
-        rooms = wp.rooms_for_cameras(plan, centers)
+        from .. import scope
+        try:
+            rooms, rooms_source, scope_rec = scope.resolve(plan, ctx.section, p, centers, ctx.log)
+        except scope.ScopeError as e:
+            return StageResult(False, str(e))
         if not rooms:
-            return StageResult(False, "카메라가 들어 있는 방이 없음 (도면 좌표가 맞는지 diagnose.json outside_space 확인)")
+            return StageResult(False, "카메라가 들어 있는 방이 없음 (도면 좌표가 맞는지 diagnose.json outside_space 확인, "
+                                      "또는 GUI 동선 탭에서 촬영 범위를 직접 고름)")
+        if rooms_source == "manual":
+            inside = wp.cameras_in_rooms(plan, centers, rooms)
+            ctx.log(f"촬영 범위 수동({scope_rec['origin']}): {rooms} (자동이면 {scope_rec['rooms_auto']}), "
+                    f"카메라 {inside:.0%} 가 그 안")
+            if len(centers) and inside < 0.5:
+                ctx.log("경고: 카메라 절반 넘게가 고른 방 밖. 촬영 범위나 도면 좌표 확인")
+            scope_rec["cameras_inside"] = round(inside, 3)
         planes = wp.planes_from_plan(plan, rooms)
         xyz = np.array([pt.xyz for pt in m.points.values()]) if m.points else np.zeros((0, 3))
         w = np.array([len(pt.track) for pt in m.points.values()], float) if m.points else None
@@ -165,7 +178,7 @@ class Walls(Stage):
         pal["enabled"] = bool(wc.plan_align)
         ctx.log(pal["message"] + ("" if wc.plan_align else " (walls.plan_align 꺼짐: merge 에서 안 씀)"))
         p.walls.mkdir(parents=True, exist_ok=True)
-        out = {"version": schemas.VERSION, "rooms": rooms, "source_model": src.name,
+        out = {"version": schemas.VERSION, "rooms": rooms, **scope_rec, "source_model": src.name,
                "source_identity": model_identity(src / "sparse" / "0"),
                "planes": [wp.plane_to_json(q) for q in fitted],
                "plan_planes": [wp.plane_to_json(q) for q in planes],

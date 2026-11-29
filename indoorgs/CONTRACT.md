@@ -13,6 +13,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     project.py                 프로젝트·구간 경로              (공통)
     schemas.py                 plan.json · path.json · priors.json · diagnose.json 형식  (공통)
     pathing.py                 동선 → 프레임별 위치 (구현됨)    (B)
+    scope.py                   구간 촬영 범위 (scope.json · project.yaml rooms, 자동 = 카메라 방)  (공통)
     stages/base.py             Stage 규격, 실행 순서            (공통)
     stages/extract.py          (A)    stages/register.py    (A)    stages/diagnose.py   (A)
     stages/prior.py            (B)    stages/train.py       (A)
@@ -36,6 +37,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   floorplan/plan.png           도면 이미지 (선택)
   sections/<name>/
     path.json                  동선 (선택)
+    scope.json                 촬영 범위 (선택, GUI 가 씀): 이 영상이 찍은 방
     frames/  frames/done.json  extract
     colmap/priors.json         prior
     colmap/db.db  colmap/sparse/<n>/   register
@@ -67,6 +69,9 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 
 - 단위 미터. 공간이 있으면 **도면 좌표**: x 오른쪽, y 위쪽(도면을 위에서 봄), z 위, 바닥 z = 0.
 - COLMAP·학습기 좌표는 공간이 없으면 각자 좌표. merge가 구간별 4x4 변환을 `merged/layout.json`에 적는다.
+- merge 자르기 (`merge.crop_to_scope` 기본 켬·`crop_margin` 0.3·`crop_door` 1.0, 도면 좌표 구간이 둘 이상일 때만): 구간 변환을 곱한 뒤
+  촬영 범위 방(수동 > walls/planes.json 자동 rooms > 카메라) 바닥 + margin 밖 스플랫을 뺌, 범위 방 문 중심 수평 문 폭/2 + crop_door 안은 남김, 높이는 안 봄.
+  `layout.json sections.<구간>.crop`: `{"applied", "rooms", "rooms_source", "doors_kept", "margin_m", "door_m", "kept", "dropped"}`, `count` = 남긴 수, `notes` 에 한 줄.
 
 ## 4. 파일 형식
 
@@ -113,6 +118,17 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 - `stroke`: 브러시로 그린 선(걸은 순서). 없으면 고정점들을 직선으로 이은 것.
 - `anchors`: 고정점. `point`(도면 좌표)는 선 위 가장 가까운 곳으로 붙고, `s`는 선 시작부터의 거리(m). `t`는 영상 시간(초).
 - 고정점 사이는 선을 따라 일정한 속도. 첫 고정점 전·마지막 뒤는 그 자리에 멈춘 것으로 본다. 멈춤은 같은 위치에 고정점 두 개.
+
+### sections/<name>/scope.json (GUI 가 씀, 선택)
+
+```json
+{"version": 1, "rooms": ["corridor1"]}
+```
+
+- 이 구간 영상이 찍은 plan.json 방 id. 빈 목록·파일 없음 = 자동 (카메라가 들어 있는 방, `walls/planes.rooms_for_cameras`).
+- `project.yaml` `sections[].rooms` 로도 적을 수 있음. 둘 다 적고 다르면 오류(`scope.ScopeError`), 덮어쓰기 규칙 없음.
+- 도면에 없는 id 는 경고하고 뺌, 하나도 안 남으면 오류. 읽기·판정은 `indoorgs.scope` (`manual_rooms`, `resolve`).
+- GUI `GET/PUT /api/sections/{name}/scope`. 쓰는 곳: walls(면 만들 방), merge(자르기).
 
 ### colmap/priors_warnings.json (prior가 씀, GUI·report가 읽음)
 
@@ -184,7 +200,7 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 도면 좌표(`register.json` mapper = `pose_prior_mapper`)이고 `project.yaml` `walls.enabled`일 때만.
 
 ```json
-{"version": 1, "rooms": ["corridor1"], "source_model": "data_clean",
+{"version": 1, "rooms": ["corridor1"], "rooms_source": "auto", "origin": null, "rooms_auto": ["corridor1"], "source_model": "data_clean",
  "planes": [{"id": "corridor1:w1", "kind": "wall", "room": "corridor1", "n": [-1, 0, 0], "d": 1.17,
              "origin": [-1.17, -1, 0], "U": [0, 1, 0], "V": [0, 0, 1], "size": [30, 2.7], "holes": [[4.47, 5.47, 0, 2.1]]}],
  "plan_planes": [...], "fit": [{"id": "corridor1:w1", "source": "fit", "shift_m": 0.04, "tilt_deg": 0.3, "n_points": 812, "coverage": 0.6}],
@@ -192,6 +208,8 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 ```
 
 - 면: `n·x = d`, n 은 방 안쪽. 벽은 방 다각형의 변 하나, 바닥·천장은 방 하나 (`walls/planes.py`).
+- `rooms`: 면을 만든 방 = 촬영 범위 (`scope.json`·`project.yaml` rooms 가 있으면 `rooms_source: "manual"`, `origin` 은 그 파일,
+  없으면 `"auto"` = 카메라가 들어 있는 방). `rooms_auto` 는 늘 자동 결과, 수동이면 `cameras_inside`(카메라가 그 방들 안 비율, 0.5 미만 경고), 도면에 없어 뺀 id 는 `unknown`.
 - `planes`는 정합 점으로 다시 맞춘 면(점이 모자라면 도면 그대로, `source: "plan"`), `plan_planes`는 도면 그대로.
 - `fit[].source`: `"fit"`(정합 점으로 맞춤; `relaxed`·`offset_only`·`n_front_excluded` 는 느슨한 기준·기울기 0·튀어나온 물체로 뺀 점 수),
   `"fit_scaled"`(`walls.scale_search`: 1차에 못 맞춘 면을 카메라 중심 기준 축척으로 옮긴 뒤 `search_m` = search + 0.05 x 거리(최대 1.5 m) 안에서 같은 기준으로 맞춤;

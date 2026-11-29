@@ -8,6 +8,8 @@ API (모두 /api 아래)
   POST plan/wand                    사진 초안에서 한 점 -> 그 영역 박스 (마법봉, plan.json 은 안 씀)
   GET  plan/validate / POST         저장된(또는 보낸) plan 검사 -> issues
   GET  sections/{name}/path / PUT   sections/<name>/path.json
+  GET  sections/{name}/scope / PUT  촬영 범위 sections/<name>/scope.json {"rooms": [...]} (빈 목록 = 자동)
+                                    GET 은 + source(manual|auto), origin, auto_rooms, auto_basis, unknown
   GET  sections/{name}/video        project.yaml 의 영상 (Range 지원)
   GET  status                       구간 × 단계 (done/todo/skip/running/fail)
   POST run  {section?, until?}      백그라운드로 run_all (동시에 하나만)
@@ -244,6 +246,70 @@ def create_app(project_root: str | Path) -> FastAPI:
     def put_path(name: str, data: dict = Body(...)):
         sp = section_paths(proj(), name)
         return put_json(sp.path_json, data, schemas.parse_path, "path.json")
+
+    # ---------- 촬영 범위 ----------
+    def auto_rooms(plan, sp) -> tuple[list[str], str | None]:
+        """자동이면 고를 방: walls 가 카메라로 고른 것(planes.json, 자동일 때) > 정합 카메라 > 동선 선."""
+        from .. import scope
+        from ..walls.planes import rooms_for_cameras
+        if sp.planes_json.exists():
+            try:
+                d = schemas.read_json(sp.planes_json)
+                if d.get("rooms_source", "auto") == "auto" and d.get("rooms"):
+                    return list(d["rooms"]), "cameras"
+                if d.get("rooms_auto") is not None:
+                    return list(d["rooms_auto"]), "cameras"
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            C = scope.camera_centers(sp)
+        except Exception:  # noqa: BLE001
+            C = None
+        if C is not None and len(C):
+            return rooms_for_cameras(plan, C), "cameras"
+        if sp.path_json.exists():
+            return scope.path_rooms(plan, sp.path_json), "path"
+        return [], None
+
+    @app.get("/api/sections/{name}/scope")
+    def get_scope(name: str):
+        from .. import scope
+        p = proj()
+        sp = section_paths(p, name)
+        sec = next(s for s in p.cfg.sections if s.name == name)
+        try:
+            rooms, origin = scope.manual_rooms(sec, sp)
+        except scope.ScopeError as e:
+            raise HTTPException(400, str(e))
+        out = {"section": name, "rooms": rooms, "source": "manual" if rooms else "auto", "origin": origin,
+               "auto_rooms": [], "auto_basis": None, "unknown": [], "yaml_rooms": list(sec.rooms)}
+        if p.has_space:
+            plan = schemas.load_plan(p.plan_json)
+            out["auto_rooms"], out["auto_basis"] = auto_rooms(plan, sp)
+            out["unknown"] = scope.check_rooms(plan, rooms)[1]
+        return out
+
+    @app.put("/api/sections/{name}/scope")
+    def put_scope(name: str, data: dict = Body(...)):
+        from .. import scope
+        p = proj()
+        sp = section_paths(p, name)
+        sec = next(s for s in p.cfg.sections if s.name == name)
+        if sec.rooms:
+            raise HTTPException(400, f"project.yaml 에 rooms {sec.rooms} 가 적혀 있어 GUI 로 못 바꿈 (project.yaml 에서 지우거나 고칠 것)")
+        if not p.has_space:
+            raise HTTPException(400, "plan.json 없음: 공간을 먼저 만들 것")
+        data = dict(data)
+        data.setdefault("version", schemas.VERSION)
+        try:
+            rooms = scope.parse_scope(data)
+        except schemas.SchemaError as e:
+            raise HTTPException(400, str(e))
+        bad = scope.check_rooms(schemas.load_plan(p.plan_json), rooms)[1]
+        if bad:
+            raise HTTPException(400, f"plan.json 에 없는 방: {bad}")
+        schemas.write_json(sp.scope_json, {"version": schemas.VERSION, "rooms": rooms})
+        return {"ok": True, "path": str(sp.scope_json), "rooms": rooms, "source": "manual" if rooms else "auto"}
 
     @app.get("/api/sections/{name}/video")
     def get_video(name: str, request: Request):

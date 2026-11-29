@@ -1,6 +1,6 @@
 // 동선 화면: 브러시로 선 그리기, 영상 보며 고정점 찍기. 형식은 CONTRACT.md 4절 path.json
 import { api, toast, $, esc, T } from './util.js';
-import { roomPoly, r3, Polyline } from './model.js';
+import { roomPoly, r3, Polyline, pointInPoly } from './model.js';
 import { PlanView } from './view.js';
 
 const MIN_STEP = 0.15;     // 브러시 점 간격 (m)
@@ -8,7 +8,8 @@ const MIN_STEP = 0.15;     // 브러시 점 간격 (m)
 export function initPath(state) {
   const view = new PlanView($('#path-canvas'));
   const video = $('#path-video');
-  const P = { section: null, data: empty(), tool: 'pan', dirty: false, selA: null };
+  const P = { section: null, data: empty(), tool: 'pan', dirty: false, selA: null,
+    scope: { rooms: [], auto_rooms: [], auto_basis: null, origin: null, yaml_rooms: [] } };   // 촬영 범위 (scope.json)
   let rooms = [], doors = [];
 
   function empty() { return { version: 1, camera_height: 1.4, sigma_xy: 0.5, sigma_z: 0.3, stroke: null, anchors: [] }; }
@@ -35,6 +36,7 @@ export function initPath(state) {
   // ---------- 그리기 ----------
   view.draw = g => {
     view.rooms(rooms, { dim: true });
+    drawScope(g);
     for (const d of doors) { const r = rooms.find(x => x.id === d.rooms[0]); view.door(d, r && roomPoly(r)); }
     const st = P.data.stroke, pl = line();
     if (st && st.length) {
@@ -73,6 +75,11 @@ export function initPath(state) {
   view.handler = {
     down(w) {
       if (!P.section) return null;
+      if (P.tool === 'scope') {
+        const r = [...rooms].reverse().find(x => pointInPoly(w, roomPoly(x)));
+        if (r) { toggleRoom(r.id); return {}; }
+        return null;
+      }
       if (P.tool === 'draw') {
         P.data.stroke = [[r3(w[0]), r3(w[1])]]; setDirty();
         return {
@@ -112,6 +119,49 @@ export function initPath(state) {
     P.data.anchors.push({ t: r3(video.currentTime || 0), point: [r3(q[0]), r3(q[1])] });
     P.selA = P.data.anchors.length - 1; setDirty(); renderAnchors(); view.redraw();
   };
+
+  // ---------- 촬영 범위 ----------
+  // 수동 범위 방: 선택 색 채움, 자동이면 고를 방: 점선 테두리 (수동이 없을 때 실제로 쓰임)
+  function drawScope(g) {
+    const sc = P.scope, man = new Set(sc.rooms), auto = new Set(sc.auto_rooms);
+    for (const r of rooms) {
+      if (!man.has(r.id) && !auto.has(r.id)) continue;
+      view.poly(roomPoly(r));
+      if (man.has(r.id)) { g.fillStyle = T.selFill; g.fill(); g.lineWidth = 2; g.strokeStyle = T.sel; g.stroke(); }
+      if (auto.has(r.id)) {
+        g.save(); g.setLineDash([6, 4]); g.lineWidth = 1.5; g.strokeStyle = man.size ? T.labelDim : T.sel; g.stroke(); g.restore();
+      }
+    }
+  }
+  function renderScope() {
+    const sc = P.scope, name = id => esc((rooms.find(r => r.id === id)?.name) || id);
+    const list = ids => ids.length ? ids.map(id => `<span class="tag">${name(id)}</span>`).join(' ') : '<span class="muted">없음</span>';
+    const basis = { cameras: '정합 카메라', path: '동선 선' }[sc.auto_basis] || '';
+    $('#path-scope').innerHTML = (sc.rooms.length
+      ? `<div><b>수동</b> (${esc(sc.origin)}) ${list(sc.rooms)}</div>`
+      : `<div><b>자동</b> <span class="muted">수동 범위 없음 → 카메라가 들어 있는 방</span></div>`)
+      + `<div class="muted">자동이면${basis ? ` (${basis})` : ''}: ${list(sc.auto_rooms)}</div>`
+      + (sc.unknown?.length ? `<div class="warn">도면에 없는 방: ${esc(sc.unknown.join(', '))}</div>` : '')
+      + (sc.yaml_rooms?.length ? '<div class="muted">project.yaml 에 rooms 가 있어 여기서 못 바꿈</div>'
+        : '<div class="muted">범위 도구로 방을 클릭해 넣기·빼기 (바로 저장). walls·merge 를 다시 돌려야 반영</div>');
+  }
+  async function loadScope(name) {
+    try { P.scope = await api(`/api/sections/${encodeURIComponent(name)}/scope`); }
+    catch (e) { toast(e.message, true); P.scope = { rooms: [], auto_rooms: [], auto_basis: null, origin: null, yaml_rooms: [] }; }
+    renderScope(); view.redraw();
+  }
+  async function saveScope(ids) {
+    try {
+      await api(`/api/sections/${encodeURIComponent(P.section)}/scope`, { method: 'PUT', body: { version: 1, rooms: ids } });
+      toast(ids.length ? `${P.section} 촬영 범위: ${ids.join(', ')}` : `${P.section} 촬영 범위: 자동`);
+    } catch (e) { toast(e.message, true); }
+    await loadScope(P.section);
+  }
+  function toggleRoom(id) {
+    const cur = P.scope.rooms;
+    saveScope(cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]);
+  }
+  $('#path-scope-auto').onclick = () => { if (P.section) saveScope([]); };
 
   // ---------- 고정점 목록 ----------
   function renderAnchors() {
@@ -162,6 +212,7 @@ export function initPath(state) {
     $('#path-video-msg').textContent = sec?.video_exists ? '' : `영상 없음: ${sec?.video || ''}`;
     video.src = `/api/sections/${encodeURIComponent(name)}/video`;
     renderAnchors(); renderSettings(); fit();
+    loadScope(name);
   }
   function fit() {
     const pts = [...rooms.flatMap(roomPoly), ...(P.data.stroke || [])];
@@ -182,7 +233,8 @@ export function initPath(state) {
     document.querySelectorAll('#path-tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
     $('#path-hint').textContent = { pan: '빈 곳 끌기: 화면 이동 · 고정점 끌기: 선 따라 옮기기 · 휠: 확대',
       draw: '끌어서 걸어간 길을 그림 (새로 그리면 이전 선은 지워짐)',
-      anchor: '영상을 그 장면에 멈추고 선 위를 클릭 → "이 시간에 여기" 고정점' }[t];
+      anchor: '영상을 그 장면에 멈추고 선 위를 클릭 → "이 시간에 여기" 고정점',
+      scope: '방 클릭: 이 구간 촬영 범위에 넣기·빼기 (채움 = 수동 범위, 점선 = 자동이면 고를 방)' }[t];
     view.c.style.cursor = t === 'pan' ? '' : 'crosshair';
   }
 

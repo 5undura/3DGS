@@ -154,6 +154,18 @@ def read(path: str | Path) -> GaussianPly:
     return GaussianPly(np.frombuffer(bytes(buf), dtype=h.dtype).copy(), h.comments)
 
 
+def read_xyz(path: str | Path) -> np.ndarray:
+    """스플랫 중심 (N, 3) float64 만 (memmap, 전체를 읽지 않음. merge 자르기)."""
+    h = read_header(path)
+    if h.count == 0:
+        return np.zeros((0, 3))
+    mm = np.memmap(path, dtype=h.dtype, mode="r", offset=h.data_offset, shape=(h.count,))
+    try:
+        return np.stack([np.asarray(mm[k], float) for k in ("x", "y", "z")], 1)
+    finally:
+        del mm
+
+
 def _header_bytes(dtype: np.dtype, count: int, comments: list[str]) -> bytes:
     lines = ["ply", "format binary_little_endian 1.0"]
     lines += [c if c.startswith(("comment", "obj_info")) else "comment " + c for c in comments]
@@ -463,13 +475,18 @@ def stats(ply: GaussianPly) -> dict:
 
 # ---------------- 큰 파일 합치기 ----------------
 def merge_files(out: str | Path, items: list[tuple[str | Path, object]], comments: list[str] | None = None,
-                warn_sh: bool = True) -> dict:
+                warn_sh: bool = True, masks: list | None = None) -> dict:
     """[(PLY 경로, 4x4 또는 None)] 을 공통 속성으로 맞추고 변환해 out 하나로. 한 번에 한 파일만 메모리에.
+    masks: 파일마다 남길 스플랫 bool 배열 또는 None (전부). 입력 파일은 그대로.
     반환: {"count": 전체, "parts": [각 개수], "names": 속성}"""
     out = Path(out)
     heads = [read_header(p) for p, _ in items]
+    masks = list(masks) if masks is not None else [None] * len(items)
+    for (p, _), h, m in zip(items, heads, masks):
+        if m is not None and (np.asarray(m).dtype != bool or len(m) != h.count):
+            raise PlyError(f"{p}: mask 는 길이 {h.count} 의 bool 배열이어야 함")
     dt = common_dtype([h.names for h in heads])
-    total = sum(h.count for h in heads)
+    total = sum(h.count if m is None else int(np.count_nonzero(m)) for h, m in zip(heads, masks))
     if comments is None:
         comments = heads[0].comments
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -477,8 +494,10 @@ def merge_files(out: str | Path, items: list[tuple[str | Path, object]], comment
     parts = []
     with open(tmp, "wb") as f:
         f.write(_header_bytes(dt, total, comments))
-        for (p, M), h in zip(items, heads):
+        for (p, M), h, keep in zip(items, heads, masks):
             ply = read(p)
+            if keep is not None:
+                ply = GaussianPly(ply.data[np.asarray(keep)], ply.comments)
             if M is not None:
                 ply = transform(ply, M, warn_sh=warn_sh)
             f.write(conform(ply.data, dt).tobytes())

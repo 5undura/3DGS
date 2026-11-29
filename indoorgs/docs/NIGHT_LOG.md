@@ -20,6 +20,7 @@
 | 11-29 | Fable 검토 4번 (지운 승인): diagnose 회전 튐(사진 하나만 튐 = 그 사진, 두 사진 사이 튐 = 양쪽, 문턱 max(15°, 둘레 회전 속도 x5)) + 3D 관측 부족(< min(30, 중앙값 x0.1)) + 사진별 재투영 오차 큼(> max(2 px, 중앙값 x3)) → data_clean 에서 뺌, 15% 넘게 걸리면 경고만. diagnose.json·report 표시 | 합성: 40° 돌린 사진 2장만 잡음, 걸음당 3° 부드러운 돌기는 안 잡음, 조각째 돈 곳은 경계 두 장. 테스트 +6 | (커밋 안 함) |
 | 11-29 | Fable 검토 5번 (지운 아이디어 확장): 도면 벽을 축척·수평 기준으로 `walls/plan_align.py` — 마주 보는 맞춘 면 쌍으로 모델→도면 닮음 변환(축척·회전·이동, 잘못 잡은 면 빼기)을 맞춰 `planes.json plan_align` 에 기록, merge 가 도면 구간 PLY 에 곱함 (`walls.plan_align`, 기본 켬, 학습·snap 은 모델 좌표 그대로) | 합성 v4 (e2e_v4·v5 pv/pv_s1 4개): 축척 1.062, 맞춘 면 정답 오차 평균 23.2 → 6.3 cm (옆 벽 +5~7 → −1.3 cm, 천장 +11 → +2.5 cm, 끝 벽 +21/+94 → −9/−19 cm = 도면 자체 오차 10/20 cm), 카메라 도면 오차 중앙 0.31 → 0.08 m, 0.5 m 넘는 사진 91 → 0. 기울기는 원래 0.15° 라 거의 그대로(합성 1° 기울임은 0.02° 로). `experiments/plan_align/RESULTS.md` | (커밋 안 함) |
 | 11-29 | 학습 쪽 (Fable 검토 a~d): Brush `--eval-every`·`--eval-save-to-disk`, LichtFeld `--eval` 을 --help 검사에 추가(앞부분만 맞는 옵션은 없음으로), `train.eval_split`(기본 true = 8장마다 1장 평가, 최종은 false), `examples/first_run/project.yaml`(기준선 먼저 + 사다리), `walls.snap`·`flatten` 자동 켬 없앰(근거 +0.24 dB 1회 = 잡음), 벽 비침 % (`walls/repair.wall_seethrough`, 광선 확인) 를 stats.json·report 에 | 테스트 통과 | (커밋 안 함) |
+| 11-29 | 구간 촬영 범위: `sections/<name>/scope.json` (GUI 동선 탭 "범위" 도구로 방 클릭, `/api/sections/{name}/scope`) 또는 `project.yaml` `rooms` (둘 다 다르면 오류). walls 가 자동(카메라) 대신 씀, planes.json `rooms_source`. merge 가 도면 구간 둘 이상이면 범위 방 + 0.3 m 밖 스플랫을 뺌(문 둘레 1 m 남김, `merge.crop_to_scope` 기본 켬), layout.json `crop` 에 kept·dropped | 테스트 410 통과 (+8) | (커밋 안 함) |
 
 ## 단계별 상세
 

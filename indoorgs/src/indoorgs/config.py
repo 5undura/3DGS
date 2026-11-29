@@ -24,6 +24,9 @@ class Tools:
 class Section:
     name: str
     video: str
+    # 촬영 범위: 이 영상이 찍은 plan.json 방 id. 비면 자동(카메라가 들어 있는 방). GUI 는 sections/<name>/scope.json 에 씀
+    # (둘 다 적고 다르면 오류, scope.py). walls 가 면을 만들 방, merge 가 자를 범위
+    rooms: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -160,6 +163,14 @@ class FinetuneCfg:
 
 
 @dataclass
+class MergeCfg:
+    """합치기 (stages/merge.py). 도면 좌표 구간이 둘 이상일 때만 자름 (layout.json 배치 구간은 안 자름)."""
+    crop_to_scope: bool = True       # 구간 촬영 범위(수동, 없으면 카메라 기준 자동) 방 밖 스플랫을 뺌 (복도 영상이 본 방 = 중복)
+    crop_margin: float = 0.3         # 방 다각형 바깥으로 이만큼(m)은 남김 (벽 두께·도면 오차)
+    crop_door: float = 1.0           # 범위 방의 문 중심에서 문 폭/2 + 이 거리(m) 안은 늘 남김 (문 이음매)
+
+
+@dataclass
 class ProjectConfig:
     sections: list[Section]
     tools: Tools = field(default_factory=Tools)
@@ -171,6 +182,7 @@ class ProjectConfig:
     walls: WallsCfg = field(default_factory=WallsCfg)
     cleanup: CleanupCfg = field(default_factory=CleanupCfg)
     finetune: FinetuneCfg = field(default_factory=FinetuneCfg)
+    merge: MergeCfg = field(default_factory=MergeCfg)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -206,6 +218,11 @@ def parse(data: dict) -> ProjectConfig:
     sections, names = [], set()
     for i, s in enumerate(raw_sections):
         sec = _build(Section, s, f"sections[{i}]")
+        if sec.rooms is None:
+            sec.rooms = []
+        if not isinstance(sec.rooms, list) or not all(isinstance(r, str) and r for r in sec.rooms) \
+                or len(set(sec.rooms)) != len(sec.rooms):
+            raise ConfigError(f"sections[{i}].rooms = {sec.rooms!r}: plan.json 방 id 목록 (겹치지 않게, 비면 자동)")
         if not sec.name.replace("_", "").replace("-", "").isalnum() or not sec.name.isascii():
             raise ConfigError(f"sections[{i}].name '{sec.name}': 영문·숫자·_·- 만 (폴더 이름이 됨)")
         if sec.name in names:
@@ -223,9 +240,10 @@ def parse(data: dict) -> ProjectConfig:
         walls=_build(WallsCfg, data.get("walls"), "walls"),
         cleanup=_build(CleanupCfg, data.get("cleanup"), "cleanup"),
         finetune=_build(FinetuneCfg, data.get("finetune"), "finetune"),
+        merge=_build(MergeCfg, data.get("merge"), "merge"),
     )
     extra = set(data) - {"sections", "tools", "gpu_profile", "extract", "register", "train", "fill", "walls", "cleanup",
-                         "finetune"}
+                         "finetune", "merge"}
     if extra:
         raise ConfigError(f"모르는 최상위 항목 {sorted(extra)}")
     ft = cfg.finetune
@@ -261,6 +279,10 @@ def parse(data: dict) -> ProjectConfig:
             cfg.register.strata_band_m > 0 and cfg.register.strata_near_m >= 0):
         raise ConfigError(f"register.strata_*: every 1 이상 정수, band_m > 0, near_m >= 0 "
                           f"({ev!r}, {cfg.register.strata_band_m!r}, {cfg.register.strata_near_m!r})")
+    mg = cfg.merge
+    if not isinstance(mg.crop_to_scope, bool) or not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in (mg.crop_margin, mg.crop_door)):
+        raise ConfigError(f"merge: crop_to_scope 는 true/false, crop_margin·crop_door 는 0 이상 수 ({mg})")
     return cfg
 
 

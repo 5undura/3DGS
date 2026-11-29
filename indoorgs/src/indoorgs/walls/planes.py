@@ -11,7 +11,9 @@ Plane
 
 공개 API
   planes_from_plan(plan, rooms=None)       -> list[Plane]
-  rooms_for_cameras(plan, centers)         카메라 위치가 들어 있는 방 id (구간이 찍은 방)
+  rooms_for_cameras(plan, centers)         카메라 위치가 들어 있는 방 id (구간이 찍은 방, 자동 촬영 범위 scope.py)
+  cameras_in_rooms(plan, centers, rooms)   카메라가 rooms 안에 든 비율
+  in_polygon(x, y, poly, margin)           다각형 안 (+ 변에서 margin)
   Plane.signed_dist(P) / .uv(P) / .contains_uv(uv, margin) / .point(u, v)
   plane_to_json / plane_from_json          walls/planes.json 저장용
   better_face(...)                         점 배정 규칙 (가까운 면, 등을 맞댄 공유 벽은 어느 쪽인지로)
@@ -211,6 +213,23 @@ def rooms_for_cameras(plan: Plan, centers: np.ndarray, min_frac: float = 0.02) -
         if inside.mean() >= min_frac:
             out.append(r.id)
     return out
+
+
+def cameras_in_rooms(plan: Plan, centers: np.ndarray, rooms) -> float:
+    """카메라 위치 중 rooms 방들 안에 든 비율 (0..1, 카메라 없으면 0)."""
+    centers = np.asarray(centers, float).reshape(-1, 3)
+    if len(centers) == 0:
+        return 0.0
+    m = np.zeros(len(centers), bool)
+    for r in plan.rooms:
+        if r.id in rooms:
+            m |= _in_polygon(centers[:, 0], centers[:, 1], r.floor)
+    return float(m.mean())
+
+
+def in_polygon(x, y, poly, margin: float = 0.0) -> np.ndarray:
+    """도면 xy 점이 다각형 안(margin > 0 이면 변에서 margin 안까지)인지 (merge 자르기)."""
+    return _in_polygon(x, y, poly, margin)
 
 
 def plane_to_json(p: Plane) -> dict:

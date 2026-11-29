@@ -37,7 +37,7 @@ PYTHONPATH=src python -m pytest -q
 
 **C 보강·합치기** — `stages/fill.py, merge.py`
 - `tools/fill/fill_section.py`, `merge_holes.py` 를 함수로, 바닥·천장 높이는 plan.json 이 있으면 그 값
-- merge: 공간 정합 구간은 변환 없이 합치고 문 근처 미세 정렬, 없으면 layout.json
+- merge: 공간 정합 구간은 변환 없이 합치고 문 근처 미세 정렬, 없으면 layout.json, 도면 구간 둘 이상이면 촬영 범위(scope.json) 밖 중복 스플랫 자르기
 - 완료 기준: 4차 결과 PLY 두 구간을 `tools/layout_v4.json` 으로 합친 building.ply 가 기존 `place.py` 결과와 같음
 
 **D GUI** — `gui/` (새로), `stages/report.py`
