@@ -91,11 +91,11 @@ from .base import Stage, StageContext, StageResult
 # ---- COLMAP 명령·옵션 이름 (4.2.1 소스로 확인) ----
 CMD_FEATURES = "feature_extractor"
 CMD_MAPPER = "mapper"
-CMD_PRIOR_MAPPER = "pose_prior_mapper"          # TODO(PC에서 -h로 확인): 소스로만 확인
+CMD_PRIOR_MAPPER = "pose_prior_mapper"          # PC -h 확인 (COLMAP 4.2.1, 11-29)
 CMD_UNDISTORT = "image_undistorter"
 CMD_VGC = "view_graph_calibrator"
-CMD_GLOBAL = "global_mapper"                    # TODO(PC에서 -h로 확인): 소스로만 확인 (PROGRESS.md 는 명령 있음만 확인)
-CMD_SPATIAL = "spatial_matcher"                 # TODO(PC에서 -h로 확인): 소스로만 확인
+CMD_GLOBAL = "global_mapper"                    # PC -h 확인 (COLMAP 4.2.1, 11-29)
+CMD_SPATIAL = "spatial_matcher"                 # PC -h 확인 (COLMAP 4.2.1, 11-29)
 OPT_SINGLE_CAMERA = "--ImageReader.single_camera"
 OPT_CAMERA_MODEL = "--ImageReader.camera_model"
 OPT_SEQ_OVERLAP = "--SequentialMatching.overlap"
@@ -111,20 +111,20 @@ OPT_SEQ_VOCAB = "--SequentialMatching.vocab_tree_path"
 OPT_SPA_MAX_DIST = "--SpatialMatching.max_distance"
 OPT_SPA_MAX_NN = "--SpatialMatching.max_num_neighbors"
 OPT_SPA_IGNORE_Z = "--SpatialMatching.ignore_z"
-CMD_MATCHES_IMPORTER = "matches_importer"       # TODO(PC에서 -h로 확인): 4.2.1 exe/feature.cc RunMatchesImporter
+CMD_MATCHES_IMPORTER = "matches_importer"       # PC -h 확인 (COLMAP 4.2.1, 11-29): --match_list_path, --match_type {pairs,raw,inliers}
 OPT_MATCH_LIST = "--match_list_path"            # 필수. 줄마다 '이름1 이름2' (controllers/pairing.cc ReadImagePairsText)
 OPT_MATCH_TYPE = "--match_type"                 # {pairs, raw, inliers}. pairs = 짝만 주고 매칭·기하 검증은 COLMAP
-CMD_TRIANGULATOR = "point_triangulator"         # TODO(PC): exe/sfm.cc RunPointTriangulator. 자세 고정(fix_existing_frames) + 점만 BA
-CMD_BA = "bundle_adjuster"                      # TODO(PC): exe/sfm.cc RunBundleAdjuster (--input_path --output_path + BundleAdjustment*)
-CMD_REGISTRATOR = "image_registrator"           # TODO(PC): exe/image.cc RunImageRegistrator (--database_path --input_path --output_path + Mapper.*, --image_path 없음)
+CMD_TRIANGULATOR = "point_triangulator"         # PC -h 확인 (COLMAP 4.2.1, 11-29): --Mapper.fix_existing_frames 있음. 자세 고정(fix_existing_frames) + 점만 BA
+CMD_BA = "bundle_adjuster"                      # PC -h 확인 (COLMAP 4.2.1, 11-29) (--input_path --output_path + BundleAdjustment*)
+CMD_REGISTRATOR = "image_registrator"           # PC -h 확인 (COLMAP 4.2.1, 11-29) (--database_path --input_path --output_path + Mapper.*, --image_path 없음)
 OPT_BA_ITERS = "--BundleAdjustmentCeres.max_num_iterations"   # option_manager.cc AddBundleAdjustmentOptions
-OPT_BA_GPU = "--BundleAdjustmentCeres.use_gpu"                 # TODO(PC): CUDA 빌드여야 함 (아니면 CPU 로 경고 후 계속, bundle_adjustment_ceres.cc)
+OPT_BA_GPU = "--BundleAdjustmentCeres.use_gpu"                 # PC -h 확인 (COLMAP 4.2.1, 11-29). CUDA 빌드여야 함 (아니면 CPU 로 경고 후 계속, bundle_adjustment_ceres.cc)
 OPT_MAPPER_GPU = "--Mapper.ba_use_gpu"                         # option_manager.cc AddMapperOptions
 # 2차 다시(접힘)용 seed. 4.2.1 controllers/option_manager.cc AddMapperOptions "Mapper.random_seed" (기본 -1 = 매번 다름),
 # AddGlobalMapperOptions "GlobalMapper.random_seed". mapper·pose_prior_mapper 는 AddMapperOptions 를 부름 (exe/sfm.cc)
-OPT_MAPPER_SEED = "--Mapper.random_seed"         # TODO(PC에서 mapper -h 로 확인): 소스 + pycolmap 4.2.1 바이너리 문자열로 확인
-OPT_GLOBAL_SEED = "--GlobalMapper.random_seed"   # TODO(PC에서 global_mapper -h 로 확인): 소스로만 확인
-OPT_MAPPER_IMAGE_LIST = "--Mapper.image_list_path"   # TODO(PC에서 pose_prior_mapper -h 로 확인): 4.2.1 소스로만 확인
+OPT_MAPPER_SEED = "--Mapper.random_seed"         # PC -h 확인 (COLMAP 4.2.1, 11-29) (mapper·pose_prior_mapper)
+OPT_GLOBAL_SEED = "--GlobalMapper.random_seed"   # PC -h 확인 (COLMAP 4.2.1, 11-29)
+OPT_MAPPER_IMAGE_LIST = "--Mapper.image_list_path"   # PC -h 확인 (COLMAP 4.2.1, 11-29)
 # priors.json 의 sigma 를 DB 에 넣으므로 공분산을 덮어쓰지 않음 (기본값도 false 이지만 명시).
 # exe/sfm.cc: bool overwrite_priors_covariance 를 AddDefaultOption 으로 등록 -> boost program_options 의 bool 값이라
 # 0/1/true/false 모두 받음 (다른 bool 옵션 --SiftExtraction.use_gpu 0 과 같은 방식)

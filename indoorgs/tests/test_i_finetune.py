@@ -178,7 +178,7 @@ def test_missing_options_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "run", fake)
     res = F.Finetune().run(ctx)
     assert not res.ok and "--start-iter" in res.message
-    assert not (run / F.FT_DIR).exists() and len(fake.calls) == 2       # --help 만
+    assert not (run / F.FT_DIR).exists() and all(c[-1] in ("--help", "--version") for c in fake.calls)   # 학습기 실행 없음 (--help·--version 만)
 
 
 def test_failed_run_moves_aside(tmp_path, monkeypatch):

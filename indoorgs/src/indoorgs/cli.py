@@ -18,7 +18,7 @@ COLMAP_WANT = "4.2.1"   # pose_priors 스키마·pose_prior_mapper 옵션을 확
 
 def colmap_version(exe: str) -> tuple[str, bool]:
     """(버전, pose_prior_mapper 있음). `colmap help` 첫 줄 'COLMAP 4.2.1 (Commit ...)' 형식.
-    TODO(PC에서 확인): Windows COLMAP.bat help 출력 형식"""
+    PC 확인 (11-29): Windows COLMAP.bat help 로 "4.2.1" 과 pose_prior_mapper 를 찾음"""
     r = runner.run([exe, "help"], timeout=60)
     m = re.search(r"COLMAP\s+(\d+\.\d+(?:\.\d+)?)", r.text)
     return (m.group(1) if m else ""), ("pose_prior_mapper" in r.text)

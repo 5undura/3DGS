@@ -44,7 +44,8 @@ def test_diagnose_excludes_teleport(tmp_path):
     assert bad not in {i.name for i in clean.images.values()}
     assert len(clean.images) == 30 - len(d["excluded"])
     assert (ctx.paths.data_clean / "images" / bad).exists()          # 사진은 원본 연결
-    assert (ctx.paths.data_clean / "images").is_symlink()
+    img = ctx.paths.data_clean / "images"
+    assert img.is_symlink() or img.is_junction()                       # Windows 는 정션 (PC 확인 11-29)
     assert len(list(ctx.paths.data.glob("sparse/0/*.bin"))) >= 3       # 원본 그대로
     assert Diagnose().is_done(ctx)
 

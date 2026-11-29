@@ -31,7 +31,7 @@ class TrainerInfo:
 
 def has_option(text: str, opt: str) -> bool:
     """--help 글에 옵션이 있는지. 다른 옵션의 앞부분만 맞는 것(--eval 과 --eval-every)은 아님.
-    TODO(PC): 실제 brush_app.exe·LichtFeld --help 글로 detect 가 옵션을 빠짐없이 찾는지 (docs/PC_CHECKLIST.md 3절)"""
+    PC 확인 (11-29): brush_app.exe 0.3.0 --help 로 required_options 9개·finetune_options 7개 모두 찾음"""
     import re
     return re.search(re.escape(opt) + r"(?![\w-])", text) is not None
 
@@ -79,7 +79,8 @@ class TrainerAdapter:
     @staticmethod
     def parse_version(text: str) -> str:
         import re
-        m = re.search(r"\bv?(\d+\.\d+(?:\.\d+){0,2})\b", text)
+        # 'brush-cli 0.3.0', 'LichtFeld Studio v0.5.4.3 (06c9a0406)': 점 2개 이상인 버전을 먼저 찾음
+        m = re.search(r"\bv?(\d+\.\d+\.\d+(?:\.\d+)?)\b", text) or re.search(r"\bv?(\d+\.\d+)\b", text)
         return m.group(1) if m else ""
 
     def detect(self, exe: str | None) -> TrainerInfo:
@@ -90,7 +91,13 @@ class TrainerAdapter:
         except Exception as e:  # noqa: BLE001
             return TrainerInfo(False, message=f"{self.name}: --help 실행 실패 {e}")
         missing = missing_options(self.required_options, text)
-        return TrainerInfo(True, self.parse_version(text), missing,
+        # 버전은 --version 글에서 (--help 글에는 기본값 숫자가 섞여 Brush "20.0", LichtFeld "0.01" 처럼 나옴).
+        # PC 확인 (11-29): brush_app.exe --version -> "brush-cli 0.3.0", LichtFeld --version -> "LichtFeld Studio v0.5.4.3 (06c9a0406)"
+        try:
+            version = self.parse_version(runner.run([exe, "--version"], timeout=60).text)
+        except Exception:  # noqa: BLE001
+            version = ""
+        return TrainerInfo(True, version or self.parse_version(text), missing,
                            f"{self.name}: 옵션 없음 {missing} (버전 확인)" if missing else "")
 
     @staticmethod

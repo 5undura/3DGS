@@ -21,7 +21,7 @@ EVAL_EVERY = 8   # 8장마다 1장 평가 (복도 1 실험들과 같음)
 #   crates/brush-train/src/train.rs: 학습률은 지수 감소 decay = (end/start)^(1/total_steps) 를 start_iter 부터 처음 값으로 다시 시작
 #     -> 시작 = 끝 으로 주면 고정. refine_if_needed 는 iter % refine_every == 0 마다 죽은 스플랫 지우고 다시 뽑음
 #     (growth_stop_iter 뒤에도) -> refine_every 를 total_steps 보다 크게 주면 개수 그대로.
-# TODO(PC에서 brush_app.exe --help 로 확인): 아래 옵션 이름 (소스로만 확인. detect 가 --help 에 없으면 멈춤)
+# 아래 옵션 이름은 PC에서 brush_app.exe --help 로 확인 (brush-cli 0.3.0, 2026-11-28). detect 가 --help 에 없으면 멈춤
 OPT_START_ITER = "--start-iter"
 OPT_LR_MEAN = "--lr-mean"
 OPT_LR_MEAN_END = "--lr-mean-end"
