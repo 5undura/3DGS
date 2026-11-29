@@ -9,6 +9,7 @@ export class PlanView {
     this.bg = null;                                      // {img, x, y, pxPerM, opacity}
     this.draw = () => {};
     this.handler = null;                                 // {down(w, ev) -> {move, up} | null, hover(w, ev)}
+    this.panMode = () => false;                          // 손 도구 · Space 누름: 왼쪽 끌기 = 화면 이동
     new ResizeObserver(() => this.resize()).observe(canvas);
     canvas.addEventListener('wheel', e => this.wheel(e), { passive: false });
     canvas.addEventListener('pointerdown', e => this.down(e));
@@ -40,15 +41,19 @@ export class PlanView {
   }
   wheel(e) {
     e.preventDefault();
-    const r = this.c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-    const k = Math.exp(-e.deltaY * 0.0015), ns = Math.max(2, Math.min(800, this.scale * k));
+    const r = this.c.getBoundingClientRect();
+    this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
+  }
+  zoomAt(mx, my, k) {
+    const ns = Math.max(2, Math.min(800, this.scale * k));
     this.ox = mx - (mx - this.ox) * ns / this.scale; this.oy = my - (my - this.oy) * ns / this.scale;
     this.scale = ns; this.redraw();
   }
+  zoom(k) { this.zoomAt(this.w / 2, this.h / 2, k); }
   down(e) {
     this.c.setPointerCapture(e.pointerId);
     let act = null;
-    if (e.button === 0 && this.handler) act = this.handler.down(this.toWorld(e), e);
+    if (e.button === 0 && this.handler && !this.panMode()) act = this.handler.down(this.toWorld(e), e);
     if (!act) {                                          // 빈 곳 / 가운데·오른쪽 버튼: 화면 이동
       const sx = e.clientX, sy = e.clientY, ox = this.ox, oy = this.oy;
       act = { move: (w, ev) => { this.ox = ox + ev.clientX - sx; this.oy = oy + ev.clientY - sy; this.redraw(); } };
@@ -58,7 +63,7 @@ export class PlanView {
     const mv = ev => act.move?.(this.toWorld(ev), ev);
     const up = ev => {
       this.c.removeEventListener('pointermove', mv); this.c.removeEventListener('pointerup', up);
-      this.drag = null; this.c.style.cursor = ''; act.up?.(this.toWorld(ev), ev); this.redraw();
+      this.drag = null; this.c.style.cursor = this.cursor || ''; act.up?.(this.toWorld(ev), ev); this.redraw();
     };
     this.c.addEventListener('pointermove', mv);
     this.c.addEventListener('pointerup', up);

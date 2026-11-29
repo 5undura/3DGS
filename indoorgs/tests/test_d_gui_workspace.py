@@ -1,0 +1,120 @@
+"""GUI 한 화면용 API: 영상 추가(구간), 새 프로젝트·열기, 알림, 결과 PLY 점."""
+import shutil
+import struct
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from indoorgs import config as config_mod  # noqa: E402
+from indoorgs.gui import workspace  # noqa: E402
+from indoorgs.gui.server import create_app  # noqa: E402
+
+DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
+
+
+@pytest.fixture
+def proj(tmp_path):
+    root = tmp_path / "demo"
+    shutil.copytree(DEMO, root)
+    return root
+
+
+@pytest.fixture
+def client(proj):
+    return TestClient(create_app(proj))
+
+
+@pytest.mark.parametrize("fn, want", [("1.MP4", "video1"), ("복도 1.mp4", "video1"), ("corridor A.mov", "corridor_A"),
+                                      ("한글.mp4", "video"), ("room_b117.mp4", "room_b117_2")])
+def test_section_name(fn, want):
+    assert workspace.section_name_from(fn, {"room_b117", "corridor1"}) == want
+
+
+def test_add_section_by_path_keeps_comments(client, proj, tmp_path):
+    v = tmp_path / "원본 영상" / "3.MP4"
+    v.parent.mkdir()
+    v.write_bytes(b"abc")
+    before = v.read_bytes()
+    r = client.post("/api/sections/add", json={"video": str(v)})
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "video3"
+    text = (proj / "project.yaml").read_text(encoding="utf-8")
+    assert text.startswith("# 형식 예시")                       # 주석 그대로
+    cfg = config_mod.parse(yaml.safe_load(text))
+    assert [s.name for s in cfg.sections] == ["corridor1", "room_b117", "video3"]
+    assert cfg.sections[-1].video == v.as_posix()
+    assert v.read_bytes() == before                            # 영상은 안 건드림
+    names = [s["name"] for s in client.get("/api/project").json()["sections"]]
+    assert names[-1] == "video3"
+
+
+def test_add_section_rejects_missing(client):
+    assert client.post("/api/sections/add", json={"video": "/no/such.mp4"}).status_code == 400
+
+
+def test_upload_video_copies(client, proj):
+    data = bytes(range(256)) * 10
+    r = client.post("/api/videos/upload?filename=" + "복도%201.MP4", content=data)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["copied_to"] == "videos/1.mp4" and j["name"] == "video1"
+    assert (proj / "videos" / "1.mp4").read_bytes() == data
+    r2 = client.post("/api/videos/upload?filename=1.MP4", content=data)
+    assert r2.json()["copied_to"] == "videos/1_2.mp4" and r2.json()["name"] == "video1_2"    # 덮어쓰기 없음
+    secs = client.get("/api/project").json()["sections"]
+    assert secs[-1]["video_exists"]
+    assert client.post("/api/videos/upload?filename=a.txt", content=b"x").status_code == 400
+
+
+def test_new_project_placeholder_replaced(client, tmp_path):
+    new = tmp_path / "newproj"
+    r = client.post("/api/project/switch", json={"path": str(new), "create": True})
+    assert r.status_code == 200, r.text
+    p = client.get("/api/project").json()
+    assert p["name"] == "newproj" and p["sections"][0]["placeholder"]
+    assert not p["sections"][0]["video_exists"]
+    r = client.post("/api/videos/upload?filename=hall.mp4", content=b"123")
+    assert r.json()["replaced"] and r.json()["name"] == "hall"
+    secs = client.get("/api/project").json()["sections"]
+    assert [s["name"] for s in secs] == ["hall"] and not secs[0]["placeholder"]
+
+
+def test_switch_missing_is_404(client, tmp_path):
+    assert client.post("/api/project/switch", json={"path": str(tmp_path / "nope")}).status_code == 404
+
+
+def test_notices(client, proj):
+    n = client.get("/api/notices").json()["notices"]
+    assert any("영상 파일을 찾을 수 없어요" in x["text"] for x in n)
+
+
+def _write_ply(path, xyz, dc, op):
+    n = len(xyz)
+    head = ("ply\nformat binary_little_endian 1.0\n" f"element vertex {n}\n"
+            + "".join(f"property float {k}\n" for k in ["x", "y", "z", "f_dc_0", "f_dc_1", "f_dc_2", "opacity"])
+            + "end_header\n").encode()
+    arr = np.concatenate([xyz, dc, op[:, None]], 1).astype("<f4")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(head + arr.tobytes())
+
+
+def test_result_points(client, proj):
+    rng = np.random.default_rng(1)
+    _write_ply(proj / "merged" / "building.ply", rng.normal(size=(500, 3)), np.zeros((500, 3)), np.full(500, 5.0))
+    plys = client.get("/api/results/plys").json()["plys"]
+    assert plys[0]["path"] == "merged/building.ply"
+    r = client.get("/api/results/points?path=merged/building.ply&n=1000")
+    assert r.status_code == 200
+    n = struct.unpack("<I", r.content[:4])[0]
+    assert n == 500 and len(r.content) == 4 + n * 12 + n * 4
+    assert client.get("/api/results/points?path=project.yaml").status_code == 404
+
+
+def test_cameras_empty(client):
+    assert client.get("/api/sections/corridor1/cameras").json()["xy"] == []

@@ -21,6 +21,13 @@ API (모두 /api 아래)
   GET  walls/{section}?run=         벽·정리 결과 (planes.json, walls.json, clean.json, repair.json, 면 텍스처 목록)
   GET  walls/{section}/tex/{file}   walls/tex 안 PNG 만 (면 텍스처, .src.png 출처 마스크)
   GET  settings/post / PUT          project.yaml 의 walls·cleanup 중 GUI 항목 (주석·다른 줄 유지, config.parse 검사)
+  POST project/switch {path, create}  다른 프로젝트 폴더 열기 / 새로 만들기 (실행 중이면 409)
+  POST sections/add {video, name?}  영상 경로로 구간 추가 (project.yaml 에 줄 추가, 영상은 그대로)
+  POST videos/upload?filename=      끌어다 놓은 영상 -> videos/ 에 복사(새 이름) + 구간 추가
+  GET  notices                      쉬운 말 알림 (설정 경고, 영상 없음, 동선 경고, 진단 요약)
+  GET  results/plys                 볼 수 있는 결과 PLY 목록
+  GET  results/points?path=&n=      PLY 점 n개 (이진: u32 개수, f32 xyz, u8 rgba)
+  GET  sections/{name}/cameras      정합된 카메라 도면 위치 (솎음)
 """
 from __future__ import annotations
 
@@ -40,7 +47,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import schemas
 from ..project import Project
 from ..stages.base import StageContext, all_stages, run_all, status
-from . import plan_import, post
+from . import plan_import, post, workspace
 
 STATIC = Path(__file__).parent / "static"
 LOG_NAME = re.compile(r"^[A-Za-z0-9_\-]+\.log$")
@@ -123,15 +130,15 @@ class Runner:
 
 
 def create_app(project_root: str | Path) -> FastAPI:
-    root = Path(project_root).resolve()
-    Project(root)                                # 설정 오류는 시작할 때 바로
+    holder = {"root": Path(project_root).resolve()}      # 파일 > 열기 로 바뀔 수 있음
+    Project(holder["root"])                      # 설정 오류는 시작할 때 바로
     app = FastAPI(title="IndoorGS")
-    runner = Runner(root)
+    runner = Runner(holder["root"])
     app.state.runner = runner
 
     def proj() -> Project:
         try:
-            return Project(root)
+            return Project(holder["root"])
         except Exception as e:
             raise HTTPException(500, f"project.yaml 읽기 실패: {e}")
 
@@ -166,7 +173,11 @@ def create_app(project_root: str | Path) -> FastAPI:
         c = p.cfg
         secs = []
         for s, sp in p.sections():
-            secs.append({"name": s.name, "video": s.video, "video_exists": Path(s.video).exists(),
+            v = Path(s.video)
+            if not v.is_absolute():
+                v = p.root / v
+            secs.append({"name": s.name, "video": s.video, "video_exists": bool(str(s.video).strip()) and v.is_file(),
+                         "placeholder": workspace.is_placeholder(s), "rooms": list(s.rooms),
                          "has_path": sp.path_json.exists(), "has_frames": sp.frames_done.exists()})
         return {"root": str(p.root), "name": p.root.name, "has_space": p.has_space,
                 "has_plan_image": p.plan_image.exists(), "warnings": p.warnings(),
@@ -174,7 +185,111 @@ def create_app(project_root: str | Path) -> FastAPI:
                 "train": vars(c.train), "register": vars(c.register),
                 "extract": vars(c.extract), "fill": vars(c.fill),
                 "stages": [s.name for s in all_stages()], "sections": secs,
-                "has_report": p.report.exists()}
+                "has_report": p.report.exists(), "has_building": p.building_ply.exists(),
+                "scale": vars(c.scale) if hasattr(c, "scale") else {}}
+
+    @app.post("/api/project/switch")
+    def switch_project(body: dict = Body(...)):
+        if runner.busy():
+            raise HTTPException(409, "실행 중에는 다른 프로젝트를 열 수 없음")
+        raw = str(body.get("path") or "").strip().strip('"')
+        if not raw:
+            raise HTTPException(400, "폴더 경로를 넣으세요")
+        folder = Path(raw).expanduser()
+        if not folder.is_absolute():
+            folder = holder["root"].parent / folder
+        try:
+            if body.get("create"):
+                workspace.new_project(folder)
+            elif not (folder / "project.yaml").is_file():
+                raise HTTPException(404, f"project.yaml 이 없는 폴더: {folder}")
+            Project(folder)
+        except workspace.WorkspaceError as e:
+            raise HTTPException(400, str(e))
+        except HTTPException:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(400, f"프로젝트를 못 엶: {e}")
+        holder["root"] = folder.resolve()
+        runner.root = holder["root"]
+        return {"ok": True, "root": str(holder["root"])}
+
+    def _add_section(video: str, name: str | None = None) -> dict:
+        p = proj()
+        try:
+            out = workspace.add_section(p.config_path, video, name, p.root)
+        except workspace.WorkspaceError as e:
+            raise HTTPException(400, str(e))
+        (p.root / "sections" / out["name"]).mkdir(parents=True, exist_ok=True)
+        return out
+
+    @app.post("/api/sections/add")
+    def add_section(body: dict = Body(...)):
+        """영상 경로를 project.yaml 에 적음 (복사 안 함, 영상은 그대로)."""
+        if runner.busy():
+            raise HTTPException(409, "실행 중에는 구간을 더할 수 없음")
+        video = str(body.get("video") or "").strip().strip('"')
+        if not video or not Path(video).is_file():
+            raise HTTPException(400, f"영상 파일이 없음: {video}")
+        if Path(video).suffix.lower() not in workspace.VIDEO_EXT:
+            raise HTTPException(400, "영상 파일(.mp4 .mov 등)만")
+        return _add_section(Path(video).as_posix(), body.get("name") or None)
+
+    @app.post("/api/videos/upload")
+    async def upload_video(request: Request, filename: str):
+        """본문 = 영상 파일 그대로. videos/<영문 이름> 에 새로 복사 (기존 파일은 안 건드림) 후 구간 추가."""
+        if runner.busy():
+            raise HTTPException(409, "실행 중에는 구간을 더할 수 없음")
+        if Path(filename).suffix.lower() not in workspace.VIDEO_EXT:
+            raise HTTPException(400, "영상 파일(.mp4 .mov 등)만")
+        p = proj()
+        d = p.root / "videos"
+        d.mkdir(parents=True, exist_ok=True)
+        dst = workspace.unique_path(d, workspace.safe_file_name(filename))
+        part = dst.with_name(dst.name + ".part")
+        size = 0
+        try:
+            with part.open("wb") as f:
+                async for chunk in request.stream():
+                    f.write(chunk)
+                    size += len(chunk)
+        except Exception:
+            part.unlink(missing_ok=True)
+            raise
+        if size == 0:
+            part.unlink(missing_ok=True)
+            raise HTTPException(400, "빈 파일")
+        part.replace(dst)
+        try:
+            out = _add_section(dst.relative_to(p.root).as_posix(), workspace.section_name_from(filename, {s.name for s in p.cfg.sections}))
+        except HTTPException:
+            dst.unlink(missing_ok=True)           # 방금 만든 복사본만 치움
+            raise
+        return out | {"copied_to": dst.relative_to(p.root).as_posix(), "bytes": size}
+
+    @app.get("/api/notices")
+    def get_notices():
+        return {"notices": workspace.notices(proj())}
+
+    @app.get("/api/results/plys")
+    def get_plys():
+        return {"plys": workspace.result_plys(proj())}
+
+    @app.get("/api/results/points")
+    def get_points(path: str, n: int = 150000):
+        try:
+            data = workspace.ply_points(proj(), path, max(1000, min(n, 600000)))
+        except workspace.WorkspaceError as e:
+            raise HTTPException(404, str(e))
+        except ValueError as e:
+            raise HTTPException(400, f"PLY 를 못 읽음: {e}")
+        return Response(data, media_type="application/octet-stream")
+
+    @app.get("/api/sections/{name}/cameras")
+    def get_cameras(name: str):
+        p = proj()
+        sp = section_paths(p, name)
+        return {"section": name, "plan_coords": p.has_space, "xy": workspace.cameras_xy(sp) if p.has_space else []}
 
     # ---------- 공간 ----------
     @app.get("/api/plan")

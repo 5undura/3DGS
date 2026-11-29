@@ -1,0 +1,305 @@
+"""GUI 한 화면(포토샵식) 용 도우미: 영상 추가(구간 만들기), 새 프로젝트, 알림 모음, 결과 PLY 점, 정합 카메라.
+
+- 영상은 읽기만 한다. 끌어다 놓은 영상은 <project>/videos/ 에 **복사**(새 이름, 덮어쓰기 없음),
+  경로로 추가하면 그 경로를 project.yaml 에 적기만 함 (원본 그대로).
+- project.yaml 은 sections 블록에 줄을 덧붙이는 식으로 고쳐 다른 줄·주석을 그대로 두고, config.parse 로 검사한 뒤 원자적으로 씀.
+- 새 프로젝트는 영상이 아직 없어서 자리 표시 구간(video: "") 하나로 만든다 (config 는 구간이 하나 이상 필요).
+  첫 영상을 넣으면 그 자리 표시 구간을 바꿈.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from .. import config as config_mod
+from .. import schemas
+
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".mts", ".m2ts", ".webm"}
+PLACEHOLDER = "video1"
+
+NEW_TEMPLATE = """\
+# IndoorGS 프로젝트 설정 (GUI 에서 만듦). 형식은 indoorgs/CONTRACT.md
+tools:
+  colmap: C:/tools/colmap/COLMAP.bat
+  brush: C:/tools/brush/brush_app.exe
+  lichtfeld: null
+gpu_profile: 8gb
+sections:
+  - name: video1             # 자리 표시: 첫 영상을 넣으면 바뀜
+    video: ""
+extract: {min_diff: 4, sharp_ratio: 0.8}
+register: {matcher: sequential, mapper: incremental, use_floorplan_prior: true}
+train: {trainer: brush, preset: default}
+fill: {holes_only: true}
+"""
+
+
+class WorkspaceError(ValueError):
+    """사용자에게 보일 오류 (400)."""
+
+
+# ---------- 이름 ----------
+def section_name_from(filename: str, taken: set[str]) -> str:
+    """파일 이름 -> 구간 이름 (영문·숫자·_·-). '1.MP4' -> 'video1', '복도 1.mp4' -> 'video1', 'corridor A.mp4' -> 'corridor_A'."""
+    stem = Path(str(filename).replace("\\", "/")).stem
+    s = re.sub(r"[^A-Za-z0-9_\-]+", "_", stem).strip("_-")
+    s = re.sub(r"_+", "_", s)[:40]
+    if not s or s.isdigit() or not re.search(r"[A-Za-z]", s):
+        digits = "".join(ch for ch in stem if ch.isdigit())[:6]
+        s = f"video{digits}" if digits else "video"
+    base, n, out = s, 2, s
+    while out in taken:
+        out = f"{base}_{n}"
+        n += 1
+    return out
+
+
+def safe_file_name(filename: str) -> str:
+    """영상 복사본 이름: 영문 경로 권장 (COLMAP·OpenCV)."""
+    p = Path(str(filename).replace("\\", "/"))
+    ext = p.suffix.lower() if p.suffix.lower() in VIDEO_EXT else ".mp4"
+    stem = re.sub(r"[^A-Za-z0-9_\-]+", "_", p.stem).strip("_-") or "video"
+    return stem[:60] + ext
+
+
+def unique_path(d: Path, name: str) -> Path:
+    f = d / name
+    n = 2
+    while f.exists():
+        f = d / f"{Path(name).stem}_{n}{Path(name).suffix}"
+        n += 1
+    return f
+
+
+def is_placeholder(sec) -> bool:
+    return not str(sec.video or "").strip()
+
+
+# ---------- project.yaml 에 구간 더하기 ----------
+def _yaml_str(s: str) -> str:
+    return json.dumps(s, ensure_ascii=False)        # JSON 문자열 = YAML 따옴표 문자열
+
+
+def add_section(config_path: Path, video: str, name: str | None = None, root: Path | None = None) -> dict:
+    """project.yaml sections 에 {name, video} 추가 (자리 표시 구간이 있으면 그것을 바꿈). 돌려줌 {name, video, replaced}."""
+    text = config_path.read_text(encoding="utf-8")
+    raw = yaml.safe_load(text) or {}
+    if not isinstance(raw, dict):
+        raise WorkspaceError("project.yaml 최상위가 표가 아님")
+    secs = list(raw.get("sections") or [])
+    taken = {str(s.get("name")) for s in secs if isinstance(s, dict)}
+    ph = next((i for i, s in enumerate(secs) if isinstance(s, dict) and not str(s.get("video") or "").strip()
+               and not (root and (root / "sections" / str(s.get("name")) / "frames").exists())), None)
+    if ph is not None:
+        taken.discard(str(secs[ph].get("name")))
+    nm = name or section_name_from(video, taken)
+    if nm in taken:
+        raise WorkspaceError(f"구간 이름이 이미 있음: {nm}")
+    item = {"name": nm, "video": video}
+    want = dict(raw)
+    if ph is not None:
+        secs[ph] = {**secs[ph], **item}
+    else:
+        secs.append(item)
+    want["sections"] = secs
+    try:
+        config_mod.parse(want)
+    except config_mod.ConfigError as e:
+        raise WorkspaceError(str(e))
+    new = _edit_sections(text, want["sections"], ph, item)
+    if new is None or yaml.safe_load(new) != want:
+        new = _rewrite_sections(text, want["sections"])
+        if yaml.safe_load(new) != want:
+            raise WorkspaceError("project.yaml 을 안전하게 고치지 못함 (sections 를 직접 고쳐 주세요)")
+    config_mod.parse(yaml.safe_load(new))
+    tmp = config_path.with_suffix(config_path.suffix + ".tmp")
+    tmp.write_text(new, encoding="utf-8")
+    tmp.replace(config_path)
+    return {"name": nm, "video": video, "replaced": ph is not None}
+
+
+def _sections_block(lines: list[str]) -> tuple[int, int] | None:
+    s = next((i for i, ln in enumerate(lines) if re.match(r"^sections\s*:\s*(#.*)?$", ln)), None)
+    if s is None:
+        return None
+    e = s + 1
+    while e < len(lines) and (lines[e].strip() == "" or lines[e][:1] in (" ", "\t", "-")):
+        e += 1
+    while e > s + 1 and lines[e - 1].strip() == "":
+        e -= 1
+    return s, e
+
+
+def _edit_sections(text: str, secs: list, ph: int | None, item: dict) -> str | None:
+    """블록 형식 sections 에 항목 줄 덧붙이기 (또는 자리 표시 항목 줄 바꾸기). 모르는 모양이면 None."""
+    lines = text.splitlines()
+    blk = _sections_block(lines)
+    if blk is None:
+        return None
+    s, e = blk
+    items = [i for i in range(s + 1, e) if re.match(r"^\s*-\s", lines[i])]
+    if not items:
+        return None
+    ind = re.match(r"^(\s*)-\s", lines[items[0]]).group(1)
+    new_item = [f"{ind}- name: {item['name']}", f"{ind}  video: {_yaml_str(item['video'])}"]
+    if ph is not None:
+        if ph >= len(items):
+            return None
+        a = items[ph]
+        b = items[ph + 1] if ph + 1 < len(items) else e
+        old = yaml.safe_load("\n".join(x[len(ind):] if x.startswith(ind) else x for x in lines[a:b])) or [{}]
+        extra = {k: v for k, v in (old[0] if isinstance(old, list) and old and isinstance(old[0], dict) else {}).items()
+                 if k not in ("name", "video")}
+        new_item += [f"{ind}  {k}: {json.dumps(v, ensure_ascii=False)}" for k, v in extra.items()]
+        lines[a:b] = new_item
+    else:
+        lines[e:e] = new_item
+    return "\n".join(lines) + "\n"
+
+
+def _rewrite_sections(text: str, secs: list) -> str:
+    lines = text.splitlines()
+    body = ["sections:"]
+    for sc in secs:
+        first = True
+        for k, v in sc.items():
+            body.append(f"  {'- ' if first else '  '}{k}: {json.dumps(v, ensure_ascii=False)}")
+            first = False
+    blk = _sections_block(lines)
+    if blk is None:
+        s = next((i for i, ln in enumerate(lines) if re.match(r"^sections\s*:", ln)), None)
+        if s is None:
+            return "\n".join(lines + body) + "\n"
+        blk = (s, s + 1)
+    lines[blk[0]:blk[1]] = body
+    return "\n".join(lines) + "\n"
+
+
+# ---------- 새 프로젝트 ----------
+def new_project(folder: Path) -> Path:
+    folder = Path(folder)
+    cfg = folder / "project.yaml"
+    if cfg.exists():
+        return cfg
+    if folder.exists() and any(folder.iterdir()):
+        raise WorkspaceError(f"폴더가 비어 있지 않고 project.yaml 도 없음: {folder}")
+    for d in ("floorplan", "sections", "merged", "logs", "videos"):
+        (folder / d).mkdir(parents=True, exist_ok=True)
+    text = NEW_TEMPLATE
+    try:                                   # 도구 자동 찾기 (cli init 과 같은 방식)
+        from .. import tools_detect as td
+        found = td.best(td.find_tools([]))
+        for name, line in (("colmap", "  colmap: C:/tools/colmap/COLMAP.bat"),
+                           ("brush", "  brush: C:/tools/brush/brush_app.exe"), ("lichtfeld", "  lichtfeld: null")):
+            if found.get(name):
+                text = text.replace(line, f"  {name}: {td.yaml_path(found[name])}", 1)
+    except Exception:  # noqa: BLE001  (못 찾으면 기본값)
+        pass
+    cfg.write_text(text, encoding="utf-8")
+    return cfg
+
+
+# ---------- 알림 모음 ----------
+def notices(project) -> list[dict]:
+    """쉬운 말 알림 목록: {level: info|warn|error, text, section?}."""
+    out = [{"level": "warn", "text": w} for w in project.warnings()]
+    for s, sp in project.sections():
+        if is_placeholder(s):
+            continue
+        v = Path(s.video)
+        if not v.is_absolute():
+            v = project.root / v
+        if not v.is_file():
+            out.append({"level": "error", "section": s.name, "text": f"{s.name}: 영상 파일을 찾을 수 없어요 ({s.video})"})
+        pw = sp.colmap / "priors_warnings.json"
+        if pw.is_file():
+            try:
+                for w in (schemas.read_json(pw).get("warnings") or [])[:5]:
+                    out.append({"level": "warn", "section": s.name, "text": f"{s.name}: {w}"})
+            except Exception:  # noqa: BLE001
+                pass
+        if sp.diagnose.is_file():
+            try:
+                d = schemas.read_json(sp.diagnose)
+                reg, tot = d.get("registered"), d.get("total")
+                if reg is not None and tot:
+                    lvl = "warn" if reg / tot < 0.8 else "info"
+                    out.append({"level": lvl, "section": s.name,
+                                "text": f"{s.name}: 사진 {tot}장 중 {reg}장 위치를 찾음" + (" (적어요. 영상을 천천히 다시 찍으면 좋아요)" if lvl == "warn" else "")})
+                n_tp = len(d.get("teleports") or [])
+                if n_tp:
+                    out.append({"level": "warn", "section": s.name, "text": f"{s.name}: 사진 위치가 갑자기 튄 곳 {n_tp}군데 (자동으로 뺐어요)"})
+                for w in (d.get("warnings") or [])[:3]:
+                    out.append({"level": "warn", "section": s.name, "text": f"{s.name}: {w}"})
+            except Exception:  # noqa: BLE001
+                pass
+    return out
+
+
+# ---------- 결과 PLY ----------
+def result_plys(project) -> list[dict]:
+    """볼 수 있는 결과 PLY: 합친 것 먼저, 그다음 구간별 최신 학습 폴더의 가장 다듬은 것."""
+    out = []
+    if project.building_ply.is_file():
+        out.append({"id": "building", "label": "완성본 (전체 합침)", "path": "merged/building.ply"})
+    from . import post
+    for s, sp in project.sections():
+        runs = post.train_runs(sp)
+        for run in reversed(runs):
+            for f, lbl in (("finetune/splat_ft.ply", "다듬음"), ("splat_repaired.ply", "메움"), ("splat_clean.ply", "정리"),
+                           ("splat_walls.ply", "벽 붙임"), ("splat.ply", "학습")):
+                if (run / f).is_file():
+                    out.append({"id": f"{s.name}:{run.name}:{f}", "label": f"{s.name} ({lbl})",
+                                "path": (run / f).relative_to(project.root).as_posix()})
+                    break
+            else:
+                continue
+            break
+    return out
+
+
+def ply_points(project, path_rel: str, n: int = 150_000) -> bytes:
+    """PLY -> 점 n개 (float32 x,y,z + uint8 r,g,b,pad) 이진. 경로는 result_plys 목록에 있는 것만."""
+    allowed = {p["path"] for p in result_plys(project)}
+    if path_rel not in allowed:
+        raise WorkspaceError("결과 목록에 없는 파일")
+    from ..stages.train import read_ply_fields
+    f = project.root / path_rel
+    names = ["x", "y", "z"]
+    d = read_ply_fields(f, names)
+    try:
+        c = read_ply_fields(f, ["f_dc_0", "f_dc_1", "f_dc_2", "opacity"])
+        rgb = np.clip(0.5 + 0.28209479 * np.stack([c["f_dc_0"], c["f_dc_1"], c["f_dc_2"]], 1), 0, 1)
+        keep = 1 / (1 + np.exp(-c["opacity"])) > 0.3
+    except ValueError:
+        try:
+            c = read_ply_fields(f, ["red", "green", "blue"])
+            rgb = np.stack([c["red"], c["green"], c["blue"]], 1) / 255.0
+        except ValueError:
+            rgb = np.full((len(d["x"]), 3), 0.8)
+        keep = np.ones(len(d["x"]), bool)
+    xyz = np.stack([d[k] for k in names], 1)
+    idx = np.flatnonzero(keep & np.isfinite(xyz).all(1))
+    if len(idx) > n:
+        idx = np.random.default_rng(0).choice(idx, n, replace=False)
+    pts = xyz[idx].astype("<f4")
+    col = np.zeros((len(idx), 4), np.uint8)
+    col[:, :3] = (rgb[idx] * 255).astype(np.uint8)
+    return len(idx).to_bytes(4, "little") + pts.tobytes() + col.tobytes()
+
+
+def cameras_xy(sp, n: int = 400) -> list[list[float]]:
+    """정합된 카메라 위치 (도면 x, y), 많으면 솎음. 모델이 없으면 []."""
+    from .. import scope
+    try:
+        c = scope.camera_centers(sp)
+    except Exception:  # noqa: BLE001
+        return []
+    if c is None or not len(c):
+        return []
+    step = max(1, len(c) // n)
+    return [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in c[::step]]
