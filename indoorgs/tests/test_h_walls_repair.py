@@ -235,3 +235,31 @@ def test_ray_coverage_skips_wall_drawn_behind_plane():
     old, oinfo = repair.repair_faces(both, [wall], cameras=cam, rng=0, ray_check=False)
     uv = wall.uv(old.xyz[both.n:])
     assert ((uv[:, 0] - HOLE[0]) ** 2 + (uv[:, 1] - HOLE[1]) ** 2 < HOLE[2] ** 2).sum() > 20
+
+
+def test_wall_seethrough_measures_holes_not_opacity_count():
+    """'벽 비침 %': HOLE(빈 원 0.196 m²) + THIN(반투명 사각형 1.2 m²) 이 벽 A:w0 (보이는 넓이) 중 비율.
+    문 구멍은 면 밖. 메운 뒤에는 줄어듦."""
+    names = plyio.brush_names(2)
+    ply, planes, wall = build(names)
+    r = repair.wall_seethrough(ply, [wall], cell=CELL)
+    f = r["faces"]["A:w0"]
+    # THIN 중 문 구멍(u 1..2) 과 겹친 1.0 x 0.6 은 면 밖. 가장자리는 둘레 스플랫이 번져 조금 덮임
+    expect = np.pi * HOLE[2] ** 2 + (THIN[1] - THIN[0] - 1.0) * (THIN[3] - THIN[2])
+    assert f["seethrough_m2"] == pytest.approx(expect, rel=0.3)
+    assert f["seen_m2"] == pytest.approx(wall.area(), rel=0.05)
+    assert r["walls_pct"] == pytest.approx(100 * f["seethrough_m2"] / f["seen_m2"], abs=0.01)
+    out, _ = repair.repair_faces(ply, [wall], cell=CELL, min_cover=MIN_COVER, max_hole_m2=None)
+    r2 = repair.wall_seethrough(out, [wall], cell=CELL)
+    assert r2["walls_pct"] < 0.3 * r["walls_pct"]
+
+
+def test_wall_seethrough_with_cameras_only_counts_seen_cells():
+    names = plyio.brush_names(2)
+    ply, planes, wall = build(names)
+    cams = np.array([[3.0, 1.5, 1.2]])          # 방 안, 벽 오른쪽 앞
+    r = repair.wall_seethrough(ply, planes, cams, cell=0.1)
+    f = r["faces"]["A:w0"]
+    assert 0 < f["seen_m2"] <= wall.area() + 1e-6
+    assert f["seethrough_m2"] > 0                # HOLE 은 카메라 앞
+    assert r["cameras"] == 1 and r["all_pct"] is not None

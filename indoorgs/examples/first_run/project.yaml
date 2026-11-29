@@ -1,0 +1,32 @@
+# 첫 실제 실행용: "기준선 먼저". 학습은 Brush 기준선(1920 / 300만 / SH2 / 30,000, preset default) 그대로이고
+# 벽 기능 중 학습에 영향을 주는 것(초기 점·붙이기·납작·정리·재학습)은 모두 끔.
+# 결과 train/brush_default/eval.json 의 PSNR·반투명이 복도 1 기록(25.75 / 86.9%)과 비슷한지 먼저 확인한 뒤
+# 아래 사다리를 한 칸씩 (실험은 한 번에 하나만 바꿈, 바꾼 것마다 3_train/README.md 표에 기록).
+#
+#   ① 이 파일 그대로                       indoorgs run <proj> --until train   (기준선)
+#   ② walls: {seed: true}                  흰 벽 면에 초기 점만 심기 (data_seed 로 학습)
+#   ③ + walls: {snap: true, flatten: true}, finetune: {enabled: true}
+#                                          학습 뒤 면에 붙이고 납작하게 + 1000 반복 재학습 (Brush 만)
+#   ④ train: {trainer: lichtfeld}, walls: {seed: true}   (③ 의 snap·flatten·finetune 은 끔: LichtFeld 는 재학습 미지원)
+#                                          LichtFeld MRNF + 초기 점 (복도 1 최고 26.79 / 49.4%, 91분)
+#   최종(Unity 용): 고른 단계 설정 + train: {eval_split: false} 로 한 번 더 (모든 사진으로 학습, PSNR 은 안 나옴)
+#
+# 경로는 예시. new_project.bat 이 만든 project.yaml 의 tools·sections 를 그대로 두고 아래 항목만 옮겨 적어도 됨.
+tools:
+  colmap: F:/Sample/tools/colmap/COLMAP.bat
+  brush: F:/Sample/tools/brush/brush_app.exe
+  lichtfeld: null
+gpu_profile: 8gb
+sections:
+  - name: corridor1
+    video: F:/Sample/4차/up/1.MP4
+train: {trainer: brush, preset: default, eval_split: true}   # 기준선과 비교하려면 평가 나누기를 켠 채로
+walls:
+  enabled: true        # planes.json (면 맞춤·축척 확인·plan_align) 만 만듦. 학습 입력은 안 바뀜
+  seed: false          # ② 에서 켬
+  snap: false          # ③ 에서 켬
+  flatten: false       # ③ 에서 켬
+  repair: false
+  remove_behind: false
+cleanup: {enabled: false}
+finetune: {enabled: false}

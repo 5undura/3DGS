@@ -22,6 +22,14 @@
   `& $C bundle_adjuster -h` → `--BundleAdjustmentCeres.max_num_iterations`, `--BundleAdjustmentCeres.use_gpu`; `& $C image_registrator -h` → `--input_path --output_path` (`--image_path` 없음);
   `& $C pose_prior_mapper -h | Select-String ba_use_gpu` → `--Mapper.ba_use_gpu`. 점 없는 초기 모델(frames.bin·rigs.bin 없이)을 point_triangulator 가 읽는지
   (코드: `stages/register.py` `CMD_MATCHES_IMPORTER` ~ `OPT_MAPPER_GPU`, `experiments/anchored/RESULTS.md`)
+- [ ] (11-29) `& $C mapper -h | Select-String random_seed` → `--Mapper.random_seed` 있음 (2차 접힘 다시 할 때 씀). `pose_prior_mapper -h` 에도 있음.
+  `global_mapper -h | Select-String random_seed` → `--GlobalMapper.random_seed` (pass2_mapper global 일 때만)
+  (코드: `stages/register.py` `OPT_MAPPER_SEED`, `OPT_GLOBAL_SEED`)
+- [ ] (11-29, `register.candidates: strata` 쓸 때만) `& $C matches_importer -h` → `--match_list_path`, `--match_type` (pairs). `colmap\strata_pairs.txt` 줄이 `이름1 이름2` 로 읽히는지 (로그에 짝 수)
+- [ ] (11-29) 2차 접힘 검사 문턱: 실제 영상 정상 정합의 `register.json` `pass2_attempts[0].fold` 값(`far_frac`, `resid_median_m`, `teleports`, `rot_frac`)이
+  `register.fold_*` 문턱(0.2, 1.0 m, 5, 0.2)보다 충분히 작은지. 정상인데 접힘으로 보고 다시 돌면(2차 x3 시간) 문턱을 올릴 것 (`colmap/fold.py`)
+- [ ] (11-29) `runner.run(timeout=...)` 이 Windows 에서 `COLMAP.bat` → `colmap.exe` 까지 끝내는지: `python -c "from indoorgs.colmap import runner; print(runner.run(['<COLMAP.bat>', 'mapper', '-h'], timeout=0.01).code)"`
+  가 바로 `-9` 로 돌아오고 작업 관리자에 colmap.exe 가 안 남음 (코드: `colmap/runner.py` `_kill_tree`, POSIX 는 테스트로 확인)
 - [ ] 공간+동선 있는 구간의 pose_prior_mapper 결과가 **도면 좌표**로 나오는지: `sections\<s>\colmap\sparse\0` 의 카메라 위치를 report.html 도면 위 점으로 보고 동선과 겹치는지 (기대: 어긋남 1m 이내)
 
 ## 2. 진단·학습 입력 (A, C)
@@ -31,9 +39,20 @@
 ## 3. 학습기 (A, C)
 - [ ] Brush 0.3.0 `--eval-save-to-disk` 렌더 폴더·이름 = `eval_<iter>\<사진이름>.png` (기대: eval.json 의 psnr 이 null 아님)
   (코드: `trainers/brush.py` `evaluate`)
+- [ ] (11-29) Brush 0.3.0 `--help` 에 `--eval-every`, `--eval-save-to-disk` 가 있음 (이제 detect 필수 옵션; 없으면 train 이 "옵션 없음" 으로 멈춤).
+  LichtFeld `--help` 에 `--eval` 이 따로 있음 (`--eval-...` 앞부분만 맞으면 없음으로 봄). `& $IG check <proj>` 에 "옵션 없음" 이 안 뜨면 됨
+  (코드: `trainers/base.py` `has_option`, `brush.py`·`lichtfeld.py` `required_options`)
+- [ ] (11-29) `train: {eval_split: false}` 로 Brush `fast` 한 번: 학습 로그의 학습 사진 수 = data_clean 장수 (8장마다 1장 빠지지 않음), `eval.json` `psnr: null`, `eval_split: false`
+- [ ] (11-29) 벽 비침 % (`stats.json` `wall_seethrough`): 300만 개 PLY 에서 걸린 시간(`seconds`)·메모리. 몇 분 넘거나 메모리가 모자라면 알려 줄 것 (PLY 를 통째로 읽음)
 - [ ] LichtFeld `metrics.csv` 위치: 출력 폴더 아래 어딘가 (`Get-ChildItem -Recurse -Filter metrics.csv <run>`), 마지막 줄 psnr 이 eval.json 과 같음
 - [ ] Brush·LichtFeld 출력 PLY 가 COLMAP 좌표 그대로인지 (특히 LichtFeld `--pose-opt`): SuperSplat 에서 PLY 와 `sparse\0` 점(또는 report 카메라 위치)이 겹침
 - [ ] **완료 기준**: 4차 복도 1 영상(`up` 에 복사해서)으로 `& $IG run <proj> --until train` (preset `fast`) 이 끝까지 돌고 `eval.json`·`stats.json` 생김. 10분 넘으면 로그 파일로 백그라운드 실행
+
+## 3½. 진단·도면 기준 변환 (11-29)
+- [ ] 복도 1 `diagnose.json`: `rotation_jumps`·`low_observations`·`high_reproj_error` 개수와 `warnings`. 뺀 사진을 몇 장 열어 정말 흐리거나 방향이 틀린지 확인
+  (15% 넘어 "빼지 않음" 경고가 뜨면 문턱 `stages/diagnose.py` `LOW_OBS_*`·`REPROJ_*`·`ROT_JUMP_*` 조정 → 알려 줄 것)
+- [ ] 줄자 도면 구간의 `walls\planes.json` `plan_align`: `scale`(동선 축척 오차, 1 ± 몇 %), `rot_deg`(1° 안 기대), `dropped`(잘못 잡은 면). merge 뒤 `merged\building.ply` 를
+  SuperSplat 에서 열어 벽이 도면(줄자 치수)과 맞는지. 도면이 손대중이면 `walls: {plan_align: false}`
 
 ## 4. 보강·합치기 (C)
 - [ ] layout_v4 로 합친 `merged\building.ply` 가 팀원 `place.py` 결과와 같은지 (SH 회전·unity_fix): 두 PLY 의 점 수가 같고 같은 순서 점의 위치 차이 1mm 이내, SH 계수(f_rest)도 같음, Unity 에 넣었을 때 같은 자리. 다르면 unity_fix(merge 는 적용 안 하고 layout.json notes 에만 적음) 차이인지 먼저 볼 것

@@ -5,7 +5,8 @@
 - 모르는 명령·옵션은 COLMAP 처럼 실패(코드 1) -> register.py 의 옵션 이름이 틀리면 여기서 드러남.
   옵션 이름 출처: COLMAP 4.2.1 controllers/option_manager.cc, exe/feature.cc, exe/sfm.cc, exe/image.cc
   (prior_matching/RESULTS.md 4절, register.py 머리말과 같음).
-- 값은 pycolmap 옵션 객체에 그대로 넣음. CPU 4스레드. mapper seed 는 환경 변수 SHIM_SEED (기본 0).
+- 값은 pycolmap 옵션 객체에 그대로 넣음. CPU 4스레드. mapper seed 는 --Mapper.random_seed / --GlobalMapper.random_seed,
+  없으면 환경 변수 SHIM_SEED (기본 0).
 - 끝에 "SHIM <명령> <초>s" 를 찍음 (단계별 시간 측정용).
 """
 from __future__ import annotations
@@ -39,12 +40,14 @@ COMMANDS = {
     "exhaustive_matcher": dict(DB),
     # --Mapper.image_list_path: option_manager.cc AddMapperOptions (mapper·pose_prior_mapper 둘 다 부름)
     # --Mapper.ba_use_gpu, --Mapper.fix_existing_frames: option_manager.cc AddMapperOptions
+    # --Mapper.random_seed: option_manager.cc AddMapperOptions (int, 기본 -1). 주면 SHIM_SEED 대신 씀 (register 접힘 다시)
     "mapper": {**DB, "--image_path": str, "--output_path": str, "--input_path": str, "--Mapper.image_list_path": str,
-               "--Mapper.ba_use_gpu": _bool, "--Mapper.fix_existing_frames": _bool},
+               "--Mapper.ba_use_gpu": _bool, "--Mapper.fix_existing_frames": _bool, "--Mapper.random_seed": int},
     "pose_prior_mapper": {**DB, "--image_path": str, "--output_path": str, "--input_path": str,
                           "--overwrite_priors_covariance": _bool, "--use_robust_loss_on_prior_position": _bool,
                           "--prior_position_loss_scale": float, "--Mapper.image_list_path": str,
-                          "--Mapper.ba_use_gpu": _bool, "--Mapper.fix_existing_frames": _bool},
+                          "--Mapper.ba_use_gpu": _bool, "--Mapper.fix_existing_frames": _bool,
+                          "--Mapper.random_seed": int},
     # 동선 고정 정합 (register.mode anchored). 출처: exe/feature.cc RunMatchesImporter (AddDatabaseOptions,
     # match_list_path 필수, match_type {pairs,raw,inliers}), exe/sfm.cc RunPointTriangulator (DB, Image, input_path,
     # output_path, clear_points, refine_intrinsics, AddMapperOptions), RunBundleAdjuster (input_path, output_path,
@@ -59,7 +62,8 @@ COMMANDS = {
     # exe/sfm.cc RunViewGraphCalibrator (AddDatabaseOptions + 선택 옵션), RunGlobalMapper (AddDatabaseOptions,
     # AddImageOptions, output_path, AddGlobalMapperOptions). register.py 가 쓰는 것만
     "view_graph_calibrator": dict(DB),
-    "global_mapper": {**DB, "--image_path": str, "--output_path": str, "--GlobalMapper.image_list_path": str},
+    "global_mapper": {**DB, "--image_path": str, "--output_path": str, "--GlobalMapper.image_list_path": str,
+                      "--GlobalMapper.random_seed": int},
     "image_undistorter": {"--image_path": str, "--input_path": str, "--output_path": str, "--output_type": str},
 }
 REQUIRED = {
@@ -149,7 +153,7 @@ def main(argv: list[str]) -> int:
             return 1
         mp = pycolmap.IncrementalPipelineOptions()
         mp.num_threads = THREADS
-        mp.random_seed = int(os.environ.get("SHIM_SEED", "0"))
+        mp.random_seed = o.get("--Mapper.random_seed", int(os.environ.get("SHIM_SEED", "0")))
         if "--Mapper.image_list_path" in o:
             mp.image_names = _read_lines(o["--Mapper.image_list_path"])
             print(f"SHIM image_names {len(mp.image_names)}", flush=True)
@@ -185,7 +189,7 @@ def main(argv: list[str]) -> int:
             return 1
         go = pycolmap.GlobalPipelineOptions()
         go.num_threads = THREADS
-        go.random_seed = int(os.environ.get("SHIM_SEED", "0"))
+        go.random_seed = o.get("--GlobalMapper.random_seed", int(os.environ.get("SHIM_SEED", "0")))
         if "--GlobalMapper.image_list_path" in o:
             go.image_names = _read_lines(o["--GlobalMapper.image_list_path"])
         recs = pycolmap.global_mapping(o["--database_path"], o["--image_path"], out, go)

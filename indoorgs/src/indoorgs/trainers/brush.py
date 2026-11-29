@@ -34,8 +34,12 @@ INIT_PLY = "init.ply"            # 데이터 폴더 안 이 이름의 PLY 를 �
 
 class Brush(TrainerAdapter):
     name = "brush"
+    # 명령에 쓰는 긴 옵션 모두 (tests/test_a_train.py 가 command·finetune_command 와 맞는지 확인).
+    # --eval-every·--eval-save-to-disk 는 3_train/brush_eval.ps1 (0.3.0 에서 돌던 명령) 과 소스
+    # crates/brush-process/src/config.rs ProcessConfig.eval_every / eval_save_to_disk 로 확인
     required_options = ["--max-splats", "--sh-degree", "--max-resolution", "--total-steps",
-                        "--export-every", "--export-path", "--eval-split-every"]
+                        "--export-every", "--export-path", "--eval-split-every", "--eval-every",
+                        "--eval-save-to-disk"]
     finetune_options = [OPT_START_ITER, OPT_LR_MEAN, OPT_LR_MEAN_END, OPT_LR_SCALE, OPT_LR_SCALE_END,
                         OPT_GROWTH_STOP, OPT_REFINE_EVERY]
     finetune_unsupported = ""
@@ -46,16 +50,23 @@ class Brush(TrainerAdapter):
             "fast": Preset(1920, 1_000_000, 2, 5_000, note="파이프라인 점검용"),
         }
 
-    def command(self, exe, data_dir: Path, out_dir: Path, preset: Preset, gpu: str) -> list[str]:
+    @staticmethod
+    def eval_args(total: int, eval_split: bool) -> list[str]:
+        """8장마다 1장 평가로 빼고 마지막 반복에 평가 렌더 저장. eval_split=False 면 없음 (모든 사진 학습)."""
+        if not eval_split:
+            return []
+        return ["--eval-split-every", str(EVAL_EVERY), "--eval-every", str(total), "--eval-save-to-disk"]
+
+    def command(self, exe, data_dir: Path, out_dir: Path, preset: Preset, gpu: str,
+                eval_split: bool = True) -> list[str]:
         return [exe, str(data_dir),
                 "--max-splats", str(self.clamp_cap(preset, gpu)), "--sh-degree", str(preset.sh),
                 "--max-resolution", str(preset.width), "--total-steps", str(preset.iters),
                 "--export-every", str(preset.iters), "--export-path", str(out_dir),
-                "--eval-split-every", str(EVAL_EVERY), "--eval-every", str(preset.iters), "--eval-save-to-disk",
-                *preset.extra]
+                *self.eval_args(preset.iters, eval_split), *preset.extra]
 
     def finetune_command(self, exe, data_dir: Path, out_dir: Path, preset: Preset, start_iter: int,
-                         iters: int, lr_mean: float, lr_scale: float, refine: bool) -> list[str]:
+                         iters: int, lr_mean: float, lr_scale: float, refine: bool, eval_split: bool = True) -> list[str]:
         """data_dir/init.ply 에서 시작. 반복 번호를 start_iter 부터 이어 export_<start+iters>.ply.
         밀도 조절(늘리기)은 growth_stop_iter = start_iter 로 끄고, refine=False 면 지우고 다시 뽑기도 끔
         (refine_every > total_steps). 위치·크기 학습률은 시작 = 끝 (고정). --max-splats 는 안 줌 (늘리지 않으므로;
@@ -69,8 +80,7 @@ class Brush(TrainerAdapter):
                OPT_GROWTH_STOP, str(start_iter)]
         if not refine:
             cmd += [OPT_REFINE_EVERY, str(total + 1)]
-        cmd += ["--export-every", str(total), "--export-path", str(out_dir),
-                "--eval-split-every", str(EVAL_EVERY), "--eval-every", str(total), "--eval-save-to-disk"]
+        cmd += ["--export-every", str(total), "--export-path", str(out_dir), *self.eval_args(total, eval_split)]
         return cmd
 
     def find_result(self, out_dir: Path) -> Path | None:

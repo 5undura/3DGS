@@ -79,8 +79,11 @@ def _rel(p: Path, root: Path) -> str:
 def fingerprint(project) -> dict:
     """결과를 다시 써도 되는지 가르는 설정 (바뀌면 다시 재학습)."""
     f, t = project.cfg.finetune, project.cfg.train
-    return {"trainer": t.trainer, "preset": t.preset, "iters": int(f.iters), "lr_mean": float(f.lr_mean),
-            "lr_scale": float(f.lr_scale), "refine": bool(f.refine)}
+    fp = {"trainer": t.trainer, "preset": t.preset, "iters": int(f.iters), "lr_mean": float(f.lr_mean),
+          "lr_scale": float(f.lr_scale), "refine": bool(f.refine)}
+    if not t.eval_split:          # 기본(true)일 때는 예전 기록과 같게 적지 않음
+        fp["eval_split"] = False
+    return fp
 
 
 def finetune_valid(project, paths) -> Path | None:
@@ -235,7 +238,8 @@ class Finetune(Stage):
             help_text = ad.help_text(exe)
         except Exception as e:  # noqa: BLE001
             return StageResult(False, f"{ad.name}: --help 실행 실패 {e}")
-        miss = [o for o in ad.finetune_options if o not in help_text]
+        from ..trainers.base import missing_options
+        miss = missing_options(ad.finetune_options, help_text)
         if miss:
             return StageResult(False, f"{ad.name}: finetune 옵션 없음 {miss} (버전 확인, 끄려면 finetune: {{enabled: false}})")
         presets = ad.presets()
@@ -262,7 +266,8 @@ class Finetune(Stage):
             old = move_aside(d)
             return StageResult(False, f"데이터 보기 폴더 만들기 실패: {e} -> {old.name if old else '-'}")
         s0 = start_iter(run, preset.iters)
-        cmd = ad.finetune_command(exe, view, d, preset, s0, fc.iters, fc.lr_mean, fc.lr_scale, fc.refine)
+        es = cfg.train.eval_split
+        cmd = ad.finetune_command(exe, view, d, preset, s0, fc.iters, fc.lr_mean, fc.lr_scale, fc.refine, eval_split=es)
         ctx.log(f"입력 {_rel(src, p.root)} -> 반복 {s0} -> {s0 + fc.iters} (데이터 {data_src.name}, "
                 f"위치 학습률 {fc.lr_mean:g}, 크기 {fc.lr_scale:g} 고정, 늘리기 없음"
                 f"{'' if fc.refine else ', 지우고 다시 뽑기 없음'})")
@@ -282,12 +287,17 @@ class Finetune(Stage):
         except Exception as e:  # noqa: BLE001
             old = move_aside(d)
             return StageResult(False, f"PLY 읽기 실패: {e} -> {old.name if old else '-'}")
+        from .walls import seethrough_stats
+        see = seethrough_stats(ctx, out)
+        if see is not None:
+            stats["wall_seethrough"] = see
         schemas.write_json(d / "stats.json", stats)
-        ev = ad.evaluate(d, data_src)
+        ev = ad.evaluate(d, data_src) if es else None
         if ev is None:
-            ctx.log("경고: 평가 결과 없음 (eval.json 에 psnr=null)")
+            if es:
+                ctx.log("경고: 평가 결과 없음 (eval.json 에 psnr=null)")
             ev = {"psnr": None, "ssim": None, "n_eval": 0}
-        schemas.write_json(d / "eval.json", {"version": schemas.VERSION, **ev})
+        schemas.write_json(d / "eval.json", {"version": schemas.VERSION, **ev, "eval_split": es})
         ev0 = None
         try:
             ev0 = schemas.read_json(run / "eval.json").get("psnr")

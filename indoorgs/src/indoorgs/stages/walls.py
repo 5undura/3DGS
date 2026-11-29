@@ -7,6 +7,8 @@
    맞춘 면(fit source "fit"·"infer")에만 심음: 도면 그대로인 면은 실제 위치를 몰라 실제 벽 앞·뒤에 가짜 면을 만듦.
    "fit_scaled"(축척으로 옮겨 넓힌 탐색으로 맞춘 먼 끝 벽, walls.scale_search)는 walls.seed_scaled 일 때만 (seed_sources).
    planes.json scale_check: 마주 보는 맞춘 면 쌍의 맞춘 폭/도면 폭 (2% 넘게 다르면 경고, 동선 축척 오차).
+   planes.json plan_align: 맞춘 면 -> 도면 면 닮음 변환 (줄자 도면을 축척·수평 기준으로, walls/plan_align.py).
+   학습·snap 은 모델 좌표 그대로, merge 가 walls.plan_align 이면 구간 PLY 에 곱함 (원본은 그대로).
    planes.json source_identity (사진 수 + images.bin sha1) 로 train 이 data_seed 가 지금 모델에서 나왔는지 확인.
    학습기는 data_seed/ 가 있으면 그걸 읽음 (stages/train.py). 원본 data/, data_clean/ 은 그대로.
 학습 뒤 벽에 붙이기는 stages/snap.py.
@@ -78,6 +80,34 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
     return True, "ok"
 
 
+def seethrough_stats(ctx: StageContext, ply_path: Path) -> dict | None:
+    """학습 결과 PLY 의 '벽 비침 %' (walls/repair.wall_seethrough, 맞춘 면만, 학습 카메라 광선 확인).
+    도면 좌표 구간이고 walls/planes.json 이 지금 모델에서 나왔을 때만 (아니면 None). 실패해도 학습은 안 멈춤."""
+    p = ctx.paths
+    if not walls_apply(ctx) or not p.planes_json.exists():
+        return None
+    from ..walls import repair
+    from .snap import fitted_planes, load_planes
+    try:
+        all_planes, fit, d = load_planes(p)
+        src = source_dir(ctx)
+        if d.get("source_identity") != model_identity(src / "sparse" / "0"):
+            ctx.log("벽 비침 % 건너뜀: planes.json 을 만든 모델이 지금 data_clean 과 다름")
+            return None
+        planes = fitted_planes(all_planes, fit)
+        if not planes:
+            return None
+        m = cmodel.read_model(src / "sparse" / "0")
+        cams = np.array([im.center for im in m.images.values()]) if m.images else None
+        from .. import plyio
+        r = repair.wall_seethrough(plyio.read(ply_path), planes, cams)
+        return {"walls_pct": r["walls_pct"], "all_pct": r["all_pct"], "cell": r["cell"], "min_cover": r["min_cover"],
+                "faces": r["faces"], "seconds": r["seconds"]}
+    except Exception as e:  # noqa: BLE001
+        ctx.log(f"경고: 벽 비침 % 계산 실패 {e}")
+        return None
+
+
 class Walls(Stage):
     name = "walls"
     invalidate_when_skipped = True
@@ -129,6 +159,11 @@ class Walls(Stage):
         sc["used_for_search"] = rep.get("scale_check", {}).get("scale")
         if sc["warn"]:
             ctx.log("경고: " + sc["message"])
+        # 도면 벽을 축척·수평 기준으로: 맞춘 면 -> 도면 면 닮음 변환 (기록만, merge 가 walls.plan_align 이면 곱함)
+        from ..walls import plan_align
+        pal = plan_align.fit_plan_align(planes, fitted, info, centers=centers)
+        pal["enabled"] = bool(wc.plan_align)
+        ctx.log(pal["message"] + ("" if wc.plan_align else " (walls.plan_align 꺼짐: merge 에서 안 씀)"))
         p.walls.mkdir(parents=True, exist_ok=True)
         out = {"version": schemas.VERSION, "rooms": rooms, "source_model": src.name,
                "source_identity": model_identity(src / "sparse" / "0"),
@@ -136,6 +171,7 @@ class Walls(Stage):
                "plan_planes": [wp.plane_to_json(q) for q in planes],
                "fit": info, "room_widths": refine.room_widths(planes, fitted), "scale_check": sc,
                "scale_search": rep.get("scale_search"),
+               "plan_align": pal,
                "points_flatness_before": before, "points_flatness_after": after}
 
         msg = f"면 {len(planes)}개 (맞춤 {n_fit})"

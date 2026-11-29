@@ -66,3 +66,24 @@ def test_report_escapes(tmp_path):
     schemas.write_json(root / "floorplan" / "plan.json", plan)
     html = write_report(Project(root)).read_text(encoding="utf-8")
     assert "<script>" not in html and "&lt;script&gt;" in html
+
+
+def test_report_shows_seethrough_quality_and_plan_align(tmp_path):
+    root = _copy(tmp_path)
+    sec = root / "sections" / "corridor1"
+    schemas.write_json(sec / "diagnose.json", {
+        "version": 1, "registered": 250, "total": 261, "reproj_error_px": 0.8, "teleports": [], "outside_space": [],
+        "far_from_prior": [], "excluded": ["a.jpg", "b.jpg", "c.jpg"],
+        "rotation_jumps": {"spikes": [{"image": "a.jpg"}], "jumps": []}, "low_observations": ["b.jpg"],
+        "high_reproj_error": ["a.jpg", "c.jpg"], "warnings": ["재투영 오차 큰 사진 40장: 15% 넘음"]})
+    run = sec / "train" / "brush_default"
+    schemas.write_json(run / "eval.json", {"version": 1, "psnr": 25.75})
+    schemas.write_json(run / "stats.json", {"version": 1, "count": 3000000, "translucent_ratio": 0.869,
+                                            "wall_seethrough": {"walls_pct": 12.34, "all_pct": 9.0}})
+    schemas.write_json(sec / "walls" / "planes.json", {"version": 1, "fit": [], "plan_align": {
+        "apply": True, "enabled": True, "message": "도면 기준 변환: 축척 1.0621, 회전 0.15도"}})
+    html = write_report(Project(root)).read_text(encoding="utf-8")
+    assert "벽 비침" in html and "12.3%" in html
+    assert "회전 튐 1" in html and "관측 부족 1" in html and "재투영 오차 큼 2" in html and "뺀 사진 3" in html
+    assert "15% 넘음" in html
+    assert "축척 1.0621" in html and "merge 에서 씀" in html

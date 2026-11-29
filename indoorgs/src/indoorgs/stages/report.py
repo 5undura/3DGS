@@ -162,7 +162,7 @@ def build_html(project) -> str:
         runs = s["runs"] or [None]
         for r in runs:
             if r is None:
-                tail = [f"<td>{NONE}</td>"] * 4
+                tail = [f"<td>{NONE}</td>"] * 5
             else:
                 ev, st = r["eval"] or {}, r["stats"] or {}
                 tr = st.get("translucent_ratio")
@@ -173,12 +173,16 @@ def build_html(project) -> str:
                 else:
                     trs = f"{tr:.1%}"
                 mark = " (최신·합치기에 씀)" if r.get("latest") and len(s["runs"]) > 1 else ""
+                see = (st.get("wall_seethrough") or {}).get("walls_pct")
+                fts = (r.get("finetune_stats") or {}).get("wall_seethrough") or {}
+                sees = ("-" if see is None else f"{see:.1f}%") + (
+                    f" → {fts['walls_pct']:.1f}% (재학습)" if fts.get("walls_pct") is not None else "")
                 tail = [f"<td>{_e(r['name'])}{mark}</td>",
                         f"<td>{_num(ev.get('psnr'), '{:.2f}')}</td>",
-                        f"<td>{_num(st.get('count'))}</td>", f"<td>{trs}</td>"]
+                        f"<td>{_num(st.get('count'))}</td>", f"<td>{trs}</td>", f"<td>{sees}</td>"]
             rows.append("<tr>" + "".join(base + tail) + "</tr>")
     table = ("<table><tr><th>구간</th><th>프레임</th><th>등록</th><th>제외</th><th>학습기_프리셋</th>"
-             "<th>PSNR</th><th>스플랫 수</th><th>반투명 비율</th></tr>" + "".join(rows) + "</table>")
+             "<th>PSNR</th><th>스플랫 수</th><th>반투명 비율</th><th>벽 비침</th></tr>" + "".join(rows) + "</table>")
 
     plan = data["plan"]
     if plan is None:
@@ -203,6 +207,13 @@ def build_html(project) -> str:
             diag_notes.append(f"<li>{_e(s['name'])}: 재투영 오차 {_num(dg.get('reproj_error_px'), '{:.2f}')} px, "
                               f"순간이동 {len(dg.get('teleports', []))}, 공간 밖 {len(dg.get('outside_space', []))}, "
                               f"동선에서 멂 {len(dg.get('far_from_prior', []))}"
+                              + (f", 회전 튐 {len((dg.get('rotation_jumps') or {}).get('spikes', [])) + len((dg.get('rotation_jumps') or {}).get('jumps', []))}"
+                                 f", 관측 부족 {len(dg.get('low_observations') or [])}"
+                                 f", 재투영 오차 큼 {len(dg.get('high_reproj_error') or [])}"
+                                 if "rotation_jumps" in dg else "")
+                              + f" → 뺀 사진 {len(dg.get('excluded', []))}"
+                              + "".join(f'<br><span class="warn">경고</span>: {_e(w)}' for w in dg.get("warnings") or []
+                                        if "동선 시간" not in str(w))
                               + (f" (문턱 {_num((dg.get('far_from_prior_threshold') or {}).get('m'), '{:.2f}')} m)"
                                  if dg.get("far_from_prior_threshold") else "")
                               + (f", <b>{_e(dg['failed'])}</b>" if dg.get("failed") else "")
@@ -223,7 +234,11 @@ def build_html(project) -> str:
                       if big else "")
                    + (f", 초기 점 {_num((pj.get('seed') or {}).get('n_added'))}개" if pj.get("seed") else "")
                    + (f", <b>축척 경고</b>: {_e((pj.get('scale_check') or {}).get('message'))}"
-                      if (pj.get("scale_check") or {}).get("warn") else ""))
+                      if (pj.get("scale_check") or {}).get("warn") else "")
+                   + (f"<br>{_e((pj.get('plan_align') or {}).get('message'))}"
+                      + (" → merge 에서 씀" if (pj.get("plan_align") or {}).get("apply")
+                         and (pj.get("plan_align") or {}).get("enabled", True) else " (merge 에서 안 씀)")
+                      if pj.get("plan_align") else ""))
             wall_notes.append(f"<li>{txt}</li>")
         for r in s["runs"]:
             w = r.get("walls")
@@ -267,7 +282,8 @@ def build_html(project) -> str:
 <style>{CSS}</style></head><body>
 <h1>IndoorGS 보고서</h1><div class="sub">{_e(project.root)} · {now}</div>
 <h2>구간</h2>{table}
-<p class="sub">반투명 비율 = 불투명도 0.5 미만 스플랫 비율. {TRANSLUCENT_WARN:.0%} 이상이면 VR 에서 벽이 비칠 수 있음.</p>
+<p class="sub">반투명 비율 = 불투명도 0.5 미만 스플랫 비율 (개수일 뿐 비침을 재지는 않음). {TRANSLUCENT_WARN:.0%} 이상이면 VR 에서 벽이 비칠 수 있음.
+벽 비침 = 학습 카메라가 보는 맞춘 벽 칸 중 덮임 0.5 미만 넓이 비율 (광선 확인, 도면 좌표 구간만). 낮을수록 좋음.</p>
 <h2>정합 검사</h2>{diag}
 <h2>벽 평탄화</h2>{walls_html}
 <h2>학습 후 정리</h2>{clean_html}

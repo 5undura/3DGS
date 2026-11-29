@@ -337,7 +337,7 @@ def test_train_stage_falls_back_to_data_clean(tmp_path, monkeypatch):
         found, missing_options, version, message = True, [], "x", ""
     monkeypatch.setattr(ad, "detect", lambda exe: Info())
 
-    def fake_cmd(exe, data_dir, out_dir, preset, gpu):
+    def fake_cmd(exe, data_dir, out_dir, preset, gpu, eval_split=True):
         seen["data"] = data_dir
         raise RuntimeError("stop")
     monkeypatch.setattr(ad, "command", fake_cmd)

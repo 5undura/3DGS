@@ -173,8 +173,8 @@ def test_cleanup_config():
     c = config.parse(base_d)
     assert c.cleanup.enabled and c.cleanup.steps == ["floaters"]          # 11-28 RESULTS2 기본값
     w = c.walls
-    # snap·flatten 은 finetune(Brush 기본 켬) + seed 일 때 켜짐 (RESULTS2 E). remove_behind·repair 는 끔
-    assert (w.seed, w.snap, w.repair, w.remove_behind, w.flatten, w.trust_plan_dims) == (True, True, False, False, True,
+    # 11-29: snap·flatten 도 기본 끔 (예전 finetune+seed 자동 켬은 +0.24 dB 1회 근거뿐). remove_behind·repair 도 끔
+    assert (w.seed, w.snap, w.repair, w.remove_behind, w.flatten, w.trust_plan_dims) == (True, False, False, False, False,
                                                                                          False)
     w = config.parse({**base_d, "finetune": {"enabled": False}}).walls
     assert (w.snap, w.flatten) == (False, False)

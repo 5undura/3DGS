@@ -16,7 +16,12 @@
   TILT_UP_Z 미만이면 경고만.
 - route_timing (register.mode anchored): register.json anchored_timing 의 동선 시간 검사 결과를 옮기고 경고면 warnings 에.
   register 가 다시 나눈 동선(priors_retimed.json)으로 정합했으면 far_from_prior 도 그것과 비교
-- excluded = 위 셋의 합집합 -> data_clean/sparse/0 (원본 data/ 는 그대로)
+- rotation_jumps: 촬영 순서대로 회전이 둘레(앞뒤 5걸음)보다 갑자기 튄 곳 (짐벌 영상은 부드럽게 돎).
+  사진 하나만 튐(spikes: 앞뒤와 둘 다 다른데 앞뒤끼리는 가까움) -> 그 사진, 두 사진 사이 튐(jumps) -> 양쪽.
+  문턱 max(15도, 5 x 둘레 회전 속도 중앙값 x 프레임 간격). 위치는 맞는데 방향만 틀린 사진(순간이동이 못 잡음)
+- low_observations: 3D 점 관측이 min(30, 0.1 x 중앙값) 보다 적은 사진. high_reproj_error: 사진별 평균 재투영 오차가
+  max(2 px, 3 x 중앙값) 넘는 사진 (OPENCV 계열 왜곡까지 계산). 둘 다 15% 넘게 나오면 빼지 않고 경고만
+- excluded = 위 검사들의 합집합 -> data_clean/sparse/0 (원본 data/ 는 그대로)
 
 data_clean/images 는 사진을 복사하지 않고 data/images 를 가리킴:
   Windows: 디렉터리 정션(junction). 관리자 권한·개발자 모드가 필요 없고(심볼릭 링크는 필요), 다른 프로그램
@@ -46,6 +51,16 @@ FAR_CAP_M = 2.0          # 문턱 위 한계 (잔차가 크면 모델이 접힌 
 FLIP_UP_Z = -0.5         # 카메라 위 방향 z 중앙값이 이보다 작으면 뒤집힌 모델 (실패)
 TILT_UP_Z = 0.7          # 이보다 작으면 (위 방향이 45도 넘게 기욺) 경고
 OUTSIDE_MAX_FRAC = 0.5  # 이보다 많이 밖이면 좌표가 안 맞는 것으로 보고 빼지 않음 (경고만)
+# 자세·관측 품질 (위치만 보는 순간이동 검사가 못 잡는 것). 짐벌 영상이라 회전은 앞뒤 사진과 부드럽게 이어져야 함
+ROT_JUMP_MIN_DEG = 15.0  # 앞뒤 사진과의 회전 차이가 이 각도 아래면 튐으로 안 봄 (빠른 돌기 허용)
+ROT_JUMP_FACTOR = 5.0    # 둘레(앞뒤 ROT_WINDOW 걸음) 회전 속도 중앙값의 몇 배부터 튐
+ROT_WINDOW = 5
+ROT_TOP = 15             # 최대 몇 곳 (순간이동 JUMP_TOP 과 같음)
+LOW_OBS_ABS = 30         # 3D 점 관측이 이보다 적고
+LOW_OBS_REL = 0.1        #   사진 관측 수 중앙값의 이 비율보다 적으면 '관측 부족'
+REPROJ_ABS_PX = 2.0      # 사진별 평균 재투영 오차가 이보다 크고
+REPROJ_K = 3.0           #   사진별 중앙값의 이 배수보다 크면 '재투영 오차 큼' (COLMAP 관측 문턱 기본 4 px)
+QUALITY_MAX_FRAC = 0.15  # 관측 부족·재투영 오차 큼이 이 비율 넘게 나오면 문턱·데이터 문제로 보고 빼지 않음 (경고만)
 
 
 def frame_no(name: str) -> int | None:
@@ -70,6 +85,138 @@ def find_teleports(names: list[str], C: np.ndarray, k: float = JUMP_FACTOR, top:
     bad = bad[np.argsort(-v[bad])][:top]
     return [{"from": nm[i], "to": nm[i + 1], "speed_x_median": round(float(v[i] / mv), 1), "frames": int(df[i])}
             for i in bad]
+
+
+def rotation_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:
+    """두 회전 사이 각 (도)."""
+    c = (np.trace(Ra @ Rb.T) - 1) / 2
+    return float(np.degrees(np.arccos(np.clip(c, -1.0, 1.0))))
+
+
+def find_rotation_jumps(names: list[str], Rs: list[np.ndarray] | np.ndarray, min_deg: float = ROT_JUMP_MIN_DEG,
+                        k: float = ROT_JUMP_FACTOR, window: int = ROT_WINDOW, top: int = ROT_TOP) -> dict:
+    """촬영 순서대로 회전이 갑자기 튄 곳. Rs: cam_from_world 회전 (N,3,3).
+    - spikes: 사진 하나만 튐 = 앞(a_prev)·뒤(a_next) 사진과 둘 다 크게 다른데 앞뒤 사진끼리는 가까움
+      (a_skip < 0.5 min(a_prev, a_next)) -> 그 사진만 뺌
+    - jumps: 이웃 둘 사이 회전이 둘레보다 크게 튐 (spike 로 설명 안 되는 것) -> 순간이동처럼 양쪽을 뺌
+    '크게' = max(min_deg, k x 둘레 걸음당 회전 중앙값 x 프레임 간격). 돌려줌 {"spikes": [...], "jumps": [...]}"""
+    out = {"spikes": [], "jumps": []}
+    fr = np.array([frame_no(n) if frame_no(n) is not None else -1 for n in names])
+    if np.sum(fr >= 0) < 10:
+        return out
+    o = np.argsort(fr, kind="stable")
+    o = o[fr[o] >= 0]
+    R = [np.asarray(Rs[i], float) for i in o]
+    nm = [names[i] for i in o]
+    fr = fr[o]
+    n = len(R)
+    df = np.maximum(np.diff(fr), 1).astype(float)
+    a = np.array([rotation_deg(R[i + 1], R[i]) for i in range(n - 1)])
+    v = a / df
+
+    def ref(i_excl: set[int], center: int) -> float:
+        lo, hi = max(0, center - window), min(n - 1, center + window + 1)
+        loc = [v[j] for j in range(lo, hi) if j not in i_excl]
+        return float(np.median(loc)) if loc else float(np.median(v))
+
+    spikes = []
+    for i in range(1, n - 1):
+        ap, an = a[i - 1], a[i]
+        lim = max(min_deg, k * ref({i - 1, i}, i) * max(df[i - 1], df[i]))
+        if min(ap, an) <= lim:
+            continue
+        ask = rotation_deg(R[i + 1], R[i - 1])
+        if ask < 0.5 * min(ap, an):
+            spikes.append((min(ap, an), i, ap, an, ask))
+    spikes.sort(reverse=True)
+    spikes = spikes[:top]
+    sp_idx = {s[1] for s in spikes}
+    jumps = []
+    for i in range(n - 1):
+        if i in sp_idx or (i + 1) in sp_idx:
+            continue
+        lim = max(min_deg, k * ref({i}, i) * df[i])
+        if a[i] > lim:
+            jumps.append((a[i], i, lim))
+    jumps.sort(reverse=True)
+    jumps = jumps[:max(0, top - len(spikes))]
+    out["spikes"] = [{"image": nm[i], "deg_prev": round(float(ap), 1), "deg_next": round(float(an), 1),
+                      "deg_skip": round(float(ask), 1)} for _, i, ap, an, ask in spikes]
+    out["jumps"] = [{"from": nm[i], "to": nm[i + 1], "deg": round(float(ai), 1), "limit_deg": round(float(lim), 1),
+                     "frames": int(df[i])} for ai, i, lim in jumps]
+    return out
+
+
+def _project(cam: cmodel.Camera, Xc: np.ndarray) -> np.ndarray | None:
+    """카메라 좌표 점 (N,3, z>0) -> 픽셀. SIMPLE_PINHOLE·PINHOLE·SIMPLE_RADIAL·RADIAL·OPENCV 만 (아니면 None)."""
+    p = cam.params
+    x, y = Xc[:, 0] / Xc[:, 2], Xc[:, 1] / Xc[:, 2]
+    if cam.model == 0:
+        fx = fy = p[0]; cx, cy = p[1], p[2]; k1 = k2 = p1 = p2 = 0.0
+    elif cam.model == 1:
+        fx, fy, cx, cy = p[:4]; k1 = k2 = p1 = p2 = 0.0
+    elif cam.model == 2:
+        fx = fy = p[0]; cx, cy, k1 = p[1], p[2], p[3]; k2 = p1 = p2 = 0.0
+    elif cam.model == 3:
+        fx = fy = p[0]; cx, cy, k1, k2 = p[1], p[2], p[3], p[4]; p1 = p2 = 0.0
+    elif cam.model == 4:
+        fx, fy, cx, cy, k1, k2, p1, p2 = p[:8]
+    else:
+        return None
+    r2 = x * x + y * y
+    rad = 1 + k1 * r2 + k2 * r2 * r2
+    xd = x * rad + 2 * p1 * x * y + p2 * (r2 + 2 * x * x)
+    yd = y * rad + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y
+    return np.stack([fx * xd + cx, fy * yd + cy], 1)
+
+
+def image_quality(m: cmodel.Model) -> dict[str, dict]:
+    """사진별 {"n_obs": 3D 점이 있는 관측 수, "reproj_px": 평균 재투영 오차 (계산 못 하면 None)}."""
+    if m.points:
+        ids = np.fromiter(m.points.keys(), np.int64, len(m.points))
+        xyz = np.array([pt.xyz for pt in m.points.values()], float)
+        order = np.argsort(ids)
+        ids, xyz = ids[order], xyz[order]
+    else:
+        ids, xyz = np.zeros(0, np.int64), np.zeros((0, 3))
+    out = {}
+    for im in m.images.values():
+        pid = np.asarray(im.pid, np.int64)
+        sel = pid >= 0
+        if len(ids):
+            pos = np.clip(np.searchsorted(ids, pid[sel]), 0, len(ids) - 1)
+            ok = ids[pos] == pid[sel]
+        else:
+            pos, ok = np.zeros(0, int), np.zeros(int(sel.sum()), bool)
+        rec = {"n_obs": int(ok.sum()), "reproj_px": None}
+        cam = m.cameras.get(im.camera_id)
+        if cam is not None and ok.sum() >= 5:
+            X = xyz[pos[ok]]
+            Xc = X @ im.R.T + im.t
+            front = Xc[:, 2] > 1e-6
+            if front.sum() >= 5:
+                uv = _project(cam, Xc[front])
+                if uv is not None:
+                    obs = np.asarray(im.xy, float)[sel][ok][front]
+                    rec["reproj_px"] = round(float(np.mean(np.linalg.norm(uv - obs, axis=1))), 3)
+        out[im.name] = rec
+    return out
+
+
+def quality_flags(q: dict[str, dict]) -> dict:
+    """image_quality 결과 -> {"low_obs": [...], "high_reproj": [...], "thresholds": {...}} (문턱은 모듈 상수)."""
+    nob = np.array([r["n_obs"] for r in q.values()], float)
+    med_obs = float(np.median(nob)) if len(nob) else 0.0
+    obs_thr = min(LOW_OBS_ABS, LOW_OBS_REL * med_obs)
+    rp = np.array([r["reproj_px"] for r in q.values() if r["reproj_px"] is not None], float)
+    med_rp = float(np.median(rp)) if len(rp) else None
+    rp_thr = max(REPROJ_ABS_PX, REPROJ_K * med_rp) if med_rp is not None else None
+    low = sorted(n for n, r in q.items() if r["n_obs"] < obs_thr)
+    high = sorted(n for n, r in q.items() if rp_thr is not None and r["reproj_px"] is not None and r["reproj_px"] > rp_thr)
+    return {"low_obs": low, "high_reproj": high,
+            "thresholds": {"obs": round(obs_thr, 2), "obs_median": med_obs,
+                           "reproj_px": None if rp_thr is None else round(rp_thr, 3),
+                           "reproj_median_px": None if med_rp is None else round(med_rp, 3)}}
 
 
 def link_images(src: Path, dst: Path) -> str:
@@ -157,13 +304,17 @@ def diagnose_model(m: cmodel.Model, plan=None, priors: dict | None = None, far_m
     names = [im.name for im in ims]
     C = np.array([im.center for im in ims]) if ims else np.zeros((0, 3))
     tele = find_teleports(names, C)
+    rot = find_rotation_jumps(names, [im.R for im in ims])
+    qual = quality_flags(image_quality(m)) if ims else {"low_obs": [], "high_reproj": [], "thresholds": {}}
     outside, far = [], []
     if plan is not None:
         outside = sorted(n for n, c in zip(names, C) if plan.room_at(float(c[0]), float(c[1])) is None)
     if priors:
         pri = {f["image"]: np.asarray(f["xyz"], float) for f in priors.get("frames", [])}
         far = sorted(n for n, c in zip(names, C) if n in pri and np.linalg.norm(c - pri[n]) > far_m)
-    return {"teleports": tele, "outside_space": outside, "far_from_prior": far}
+    return {"teleports": tele, "outside_space": outside, "far_from_prior": far, "rotation_jumps": rot,
+            "low_observations": qual["low_obs"], "high_reproj_error": qual["high_reproj"],
+            "quality_thresholds": qual["thresholds"]}
 
 
 class Diagnose(Stage):
@@ -214,10 +365,22 @@ class Diagnose(Stage):
         excluded = set(outside_ex) | set(r["far_from_prior"])
         for t in r["teleports"]:
             excluded |= {t["from"], t["to"]}
+        rj = r["rotation_jumps"]
+        excluded |= {s_["image"] for s_ in rj["spikes"]}
+        for t in rj["jumps"]:
+            excluded |= {t["from"], t["to"]}
+        for key, label in (("low_observations", "3D 점 관측 부족"), ("high_reproj_error", "재투영 오차 큰")):
+            bad = r[key]
+            if bad and len(bad) > QUALITY_MAX_FRAC * len(m.images):
+                warn.append(f"{label} 사진 {len(bad)}장: {QUALITY_MAX_FRAC:.0%} 넘음 -> 문턱·데이터 문제로 보고 빼지 않음")
+            else:
+                excluded |= set(bad)
         out = {"version": schemas.VERSION, "registered": len(m.images), "total": total,
                "reproj_error_px": None if m.mean_reproj_error() is None else round(m.mean_reproj_error(), 3),
                "teleports": r["teleports"], "outside_space": r["outside_space"],
                "far_from_prior": r["far_from_prior"],
+               "rotation_jumps": r["rotation_jumps"], "low_observations": r["low_observations"],
+               "high_reproj_error": r["high_reproj_error"], "quality_thresholds": r["quality_thresholds"],
                "far_from_prior_threshold": far if priors else None,
                "orientation": orient, "excluded": sorted(excluded), "warnings": warn,
                "route_timing": None if not timing else {k: timing.get(k) for k in (
@@ -248,5 +411,7 @@ class Diagnose(Stage):
         schemas.write_json(p.diagnose, out)
         ctx.log(f"사진 {how} 로 연결")
         return StageResult(True, f"등록 {len(m.images)}/{total}, 순간이동 {len(r['teleports'])}곳, "
+                                 f"회전 튐 {len(rj['spikes']) + len(rj['jumps'])}곳, 관측 부족 {len(r['low_observations'])}, "
+                                 f"재투영 큼 {len(r['high_reproj_error'])}, "
                                  f"방 밖 {len(r['outside_space'])}, 제약에서 멂 {len(r['far_from_prior'])} -> {n}장 뺌",
                            [p.diagnose, clean / "sparse" / "0"])

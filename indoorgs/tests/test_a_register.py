@@ -187,7 +187,7 @@ def test_register_pair_verify_flow(tmp_path, monkeypatch):
     res = Register().run(ctx)
     assert res.ok, res.message
     assert fake.names() == ["feature_extractor", "sequential_matcher", "pose_prior_mapper", "spatial_matcher",
-                            "pose_prior_mapper", "image_undistorter"]
+                            "mapper", "image_undistorter"]
     col = ctx.paths.colmap
     seq, p1, spa, p2, und = fake.calls[1:]
     assert arg(seq, "--SequentialMatching.quadratic_overlap") == "0"
@@ -207,13 +207,16 @@ def test_register_pair_verify_flow(tmp_path, monkeypatch):
     assert seen["verify_at"] == 4
     assert not any(fake.key(c) in MATCHERS for c in fake.calls[seen["verify_at"]:])
     assert seen["verify_kw"] == {"seq_keep": 10, "rot_tol_deg": 30.0, "dir_tol_deg": 45.0}
-    # 2차: db_verified.db -> sparse
+    # 2차: db_verified.db -> sparse, 일반 mapper (pass2_priors false 기본), 첫 시도는 seed 옵션 없음
     assert arg(p2, "--database_path").endswith("db_verified.db")
     assert arg(p2, "--output_path") == str(ctx.paths.sparse)
+    assert "--overwrite_priors_covariance" not in p2 and "--Mapper.random_seed" not in p2
     # 직접 맞춘 모델을 undistort
     assert arg(und, "--input_path").replace("\\", "/").endswith("sparse_aligned/0")
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
-    assert info["mapper"] == "pose_prior_mapper" and info["aligned"] is True and info["mode"] == "pair_verify"
+    assert info["mapper"] == "mapper" and info["aligned"] is True and info["mode"] == "pair_verify"
+    assert info["pass2_priors"] is False and info["folded"] is False
+    assert len(info["pass2_attempts"]) == 1 and info["pass2_attempts"][0]["chosen"] is True
     assert info["pair_verify"]["dropped"] == 10 and info["pair_verify"]["reference"]["poses"] == 30
     assert info["model"] == "sparse_aligned/0"
     assert seen["align_level"] is True
@@ -237,7 +240,7 @@ def test_register_pair_verify_exhaustive_candidates(tmp_path, monkeypatch):
 
 
 def test_register_pair_verify_pass2_falls_back_to_mapper(tmp_path, monkeypatch):
-    root = make_project(tmp_path / "p")
+    root = make_project(tmp_path / "p", extra_yaml="register: {pass2_priors: true}\n")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
     h = colmap_handlers()
@@ -289,7 +292,7 @@ def test_register_pair_verify_resume_after_candidate_failure(tmp_path, monkeypat
     monkeypatch.setattr(runner, "run", fake2)
     _patch_verify(monkeypatch, names, fake2)
     assert Register().run(ctx).ok
-    assert fake2.names() == ["spatial_matcher", "pose_prior_mapper", "image_undistorter"]
+    assert fake2.names() == ["spatial_matcher", "mapper", "image_undistorter"]
 
 
 def test_register_pair_verify_pass1_failure_plain_mapper(tmp_path, monkeypatch):
@@ -351,7 +354,7 @@ def test_register_pair_verify_priors_changed_restarts(tmp_path, monkeypatch):
     _patch_verify(monkeypatch, names, fake2)
     assert Register().run(ctx).ok
     assert fake2.names() == ["feature_extractor", "sequential_matcher", "pose_prior_mapper", "spatial_matcher",
-                            "pose_prior_mapper", "image_undistorter"]
+                            "mapper", "image_undistorter"]
     assert any("priors.json" in m and "바뀜" in m for m in logs)
     # 낡은 중간 결과는 지우지 않고 옆으로
     assert any(x.name.startswith("db_failed_") for x in col.iterdir())
@@ -422,7 +425,7 @@ def test_register_pair_verify_settings_changed_reverifies(tmp_path, monkeypatch)
     seen = _patch_verify(monkeypatch, names, fake2)
     assert Register().run(ctx).ok
     assert seen["verify_kw"]["rot_tol_deg"] == 20.0
-    assert fake2.names() == ["pose_prior_mapper", "image_undistorter"]
+    assert fake2.names() == ["mapper", "image_undistorter"]
     assert any("짝 검증 설정" in m for m in logs)
     assert any(x.name.startswith("db_verified_failed_") for x in col.iterdir())
     st = json.loads((col / "verify.done").read_text(encoding="utf-8"))
@@ -457,7 +460,7 @@ def test_register_pass1_stride_image_list_and_interpolation(tmp_path, monkeypatc
     seen = _patch_verify(monkeypatch, names, fake)
     assert Register().run(ctx).ok
     assert fake.names() == ["feature_extractor", "sequential_matcher", "pose_prior_mapper", "spatial_matcher",
-                            "pose_prior_mapper", "image_undistorter"]
+                            "mapper", "image_undistorter"]
     col = ctx.paths.colmap
     p1, p2 = fake.calls[2], fake.calls[4]
     lst = arg(p1, "--Mapper.image_list_path")
@@ -503,7 +506,7 @@ def test_register_pass1_stride_changed_before_candidates_redoes_pass1_only(tmp_p
     monkeypatch.setattr(runner, "run", fake2)
     _patch_verify(monkeypatch, names, fake2)
     assert Register().run(ctx).ok
-    assert fake2.names() == ["pose_prior_mapper", "spatial_matcher", "pose_prior_mapper", "image_undistorter"]
+    assert fake2.names() == ["pose_prior_mapper", "spatial_matcher", "mapper", "image_undistorter"]
     assert "--Mapper.image_list_path" in fake2.calls[0]
     assert any("1차부터 다시" in m for m in logs)
     assert any(x.name.startswith("sparse_pass1_failed_") for x in ctx.paths.colmap.iterdir())   # 옛 1차는 옆으로
@@ -571,7 +574,7 @@ def test_register_pass2_global_without_level_not_plan(tmp_path, monkeypatch):
 
 
 def test_register_pass2_global_failure_falls_back_to_prior_mapper(tmp_path, monkeypatch):
-    root = make_project(tmp_path / "p", extra_yaml="register: {pass2_mapper: global}\n")
+    root = make_project(tmp_path / "p", extra_yaml="register: {pass2_mapper: global, pass2_priors: true}\n")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
     h = _global_handlers()
@@ -618,5 +621,192 @@ def test_config_pass1_stride_and_pass2_mapper_checked(tmp_path):
     base = {"sections": [{"name": "a", "video": "v.mp4"}]}
     assert parse({**base, "register": {"pass1_stride": 4, "pass2_mapper": "global"}}).register.pass1_stride == 4
     for bad in ({"pass1_stride": 0}, {"pass1_stride": 2.5}, {"pass1_stride": True}, {"pass2_mapper": "glomap"}):
+        with pytest.raises(ConfigError):
+            parse({**base, "register": bad})
+
+
+# ---------------------------------------------------------------- 2차 일반 mapper (pass2_priors) + 접힘 검사·다시 (SPEED.md 4절)
+def _patch_align_seq(monkeypatch, stats_list):
+    """align_model_to_priors 를 부를 때마다 stats_list 의 다음 통계 (마지막 것은 반복)."""
+    calls = {"n": 0}
+
+    def align(model, priors, level=True):
+        st = stats_list[min(calls["n"], len(stats_list) - 1)]
+        calls["n"] += 1
+        return model, {"scale": 1.0, "yaw_deg": 0.0, "n_priors": 30, "leveled_deg": 2.0, "level": level,
+                       "transform": {}, **st}
+    monkeypatch.setattr(pair_verify, "align_model_to_priors", align)
+    return calls
+
+
+GOOD = {"resid_median_m": 0.2, "far_1m": 1}
+FOLD = {"resid_median_m": 0.5, "far_1m": 12}       # 12/30 = 40% > 20%
+
+
+def test_register_pass2_priors_change_reruns_pass2_only(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p")
+    ctx, logs = ctx_of(root)
+    names = _write_priors(ctx)
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    assert Register().run(ctx).ok
+    col = ctx.paths.colmap
+    # 예전 register.json (pass2_priors 없음 = pose_prior_mapper 로 끝난 것) 이면 새 기본(false)과 달라 2차부터 다시
+    info = json.loads((col / "register.json").read_text(encoding="utf-8"))
+    info.pop("pass2_priors")
+    (col / "register.json").write_text(json.dumps(info), encoding="utf-8")
+    fake2 = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake2)
+    _patch_verify(monkeypatch, names, fake2)
+    assert Register().run(ctx).ok
+    assert fake2.names() == ["mapper", "image_undistorter"]
+    assert any("pass2_priors" in m and "2차 정합부터 다시" in m for m in logs)
+    # true 로 바꾸면 다시 2차만, pose_prior_mapper 로
+    ctx.project.cfg.register.pass2_priors = True
+    fake3 = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake3)
+    _patch_verify(monkeypatch, names, fake3)
+    assert Register().run(ctx).ok
+    assert fake3.names() == ["pose_prior_mapper", "image_undistorter"]
+    assert arg(fake3.calls[0], "--database_path").endswith("db_verified.db")
+    info = json.loads((col / "register.json").read_text(encoding="utf-8"))
+    assert info["mapper"] == "pose_prior_mapper" and info["pass2_priors"] is True and info["aligned"] is True
+    assert sum(x.name.startswith("sparse_failed_") for x in col.iterdir()) == 2       # 옛 2차 결과는 옆으로
+    # 같은 설정이면 건너뜀
+    fake4 = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake4)
+    _patch_verify(monkeypatch, names, fake4)
+    assert Register().run(ctx).ok
+    assert fake4.names() == ["image_undistorter"]
+
+
+def test_register_pass2_plain_mapper_failure_falls_back_to_prior_mapper(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p")
+    ctx, logs = ctx_of(root)
+    names = _write_priors(ctx)
+    h = colmap_handlers()
+    h["mapper"] = lambda cmd: 1
+    fake = FakeRunner(h)
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    assert Register().run(ctx).ok
+    assert fake.names()[4:] == ["mapper", "pose_prior_mapper", "image_undistorter"]
+    assert arg(fake.calls[5], "--overwrite_priors_covariance") == "0"
+    info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
+    assert info["mapper"] == "pose_prior_mapper" and info["aligned"] is True
+    assert any(p.name.startswith("sparse_mapper_failed_") for p in ctx.paths.colmap.iterdir())
+
+
+def test_register_pass2_global_failure_falls_back_to_plain_mapper(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p", extra_yaml="register: {pass2_mapper: global}\n")
+    ctx, _ = ctx_of(root)
+    names = _write_priors(ctx)
+    h = _global_handlers()
+    h["global_mapper"] = lambda cmd: 1
+    fake = FakeRunner(h)
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    assert Register().run(ctx).ok
+    assert fake.names()[4:] == ["view_graph_calibrator", "global_mapper", "mapper", "image_undistorter"]
+    info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
+    assert info["mapper"] == "mapper" and info["aligned"] is True
+
+
+def test_register_fold_retry_with_new_seed(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p")
+    ctx, logs = ctx_of(root)
+    names = _write_priors(ctx)
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    _patch_align_seq(monkeypatch, [FOLD, GOOD])
+    assert Register().run(ctx).ok
+    assert fake.names()[4:] == ["mapper", "mapper", "image_undistorter"]
+    assert "--Mapper.random_seed" not in fake.calls[4] and arg(fake.calls[5], "--Mapper.random_seed") == "1"
+    col = ctx.paths.colmap
+    info = json.loads((col / "register.json").read_text(encoding="utf-8"))
+    att = info["pass2_attempts"]
+    assert [a["seed"] for a in att] == [None, 1] and [a["folded"] for a in att] == [True, False]
+    assert att[1]["chosen"] and not att[0].get("chosen") and info["folded"] is False
+    assert att[0]["fold"]["far_frac"] == 0.4 and "1 m" in att[0]["why"][0]
+    assert info["align"]["far_1m"] == 1 and info["model"] == "sparse_aligned/0" and info["aligned"] is True
+    # 접힌 시도는 옆으로 (삭제 안 함), 이름이 register.json 에
+    assert (col / att[0]["moved"]["sparse"]).is_dir() and att[0]["moved"]["sparse"].startswith("sparse_fold1_")
+    assert (col / att[0]["moved"]["aligned"]).is_dir()
+    assert (col / "sparse_aligned" / "0").is_dir()
+    assert any("접힌 것 같음" in m for m in logs)
+
+
+def test_register_fold_all_attempts_keeps_lowest_residual(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p")
+    ctx, logs = ctx_of(root)
+    names = _write_priors(ctx)
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    _patch_align_seq(monkeypatch, [{"resid_median_m": 0.6, "far_1m": 10}, {"resid_median_m": 0.4, "far_1m": 10},
+                                   {"resid_median_m": 0.9, "far_1m": 10}])
+    assert Register().run(ctx).ok
+    assert fake.names()[4:] == ["mapper", "mapper", "mapper", "image_undistorter"]      # fold_retries 2
+    assert [arg(c, "--Mapper.random_seed") for c in fake.calls[5:7]] == ["1", "2"]
+    col = ctx.paths.colmap
+    info = json.loads((col / "register.json").read_text(encoding="utf-8"))
+    att = info["pass2_attempts"]
+    assert [a.get("chosen", False) for a in att] == [False, True, False]
+    assert info["folded"] is True and info["align"]["resid_median_m"] == 0.4
+    assert "moved" not in att[1] and att[0]["moved"]["sparse"].startswith("sparse_fold1_")
+    assert att[2]["moved"]["sparse"].startswith("sparse_fold3_")
+    for a in (att[0], att[2]):
+        assert (col / a["moved"]["sparse"]).is_dir() and (col / a["moved"]["aligned"]).is_dir()
+    assert (col / "sparse").is_dir() and (col / "sparse_aligned" / "0").is_dir()
+    assert sum(x.name.startswith("sparse_fold") for x in col.iterdir()) == 2
+    assert any("2번째 시도를 씀" in m and "모두 접힘" in m for m in logs)
+
+
+def test_register_fold_retry_mapper_failure_restores_first(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p", extra_yaml="register: {fold_retries: 1}\n")
+    ctx, logs = ctx_of(root)
+    names = _write_priors(ctx)
+    h = colmap_handlers()
+    ok_mapper, ok_prior = h["mapper"], h["pose_prior_mapper"]
+    h["mapper"] = lambda cmd: 1 if "--Mapper.random_seed" in cmd else ok_mapper(cmd)
+    h["pose_prior_mapper"] = lambda cmd: 1 if "--Mapper.random_seed" in cmd else ok_prior(cmd)
+    fake = FakeRunner(h)
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    _patch_align_seq(monkeypatch, [FOLD])
+    assert Register().run(ctx).ok
+    assert fake.names()[4:] == ["mapper", "mapper", "pose_prior_mapper", "image_undistorter"]
+    col = ctx.paths.colmap
+    info = json.loads((col / "register.json").read_text(encoding="utf-8"))
+    att = info["pass2_attempts"]
+    assert len(att) == 2 and att[0]["chosen"] and "failed" in att[1]
+    assert info["folded"] is True and info["aligned"] is True
+    assert (col / "sparse_aligned" / "0").is_dir()
+    assert arg(fake.calls[-1], "--input_path").replace("\\", "/").endswith("sparse_aligned/0")
+
+
+def test_register_fold_retries_zero_only_checks(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p", extra_yaml="register: {fold_retries: 0}\n")
+    ctx, _ = ctx_of(root)
+    names = _write_priors(ctx)
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    _patch_align_seq(monkeypatch, [FOLD])
+    assert Register().run(ctx).ok
+    assert fake.names()[4:] == ["mapper", "image_undistorter"]
+    info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
+    assert info["folded"] is True and len(info["pass2_attempts"]) == 1
+
+
+def test_config_pass2_priors_and_fold_retries(tmp_path):
+    from indoorgs.config import ConfigError, parse
+    base = {"sections": [{"name": "a", "video": "v.mp4"}]}
+    c = parse(base).register
+    assert c.pass2_priors is False and c.fold_retries == 2
+    assert parse({**base, "register": {"pass2_priors": True, "fold_retries": 0}}).register.fold_retries == 0
+    for bad in ({"fold_retries": -1}, {"fold_retries": True}, {"fold_retries": 1.5}):
         with pytest.raises(ConfigError):
             parse({**base, "register": bad})

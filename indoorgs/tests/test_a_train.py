@@ -93,3 +93,87 @@ def test_lichtfeld_metrics(tmp_path):
     ev = lf.evaluate(tmp_path, tmp_path)
     assert ev["psnr"] == 26.79 and ev["ssim"] == 0.885 and ev["iteration"] == 80000
     assert lf.evaluate(tmp_path / "none", tmp_path) is None
+
+
+# ---------------- 옵션 검사·평가 나누기 (학습 쪽 a·b) ----------------
+def _all_commands(ad, eval_split=True):
+    from indoorgs.trainers.base import long_options
+    out = set()
+    for name, pr in ad.presets().items():
+        out |= set(long_options(ad.command("exe", Path("d"), Path("o"), pr, "8gb", eval_split=eval_split)))
+        if not ad.finetune_unsupported:
+            out |= set(long_options(ad.finetune_command("exe", Path("d"), Path("o"), pr, 30000, 1000, 1e-6, 6e-3,
+                                                        False, eval_split=eval_split)))
+    return out
+
+
+def test_required_options_cover_every_long_option_used():
+    """명령(모든 프리셋, finetune 포함)에 쓰는 긴 옵션은 모두 detect(--help 검사) 대상이어야 함"""
+    for name, ad in REGISTRY.items():
+        used = _all_commands(ad)
+        checked = set(ad.required_options) | set(ad.finetune_options)
+        assert used <= checked, (name, sorted(used - checked))
+    assert {"--eval-every", "--eval-save-to-disk"} <= set(REGISTRY["brush"].required_options)
+    assert "--eval" in REGISTRY["lichtfeld"].required_options
+
+
+def test_has_option_word_boundary():
+    from indoorgs.trainers.base import has_option, missing_options
+    text = "  --eval-every <N>\n  --test-every=8  --headless"
+    assert has_option(text, "--eval-every") and has_option(text, "--test-every")
+    assert not has_option(text, "--eval")                       # --eval-every 의 앞부분만 맞음
+    assert missing_options(["--eval", "--headless"], text) == ["--eval"]
+
+
+def test_eval_split_off_drops_eval_options():
+    br, lf = REGISTRY["brush"], REGISTRY["lichtfeld"]
+    pr = br.presets()["default"]
+    on = br.command("exe", Path("d"), Path("o"), pr, "8gb")
+    off = br.command("exe", Path("d"), Path("o"), pr, "8gb", eval_split=False)
+    assert "--eval-split-every" in on and not {"--eval-split-every", "--eval-every", "--eval-save-to-disk"} & set(off)
+    assert [c for c in on if c not in ("--eval-split-every", "8", "--eval-every", "--eval-save-to-disk")
+            and c != str(pr.iters)] == [c for c in off if c != str(pr.iters)]   # 나머지는 같음 (기준선 그대로)
+    ft = br.finetune_command("exe", Path("d"), Path("o"), pr, 30000, 1000, 1e-6, 6e-3, False, eval_split=False)
+    assert "--eval-split-every" not in ft
+    lo = lf.command("exe", Path("d"), Path("o"), lf.presets()["default"], "8gb", eval_split=False)
+    assert "--eval" not in lo and not any(c.startswith("--test-every") for c in lo)
+
+
+def test_train_without_eval_split(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p", extra_yaml="train: {trainer: brush, preset: fast, eval_split: false}\n")
+    p = Project(root)
+    sec, paths = p.sections()[0]
+    cm.write_model(make_model(10), paths.data_clean / "sparse" / "0")
+    (paths.data_clean / "images").mkdir()
+    logs, seen = [], {}
+
+    def brush(cmd):
+        if "--help" in cmd:
+            return ToolResult(0, [BRUSH_HELP])
+        seen["cmd"] = cmd
+        write_brush_ply(Path(arg(cmd, "--export-path")) / "export_5000.ply", 20, opacity_logit=2.0)
+        return 0
+
+    fake = FakeRunner()
+    fake.key = lambda cmd: "brush"
+    fake.handlers = {"brush": brush}
+    monkeypatch.setattr(runner, "run", fake)
+    res = Train().run(StageContext(p, sec, paths, logs.append))
+    assert res.ok, res.message
+    assert "--eval-split-every" not in seen["cmd"]
+    ev = json.loads((paths.train_run("brush", "fast") / "eval.json").read_text())
+    assert ev["eval_split"] is False and ev["psnr"] is None
+    assert any("모든 사진" in m for m in logs)
+
+
+def test_first_run_example_is_baseline():
+    """examples/first_run/project.yaml: Brush 기준선 그대로, 학습에 영향 주는 벽 기능·정리·재학습은 끔"""
+    from indoorgs import config
+    from indoorgs.stages.finetune import fingerprint  # noqa: F401  (import 만 확인)
+    c = config.load(Path(__file__).resolve().parents[1] / "examples" / "first_run" / "project.yaml")
+    assert (c.train.trainer, c.train.preset, c.train.eval_split) == ("brush", "default", True)
+    pr = REGISTRY["brush"].presets()["default"]
+    assert (pr.width, pr.cap, pr.sh, pr.iters) == (1920, 3_000_000, 2, 30_000)
+    w = c.walls
+    assert (w.seed, w.snap, w.flatten, w.repair, w.remove_behind) == (False,) * 5
+    assert not c.cleanup.enabled and not c.finetune.enabled

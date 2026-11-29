@@ -11,17 +11,27 @@
   1) feature_extractor -> sequential_matcher(앞뒤 seq_overlap 장, quadratic_overlap 0, loop_detection 0)
   2) write_pose_priors -> pose_prior_mapper -> colmap/sparse_pass1           (pass1.done)
   3) 같은 db.db 에 후보 짝 추가: spatial_matcher (matcher=exhaustive 면 exhaustive_matcher)  (candidates.done)
+     register.candidates strata 면 위치 제약으로 거리 띠별로 솎은 짝 목록 colmap/strata_pairs.txt -> matches_importer
+     (colmap/strata.py. spatial_matcher 는 사진마다 가까운 순 max_num_neighbors 장만 = 4.2.1 controllers/pairing.cc
+     SpatialPairGenerator 의 faiss kNN, max_distance 넘으면 끊음 -> 촘촘한 영상에서 먼 짝이 빠짐). 통계 colmap/candidates.json
   4) db.db -> db_verified.db 복사, 사본에서 1차 자세와 안 맞는 짝 삭제 (colmap/pair_verify.py)  (verify.done = 통계 JSON)
      ※ 사본에는 매처를 다시 돌리지 않는다 (지운 짝이 되살아남: 4.2.1 controllers/feature_matching_utils.cc)
-  5) pose_prior_mapper --database_path db_verified.db -> colmap/sparse (실패하면 mapper)
-  6) 가장 큰 모델을 수평 맞추고 제약에 다시 맞춤 -> colmap/sparse_aligned/0 -> image_undistorter  (mapper.done)
+  5) mapper --database_path db_verified.db -> colmap/sparse (실패하면 pose_prior_mapper).
+     register.pass2_priors (기본 false) 면 pose_prior_mapper 먼저 (실패하면 mapper). gimbal_level 이 꺼져 있어도 제약 먼저
+     (일반 mapper 결과는 위 방향을 몰라 도면에 못 맞춤). v4 같은 db_verified.db 에서 mapper 6/6 맞음·2.6~3배 빠름,
+     pose_prior_mapper 는 3번 중 2번 접힘 (experiments/e2e_v4/SPEED.md 4절)
+  6) 가장 큰 모델을 수평 맞추고 제약에 다시 맞춤 -> colmap/sparse_aligned/0
+     -> 접힘 검사 (colmap/fold.py: 제약에서 1 m 넘는 사진 비율, 맞춤 잔차, 순간이동, 1차 기준 자세와 회전 차).
+     접혔으면 --Mapper.random_seed 1, 2, ... 로 5)~6) 다시 (최대 register.fold_retries 번). 접힌 시도는
+     sparse_fold<k>_<시각>·sparse_aligned_fold<k>_<시각> 로 옆으로, 모두 접히면 가장 나은 시도를 되돌림.
+     register.json pass2_attempts·folded -> image_undistorter  (mapper.done)
   기준 자세가 사진의 절반 미만이거나 검증이 실패하면 1차 결과를 그대로 씀 (경고). 1차가 실패하면 db.db 로 mapper.
 속도 (experiments/e2e_v4/SPEED.md):
   register.pass1_stride N > 1 (기본 3, v4 seed 3개에서 1 보다 접힘이 적음): 2) 의 1차를 N장마다만 (--Mapper.image_list_path colmap/pass1_images.txt).
     4) 에서 빠진 사진의 기준 자세는 같은 1차 모델 안 앞뒤 이웃으로 보간 (회전 slerp, 중심 직선, 순서 간격 2N 이하만).
   register.pass2_mapper global (실험용: v4 에서 seed 따라 크게 접힘): 5) 를 db_verified.db 사본(db_global.db)에 view_graph_calibrator -> global_mapper.
     global_mapper 는 위치 제약을 안 씀 (명령줄 옵션 없음, 4.2.1 sfm/global_mapper.cc 는 끝에 Normalize) -> 좌표가 제멋대로라
-    6) 수평 맞추기(gimbal_level) + 제약에 다시 맞춤이 꼭 필요. 실패하면 pose_prior_mapper -> mapper 로.
+    6) 수평 맞추기(gimbal_level) + 제약에 다시 맞춤이 꼭 필요. 실패하면 5) 의 incremental 순서로.
 동선 고정 정합 register.mode: anchored (실험용, experiments/anchored/RESULTS.md, colmap/anchored.py). 위치 제약이 있을 때만:
   1) feature_extractor -> sequential_matcher (위와 같음)                                  (matching.done = "anchored")
   2) 앞뒤 짝만으로 회전 -> 요. 동선 위치 거리 anchored_max_dist_m·요 차이 anchored_max_yaw_deg 안 짝 목록
@@ -74,7 +84,7 @@ import time
 from pathlib import Path
 
 from .. import schemas
-from ..colmap import anchored, database, model as cmodel, pair_verify, runner
+from ..colmap import anchored, database, fold, model as cmodel, pair_verify, runner, strata
 from ..colmap.runner import move_aside
 from .base import Stage, StageContext, StageResult
 
@@ -110,6 +120,10 @@ CMD_REGISTRATOR = "image_registrator"           # TODO(PC): exe/image.cc RunImag
 OPT_BA_ITERS = "--BundleAdjustmentCeres.max_num_iterations"   # option_manager.cc AddBundleAdjustmentOptions
 OPT_BA_GPU = "--BundleAdjustmentCeres.use_gpu"                 # TODO(PC): CUDA 빌드여야 함 (아니면 CPU 로 경고 후 계속, bundle_adjustment_ceres.cc)
 OPT_MAPPER_GPU = "--Mapper.ba_use_gpu"                         # option_manager.cc AddMapperOptions
+# 2차 다시(접힘)용 seed. 4.2.1 controllers/option_manager.cc AddMapperOptions "Mapper.random_seed" (기본 -1 = 매번 다름),
+# AddGlobalMapperOptions "GlobalMapper.random_seed". mapper·pose_prior_mapper 는 AddMapperOptions 를 부름 (exe/sfm.cc)
+OPT_MAPPER_SEED = "--Mapper.random_seed"         # TODO(PC에서 mapper -h 로 확인): 소스 + pycolmap 4.2.1 바이너리 문자열로 확인
+OPT_GLOBAL_SEED = "--GlobalMapper.random_seed"   # TODO(PC에서 global_mapper -h 로 확인): 소스로만 확인
 OPT_MAPPER_IMAGE_LIST = "--Mapper.image_list_path"   # TODO(PC에서 pose_prior_mapper -h 로 확인): 4.2.1 소스로만 확인
 # priors.json 의 sigma 를 DB 에 넣으므로 공분산을 덮어쓰지 않음 (기본값도 false 이지만 명시).
 # exe/sfm.cc: bool overwrite_priors_covariance 를 AddDefaultOption 으로 등록 -> boost program_options 의 bool 값이라
@@ -132,6 +146,8 @@ ANCH_PAIRS = "anchored_pairs.txt"
 ANCH_CROSS = "anchored_cross.txt"   # 그중 반대 방향 짝 (그래프·1차 마무리에서 뺌, 동선 시간 검사·다시 정합에 씀)
 PRIORS_RETIMED = "priors_retimed.json"   # 동선 시간 경고로 고정점 거리를 다시 나눈 위치 제약 (diagnose 가 이것과 비교)
 DB_ANCHORED = "db_anchored.db"
+STRATA_PAIRS = "strata_pairs.txt"      # register.candidates strata: 거리 띠별로 고른 후보 짝 (matches_importer 입력)
+CAND_INFO = "candidates.json"          # 후보 짝 통계 (strata 띠별 짝 수, 시간)
 MIN_REF_FRAC = 0.5          # 기준 자세가 사진의 이 비율 미만이면 검증 안 하고 1차 결과를 씀
 
 
@@ -165,7 +181,10 @@ def _priors_tag(path: Path) -> str:
 
 
 def _cand_tag(rc) -> str:
-    """후보 짝 단계 설정 지문 (바뀌면 후보 짝을 다시 찾아야 함)."""
+    """후보 짝 단계 설정 지문 (바뀌면 후보 짝을 다시 찾아야 함). spatial 은 예전 지문 그대로."""
+    if rc.matcher != "exhaustive" and rc.candidates == "strata":
+        return (f"{rc.matcher}|strata|{rc.verify_max_distance}|{rc.strata_near_m}|{rc.strata_band_m}|"
+                f"{rc.strata_every}|{rc.seq_overlap}")
     return f"{rc.matcher}|{rc.verify_max_distance}|{rc.verify_max_neighbors}"
 
 
@@ -260,7 +279,8 @@ class Register(Stage):
         p = ctx.paths
         c = p.colmap
         return [p.db, p.sparse, p.data, c / INFO, c / SPARSE_PASS1, c / DB_VERIFIED, c / SPARSE_ALIGNED,
-                c / DB_GLOBAL, c / PASS1_LIST, c / ANCH_DIR, c / ANCH_PAIRS, c / DB_ANCHORED]
+                c / DB_GLOBAL, c / PASS1_LIST, c / ANCH_DIR, c / ANCH_PAIRS, c / DB_ANCHORED, c / STRATA_PAIRS,
+                c / CAND_INFO]
 
     def verify_mode(self, ctx: StageContext) -> bool:
         rc, p = ctx.project.cfg.register, ctx.paths
@@ -358,6 +378,11 @@ class Register(Stage):
         if verify and mapper_done.exists() and \
                 schemas.read_json(info_path).get("pass2_mapper", "incremental") != rc.pass2_mapper:
             ctx.log(f"2차 정합 방식이 바뀜 (-> {rc.pass2_mapper}) -> 2차 정합부터 다시")
+            mapper_done.unlink()
+        # 2차 위치 제약 사용이 바뀌었으면 2차부터 다시 (pass2_priors 없는 예전 register.json = pose_prior_mapper = true)
+        if verify and mapper_done.exists() and \
+                bool(schemas.read_json(info_path).get("pass2_priors", True)) != bool(rc.pass2_priors):
+            ctx.log(f"2차 위치 제약 사용이 바뀜 (pass2_priors -> {rc.pass2_priors}) -> 2차 정합부터 다시")
             mapper_done.unlink()
         if anch and mapper_done.exists() and schemas.read_json(info_path).get("anchored_settings") != _anch_settings(rc):
             ctx.log("동선 고정 정합 설정이 바뀜 -> 자세 그래프부터 다시 (매칭은 그대로)")
@@ -507,19 +532,35 @@ class Register(Stage):
                     old = move_aside(sparse)
                     return StageResult(False, f"정합 실패: 모델 없음 (중간 결과 {old.name if old else '-'})")
                 return {"mapper": CMD_MAPPER, "pair_verify": {"skipped": "1차 정합 실패"}, "aligned": False,
-                        "pass1_stride": rc.pass1_stride, "pass2_mapper": rc.pass2_mapper}
+                        **self._pass2_tags(rc)}
             mk[PASS1_DONE].write_text(_pass1_tag(p.priors, rc), encoding="utf-8")
             ctx.log(f"1차 정합 끝: {SPARSE_PASS1} 가장 큰 모델 {best_model(pass1_dir)[1]}장")
 
         # 3) 후보 짝 추가 (같은 db.db. 이미 매칭한 짝은 COLMAP 이 건너뜀)
         if not mk[CAND_DONE].exists():
+            t0 = time.time()
+            cinfo: dict = {"method": "exhaustive" if rc.matcher == "exhaustive" else rc.candidates}
             if rc.matcher == "exhaustive":
                 r = colmap("exhaustive_matcher", "--database_path", db)
+            elif rc.candidates == "strata":
+                names = sorted(f.name for f in frames)
+                pairs, sst = strata.strata_pairs(strata.priors_positions(priors, names), rc.seq_overlap,
+                                                 rc.strata_near_m, rc.strata_band_m, rc.verify_max_distance,
+                                                 rc.strata_every)
+                anchored.write_pairs_file(col / STRATA_PAIRS, names, pairs)
+                cinfo.update(sst)
+                ctx.log(f"후보 짝 (거리 띠): {len(pairs)}개 ({STRATA_PAIRS}, 띠별 {sst['per_band']})")
+                r = runner.ToolResult(0)
+                if pairs:
+                    r = colmap(CMD_MATCHES_IMPORTER, "--database_path", db, OPT_MATCH_LIST, col / STRATA_PAIRS,
+                               OPT_MATCH_TYPE, "pairs")
             else:
                 r = colmap(CMD_SPATIAL, "--database_path", db, OPT_SPA_MAX_DIST, str(rc.verify_max_distance),
                            OPT_SPA_MAX_NN, str(rc.verify_max_neighbors), OPT_SPA_IGNORE_Z, "1")
             if not r.ok:
                 return StageResult(False, f"후보 짝 매칭 실패 (코드 {r.code}). 다시 실행하면 이어서 함")
+            cinfo["seconds"] = round(time.time() - t0, 1)
+            schemas.write_json(col / CAND_INFO, cinfo)
             mk[CAND_DONE].write_text(_cand_tag(rc), encoding="utf-8")
 
         # 4) 사본에서 짝 검증
@@ -532,49 +573,152 @@ class Register(Stage):
         except ValueError:
             stats = {"skipped": "verify.done 을 못 읽음"}
 
-        # 5) 2차 정합 (검증한 사본으로. 1차 결과를 그대로 쓰는 경우는 건너뜀)
+        # 5) 2차 정합 (검증한 사본으로. 1차 결과를 그대로 쓰는 경우는 건너뜀) + 6) 수평·제약 맞춤 + 접힘 검사·다시
         if stats.get("skipped"):
-            src, used = pass1_dir, CMD_PRIOR_MAPPER
-        else:
-            src, used = sparse, None
-            sparse.mkdir(parents=True, exist_ok=True)
-            if rc.pass2_mapper == "global":
-                # view_graph_calibrator 가 DB 를 고치므로 사본에서 (db_verified.db 는 실패 시 incremental 이 그대로 씀)
-                dbg = col / DB_GLOBAL
-                if dbg.exists():
-                    move_aside(dbg)
-                shutil.copy2(dbv, dbg)
-                r = colmap(CMD_VGC, "--database_path", dbg)
-                if r.ok:
-                    r = colmap(CMD_GLOBAL, "--database_path", dbg, "--image_path", p.frames, "--output_path", sparse)
-                if r.ok and _has_models(sparse):
-                    used = CMD_GLOBAL
-                else:
-                    old = move_aside(sparse, "global_failed")
-                    sparse.mkdir(parents=True, exist_ok=True)
-                    ctx.log(f"경고: 2차 {CMD_GLOBAL} 실패 (코드 {r.code}) -> {CMD_PRIOR_MAPPER} 로 다시. "
-                            f"중간 결과 {old.name if old else '-'}")
-            r = None
-            if used is None:
-                r = colmap(CMD_PRIOR_MAPPER, "--database_path", dbv, "--image_path", p.frames,
-                           "--output_path", sparse, *PRIOR_MAPPER_EXTRA)
-                used = CMD_PRIOR_MAPPER
-            if r is not None and not (r.ok and _has_models(sparse)):
-                old = move_aside(sparse, "prior_failed")
-                sparse.mkdir(parents=True, exist_ok=True)
-                ctx.log(f"경고: 2차 {CMD_PRIOR_MAPPER} 실패 (코드 {r.code}) -> {CMD_MAPPER} 로 다시. "
-                        f"중간 결과 {old.name if old else '-'}")
-                r = colmap(CMD_MAPPER, "--database_path", dbv, "--image_path", p.frames, "--output_path", sparse)
-                used = CMD_MAPPER
-                if not (r.ok and _has_models(sparse)):
-                    old = move_aside(sparse)
-                    return StageResult(False, f"2차 정합 실패: 모델 없음 (중간 결과 {old.name if old else '-'})")
+            best, n = best_model(pass1_dir)
+            out = {"mapper": CMD_PRIOR_MAPPER, "pair_verify": stats, "aligned": False,
+                   "model": str(best.relative_to(col).as_posix()), **self._pass2_tags(rc)}
+            return self._align(ctx, best, priors, CMD_PRIOR_MAPPER, out)
+        out = self._pass2_with_retries(ctx, colmap, priors, stats)
+        if isinstance(out, dict) and (col / CAND_INFO).exists():
+            try:
+                out["candidates"] = schemas.read_json(col / CAND_INFO)
+            except Exception:  # noqa: BLE001
+                pass
+        return out
 
-        # 6) 가장 큰 모델을 수평 맞추고 제약에 다시 맞춤
-        best, n = best_model(src)
-        out = {"mapper": used, "pair_verify": stats, "aligned": False, "model": str(best.relative_to(col).as_posix()),
-               "pass1_stride": rc.pass1_stride, "pass2_mapper": rc.pass2_mapper}
-        return self._align(ctx, best, priors, used, out)
+    @staticmethod
+    def _pass2_tags(rc) -> dict:
+        """register.json 에 적는 2차 설정 (바뀌면 2차부터 다시)."""
+        return {"pass1_stride": rc.pass1_stride, "pass2_mapper": rc.pass2_mapper, "pass2_priors": rc.pass2_priors}
+
+    def _pass2_chain(self, ctx) -> list[str]:
+        """2차 incremental 순서 (앞이 실패하면 다음). gimbal_level 이 꺼져 있으면 일반 mapper 결과의 위 방향을 몰라 제약 먼저."""
+        rc = ctx.project.cfg.register
+        if rc.pass2_priors or not rc.gimbal_level:
+            return [CMD_PRIOR_MAPPER, CMD_MAPPER]
+        return [CMD_MAPPER, CMD_PRIOR_MAPPER]
+
+    def _pass2_once(self, ctx, colmap, seed: int | None) -> str | StageResult:
+        """db_verified.db -> colmap/sparse 한 번 (global -> incremental 순서로 실패하면 다음). 돌려줌: 쓴 명령 또는 실패."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        col, sparse, dbv = p.colmap, p.sparse, p.colmap / DB_VERIFIED
+        sparse.mkdir(parents=True, exist_ok=True)
+        if rc.pass2_mapper == "global":
+            # view_graph_calibrator 가 DB 를 고치므로 사본에서 (db_verified.db 는 실패 시 incremental 이 그대로 씀)
+            dbg = col / DB_GLOBAL
+            if dbg.exists():
+                move_aside(dbg)
+            shutil.copy2(dbv, dbg)
+            r = colmap(CMD_VGC, "--database_path", dbg)
+            if r.ok:
+                r = colmap(CMD_GLOBAL, "--database_path", dbg, "--image_path", p.frames, "--output_path", sparse,
+                           *([] if seed is None else [OPT_GLOBAL_SEED, str(seed)]))
+            if r.ok and _has_models(sparse):
+                return CMD_GLOBAL
+            old = move_aside(sparse, "global_failed")
+            sparse.mkdir(parents=True, exist_ok=True)
+            ctx.log(f"경고: 2차 {CMD_GLOBAL} 실패 (코드 {r.code}) -> {self._pass2_chain(ctx)[0]} 로 다시. "
+                    f"중간 결과 {old.name if old else '-'}")
+        chain = self._pass2_chain(ctx)
+        seed_arg = [] if seed is None else [OPT_MAPPER_SEED, str(seed)]
+        for k, cmd in enumerate(chain):
+            extra = PRIOR_MAPPER_EXTRA if cmd == CMD_PRIOR_MAPPER else []
+            r = colmap(cmd, "--database_path", dbv, "--image_path", p.frames, "--output_path", sparse, *extra, *seed_arg)
+            if r.ok and _has_models(sparse):
+                return cmd
+            tag = "prior_failed" if cmd == CMD_PRIOR_MAPPER else "mapper_failed"
+            old = move_aside(sparse, tag) if k + 1 < len(chain) else move_aside(sparse)
+            if k + 1 < len(chain):
+                sparse.mkdir(parents=True, exist_ok=True)
+                ctx.log(f"경고: 2차 {cmd} 실패 (코드 {r.code}) -> {chain[k + 1]} 로 다시. 중간 결과 {old.name if old else '-'}")
+            else:
+                return StageResult(False, f"2차 정합 실패: 모델 없음 (중간 결과 {old.name if old else '-'})")
+        return StageResult(False, "2차 정합 실패")      # 닿지 않음
+
+    def _fold_reference(self, ctx, priors: dict) -> dict | None:
+        """접힘 검사의 회전 비교용 1차 기준 자세 (짝 검증과 같은 load_reference). 못 읽으면 None."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        kw = {}
+        if rc.pass1_stride > 1:
+            kw = {"order": sorted(f.name for f in p.frames.glob("f_*.jpg")), "interp_max_gap": 2 * rc.pass1_stride}
+        try:
+            return pair_verify.load_reference(p.colmap / SPARSE_PASS1, priors, max_far_m=rc.verify_max_far_m,
+                                              level=rc.gimbal_level, **kw).poses
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"접힘 검사: 1차 기준 자세 못 읽음 ({e}) -> 회전 비교 없이")
+            return None
+
+    def _pass2_with_retries(self, ctx, colmap, priors: dict, stats: dict) -> dict | StageResult:
+        """2차 정합 -> 수평·제약 맞춤 -> 접힘 검사. 접혔으면 다른 seed 로 최대 fold_retries 번 더.
+        접힌 시도는 sparse_fold<k>_<시각>·sparse_aligned_fold<k>_<시각> 로 옆으로 (삭제 안 함).
+        모두 접히면 가장 나은 시도(fold.score)를 colmap/sparse·sparse_aligned 로 되돌림."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        col, sparse, aligned_dir = p.colmap, p.sparse, p.colmap / SPARSE_ALIGNED
+        ref = None
+        attempts: list[dict] = []
+        outs: list[dict] = []
+        for k in range(1 + max(0, int(rc.fold_retries))):
+            seed = None if k == 0 else k            # 첫 시도는 COLMAP 기본 seed, 다시 할 때 1, 2, ...
+            t0 = time.time()
+            used = self._pass2_once(ctx, colmap, seed)
+            if isinstance(used, StageResult):
+                if not outs:
+                    return used
+                attempts.append({"seed": seed, "failed": used.message, "seconds": round(time.time() - t0, 1)})
+                ctx.log(f"경고: 다시 한 2차 정합 실패 -> 앞 시도 중 가장 나은 것을 씀 ({used.message})")
+                break
+            best, n = best_model(sparse)
+            out = {"mapper": used, "pair_verify": stats, "aligned": False, "model": str(best.relative_to(col).as_posix()),
+                   **self._pass2_tags(rc)}
+            out = self._align(ctx, best, priors, used, out)
+            att = {"seed": seed, "mapper": used, "images": n, "aligned": bool(out.get("aligned")),
+                   "seconds": round(time.time() - t0, 1)}
+            if out.get("aligned"):
+                if ref is None:
+                    ref = self._fold_reference(ctx, priors) or {}
+                try:
+                    m = fold.fold_metrics(cmodel.read_model(col / out["model"]), out["align"], ref or None)
+                    why = fold.judge(m, rc.fold_far_frac, rc.fold_resid_m, rc.fold_teleports, rc.fold_rot_frac)
+                except Exception as e:  # noqa: BLE001
+                    m, why = {"error": str(e)}, []
+                att.update({"fold": m, "folded": bool(why), "why": why})
+            else:
+                att.update({"fold": None, "folded": None, "why": ["제약에 맞추지 못해 접힘 검사 못 함"]})
+            attempts.append(att)
+            outs.append(out)
+            if att["folded"]:
+                ctx.log(f"경고: 2차 결과가 접힌 것 같음 ({'; '.join(att['why'])})")
+            if not att["folded"]:
+                break                                   # 안 접힘(또는 판정 불가: 다시 해도 같음)
+            if k < rc.fold_retries:
+                att["moved"] = self._move_attempt(ctx, k + 1)
+                ctx.log(f"다른 seed({k + 1})로 2차 다시 ({k + 1}/{rc.fold_retries}). 접힌 결과 {att['moved']}")
+        # 가장 나은 시도 고르기 (옆으로 안 옮긴 마지막 시도가 colmap/sparse 에 있음)
+        done = [i for i, a in enumerate(attempts) if "failed" not in a]
+        bi = min(done, key=lambda i: fold.score(attempts[i]))
+        if "moved" in attempts[bi]:
+            last = done[-1]
+            if "moved" not in attempts[last]:
+                attempts[last]["moved"] = self._move_attempt(ctx, last + 1)
+            mv = attempts[bi].pop("moved")
+            for src_name, dst in ((mv.get("sparse"), sparse), (mv.get("aligned"), aligned_dir)):
+                if src_name and (col / src_name).exists():
+                    (col / src_name).rename(dst)
+            ctx.log(f"2차 시도 {len(attempts)}번 중 맞춤 잔차가 가장 작은 {bi + 1}번째 시도를 씀"
+                    + (" (모두 접힘)" if all(attempts[i].get("folded") for i in done) else ""))
+        out = outs[bi]
+        attempts[bi]["chosen"] = True
+        out["pass2_attempts"] = attempts
+        out["folded"] = attempts[bi].get("folded")
+        return out
+
+    def _move_attempt(self, ctx, k: int) -> dict:
+        """접힌 2차 시도를 옆으로: sparse -> sparse_fold<k>_<시각>, sparse_aligned -> sparse_aligned_fold<k>_<시각>."""
+        col = ctx.paths.colmap
+        a = move_aside(ctx.paths.sparse, f"fold{k}")
+        b = move_aside(col / SPARSE_ALIGNED, f"fold{k}")
+        return {"sparse": a.name if a else None, "aligned": b.name if b else None}
 
     def _align(self, ctx, best: Path, priors: dict, used: str, out: dict) -> dict:
         """best 모델을 수평 맞추고 제약에 다시 맞춰 sparse_aligned/0 에 씀. out 에 결과를 더해 돌려줌 (실패하면 그대로)."""

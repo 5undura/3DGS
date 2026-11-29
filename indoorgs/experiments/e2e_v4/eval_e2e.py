@@ -151,7 +151,7 @@ def evaluate(scene: Path, work: Path) -> dict:
     st = step_times(next((work / "logs").glob("*_register_colmap.log")))
     # 짝 검증 시간 = 후보 짝 끝 ~ 2차 mapper 시작 (파이썬 검증 + DB 복사)
     for i, (c, s, t0) in enumerate(st):
-        if c in ("spatial_matcher", "exhaustive_matcher") and i + 1 < len(st):
+        if c in ("spatial_matcher", "exhaustive_matcher", "matches_importer") and i + 1 < len(st):
             out["verify_seconds"] = (st[i + 1][2] - t0).total_seconds() - s
     out["pairs_db"] = false_pairs(col / "db.db", gt, K, px)
     for nm, key in (("db_verified.db", "pairs_verified"), ("db_anchored.db", "pairs_anchored")):

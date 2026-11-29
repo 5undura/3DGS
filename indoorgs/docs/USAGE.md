@@ -72,13 +72,18 @@ GUI 의 **프로젝트** 화면에서도 구간·영상이 맞는지 볼 수 있
 순서: 프레임 추출 → (동선 위치) → 정합 → 진단(순간이동 사진 빼기) → (벽 면 맞추기·초기 점 심기) → 학습 → (벽에 붙이기) → 정리 → 보강(바닥·천장 구멍) → 짧은 재학습 → 합치기 → 보고서.
 - 괄호 단계는 공간 + 동선이 있어 도면 좌표로 정합됐을 때만 돎. 벽 평탄화는 `project.yaml` 의 `walls:` 로 끄고 켬.
   **기본값 (11-28, `experiments/wall_ab/RESULTS2.md`)**: `enabled`·`seed` 켬 (면 맞추기 + 면 위 초기 점 = 확실한 이득),
-  `repair`·`remove_behind` 는 **끔**. `snap`·`flatten`(벽에 붙이고 납작하게)은 안 적으면 **짧은 재학습(finetune)이 켜져 있고 학습기가 Brush 이고 seed 가 켜졌을 때만 켬**
-  (학습된 스플랫을 고치기만 하면 PSNR 이 떨어지지만, 고친 뒤 재학습하면 raw + 같은 재학습보다 나음: RESULTS2 E). 직접 `walls: {snap: false}` 처럼 적으면 그 값을 씀.
+  `repair`·`remove_behind` 는 **끔**. `snap`·`flatten`(벽에 붙이고 납작하게)도 **기본 끔** (11-29: 예전엔 finetune+Brush+seed 면 자동으로 켰지만
+  근거가 mini3dgs 1회 +0.24 dB 로 잡음 수준). 켜려면 `walls: {snap: true, flatten: true}` + finetune (아래 사다리 ③). 고치기만 하고 재학습 안 하면 손해 (−4.4 dB).
+  `plan_align` (기본 켬): 마주 보는 맞춘 면 쌍(옆 벽 둘, 바닥-천장, 끝 벽 둘)으로 모델 → 도면 닮음 변환(축척·기울기·위치)을 다시 맞춰
+  `walls\planes.json` `plan_align` 에 적고, **합치기 때 그 구간 PLY 에 곱함** (줄자 도면이 그린 동선보다 정확하다고 봄). 학습·벽에 붙이기는 그대로.
+  합성 복도: 동선 축척 오차 4.8% → 카메라 도면 오차 중앙 0.31 → 0.08 m. 도면 치수가 틀리면 그만큼 틀어지므로 줄자로 잰 도면일 때만 (아니면 `plan_align: false`)
   `repair: true` 는 snap 필요. 원본 `splat.ply` 는 그대로 두고 `splat_walls.ply` 를 따로 만듦.
   `trust_plan_dims: true` (기본 끔): 줄자 도면 치수를 믿을 때만 — 점이 없어 못 맞춘 벽을 맞춘 평행 벽 + 도면 폭으로 추정
   `scale_search` (기본 켬): 마주 보는 맞춘 면 쌍으로 모델 축척/도면 축척을 재서 (2% 넘게 다르면 로그·보고서에 **축척 경고**, `walls\planes.json` `scale_check`)
   그 축척으로 먼 끝 벽을 먼저 옮긴 뒤 거리에 비례해 넓혀(최대 1.5 m) 다시 맞춤 (`source: "fit_scaled"`). 이 면에는 기본으로 초기 점을 안 심음 (`seed_scaled: true` 로 켬)
 - 진단: 직접 맞춘 정합이면 "동선에서 멂" 문턱 = 맞춤 잔차 중앙값 x 5 (1~2 m, `diagnose.json` `far_from_prior_threshold`).
+  위치는 맞는데 방향만 튄 사진(회전 튐: 앞뒤 사진보다 15° 넘게·둘레 회전 속도 5배 넘게), 3D 점 관측이 아주 적은 사진, 재투영 오차가 큰 사진도 뺌
+  (`rotation_jumps`, `low_observations`, `high_reproj_error`). 관측 부족·재투영 큼이 15% 넘게 나오면 빼지 않고 경고만
   모델이 뒤집혀 있으면(카메라 위 방향이 아래) 진단이 **실패**하고 `data_clean` 을 만들지 않음 → `register: {pair_verify: true}` 로 다시 정합
 - 학습 후 정리(`cleanup`, snap 뒤·repair 앞)는 모든 구간에서 돎. 기본은 방 안 부유물 지우기(`floaters`)만 →
   `splat_clean.ply`, 지운 것은 `removed_clean.ply` 로 열어 확인. 다른 단계(아주 큰 스플랫 `huge`, 바늘형 쪼개기 `needles`, SH 색 튐 `sh`)는
@@ -95,6 +100,10 @@ GUI 의 **프로젝트** 화면에서도 구간·영상이 맞는지 볼 수 있
   후보 범위: `verify_max_distance`(12 m, 매칭이 너무 오래 걸리면 8), `verify_max_neighbors`(300). 6 m·80장은 부족했음
   속도: 1차는 기본 3장마다만 정합하고 사이는 보간 (`pass1_stride: 3`, 예전처럼 전부면 1). 합성 복도에서 더 빠르고 접힘도 줄었음 (`experiments/e2e_v4/SPEED.md`).
   `pass2_mapper: global` 은 2차가 4~5배 빠르지만 **실험용, 위험** (seed 에 따라 크게 접힘). 쓰면 diagnose 결과(순간이동·뺀 사진)를 꼭 확인
+  2차는 기본으로 위치 제약 없는 일반 `mapper` 뒤 수평·도면 맞춤 (`pass2_priors: false`; 합성 복도에서 더 빠르고 안 접힘). 예전처럼 `pose_prior_mapper` 로 하려면 `pass2_priors: true`.
+  2차 결과가 접힌 것 같으면(도면에서 1 m 넘게 떨어진 사진이 많음·순간이동 등) seed 를 바꿔 최대 2번 더 돌림 (`fold_retries: 2`, 0 이면 검사만).
+  다시 돌 때마다 2차 시간만큼 더 걸림. 로그 "2차 결과가 접힌 것 같음" 과 `register.json` `pass2_attempts` 로 확인
+  `candidates: strata` (선택): 후보 짝을 "가까운 순 300장" 대신 거리 띠별로 솎아 고름 (가까운 `strata_near_m` 안 모두 + 먼 띠는 `strata_every` 장에 1장). 촘촘한 영상에서 먼 짝이 빠지지 않게. `experiments/e2e_v4/SPEED.md` 5절
   `mode: anchored` (실험용): 그린 동선을 강한 자세 정보로 써서 incremental 정합 없이 자세를 먼저 정하고(짐벌 수평 가정), 동선 근처 짝만 매칭 → 자세 고정 삼각측량 → 한 번 마무리.
   합성 복도에서 정합이 크게 빨라짐 (`experiments/anchored/RESULTS.md`). 기본값은 아직 바꾸지 않음. 쓰면 diagnose 결과를 꼭 확인. 손으로 기울여 찍은 영상에는 쓰지 말 것
   고정점 시간을 틀리게 찍으면 모델 일부 축척이 틀릴 수 있어, 반대 방향으로 같은 벽을 본 사진으로 검사함. 로그·report 에 **"동선 시간이 틀렸을 수 있음 … 의심: N번 고정점(t=… -> 약 …초)"** 이 뜨면
@@ -102,10 +111,21 @@ GUI 의 **프로젝트** 화면에서도 구간·영상이 맞는지 볼 수 있
 - 끝난 단계는 다시 안 돌림. 중간에 꺼도 다음에 이어서 실행
 - 로그는 화면 아래, 파일은 `logs\<구간>_<단계>.log`
 - 학습 시간(3060 Ti, 복도 1): Brush default 약 36분, LichtFeld default 약 1.5시간. 추출·정합은 따로
+- 평가 나누기 `train: {eval_split: true}` (기본): 8장마다 1장을 학습에서 빼고 PSNR 을 잼 (복도 1 기록들과 같은 조건, 실험 비교용).
+  **최종 결과물(Unity 용)은 `eval_split: false`** 로 한 번 더 학습 (모든 사진 사용, PSNR 은 안 나옴. eval.json `eval_split: false`)
+
+### 첫 실제 실행: 기준선 먼저 (`examples\first_run\project.yaml`)
+처음엔 Brush 기준선(1920 / 300만 / SH2 / 30,000)만 돌리고 벽 기능(초기 점·붙이기·정리·재학습)은 끔 → `--until train` →
+eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷한지 확인. 그다음 한 칸씩 (한 번에 하나만 바꾸고 `3_train\README.md` 표에 기록):
+1. 기준선 (위 파일 그대로)
+2. `walls: {seed: true}` — 흰 벽 면에 초기 점
+3. + `walls: {snap: true, flatten: true}`, `finetune: {enabled: true}` — 붙이고 납작하게 + 1000 반복 재학습 (Brush 만)
+4. `train: {trainer: lichtfeld}` + `walls: {seed: true}` (snap·finetune 끔) — LichtFeld MRNF (복도 1 최고 26.79 / 49.4%)
+비교 숫자: PSNR, 반투명 비율, **벽 비침 %** (보고서 표. 학습 카메라가 보는 맞춘 벽 칸 중 덮임 0.5 미만 넓이, 낮을수록 좋음. 도면 좌표 구간만)
 
 ## 8. 결과 확인
 
-- **결과** 화면 = `report.html`: 구간별 프레임 수, 정합 장수, PSNR, 반투명 비율, 도면 위 카메라 위치
+- **결과** 화면 = `report.html`: 구간별 프레임 수, 정합 장수, PSNR, 반투명 비율, 벽 비침 %, 뺀 사진(순간이동·회전 튐·관측 부족·재투영), 도면 기준 변환, 도면 위 카메라 위치
 - 구간 PLY: `sections\<구간>\train\<학습기>_<프리셋>\splat.ply` (벽에 붙인 것 `splat_walls.ply`, 정리한 것 `splat_clean.ply`, 메운 것 `splat_repaired.ply`), 구멍 메운 것 `sections\<구간>\fill\holes_backdrop.ply`, 재학습한 것 `...\train\<학습기>_<프리셋>\finetune\splat_ft.ply` (합치기가 쓰는 최종)
 - 건물 하나: `merged\building.ply`
 - 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity(AVT 저장소)에서

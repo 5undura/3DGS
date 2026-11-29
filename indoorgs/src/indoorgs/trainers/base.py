@@ -29,6 +29,22 @@ class TrainerInfo:
     message: str = ""
 
 
+def has_option(text: str, opt: str) -> bool:
+    """--help 글에 옵션이 있는지. 다른 옵션의 앞부분만 맞는 것(--eval 과 --eval-every)은 아님.
+    TODO(PC): 실제 brush_app.exe·LichtFeld --help 글로 detect 가 옵션을 빠짐없이 찾는지 (docs/PC_CHECKLIST.md 3절)"""
+    import re
+    return re.search(re.escape(opt) + r"(?![\w-])", text) is not None
+
+
+def missing_options(opts, text: str) -> list[str]:
+    return [o for o in opts if not has_option(text, o)]
+
+
+def long_options(cmd: list[str]) -> list[str]:
+    """명령 줄에서 쓴 긴 옵션 이름 (--x 또는 --x=v 의 --x). required_options 검사 테스트용."""
+    return sorted({c.split("=", 1)[0] for c in cmd if isinstance(c, str) and c.startswith("--")})
+
+
 class TrainerAdapter:
     name = "?"
     required_options: list[str] = []   # --help 출력에 있어야 하는 옵션
@@ -39,14 +55,16 @@ class TrainerAdapter:
     def presets(self) -> dict[str, Preset]:
         raise NotImplementedError
 
-    def command(self, exe: str, data_dir: Path, out_dir: Path, preset: Preset, gpu: str) -> list[str]:
+    def command(self, exe: str, data_dir: Path, out_dir: Path, preset: Preset, gpu: str,
+                eval_split: bool = True) -> list[str]:
+        """eval_split=False: 평가용으로 사진을 빼지 않음 (모든 사진 학습, 최종 결과물용; train.eval_split)."""
         raise NotImplementedError
 
     def find_result(self, out_dir: Path) -> Path | None:
         raise NotImplementedError
 
     def finetune_command(self, exe: str, data_dir: Path, out_dir: Path, preset: Preset, start_iter: int,
-                         iters: int, lr_mean: float, lr_scale: float, refine: bool) -> list[str]:
+                         iters: int, lr_mean: float, lr_scale: float, refine: bool, eval_split: bool = True) -> list[str]:
         """data_dir 안의 init.ply 에서 시작해 start_iter -> start_iter + iters 반복. 밀도 조절 없음, 학습률 고정."""
         raise NotImplementedError(self.finetune_unsupported)
 
@@ -71,7 +89,7 @@ class TrainerAdapter:
             text = self.help_text(exe)
         except Exception as e:  # noqa: BLE001
             return TrainerInfo(False, message=f"{self.name}: --help 실행 실패 {e}")
-        missing = [o for o in self.required_options if o not in text]
+        missing = missing_options(self.required_options, text)
         return TrainerInfo(True, self.parse_version(text), missing,
                            f"{self.name}: 옵션 없음 {missing} (버전 확인)" if missing else "")
 

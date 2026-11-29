@@ -2,8 +2,11 @@
 
 - trainers/ 어댑터로 detect(실행 파일·--help 옵션 확인) -> 명령 -> runner.run (출력은 run 폴더 train_log.txt)
 - 결과 PLY -> splat.ply (같은 드라이브면 하드 링크, 아니면 복사. 원본 export_*.ply 는 그대로)
-- eval.json: 어댑터 evaluate (Brush: 평가 렌더 비교, LichtFeld: metrics.csv)
-- stats.json: 저장소 tools/ply_stats.py 정의. translucent_ratio = 불투명도 0.5 미만 비율,
+- eval.json: 어댑터 evaluate (Brush: 평가 렌더 비교, LichtFeld: metrics.csv). eval_split 기록.
+  train.eval_split (기본 true = 8장마다 1장을 학습에서 빼고 평가, 실험 비교용). 최종 결과물은 false (모든 사진 학습, psnr null)
+- stats.json: 저장소 tools/ply_stats.py 정의. translucent_ratio = 불투명도 0.5 미만 비율 (비침 자체는 못 잼),
+  wall_seethrough (도면 좌표·planes.json 있을 때): '벽 비침 %' = 학습 카메라가 보는 맞춘 면 칸 중 덮임 < 0.5 넓이 비율
+  (walls/repair.wall_seethrough, 광선 확인. stages/walls.seethrough_stats),
   needle_ratio = 가장 긴 축 / 중간 축 > 10 비율 (ply_stats.py 의 needle10. CONTRACT 문구는 '가장 짧은 축'이지만
   같은 정의라고 했으므로 실제 도구를 따름)
 - 실패하면 run 폴더를 <이름>_failed_<시각> 으로 옆으로
@@ -147,8 +150,11 @@ class Train(Stage):
         if run.exists():
             ctx.log(f"끝나지 않은 {run.name} -> {move_aside(run).name}")
         run.mkdir(parents=True)
-        cmd = ad.command(exe, data_dir, run, preset, cfg.gpu_profile)
+        es = cfg.train.eval_split
+        cmd = ad.command(exe, data_dir, run, preset, cfg.gpu_profile, eval_split=es)
         ctx.log(f"{ad.name} {info.version or ''} 프리셋 {cfg.train.preset}: {preset.note}")
+        if not es:
+            ctx.log("train.eval_split: false -> 모든 사진으로 학습 (최종용). 평가 사진이 없어 PSNR 은 안 나옴")
         r = runner.run(cmd, log_file=run / "train_log.txt")
         result = ad.find_result(run)
         if not r.ok or result is None:
@@ -163,12 +169,18 @@ class Train(Stage):
         except Exception as e:  # noqa: BLE001
             old = move_aside(run)
             return StageResult(False, f"PLY 읽기 실패: {e} -> {old.name if old else '-'}")
+        from .walls import seethrough_stats
+        see = seethrough_stats(ctx, splat)
+        if see is not None:
+            stats["wall_seethrough"] = see
+            ctx.log(f"벽 비침 {see['walls_pct']}% (보이는 벽 칸 중 덮임 < {see['min_cover']:g}, 광선 확인)")
         schemas.write_json(run / "stats.json", stats)
-        ev = ad.evaluate(run, data_dir)
+        ev = ad.evaluate(run, data_dir) if es else None
         if ev is None:
-            ctx.log("경고: 평가 결과 없음 (eval.json 에 psnr=null)")
+            if es:
+                ctx.log("경고: 평가 결과 없음 (eval.json 에 psnr=null)")
             ev = {"psnr": None, "ssim": None, "n_eval": 0}
-        schemas.write_json(run / "eval.json", {"version": schemas.VERSION, **ev})
+        schemas.write_json(run / "eval.json", {"version": schemas.VERSION, **ev, "eval_split": es})
         msg = (f"{stats['count']:,}개, 반투명 {stats['translucent_ratio'] * 100:.1f}%, "
                f"PSNR {ev['psnr'] if ev['psnr'] is not None else '-'}")
         return StageResult(True, f"{run.name}: {msg}", self._files(run))

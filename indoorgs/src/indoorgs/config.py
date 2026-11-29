@@ -47,6 +47,13 @@ class RegisterCfg:
     pair_verify: bool = True
     verify_max_distance: float = 12.0  # 후보 짝: 제약 위치 이 거리(m) 안 (6 m·80장은 부족했음, 8 m 까지는 됨)
     verify_max_neighbors: int = 300    # 후보 짝: 사진마다 가까운 순 최대 장수 (COLMAP 은 0 을 못 받음)
+    # 후보 짝 고르기 (matcher=exhaustive 면 무시). spatial = spatial_matcher 가까운 순 verify_max_neighbors 장.
+    # strata = 위치 제약으로 strata_near_m 안 모두 + 그 밖 verify_max_distance 까지 strata_band_m 띠마다 strata_every 장에 1장
+    # -> matches_importer (colmap/strata.py, SPEED.md 5절)
+    candidates: str = "spatial"
+    strata_near_m: float = 3.0
+    strata_band_m: float = 3.0
+    strata_every: int = 6
     verify_seq_keep: int = 10          # 이름 순 앞뒤 이 장수 안의 짝은 검사 안 하고 둠
     verify_rot_tol_deg: float = 30.0   # 상대 회전이 1차 자세와 이보다 다르면 삭제
     verify_dir_tol_deg: float = 45.0   # 이동 방향이 1차 자세와 이보다 다르면 삭제
@@ -55,6 +62,15 @@ class RegisterCfg:
     # 속도 (experiments/e2e_v4/SPEED.md). 1차는 짝 검증용 기준 자세만 있으면 되므로 N장마다만 정합하고 사이는 보간 가능
     pass1_stride: int = 3              # 1차 pose_prior_mapper 를 N장마다 (1 = 모두, 예전). 사이 사진은 같은 모델 안 앞뒤로 보간(간격 2N 이하만)
     pass2_mapper: str = "incremental"  # incremental | global (실험용·위험: 2차를 global_mapper 로, 빠르지만 seed 따라 접힘)
+    # 2차 incremental 을 pose_prior_mapper(위치 제약)로 할지. false = 일반 mapper 뒤 수평·제약 맞춤 (v4 6/6 맞음, 2.6~3배 빠름;
+    # pose_prior_mapper 는 같은 DB 에서 3번 중 2번 접힘. SPEED.md 4절). gimbal_level 이 꺼져 있으면 위 방향을 몰라 항상 제약 씀
+    pass2_priors: bool = False
+    # 접힘 검사 + 다시 (colmap/fold.py, SPEED.md 4절). 2차 결과가 접힌 것 같으면 다른 seed(--Mapper.random_seed)로 다시
+    fold_retries: int = 2              # 다시 하는 최대 횟수 (0 = 검사만). 모두 접히면 맞춤 잔차가 가장 작은 시도
+    fold_far_frac: float = 0.2         # 접힘: 제약에서 1 m 넘는 사진 비율이 이보다 큼 (v4 맞음 7%, 접힘 38%)
+    fold_resid_m: float = 1.0          # 접힘: 제약 맞춤 잔차 중앙(m)이 이보다 큼
+    fold_teleports: int = 5            # 접힘: 순간이동이 이 이상 (v4 맞음 0, 접힘 10. 0 = 안 봄)
+    fold_rot_frac: float = 0.2         # 접힘: 1차 기준 자세와 회전이 30° 넘게 다른 사진 비율이 이보다 큼
     # 동선 고정 정합 (실험용, experiments/anchored/RESULTS.md, colmap/anchored.py). 위치 제약이 있을 때만.
     # two_pass = 위 흐름 그대로 (기본). anchored = 동선 위치 + 동선 방향(요) + 짐벌 수평으로 자세를 먼저 정하고
     # 동선 근처 짝만 매칭 -> 자세 고정 삼각측량 -> 마무리(anchored_finish). incremental SfM 을 안 씀
@@ -85,6 +101,9 @@ class RegisterCfg:
 class TrainCfg:
     trainer: str = "brush"           # brush | lichtfeld
     preset: str = "default"
+    # 8장마다 1장을 학습에서 빼고 평가 (Brush --eval-split-every 8 / LichtFeld --eval --test-every 8). 실험 비교용 기본값
+    # (복도 1 기준선 PSNR 들이 모두 이 나누기로 잰 것). 최종 결과물(Unity 용)은 false: 모든 사진으로 학습, PSNR 은 안 나옴
+    eval_split: bool = True
 
 
 @dataclass
@@ -98,10 +117,10 @@ class WallsCfg:
     enabled: bool = True             # 정합 점으로 도면 면 위치 다시 맞추기 (walls/planes.json)
     seed: bool = True                # 면 위에 초기 점 심기 -> data_seed/ 로 학습 (흰 벽 구멍·안개)
     seed_spacing: float = 0.08       # 심는 점 간격 (m)
-    snap: bool = False               # 학습 후 벽 근처 스플랫을 면에 붙임 -> splat_walls.ply. 안 적으면 parse 가 finetune 켜짐(Brush)+seed 일 때만 켬 (RESULTS2: 재학습 없이 붙이면 손해)
+    snap: bool = False               # 학습 후 벽 근처 스플랫을 면에 붙임 -> splat_walls.ply. 기본 끔 (근거 약함: seed+재학습과 함께 +0.24 dB, mini3dgs 1회 = 잡음 수준. 재학습 없이 붙이면 −4.4 dB)
     band: float = 0.03               # 면에서 이 거리(m) 안의 스플랫만 붙임 (액자 등 입체감 보호, 지운 의견 ±3 cm)
     color_tol: float = 0.12          # 그 자리 벽 색과 채널 최대 차이가 이보다 크면 안 붙임 (0..1, 벽에 붙은 물체 보호)
-    flatten: bool = False            # snap 때 법선 방향으로 납작하게도 (False = 옮기기만). 안 적으면 snap 과 같은 규칙 (재학습과 함께면 납작하게가 이득, RESULTS2 E)
+    flatten: bool = False            # snap 때 법선 방향으로 납작하게도 (False = 옮기기만). 기본 끔 (snap 과 같은 이유. 켤 때는 snap·finetune 과 함께, RESULTS2 E)
     remove_behind: bool = False      # snap 때 벽 뒤(문 구멍 아닌 곳) 부유물 지우기 (RESULTS2: 학습된 벽 일부를 지워 비침 -> 기본 끔)
     search: float = 0.30             # 도면 면에서 이 거리(m) 안의 정합 점으로 실제 면을 찾음
     trust_plan_dims: bool = False    # 줄자로 잰 도면 치수를 믿음: 점이 없어 못 맞춘 벽을 맞춘 평행 벽 + 도면 폭으로 추정 ("infer")
@@ -111,6 +130,7 @@ class WallsCfg:
     repair_min_cover: float = 0.5    # 덮임(0..1)이 이보다 낮은 칸을 메움
     repair_max_hole_m2: float = 4.0  # 이보다 큰 구멍은 안 메움 (못 본 넓은 면을 지어내지 않도록)
     texture: bool = True             # 메울 색을 면 텍스처에서: 실제 사진 투영 > PatchMatch 메우기 (walls/tex/*.png, 고쳐도 됨)
+    plan_align: bool = True          # 마주 보는 맞춘 면 쌍으로 모델->도면 닮음 변환(축척·수평)을 다시 맞춰 merge 때 곱함 (planes.json plan_align, 학습엔 영향 없음. 합성 v4: 카메라 도면 오차 중앙 0.31 -> 0.08 m)
 
 
 CLEANUP_STEPS = ("floaters", "huge", "needles", "sh")   # walls/cleanup.STEPS 와 같은 이름
@@ -161,6 +181,7 @@ _ENUMS = {
     ("register", "matcher"): {"sequential", "exhaustive"},
     ("register", "mapper"): {"incremental", "global"},
     ("register", "pass2_mapper"): {"incremental", "global"},
+    ("register", "candidates"): {"spatial", "strata"},
     ("register", "mode"): {"two_pass", "anchored"},
     ("register", "anchored_finish"): {"prior_mapper", "ba", "windowed", "none"},
     ("train", "trainer"): {"brush", "lichtfeld"},
@@ -218,14 +239,8 @@ def parse(data: dict) -> ProjectConfig:
     if not isinstance(ft.iters, int) or ft.iters < 1 or not all(
             isinstance(v, (int, float)) and v > 0 for v in (ft.lr_mean, ft.lr_scale)):
         raise ConfigError(f"finetune: iters 는 1 이상 정수, lr_mean·lr_scale 은 0 보다 큰 수 ({ft})")
-    # walls.snap·flatten 을 project.yaml 에 안 적었으면 재학습 여부로 정함 (RESULTS2 E: snap+납작 은 재학습 없이 −4.4 dB,
-    # seed + 재학습과 함께면 raw+재학습보다 테스트 +0.24, 스침 +0.92 dB. seed 없으면 손해 -> seed 도 켜져 있어야).
-    # remove_behind·repair 는 그대로 끔 (적어 넣은 값은 항상 그대로)
-    ft_on = bool(ft.enabled and cfg.train.trainer in FINETUNE_TRAINERS and cfg.walls.seed)
-    given = data.get("walls") or {}
-    for k in ("snap", "flatten"):
-        if k not in given:
-            setattr(cfg.walls, k, ft_on)
+    # walls.snap·flatten 은 적은 값 그대로, 기본 끔 (11-29: 예전에는 finetune(Brush)+seed 면 자동으로 켰으나 근거가
+    # mini3dgs 256px 1회 +0.24 dB(잡음 수준)뿐이라 끔. 켜려면 project.yaml 에 snap: true, flatten: true. docs/USAGE.md 사다리 3단계)
     st = cfg.cleanup.steps
     if not isinstance(st, list) or any(x not in CLEANUP_STEPS for x in st) or len(set(st)) != len(st):
         raise ConfigError(f"cleanup.steps = {st!r}: {list(CLEANUP_STEPS)} 중에서 겹치지 않게 (목록)")
@@ -238,6 +253,14 @@ def parse(data: dict) -> ProjectConfig:
     st = cfg.register.pass1_stride
     if isinstance(st, bool) or not isinstance(st, int) or st < 1:
         raise ConfigError(f"register.pass1_stride = {st!r}: 1 이상 정수")
+    fr = cfg.register.fold_retries
+    if isinstance(fr, bool) or not isinstance(fr, int) or fr < 0:
+        raise ConfigError(f"register.fold_retries = {fr!r}: 0 이상 정수")
+    ev = cfg.register.strata_every
+    if isinstance(ev, bool) or not isinstance(ev, int) or ev < 1 or not (
+            cfg.register.strata_band_m > 0 and cfg.register.strata_near_m >= 0):
+        raise ConfigError(f"register.strata_*: every 1 이상 정수, band_m > 0, near_m >= 0 "
+                          f"({ev!r}, {cfg.register.strata_band_m!r}, {cfg.register.strata_near_m!r})")
     return cfg
 
 

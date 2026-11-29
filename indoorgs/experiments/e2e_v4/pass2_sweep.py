@@ -1,5 +1,5 @@
 """2차만 여러 seed 로: <작업>/sections/v4/colmap/db_verified.db 사본 -> shim (pose_prior_mapper | vgc+global_mapper)
--> 가장 큰 모델 align_model_to_priors -> 정답과 비교. 사용 (pycolmap venv 의 python 으로): pass2_sweep.py <v4> <작업> <incremental|global> <seed> <out>
+-> 가장 큰 모델 align_model_to_priors -> 정답과 비교. 사용 (pycolmap venv 의 python 으로): pass2_sweep.py <v4> <작업> <plain|incremental|global> <seed> <out>
 SPEED.md 2절 표를 만든 스크립트."""
 import json, os, shutil, subprocess, sys, time
 from pathlib import Path
@@ -22,7 +22,9 @@ def shim(*a):
     (out / "log.txt").open("a").write(r.stdout + r.stderr)
     return r.returncode, time.time() - t
 t0 = time.time(); times = {}
-if kind == "global":
+if kind == "plain":          # register.pass2_priors false (기본): 일반 mapper 뒤 수평·제약 맞춤
+    rc, times["mapper"] = shim("mapper", "--database_path", db, "--image_path", fr, "--output_path", sp)
+elif kind == "global":
     rc, times["vgc"] = shim("view_graph_calibrator", "--database_path", db)
     rc, times["global"] = shim("global_mapper", "--database_path", db, "--image_path", fr, "--output_path", sp)
 else:

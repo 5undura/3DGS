@@ -198,12 +198,13 @@ def test_config_effective_walls_defaults():
     base = {"sections": [{"name": "a", "video": "v.mp4"}]}
     c = config.parse(base)
     assert c.finetune.enabled and c.finetune.iters == 1000 and c.finetune.lr_mean == 1e-6
-    assert (c.walls.snap, c.walls.flatten, c.walls.remove_behind, c.walls.repair) == (True, True, False, False)
+    # 11-29: snap·flatten 은 재학습 여부와 관계없이 기본 끔, 적은 값은 그대로
+    assert (c.walls.snap, c.walls.flatten, c.walls.remove_behind, c.walls.repair) == (False, False, False, False)
     for extra in ({"train": {"trainer": "lichtfeld"}}, {"finetune": {"enabled": False}}, {"walls": {"seed": False}}):
         w = config.parse({**base, **extra}).walls
         assert (w.snap, w.flatten) == (False, False), extra
-    w = config.parse({**base, "walls": {"snap": False}}).walls                 # 적은 값은 그대로
-    assert (w.snap, w.flatten) == (False, True)
+    w = config.parse({**base, "walls": {"snap": True, "flatten": True}}).walls
+    assert (w.snap, w.flatten) == (True, True)
     w = config.parse({**base, "finetune": {"enabled": False}, "walls": {"snap": True}}).walls
     assert (w.snap, w.flatten) == (True, False)
     assert config.parse({**base, "finetune": {"lr_mean": "2e-6"}}).finetune.lr_mean == 2e-6   # PyYAML 글자

@@ -3,6 +3,8 @@
 구간 PLY: 유효한 train/<run>/finetune/splat_ft.ply > fill/holes_backdrop.ply > 최신 train/<학습기>_<프리셋>[_N] 의 best_ply.
 구간 변환(모델 좌표 -> 건물 좌표, 4x4):
 1. 공간 정합 구간 (plan.json + 구간 register.json mapper = pose_prior_mapper): 이미 도면 좌표 -> 단위 행렬.
+   walls.plan_align 이고 walls/planes.json plan_align.apply 면 그 닮음 변환 (마주 보는 맞춘 면 쌍으로 동선 축척 오차·
+   기울기를 줄자 도면에 맞춤, plan_align_matrix). source "floorplan+walls".
    plan.json 의 문 근처에서 겹치는 구간끼리 작은 강체 정렬(점-점 ICP, 회전 3도·이동 0.3m 이하,
    나아지지 않으면 변환 안 함). 첫 구간이 기준, 뒤 구간을 앞 구간에 맞춤.
 2. 아니면 사용자가 둔 merged/layout.json:
@@ -63,11 +65,12 @@ def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], li
     return out, notes
 
 
-def door_points(ply: plyio.GaussianPly, door, plan, seed: int = 0) -> np.ndarray:
-    """문 중심 수평 DOOR_RADIUS 안, 바닥~문 높이+0.5m, 불투명도 > 0.5 인 스플랫 중심 (최대 ICP_MAX_PTS)."""
+def door_points(ply: plyio.GaussianPly, door, plan, seed: int = 0, matrix: np.ndarray | None = None) -> np.ndarray:
+    """문 중심 수평 DOOR_RADIUS 안, 바닥~문 높이+0.5m, 불투명도 > 0.5 인 스플랫 중심 (최대 ICP_MAX_PTS).
+    matrix: 구간 배치(4x4, 예: plan_align)를 먼저 곱한 위치로 고름 (돌려주는 점도 그 좌표)."""
     rooms = [r for r in plan.rooms if r.id in door.rooms]
     fz = min((r.floor_z for r in rooms), default=0.0)
-    P = ply.xyz
+    P = ply.xyz if matrix is None else align.apply(matrix, ply.xyz)
     m = (np.hypot(P[:, 0] - door.center[0], P[:, 1] - door.center[1]) < DOOR_RADIUS) \
         & (P[:, 2] > fz - 0.2) & (P[:, 2] < fz + door.height + 0.5) & (ply.opacity() > 0.5)
     Q = P[m]
@@ -110,6 +113,33 @@ def refine_at_doors(names: list[str], door_pts: dict[str, dict[str, np.ndarray]]
     return out
 
 
+def plan_align_matrix(project, paths) -> tuple[np.ndarray | None, str]:
+    """도면 좌표 구간의 walls/planes.json plan_align (맞춘 면 -> 도면 면 닮음 변환, walls/plan_align.py).
+    쓰는 조건: walls.plan_align 켜짐, planes.json 이 있고 plan_align.apply, planes.json 의 원본 모델 정체가
+    지금 data_clean(없으면 data) 과 같음 (학습한 PLY 와 같은 모델 좌표). 돌려줌 (4x4 또는 None, 이유)."""
+    if not project.cfg.walls.plan_align:
+        return None, "walls.plan_align 꺼짐"
+    if not paths.planes_json.exists():
+        return None, "walls/planes.json 없음"
+    try:
+        d = schemas.read_json(paths.planes_json)
+    except Exception as e:  # noqa: BLE001
+        return None, f"planes.json 읽기 실패 {e}"
+    pal = d.get("plan_align") or {}
+    if not pal:
+        return None, "planes.json 에 plan_align 없음 (walls 를 다시 돌리면 생김)"
+    if not pal.get("apply"):
+        return None, "적용 안 함: " + str(pal.get("message", ""))
+    from .walls import model_identity
+    src = paths.data_clean if (paths.data_clean / "sparse" / "0").exists() else paths.data
+    if d.get("source_identity") != model_identity(src / "sparse" / "0"):
+        return None, "planes.json 을 만든 모델이 지금 data_clean 과 다름 (walls 다시)"
+    M = np.asarray(pal["matrix_4x4"], float)
+    plyio.similarity_parts(M)
+    return M, (f"축척 {pal.get('scale')}, 회전 {pal.get('rot_deg')}도, 이동 {pal.get('shift_m')} m, "
+               f"면 잔차 RMS {pal.get('rms_before_m')} -> {pal.get('rms_after_m')} m")
+
+
 class Merge(Stage):
     name = "merge"
     scope = "project"
@@ -138,9 +168,15 @@ class Merge(Stage):
             except (ValueError, KeyError) as e:
                 return StageResult(False, f"merged/layout.json 읽기 실패: {e}")
         layout: dict[str, dict] = {}
+        pal_by = {s.name: plan_align_matrix(pr, p) for s, p in secs if s.name in on_plan}
         for n in names:
             if n in on_plan:
-                layout[n] = {"matrix": np.eye(4), "source": "floorplan"}
+                M, why = pal_by[n]
+                if M is not None:
+                    layout[n] = {"matrix": M, "source": "floorplan+walls", "plan_align": why}
+                    ctx.log(f"{n}: 도면 벽 기준 변환 적용 ({why})")
+                else:
+                    layout[n] = {"matrix": np.eye(4), "source": "floorplan", "plan_align": why}
             elif n in user_layout:
                 layout[n] = {"matrix": user_layout[n], "source": "layout.json"}
             elif len(names) == 1:
@@ -156,13 +192,15 @@ class Merge(Stage):
                 pts = {}
                 for n in on_plan:
                     ply = plyio.read(plys[n])
-                    pts[n] = {d.id: door_points(ply, d, plan) for d in plan.doors}
+                    M0 = layout[n]["matrix"]
+                    pts[n] = {d.id: door_points(ply, d, plan, matrix=None if np.allclose(M0, np.eye(4)) else M0)
+                              for d in plan.doors}
                     del ply
                 for n, (T, rec) in refine_at_doors(on_plan, pts, ctx.log).items():
                     layout[n]["matrix"] = T @ layout[n]["matrix"]
                     layout[n].update(rec)
                     if not np.allclose(T, np.eye(4)):
-                        layout[n]["source"] = "floorplan+icp"
+                        layout[n]["source"] += "+icp"
         # 합치기
         items = [(plys[n], None if np.allclose(layout[n]["matrix"], np.eye(4)) else layout[n]["matrix"]) for n in names]
         with warnings.catch_warnings(record=True) as caught:

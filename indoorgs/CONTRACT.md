@@ -60,6 +60,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     다른 단계는 이전 결과(`Stage.prev_targets`)를 `<이름>_prev_<시각>`으로 옮긴 뒤 다시.
   - fill·finetune·merge·report 는 `SectionPaths.latest_train_run(trainer, preset)` = splat.ply 가 있는 가장 큰 번호 폴더를 쓴다.
   - 취소: `run_all(cancel=threading.Event)` 단계 사이에서 멈추고 `runner.run` 중인 외부 프로그램을 끝냄 (GUI `POST /api/run/cancel`).
+  - `runner.run(timeout=초)`: 출력이 계속 나와도 시간이 지나면 프로세스를 자식까지 끝내고 code -9 (POSIX 새 프로세스 그룹 → killpg, Windows `taskkill /T /F`). 취소도 같은 방식.
 - 실패한 단계의 출력 폴더는 `<이름>_failed_<시각>`으로 옆으로 치운다.
 
 ## 3. 좌표
@@ -74,6 +75,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 ### project.yaml
 
 [`examples/demo/project.yaml`](examples/demo/project.yaml) 참고. 필드와 기본값은 `config.py`의 데이터클래스가 기준이다.
+첫 실제 실행은 [`examples/first_run/project.yaml`](examples/first_run/project.yaml) (Brush 기준선, 학습에 영향 주는 벽 기능·정리·재학습 끔, 사다리 주석).
 
 ### frames/done.json (extract가 씀)
 
@@ -129,16 +131,23 @@ register는 이걸 COLMAP DB `pose_priors` 표에 넣고 `pose_prior_mapper`를 
 
 `register.pair_verify`(기본 켬)이면 두 번 정합한다 (`experiments/prior_matching/RESULTS.md`, `colmap/pair_verify.py`):
 sequential(앞뒤 `seq_overlap`장, `quadratic_overlap 0`, 루프 검출 없음) → `pose_prior_mapper` → `colmap/sparse_pass1`
-→ 같은 `db.db`에 후보 짝 추가(`spatial_matcher` `verify_max_distance` 12 m·`verify_max_neighbors` 300·`ignore_z 1`, `matcher: exhaustive`면 exhaustive)
+→ 같은 `db.db`에 후보 짝 추가(`spatial_matcher` `verify_max_distance` 12 m·`verify_max_neighbors` 300·`ignore_z 1`, `matcher: exhaustive`면 exhaustive;
+`register.candidates: strata` 면 위치 제약으로 `strata_near_m` 안 모두 + 그 밖 `verify_max_distance` 까지 `strata_band_m` 띠마다 `strata_every` 장에 1장, 앞뒤 `seq_overlap` 장 안은 뺌
+→ `colmap/strata_pairs.txt` → `matches_importer --match_type pairs`. 후보 통계 `colmap/candidates.json`, 설정은 `candidates.done` 지문에)
 → `db.db`를 `db_verified.db`로 복사해 1차 자세(수평 맞춤 + 제약에 다시 맞춤)와 상대 회전 30°·이동 방향 45° 넘게 다른 짝을 `two_view_geometries`에서 삭제
-→ `db_verified.db`로 2차 `pose_prior_mapper`(실패하면 `mapper`) → 가장 큰 모델을 수평 맞추고 제약에 닮음 변환으로 맞춤 → `colmap/sparse_aligned/0` → undistort.
+→ `db_verified.db`로 2차 `mapper`(실패하면 `pose_prior_mapper`; `register.pass2_priors: true` 이거나 `gimbal_level: false` 면 `pose_prior_mapper` 먼저)
+→ 가장 큰 모델을 수평 맞추고 제약에 닮음 변환으로 맞춤 → `colmap/sparse_aligned/0` → 접힘 검사(`colmap/fold.py`) → undistort.
+접힘(제약에서 1 m 넘는 사진 비율 > `fold_far_frac`, 맞춤 잔차 중앙 > `fold_resid_m`, 순간이동 >= `fold_teleports`, 1차 기준 자세와 30° 넘게 다른 회전 비율 > `fold_rot_frac` 중 하나)이면
+`--Mapper.random_seed 1, 2, …`(global 은 `--GlobalMapper.random_seed`)로 2차부터 다시, 최대 `fold_retries`(기본 2)번. 접힌 시도는 `sparse_fold<k>_<시각>`·`sparse_aligned_fold<k>_<시각>` 로 옆으로,
+모두 접히면 가장 나은 시도(맞춤 성공 > 안 접힘 > 잔차 작음 > 등록 많음)를 `sparse`·`sparse_aligned` 로 되돌림.
 `db_verified.db`에는 매처를 다시 돌리지 않는다 (지운 짝이 되살아남). 기준 자세가 사진의 절반 미만이면 1차 결과를 그대로 쓴다.
 완료 표시: `matching.done`(내용 = 방식) `pass1.done`(내용 = priors.json 지문, 바뀌면 매칭부터 다시) `candidates.done` `verify.done`(통계) `mapper.done`. sequential 매칭은 항상 `quadratic_overlap 0`.
 속도 옵션 (`experiments/e2e_v4/SPEED.md`): `register.pass1_stride` (기본 3) N > 1 이면 1차를 N장마다만(`--Mapper.image_list_path colmap/pass1_images.txt`)
 돌리고 빠진 사진의 기준 자세는 같은 1차 모델 안 앞뒤 이웃으로 보간(회전 slerp·중심 직선, 순서 간격 2N 이하만; `reference.interpolated`).
 `pass1.done` 내용에 `|stride=N` 이 붙고(1 이면 예전 그대로), 바뀌면 후보 짝 전이면 1차부터, 후 이면 매칭부터 다시. `verify.done` settings 에도 `pass1_stride`(1 아닐 때).
 `register.pass2_mapper: global`(실험용, 기본 incremental) 이면 2차를 `db_verified.db` 사본 `db_global.db` 에 `view_graph_calibrator` → `global_mapper` (위치 제약 안 씀 → 수평 맞춤 + 제약에 맞춤이 필수,
-`gimbal_level: false` 면 `aligned: false`). 실패하면 `pose_prior_mapper` → `mapper`. register.json 에 `pass1_stride`·`pass2_mapper` 기록, `pass2_mapper` 가 바뀌면 2차부터 다시.
+`gimbal_level: false` 면 `aligned: false`). 실패하면 위 incremental 순서. register.json 에 `pass1_stride`·`pass2_mapper`·`pass2_priors` 기록, `pass2_mapper`·`pass2_priors` 가 바뀌면 2차부터 다시
+(`pass2_priors` 가 없는 예전 register.json 은 `true` 로 봄 → 새 기본 `false` 에서는 2차만 다시 돈다).
 `register.mode: anchored`(실험용, 기본 `two_pass` = 위 흐름; `experiments/anchored/RESULTS.md`, `colmap/anchored.py`)면 incremental 대신 동선 고정 정합:
 sequential(위와 같음) → 앞뒤 짝 회전으로 요 → 동선 거리 `anchored_max_dist_m`·요 차이 `anchored_max_yaw_deg` 안 짝 목록 `colmap/anchored_pairs.txt` → `matches_importer --match_type pairs`
 → 자세 그래프(상대 회전 평균 + 짐벌 롤 0 + 약한 동선 요, 이동 방향 + 동선 위치) → `colmap/anchored/init` (점 없음)
@@ -161,6 +170,10 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 ```
 
 `excluded`에 든 사진은 `data_clean/`에서 빠진다 (원본 `data/`는 그대로).
+- `rotation_jumps`: `{"spikes": [{"image", "deg_prev", "deg_next", "deg_skip"}], "jumps": [{"from", "to", "deg", "limit_deg", "frames"}]}`.
+  촬영 순서 회전이 max(15°, 둘레 ±5걸음 회전 속도 중앙값 x 5 x 프레임 간격)를 넘게 튄 곳. spike(앞뒤와 둘 다 다르고 앞뒤끼리는 가까움)는 그 사진, jump 는 양쪽을 뺌.
+- `low_observations` (3D 점 관측 < min(30, 중앙값 x 0.1)), `high_reproj_error` (사진별 평균 재투영 오차 > max(2 px, 중앙값 x 3), OPENCV 계열까지 계산),
+  `quality_thresholds`. 둘 다 사진의 15% 넘게 걸리면 빼지 않고 `warnings` 만.
 - `far_from_prior_threshold` (priors 있을 때): `{"m", "basis"}`. `basis: "align_resid"` 이면 `register.json` `align.resid_median_m` x 5 를 1~2 m 로 자른 값
   (`resid_median_m`, `k`, `min_m`, `cap_m` 함께), 아니면 `"default"` 1 m.
 - `orientation` (도면 좌표일 때만, 아니면 null): `{"up_z_median", "up_down_frac", "flipped", "mirrored", "tilted", "message"}`. 카메라 위 방향(-R 둘째 행)의 z 중앙값이
@@ -186,17 +199,22 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
   `"infer"`(`walls.trust_plan_dims` 켰을 때만: 맞춘 평행 면 `inferred_from` 이 옮긴 만큼 옮김), `"plan"`(도면 그대로, `reason`, 2차 실패 이유 `reason_scaled`).
 - `scale_check`: 같은 방 마주 보는 면 쌍(벽 법선 방향 축 `x`·`y`·`<각>deg`, 바닥-천장 `z`)이 둘 다 `fit`/`fit_scaled` 일 때 `axes.<축>.ratio` = 맞춘 폭/도면 폭,
   `scale` = Σ fit·plan / Σ plan², `warn` (1 에서 2% 넘게), `message`, `used_for_search` (`fit` 만으로 잰 값 = 2차 탐색에 쓴 축척). `scale_search`: 2차 시도·채택 기록.
+- `plan_align` (`walls/plan_align.py`): 맞춘 면(`fit`/`fit_scaled`) -> 도면 면 닮음 변환 `x_도면 = M x_모델`. `{"apply", "enabled", "matrix_4x4", "scale", "rot_deg",
+  "shift_m", "pivot", "tilt_before_deg", "tilt_after_deg", "planes_used", "dropped", "pairs", "resid_before_m", "resid_after_m", "rms_before_m", "rms_after_m", "message"}`.
+  회전은 기울기를 실제로 맞춘 면 법선으로(3° 넘으면 안 함), 축척·이동은 면 위치 최소제곱, 그 면 없이 맞춘 예측 잔차가 0.15 m + 0.02 x 거리 넘는 면은 뺌.
+  `apply` = 마주 보는 맞춘 면 쌍이 남고 |축척-1| ≤ 15%, 이동 ≤ 1 m. merge 가 `walls.plan_align`(기본 켬) 이고 `apply` 이고 `source_identity` 가 지금 모델과 같을 때
+  그 구간 PLY 에 곱함 (layout.json `source: "floorplan+walls"`, `plan_align` 에 이유). 학습·snap·repair 는 모델 좌표 그대로.
 - `data_seed/`: `data_clean/`과 같은 사진(링크) + `sparse/0`에 면 위 초기 점(색은 사진에서, 트랙 없음)을 더한 모델. 초기 점은 맞춘 면(`fit[].source` 가 `"fit"` 또는 `"infer"`, `walls.seed_scaled` 면 `"fit_scaled"` 도)에만.
   train은 `data_seed` > `data_clean` > `data` 순으로 읽되, `data_seed`는 walls 가 이 구간에 적용(`walls.enabled`, 도면 좌표)되고 `walls.seed`가 켜져 있고
   `source_identity`(`{"n_images", "images_bin_sha1"}`, 만든 원본 모델)가 지금 `data_clean`(없으면 `data`) 모델과 같을 때만 쓴다.
 - snap·repair 는 맞춘 면(`fit`/`infer`)만 쓴다 (도면 그대로인 면은 실제 위치를 모름). repair 는 기본 꺼짐 (`walls.repair`, snap 필요).
-  `walls.snap`·`walls.flatten` 은 project.yaml 에 안 적으면 `config.parse` 가 정함: `finetune.enabled` + 학습기 brush + `walls.seed` 이면 켬, 아니면 끔 (적은 값은 그대로).
+  `walls.snap`·`walls.flatten` 은 기본 끔, 적은 값 그대로 (11-29 전에는 finetune+brush+seed 면 자동으로 켰음).
   repair 는 카메라가 있으면 학습 카메라 광선 덮임(면 뒤 0.5 m 까지)으로 구멍을 다시 확인한다 (`repair.json` `faces[].covered_by_rays_m2`). `--rerun` 이 앞 단계부터면 walls·snap·repair 는 적용 안 돼도 이전 결과를 `_prev_`로 옮긴다.
 - "도면 좌표인가"는 모든 단계에서 `stages.diagnose.model_in_plan_coords` (= `register.json` mapper 가 `pose_prior_mapper` 이거나 `aligned`) 하나로 판정한다.
 
 ### train/<run>/splat_walls.ply, walls.json (snap이 씀)
 
-`walls.snap` 이 켜졌을 때만 (안 적으면 finetune 과 같이 켜짐, 위 참고). (`walls.remove_behind` 면) 벽 뒤(문 구멍 아닌 곳)·바닥 아래·천장 위 부유물을 지우고, 면에서 `walls.band` 안이고
+`walls.snap` 이 켜졌을 때만 (기본 끔). (`walls.remove_behind` 면) 벽 뒤(문 구멍 아닌 곳)·바닥 아래·천장 위 부유물을 지우고, 면에서 `walls.band` 안이고
 그 자리 벽 색(칸별 넓이 가중 중앙값)과 `walls.color_tol` 안인 스플랫을 면 위로 옮긴 (`walls.flatten` 이면 법선 방향으로 납작하게도 한) PLY. 속성 순서는 원본 그대로. `walls.json`에 붙인 수·지운 수·벽 평탄도(불투명 스플랫의 면까지 거리 RMS) 전후, 쓴 면(`planes_used`), 경고(`warnings`).
 불투명 스플랫 절반 넘게 도면 방 밖이면 PLY 없이 `walls.json`에 `"skipped": "<이유>"`만 쓴다.
 fill·merge는 `splat_repaired.ply` > `splat_clean.ply` > `splat_walls.ply` > `splat.ply` 중 설정이 켜져 있고 바로 앞 입력보다 새것을 쓴다
@@ -223,9 +241,15 @@ merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mti
 ### train/<trainer>_<preset>/eval.json, stats.json (train이 씀)
 
 ```json
-{"version": 1, "psnr": 26.79, "ssim": 0.885, "n_eval": 133, "eval_every": 8}
-{"version": 1, "count": 3000000, "translucent_ratio": 0.494, "needle_ratio": 0.013}
+{"version": 1, "psnr": 26.79, "ssim": 0.885, "n_eval": 133, "eval_every": 8, "eval_split": true}
+{"version": 1, "count": 3000000, "translucent_ratio": 0.494, "needle_ratio": 0.013,
+ "wall_seethrough": {"walls_pct": 4.2, "all_pct": 3.1, "cell": 0.1, "min_cover": 0.5, "faces": {"<면 id>": {"kind", "seen_m2", "seethrough_m2", "pct"}}}}
 ```
+
+`eval_split` = `train.eval_split` (기본 true: Brush `--eval-split-every 8 --eval-every <N> --eval-save-to-disk`, LichtFeld `--eval --test-every=8`).
+false 면 그 옵션을 빼고 모든 사진으로 학습, `psnr` null (최종 결과물용). finetune 도 같은 값을 따름.
+`wall_seethrough` (도면 좌표 구간이고 planes.json 이 지금 모델에서 나왔을 때만): `walls/repair.wall_seethrough` — 맞춘 면마다 학습 카메라가 볼 수 있는 면 안 10 cm 칸 중
+덮임 < 0.5 (면 띠 6 cm 래스터 → ±0.3 m → 학습 카메라 광선, repair 의 구멍 판정과 같음) 인 넓이 비율 %. `walls_pct` 는 벽만, `all_pct` 는 바닥·천장 포함. finetune/stats.json 에도.
 
 `translucent_ratio` = 불투명도 0.5 미만 비율, `needle_ratio` = 가장 긴 축 / **중간 축** > 10 비율 (`tools/ply_stats.py` 코드와 같은 정의. 복도 1 기록 16.3% 등도 이 기준).
 
@@ -242,6 +266,10 @@ merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mti
 ```
 - 도면 좌표 = `mapper == "pose_prior_mapper"` 또는 `aligned == true` (`stages.diagnose.paths_in_plan_coords`). `aligned`면 data/ 가 맞춘 모델에서 나오므로 far_from_prior 도 맞춘 뒤 좌표로 잰다.
 - `pair_verify`: 검증 통계, 건너뛰었으면 `{"skipped": 이유}`, 한 번 정합(plain)이면 `null`. `model`: undistort 에 쓴 모델 (colmap/ 기준, 없으면 `sparse` 의 가장 큰 모델).
+- (pair_verify 2차) `pass2_priors`, `folded`(고른 시도가 접힘 판정이면 true, 판정 못 하면 null), `pass2_attempts`: 시도마다
+  `{"seed", "mapper", "images", "aligned", "seconds", "fold": {"far_1m", "far_frac", "n_priors", "resid_median_m", "teleports", "rot_checked", "rot_bad", "rot_frac", "images"},
+  "folded", "why": [한국어 이유], "moved": {"sparse", "aligned"} (옆으로 옮긴 폴더 이름), "chosen": true}`, 2차가 실패한 시도는 `{"seed", "failed", "seconds"}`.
+  `candidates`: 후보 짝 통계 (`method` spatial|strata|exhaustive, `seconds`; strata 면 `pairs`, `per_band`, `candidates_per_band`, 설정값).
 
 ### fill/fill.json (fill이 씀)
 
@@ -262,7 +290,8 @@ class TrainerAdapter:
     name: str
     def detect(self, exe) -> TrainerInfo           # 버전, --help 에 필요한 옵션이 있는지
     def presets(self) -> dict[str, Preset]
-    def command(self, exe, data_dir, out_dir, preset, gpu) -> list[str]
+    def command(self, exe, data_dir, out_dir, preset, gpu, eval_split=True) -> list[str]
+    required_options: list[str]                    # 명령·프리셋·finetune 에 쓰는 긴 옵션 모두 (--help 에 정확히 있어야 함, 앞부분만 맞으면 없음)
     def find_result(self, out_dir) -> Path | None  # 최종 PLY
 ```
 

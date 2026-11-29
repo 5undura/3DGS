@@ -1,4 +1,5 @@
-"""v4 장면 렌더: python render_v4.py <out>  -> <out>/images, gt_poses.json, gt_planes.json, priors/"""
+"""v4 장면 렌더: python render_v4.py <out> [step]  -> <out>/images, gt_poses.json, gt_planes.json, priors/
+step: 원본 30fps 중 몇 프레임마다 1장 (기본 scene STEP = 6, 261장). 2 = 3배 촘촘 (781장, e2e_v4/SPEED.md 5절)."""
 from __future__ import annotations
 
 import json
@@ -30,8 +31,10 @@ def _one(a):
     Path(out, name).write_bytes(buf.tobytes())
 
 
-def main(out: Path, procs: int = 4):
+def main(out: Path, procs: int = 4, step: int | None = None):
     from indoorgs import pathing, schemas
+    if step:
+        scene.v3.STEP = step           # gt_trajectory 가 부를 때 읽음 (이름 f_<순번>_<원본 프레임>)
     (out / "images").mkdir(parents=True, exist_ok=True)
     traj = scene.gt_trajectory()
     t0 = time.time()
@@ -53,4 +56,4 @@ def main(out: Path, procs: int = 4):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    main(Path(sys.argv[1]).resolve(), step=int(sys.argv[2]) if len(sys.argv) > 2 else None)

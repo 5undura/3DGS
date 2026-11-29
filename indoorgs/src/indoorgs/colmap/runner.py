@@ -12,6 +12,7 @@ import datetime as dt
 import os
 import subprocess
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -47,36 +48,63 @@ def cancel_scope(ev: threading.Event | None):
         _cancel = old
 
 
+def _popen_kw() -> dict:
+    """자식까지 한 번에 끝낼 수 있게. POSIX: 새 세션(프로세스 그룹) -> killpg. Windows: taskkill /T 가 자식까지 찾아 끝냄
+    (CREATE_NEW_PROCESS_GROUP 은 Ctrl+C 를 안 받게 해 COLMAP.bat 이 남을 수 있어 안 씀)."""
+    return {} if os.name == "nt" else {"start_new_session": True}
+
+
 def _kill_tree(p: subprocess.Popen) -> None:
-    """프로세스 끝내기. Windows 는 COLMAP.bat -> colmap.exe 처럼 자식까지 (taskkill /T)."""
-    if p.poll() is not None:
-        return
+    """프로세스 끝내기. 자식까지: Windows 는 COLMAP.bat -> colmap.exe (taskkill /T), POSIX 는 프로세스 그룹 전체.
+    자식이 남으면 출력 파이프가 안 닫혀 읽기가 끝나지 않으므로 자식까지 끝내야 함."""
     try:
         if os.name == "nt":
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+            if p.poll() is None:
+                p.kill()
         else:
-            p.terminate()
+            import signal
+            try:
+                os.killpg(p.pid, signal.SIGTERM)       # start_new_session 이라 pgid == pid
+            except (ProcessLookupError, PermissionError):
+                if p.poll() is None:
+                    p.terminate()
             try:
                 p.wait(5)
             except subprocess.TimeoutExpired:
+                pass
+            try:
+                os.killpg(p.pid, signal.SIGKILL)       # 남은 자식까지
+            except (ProcessLookupError, PermissionError):
+                pass
+            if p.poll() is None:
                 p.kill()
     except OSError:
         pass
 
 
-def _watch(p: subprocess.Popen, ev: threading.Event, hit: list[bool]) -> None:
-    while p.poll() is None:
-        if ev.wait(0.2):
+def _watch(p: subprocess.Popen, ev: threading.Event | None, deadline: float | None, hit: list,
+           done: threading.Event) -> None:
+    """취소(ev) 또는 시간 초과(deadline, time.monotonic 기준)면 프로세스 트리를 끝냄. hit[0]=취소, hit[1]=시간 초과.
+    done(출력 읽기 끝)까지 지켜봄: 바로 아래 프로세스가 끝나도 자식이 파이프를 잡고 있으면 읽기가 안 끝나므로."""
+    while not done.is_set():
+        if ev is not None and ev.is_set():
             hit[0] = True
             _kill_tree(p)
             return
+        if deadline is not None and time.monotonic() >= deadline:
+            hit[1] = True
+            _kill_tree(p)
+            return
+        done.wait(0.1)
 
 
 def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None] | None = None,
         timeout: float | None = None, keep: int = 400) -> ToolResult:
     """명령 실행. 출력(stdout+stderr)은 log_file 에 이어 쓰고 마지막 keep 줄을 돌려줌.
     실행 파일이 없으면 code=127. COLMAP 은 결과를 stderr(glog)로 쓰므로 합쳐서 받음.
-    cancel_scope 의 Event 가 켜지면 프로세스를 끝내고 cancelled=True."""
+    cancel_scope 의 Event 가 켜지면 프로세스(자식까지)를 끝내고 cancelled=True.
+    timeout(초)이 지나면 출력이 계속 나와도 프로세스(자식까지)를 끝내고 code=-9 ("시간 초과로 멈춤")."""
     cmd = [str(c) for c in cmd]
     ev = _cancel
     if ev is not None and ev.is_set():
@@ -91,30 +119,38 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
         f.flush()
     try:
         try:
-            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **_popen_kw())
         except (FileNotFoundError, PermissionError, OSError) as e:
             msg = f"실행 못 함: {cmd[0]} ({e})"
             if f:
                 f.write(msg + "\n")
             return ToolResult(127, [msg])
         assert p.stdout is not None
-        hit = [False]
-        if ev is not None:
-            threading.Thread(target=_watch, args=(p, ev, hit), daemon=True).start()
-        for raw in p.stdout:
-            # Windows 콘솔 프로그램은 CP949 로 쓸 수도 있음 -> utf-8 실패하면 바꿔 읽음
-            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-            tail.append(line)
-            if f:
-                f.write(line + "\n")
-            if echo:
-                echo(line)
+        hit = [False, False]
+        done = threading.Event()
+        deadline = None if timeout is None else time.monotonic() + float(timeout)
+        if ev is not None or deadline is not None:
+            threading.Thread(target=_watch, args=(p, ev, deadline, hit, done), daemon=True).start()
         try:
-            code = p.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            p.kill()
+            for raw in p.stdout:
+                # Windows 콘솔 프로그램은 CP949 로 쓸 수도 있음 -> utf-8 실패하면 바꿔 읽음
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                tail.append(line)
+                if f:
+                    f.write(line + "\n")
+                if echo:
+                    echo(line)
+            code = p.wait()
+        except BaseException:
+            _kill_tree(p)          # Ctrl+C 등: 새 세션이라 자식이 신호를 못 받음 -> 직접 끝냄
+            raise
+        finally:
+            done.set()
+        if hit[1] and not hit[0]:
             code = -9
             tail.append("시간 초과로 멈춤")
+            if f:
+                f.write("시간 초과로 멈춤\n")
         if hit[0]:
             tail.append("취소로 멈춤")
             if f:

@@ -23,8 +23,10 @@ class LichtFeld(TrainerAdapter):
     # --resume 은 자기 체크포인트만. -> 안전한 '짧은 마무리 학습' 방법이 없어 finetune 은 건너뜀
     finetune_unsupported = ("LichtFeld 는 밀도 조절을 끄고 고정 학습률로 이어 학습하는 확인된 옵션이 없음 "
                             "(--init 은 일정을 0 부터 다시 시작) -> finetune 건너뜀")
+    # 명령·프리셋에 쓰는 긴 옵션 모두 (tests/test_a_train.py 가 맞는지 확인). -d·-o 는 짧은 이름이라 --help 글자 검사 안 함.
+    # --eval 은 3_train/lfs_eval.ps1 (v0.5.4.3 에서 돌던 명령) 에 있음
     required_options = ["--strategy", "--max-cap", "--iter", "--sh-degree", "--max-width",
-                        "--bg-mode", "--export", "--pose-opt", "--test-every", "--headless"]
+                        "--bg-mode", "--export", "--pose-opt", "--eval", "--test-every", "--headless"]
 
     def presets(self) -> dict[str, Preset]:
         return {
@@ -35,11 +37,13 @@ class LichtFeld(TrainerAdapter):
             "fast": Preset(1920, 1_000_000, 2, 5_000, ["--strategy=mrnf"], note="파이프라인 점검용"),
         }
 
-    def command(self, exe, data_dir: Path, out_dir: Path, preset: Preset, gpu: str) -> list[str]:
+    def command(self, exe, data_dir: Path, out_dir: Path, preset: Preset, gpu: str,
+                eval_split: bool = True) -> list[str]:
+        ev = ["--eval", f"--test-every={EVAL_EVERY}"] if eval_split else []
         return [exe, "-d", str(data_dir), "-o", str(out_dir),
                 f"--max-cap={self.clamp_cap(preset, gpu)}", f"--iter={preset.iters}",
                 f"--sh-degree={preset.sh}", f"--max-width={preset.width}",
-                "--bg-mode=modulation", "--export=ply", "--eval", f"--test-every={EVAL_EVERY}", "--headless",
+                "--bg-mode=modulation", "--export=ply", *ev, "--headless",
                 *preset.extra]
 
     def find_result(self, out_dir: Path) -> Path | None:
