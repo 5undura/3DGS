@@ -12,23 +12,23 @@
 - [ ] bat 실행 중 글자 깨짐 없음 (bat 은 ASCII, 파이썬 출력은 한국어)
 
 ## 1. COLMAP (A)
-- [ ] `& $C help | Select -First 1` → `COLMAP 4.2.1 (Commit ...)` 형식. 다르면 `cli.py colmap_version` 정규식 수정
+- [x] (11-29 확인: `indoorgs check` 가 4.2.1 로 읽음) `& $C help | Select -First 1` → `COLMAP 4.2.1 (Commit ...)` 형식. 다르면 `cli.py colmap_version` 정규식 수정
   (코드: `cli.py` `colmap_version`)
-- [ ] `& $C pose_prior_mapper -h` → 명령이 있고 `--overwrite_priors_covariance` 옵션이 있음. 값을 `0`/`1` 로 받는지 (`true`/`false` 만 받으면 `register.py PRIOR_MAPPER_EXTRA` 수정)
+- [x] (11-29 확인: 실행됨, `--overwrite_priors_covariance arg (=0)`, prior_position_std_x/y/z 있음) `& $C pose_prior_mapper -h` → 명령이 있고 `--overwrite_priors_covariance` 옵션이 있음. 값을 `0`/`1` 로 받는지 (`true`/`false` 만 받으면 `register.py PRIOR_MAPPER_EXTRA` 수정)
   (코드: `stages/register.py` `CMD_PRIOR_MAPPER`, `PRIOR_MAPPER_EXTRA`)
-- [ ] `& $C sequential_matcher -h | Select-String loop_detection` → `--SequentialMatching.loop_detection` 있음. 처음 실행 때 어휘 트리를 자동으로 받는지, **오프라인에서는 실패하는지** (실패하면 `register: {loop_detection: false}` 안내가 맞는지)
+- [~] (11-29: 옵션 있음 + quadratic_overlap 있음. 어휘 트리 자동 받기·오프라인 실패는 아직) `& $C sequential_matcher -h | Select-String loop_detection` → `--SequentialMatching.loop_detection` 있음. 처음 실행 때 어휘 트리를 자동으로 받는지, **오프라인에서는 실패하는지** (실패하면 `register: {loop_detection: false}` 안내가 맞는지)
   (코드: `stages/register.py` `OPT_SEQ_LOOP`)
-- [ ] (anchored 실험 쓸 때만) `& $C matches_importer -h` → `--match_list_path`, `--match_type`; `& $C point_triangulator -h` → `--input_path --output_path --clear_points`;
+- [~] (11-29: 옵션 이름 전부 있음, `--clear_points arg (=1)`. 점 없는 초기 모델 읽기는 아직) (anchored 실험 쓸 때만) `& $C matches_importer -h` → `--match_list_path`, `--match_type`; `& $C point_triangulator -h` → `--input_path --output_path --clear_points`;
   `& $C bundle_adjuster -h` → `--BundleAdjustmentCeres.max_num_iterations`, `--BundleAdjustmentCeres.use_gpu`; `& $C image_registrator -h` → `--input_path --output_path` (`--image_path` 없음);
   `& $C pose_prior_mapper -h | Select-String ba_use_gpu` → `--Mapper.ba_use_gpu`. 점 없는 초기 모델(frames.bin·rigs.bin 없이)을 point_triangulator 가 읽는지
   (코드: `stages/register.py` `CMD_MATCHES_IMPORTER` ~ `OPT_MAPPER_GPU`, `experiments/anchored/RESULTS.md`)
-- [ ] (11-29) `& $C mapper -h | Select-String random_seed` → `--Mapper.random_seed` 있음 (2차 접힘 다시 할 때 씀). `pose_prior_mapper -h` 에도 있음.
+- [x] (11-29 확인: 셋 다 `arg (=-1)`) `& $C mapper -h | Select-String random_seed` → `--Mapper.random_seed` 있음 (2차 접힘 다시 할 때 씀). `pose_prior_mapper -h` 에도 있음.
   `global_mapper -h | Select-String random_seed` → `--GlobalMapper.random_seed` (pass2_mapper global 일 때만)
   (코드: `stages/register.py` `OPT_MAPPER_SEED`, `OPT_GLOBAL_SEED`)
-- [ ] (11-29, `register.candidates: strata` 쓸 때만) `& $C matches_importer -h` → `--match_list_path`, `--match_type` (pairs). `colmap\strata_pairs.txt` 줄이 `이름1 이름2` 로 읽히는지 (로그에 짝 수)
+- [~] (11-29: 옵션 있음, `--match_type arg (=pairs) {'pairs','raw','inliers'}`. strata_pairs 읽기는 아직) (11-29, `register.candidates: strata` 쓸 때만) `& $C matches_importer -h` → `--match_list_path`, `--match_type` (pairs). `colmap\strata_pairs.txt` 줄이 `이름1 이름2` 로 읽히는지 (로그에 짝 수)
 - [ ] (11-29) 2차 접힘 검사 문턱: 실제 영상 정상 정합의 `register.json` `pass2_attempts[0].fold` 값(`far_frac`, `resid_median_m`, `teleports`, `rot_frac`)이
   `register.fold_*` 문턱(0.2, 1.0 m, 5, 0.2)보다 충분히 작은지. 정상인데 접힘으로 보고 다시 돌면(2차 x3 시간) 문턱을 올릴 것 (`colmap/fold.py`)
-- [ ] (11-29) `runner.run(timeout=...)` 이 Windows 에서 `COLMAP.bat` → `colmap.exe` 까지 끝내는지: `python -c "from indoorgs.colmap import runner; print(runner.run(['<COLMAP.bat>', 'mapper', '-h'], timeout=0.01).code)"`
+- [x] (11-29 확인: 1.2초 만에 `-9`, colmap.exe 안 남음) `runner.run(timeout=...)` 이 Windows 에서 `COLMAP.bat` → `colmap.exe` 까지 끝내는지: `python -c "from indoorgs.colmap import runner; print(runner.run(['<COLMAP.bat>', 'mapper', '-h'], timeout=0.01).code)"`
   가 바로 `-9` 로 돌아오고 작업 관리자에 colmap.exe 가 안 남음 (코드: `colmap/runner.py` `_kill_tree`, POSIX 는 테스트로 확인)
 - [ ] 공간+동선 있는 구간의 pose_prior_mapper 결과가 **도면 좌표**로 나오는지: `sections\<s>\colmap\sparse\0` 의 카메라 위치를 report.html 도면 위 점으로 보고 동선과 겹치는지 (기대: 어긋남 1m 이내)
 
@@ -62,3 +62,14 @@
 
 ## 5. GUI (D)
 - [ ] Osmo HEVC 10bit 영상이 동선 화면에서 재생되는지 (Chrome·Edge). 안 되면 USAGE.md 문제 해결의 H.264 미리보기 변환 안내(ffmpeg: `F:\Sample\tools\ffmpeg_tool`)가 통하는지
+
+## 실제 영상 첫 시도 기록 (11-28~29, 4차 복도 1, 이 PC 3060 Ti 8GB)
+- `indoorgs check`: 처음엔 Brush "20.0", LichtFeld "0.01" 로 보였음 → `--version` 으로 읽게 고침 (d90a3ac). 경로에 한글(`4차`)이 있으면 경고만 나오고 진행은 됨
+- 추출: 기본 `min_diff 4` → **3,333장** ("3000장 넘음" 경고), `min_diff 9` → 2,878장. 빈틈 메우기 강제 프레임(200장 안팎) 때문에 잘 안 줄어듦.
+  예전 4차 정합은 1,100장 → 장수를 맞추려면 min_diff 만으로는 부족 (최대 장수 옵션이 있으면 좋겠음 → 제안)
+- 2,878장 두 번 정합: 매칭 단계에서 멈춤 (이 PC 로는 10시간 넘을 것으로 봄). 중간 결과 `F:\Sample\4차\up\indoorgs_c1`
+- 시험용 412장: 위 2,878장을 이름 순 7장마다 1장 → `F:\Sample\4차\up\indoorgs_c1_400` (`frames\done.json` 에 subset 표시, 추출은 건너뜀). 정합 전, 사람이 그린 도면·동선 기다리는 중
+- path.json 고정점에 `point` 와 `s` 를 둘 다 넣으면 prior 단계에서 "point 와 s 중 하나만" 오류로 멈춤 (GUI 로 그리면 해당 없음)
+- 도면·동선 자동 초안 (사람이 안 그렸을 때 시험용): 예전 정합 `prev_1\1b`(순간이동 25장 제외) + `tools/layout_v4.json` 변환.
+  Unity y 가 아래라 위아래를 뒤집어야 함(카메라 아래 방향으로 확인). 점 밀도 두 줄 = 벽 → 복도 1 박스 폭 2.5 m, 길이 23.6 m, 천장 2.85 m, 카메라 높이 1.49 m.
+  스크립트 `indoorgs_c1\floorplan\derive_from_prev1b.py`. 예전 정합에서 나온 동선이라 새 정합과 비교할 때는 같은 출처임에 주의
