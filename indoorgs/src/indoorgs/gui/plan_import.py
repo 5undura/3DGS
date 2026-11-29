@@ -88,7 +88,7 @@ def _pos(v: float | None, name: str) -> float | None:
 
 def run_import(floorplan: Path, filename: str, data: bytes, opt: dict[str, Any]) -> dict:
     """opt: px_per_m, scale_m(DXF m/단위), scale_points [[x1,y1],[x2,y2],m], corners [[x,y]x4], size_m [w,h],
-    save_png, recenter, min_area, snap_tol. 사진은 size_m·px_per_m 이 없으면 축척 자동 추정 (out["scale"]). 돌려줌: plan, warnings, segments, kind, source_file, ..."""
+    save_png, recenter, min_area, snap_tol, auto_corners(사진: 네 점이 없으면 도면 테두리를 찾아 씀, out["auto_corners"]). 사진은 size_m·px_per_m 이 없으면 축척 자동 추정 (out["scale"]). 돌려줌: plan, warnings, segments, kind, source_file, ..."""
     kind = kind_of(filename)
     if not data:
         raise ImportError_("빈 파일")
@@ -164,11 +164,21 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
         size_m = (_pos(float(size_m[0]), "가로"), _pos(float(size_m[1]), "세로"))
         if size_m[0] * (ppm or 50.0) * size_m[1] * (ppm or 50.0) > 40e6:
             raise ImportError_("보정 이미지가 너무 큼 (px_per_m 를 줄일 것)")
+    auto = None
+    if corners is None and opt.get("auto_corners"):
+        auto = auto_corners(image_import_read(src))
+        if auto is not None:
+            corners = auto
+            out["auto_corners"] = auto
     method = opt.get("method", "segment")
     if method not in ("segment", "binary"):
         raise ImportError_("method 는 segment 또는 binary")
     try:
         res = space.import_image(src, dopt, corners=corners, size_m=size_m, px_per_m=ppm, method=method)
+        if auto is not None and not res.model.rooms:       # 자동 네 점이 틀렸으면 사진 전체로
+            corners = None
+            out.pop("auto_corners", None)
+            res = space.import_image(src, dopt, corners=None, size_m=None, px_per_m=ppm, method=method)
     except ValueError as e:
         raise ImportError_(str(e)) from e
     ppm = float(res.model.source["px_per_m"])
@@ -194,6 +204,60 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
     else:
         out["rectified_png"] = "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode()
     return res
+
+
+# ---------- 사진 속 도면 네 모서리 자동 찾기 ----------
+def image_import_read(src: Path):
+    from ..space import image_import
+    return image_import.read_image(src)
+
+
+def _ang(p, q) -> float:
+    d = q - p
+    return math.degrees(math.atan2(d[1], d[0])) % 180
+
+
+def _adiff(a: float, b: float) -> float:
+    d = abs(a - b) % 180
+    return min(d, 180 - d)
+
+
+def auto_corners(img, min_frac: float = 0.10, max_par_deg: float = 10.0):
+    """벽에 붙은 대피도를 비스듬히 찍은 사진 -> 도면 네 모서리 [[x, y]x4] (원본 픽셀) 또는 None.
+    윤곽선 중 볼록 껍질이 사각형으로 줄어들고, 마주 보는 변이 거의 나란한(max_par_deg) 것 가운데 가장 큰 것.
+    옆 게시물과 붙은 큰 윤곽은 변이 안 나란해서 빠짐. 실제 학생회관 대피도 사진에서 안쪽 도면 테두리를 찾음."""
+    import cv2
+    import numpy as np
+    h, w = img.shape[:2]
+    k = min(1.0, 1000 / max(h, w))
+    sm = cv2.resize(img, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA) if k < 1 else img
+    g = cv2.cvtColor(sm, cv2.COLOR_BGR2GRAY) if sm.ndim == 3 else sm
+    g = cv2.GaussianBlur(g, (5, 5), 0)
+    H, W = g.shape
+    best = None
+    for lo, hi in ((20, 60), (30, 90), (50, 150), (80, 200)):
+        e = cv2.morphologyEx(cv2.Canny(g, lo, hi), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+        cs, _ = cv2.findContours(e, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        for c in cs:
+            hull = cv2.convexHull(c)
+            a = cv2.contourArea(hull)
+            if a < min_frac * H * W or a > 0.97 * H * W or (best is not None and a <= best[0]):
+                continue
+            peri = cv2.arcLength(hull, True)
+            q = None
+            for eps in (0.015, 0.02, 0.03, 0.05):
+                t = cv2.approxPolyDP(hull, eps * peri, True)
+                if len(t) == 4:
+                    q = t.reshape(4, 2).astype(float)
+                    break
+            if q is None:
+                continue
+            par = max(_adiff(_ang(q[0], q[1]), _ang(q[3], q[2])), _adiff(_ang(q[1], q[2]), _ang(q[0], q[3])))
+            if par <= max_par_deg:
+                best = (a, q)
+    if best is None:
+        return None
+    return [[round(float(x) / k, 1), round(float(y) / k, 1)] for x, y in best[1]]
 
 
 # ---------- 마법봉: 보정 이미지·준비물 기억 (최근 4개) ----------

@@ -125,3 +125,39 @@ def test_image_align_roundtrip(client, proj):
     plan["source"] = {"kind": "boxes", "image_align": {"px_per_m": 40, "origin_px": [12, 300], "flip_y": True}}
     assert client.put("/api/plan", json=plan).status_code == 200
     assert client.get("/api/plan").json()["source"]["image_align"]["origin_px"] == [12, 300]
+
+
+def test_auto_corners_finds_tilted_sign():
+    """비스듬히 찍은 액자 속 도면 -> 네 모서리. 옆에 붙은 게시물은 무시 (마주 보는 변이 안 나란함)."""
+    import cv2
+    from indoorgs.gui.plan_import import auto_corners
+    img = np.full((900, 1600, 3), 200, np.uint8)
+    quad = np.array([[400, 200], [1150, 230], [1170, 760], [380, 800]], np.int32)
+    cv2.fillConvexPoly(img, quad, (245, 245, 245))
+    cv2.polylines(img, [quad], True, (30, 30, 30), 4)
+    cv2.rectangle(img, (600, 400), (900, 600), (30, 30, 30), 3)          # 도면 안 방
+    cv2.rectangle(img, (1200, 250), (1450, 600), (240, 240, 255), -1)    # 옆 게시물
+    c = auto_corners(img)
+    assert c is not None
+    got = sorted(map(tuple, np.round(c).astype(int).tolist()))
+    want = sorted(map(tuple, quad.tolist()))
+    assert all(abs(a[0] - b[0]) <= 8 and abs(a[1] - b[1]) <= 8 for a, b in zip(got, want)), got
+    assert auto_corners(np.full((300, 300, 3), 128, np.uint8)) is None
+
+
+def test_import_auto_corners_option(client, proj):
+    """도면 그림을 벽 사진처럼 비스듬히 붙여 넣음 -> auto_corners 로 반듯하게 펴서 방을 찾음."""
+    plan = draw_plan()
+    h, w = plan.shape[:2]
+    img = np.full((900, 1400, 3), 170, np.uint8)
+    dst = np.float32([[300, 150], [1150, 180], [1170, 760], [280, 790]])
+    M = cv2.getPerspectiveTransform(np.float32([[0, 0], [w, 0], [w, h], [0, h]]), dst)
+    warped = cv2.warpPerspective(plan, M, (1400, 900), borderValue=(0, 0, 0))
+    mask = cv2.warpPerspective(np.full((h, w), 255, np.uint8), M, (1400, 900))
+    img[mask > 0] = warped[mask > 0]
+    ok, buf = cv2.imencode(".jpg", img)
+    j = up(client, "wall.jpg", buf.tobytes(), auto_corners=True).json()
+    assert len(j["auto_corners"]) == 4 and j["n_rooms"] >= 2, j.get("warnings")
+    assert j["plan"]["source"]["corners"] and j["plan"]["source"]["size_m"]
+    j0 = up(client, "wall.jpg", buf.tobytes()).json()            # 기본은 예전처럼 (네 점 없이 전체)
+    assert "auto_corners" not in j0

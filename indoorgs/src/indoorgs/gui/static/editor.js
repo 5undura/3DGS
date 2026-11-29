@@ -1,0 +1,834 @@
+// 한 화면 편집기: 도면(방·문) + 구간별 걸어간 길·"여기 있었음" 표시 + 찍은 방(범위)을 큰 캔버스 하나에서.
+// 형식은 CONTRACT.md 4절 (plan.json · path.json · scope.json). 바꾸면 잠시 뒤 자동 저장, Ctrl+Z 되돌리기.
+import { api, toast, $, esc, T } from './util.js';
+import { fromJson, toJson, roomPoly, boxFloor, snap, r3, pointInPoly, nearestWall, Polyline } from './model.js';
+import { PlanView } from './view.js';
+
+const RAD = Math.PI / 180;
+const HANDLE = 6;              // 손잡이 크기 (px)
+const MIN_STEP = 0.15;         // 길 그리기 점 간격 (m)
+const WALK = 1.0;              // 영상 길이를 모를 때 걷는 속도 짐작 (m/s)
+const SEC_COLORS = ['#4cc9f0', '#f7a440', '#7bd389', '#e86bb0', '#b59cf0', '#f2d04b', '#5fb8a8', '#ef6f6c'];
+const SKIP = '[촬영 안 함]';
+
+export const TOOLS = [
+  { id: 'select', key: 'V', name: '선택·옮기기', tip: '선택·옮기기 (V)\n방·문·표시를 눌러 고르고 끌어서 옮김' },
+  { id: 'room', key: 'R', name: '방 그리기', tip: '방 그리기 (R)\n끌어서 네모 방을 그림' },
+  { id: 'door', key: 'D', name: '문 넣기', tip: '문 넣기 (D)\n방 벽을 누르면 문' },
+  { id: 'wand', key: 'W', name: '자동 방 찾기', tip: '자동 방 찾기 (W)\n대피도 사진의 빈 방 안쪽을 누르면\n그 방을 알아서 그림' },
+  'sep',
+  { id: 'path', key: 'P', name: '걸어간 길', tip: '걸어간 길 그리기 (P)\n영상 찍으며 걸은 길을 끌어서 그림' },
+  { id: 'mark', key: 'M', name: '여기 있었음', tip: '여기 있었음 표시 (M)\n아래 영상을 그 장면에 두고\n길 위 그 자리를 누름' },
+  { id: 'scope', key: 'S', name: '찍은 방', tip: '찍은 방 고르기 (S)\n이 영상이 찍은 방을 눌러 넣기·빼기\n(안 고르면 자동)' },
+  'sep',
+  { id: 'hand', key: 'H', name: '화면 이동', tip: '화면 이동 (H, 또는 Space 누른 채 끌기)' },
+  { id: 'zoom', key: 'Z', name: '확대', tip: '확대 (Z)\n누르면 확대, Alt+누르면 축소, 휠도 됨' },
+];
+const HINTS = {
+  select: '눌러서 고르기 · 끌어서 옮기기 · 모서리: 크기 · 위 동그라미: 돌리기 · 빈 곳 끌기: 화면 이동 · 휠: 확대',
+  room: '빈 곳에서 끌면 네모 방이 생겨요',
+  door: '방 벽을 누르면 문이 생겨요 (붙은 방끼리 자동 연결)',
+  wand: '대피도 사진에서 빠진 방·복도 안쪽을 누르세요',
+  path: '영상을 찍으며 걸은 길을 처음부터 끝까지 끌어서 그리세요 (다시 그리면 바뀜)',
+  mark: '아래 영상을 움직여 장면을 고른 뒤, 그때 서 있던 곳을 길 위에서 누르세요',
+  scope: '이 영상이 찍은 방을 누르세요 (채움 = 고름, 점선 = 자동이면 쓸 방)',
+  hand: '끌어서 화면 이동',
+  zoom: '누르면 확대 · Alt+누르면 축소',
+};
+
+export function createEditor(app) {
+  const view = new PlanView($('#plan-canvas'));
+  const E = {
+    view, model: { rooms: [], doors: [], source: { kind: 'boxes' } }, planExists: false,
+    sec: null, paths: {}, pathExists: {}, autoA: {}, scopes: {}, cams: {},
+    tool: 'select', sel: null, vis: { photo: true, rooms: true, secs: {} },
+    overlay: null, drawRect: null, hoverWall: null, issues: [], space: false,
+    undo: [], redo: [], dirtyPlan: false, dirtyPath: new Set(),
+  };
+  const snapOn = () => true;
+  const roomOf = id => E.model.rooms.find(r => r.id === id);
+  const secColor = name => SEC_COLORS[Math.max(0, app.sectionNames().indexOf(name)) % SEC_COLORS.length];
+  const P = () => E.paths[E.sec];
+  const emptyPath = () => ({ version: 1, camera_height: 1.4, sigma_xy: 0.5, sigma_z: 0.3, stroke: null, anchors: [] });
+  const lineOf = d => (d?.stroke && d.stroke.length >= 2 ? new Polyline(d.stroke) : null);
+  E.secColor = secColor;
+
+  // ---------- 되돌리기 ----------
+  function snapshot() { return JSON.stringify({ m: toJson(E.model), sec: E.sec, p: E.sec ? P() : null, a: [...(E.autoA[E.sec] || [])] }); }
+  function checkpoint() { E.undo.push(snapshot()); if (E.undo.length > 100) E.undo.shift(); E.redo = []; }
+  function restore(s) {
+    const o = JSON.parse(s);
+    E.model = fromJson(o.m);
+    if (o.sec && o.p) { E.paths[o.sec] = o.p; E.autoA[o.sec] = new Set(o.a); if (o.sec !== E.sec) app.selectSection(o.sec); E.dirtyPath.add(o.sec); }
+    E.sel = null; E.dirtyPlan = true; schedSave(); afterChange();
+  }
+  E.undoAct = () => { if (!E.undo.length) { toast('더 되돌릴 것이 없어요'); return; } E.redo.push(snapshot()); restore(E.undo.pop()); toast('되돌림'); };
+  E.redoAct = () => { if (!E.redo.length) return; E.undo.push(snapshot()); restore(E.redo.pop()); toast('다시 함'); };
+
+  // ---------- 자동 저장 ----------
+  let tSave = 0;
+  function planChanged() { E.dirtyPlan = true; schedSave(); afterChange(); sched3d(); schedCheck(); }
+  function pathChanged() { if (E.sec) E.dirtyPath.add(E.sec); schedSave(); afterChange(); }
+  function schedSave() { app.saveState('저장 안 됨…'); clearTimeout(tSave); tSave = setTimeout(saveAll, 800); }
+  async function saveAll() {
+    if (E.overlay) { app.saveState('초안 확인 중 (아직 저장 안 함)'); return; }
+    const msgs = [];
+    if (E.dirtyPlan) {
+      if (!E.model.rooms.length) msgs.push('방이 없어서 도면은 저장 안 함');
+      else {
+        try {
+          const res = await api('/api/plan', { method: 'PUT', body: toJson(E.model) });
+          E.planExists = true; E.dirtyPlan = false; showIssues(res.issues || []);
+          app.project.has_space = true;
+        } catch (e) { msgs.push(e.message); }
+      }
+    }
+    for (const name of [...E.dirtyPath]) {
+      const d = E.paths[name];
+      if (!d) { E.dirtyPath.delete(name); continue; }
+      if (!d.stroke || d.stroke.length < 2) { if (d.anchors.length === 0 && !E.pathExists[name]) E.dirtyPath.delete(name); else msgs.push(`${name}: 길이 아직 없어 저장 안 함`); continue; }
+      if (d.anchors.length < 2) { msgs.push(`${name}: 표시가 2개 이상 있어야 저장`); continue; }
+      const out = { version: 1, camera_height: d.camera_height, sigma_xy: d.sigma_xy, sigma_z: d.sigma_z, stroke: d.stroke,
+        anchors: [...d.anchors].sort((a, b) => a.t - b.t).map(a => a.point ? { t: a.t, point: a.point } : { t: a.t, s: a.s }) };
+      try {
+        await api(`/api/sections/${encodeURIComponent(name)}/path`, { method: 'PUT', body: out });
+        E.dirtyPath.delete(name); E.pathExists[name] = true;
+        const s = app.project.sections.find(x => x.name === name); if (s) s.has_path = true;
+      } catch (e) { msgs.push(`${name}: ${e.message}`); }
+    }
+    app.saveState(msgs.length ? '저장 못 함: ' + msgs.join(' · ') : '모두 저장됨', !!msgs.length);
+    app.refreshGuide();
+  }
+  E.saveNow = async () => { clearTimeout(tSave); E.dirtyPlan = E.dirtyPlan || !E.planExists && E.model.rooms.length > 0; await saveAll(); };
+  E.hasUnsaved = () => E.dirtyPlan || E.dirtyPath.size > 0;
+
+  // ---------- 고정점(표시) ----------
+  function anchorPos(a, pl) {
+    if (a.point) { if (!pl) return { q: a.point, s: null }; const pr = pl.project(a.point); return { q: pr.q, s: pr.s }; }
+    return pl ? { q: pl.at(a.s), s: a.s } : null;
+  }
+  function posAt(d, t) {     // pathing.PathModel 과 같은 규칙: 표시 사이 일정 속도, 앞뒤는 멈춤
+    const pl = lineOf(d); if (!pl) return null;
+    const ks = d.anchors.map(a => [a.t, anchorPos(a, pl)?.s]).filter(k => k[1] != null).sort((a, b) => a[0] - b[0]);
+    if (!ks.length) return null;
+    let s;
+    if (t <= ks[0][0]) s = ks[0][1];
+    else if (t >= ks[ks.length - 1][0]) s = ks[ks.length - 1][1];
+    else { let i = 1; while (ks[i][0] < t) i++; const [t0, s0] = ks[i - 1], [t1, s1] = ks[i]; s = t1 > t0 ? s0 + (s1 - s0) * (t - t0) / (t1 - t0) : s1; }
+    return pl.at(s);
+  }
+  const sortedIdx = d => d.anchors.map((a, i) => i).sort((i, j) => d.anchors[i].t - d.anchors[j].t);
+  E.sortedMarks = () => { const d = P(); if (!d) return []; return sortedIdx(d).map(i => ({ i, t: d.anchors[i].t, auto: E.autoA[E.sec]?.has(d.anchors[i]) })); };
+  function videoLen(d) {
+    const dur = app.timeline.duration();
+    if (dur > 0) return dur;
+    const pl = lineOf(d); return pl ? r3(pl.length / WALK) : 0;
+  }
+  // 길만 그리고 표시가 모자라면 시작(0초)·끝(영상 끝)을 자동으로 (일정 속도로 걸었다고 봄)
+  function autoAnchors(d) {
+    const auto = E.autoA[E.sec] || (E.autoA[E.sec] = new Set());
+    const manual = d.anchors.filter(a => !auto.has(a));
+    if (manual.length >= 2 || !d.stroke) return;
+    d.anchors = manual;
+    auto.clear();
+    const pl = lineOf(d), end = videoLen(d);
+    const hasNear = (t) => manual.some(a => Math.abs(a.t - t) < 0.5);
+    if (!hasNear(0)) { const a = { t: 0, point: [...d.stroke[0]] }; d.anchors.push(a); auto.add(a); }
+    if (!hasNear(end) && end > 0) { const a = { t: end, point: [...d.stroke[d.stroke.length - 1]] }; d.anchors.push(a); auto.add(a); }
+    if (!(app.timeline.duration() > 0) && pl) toast(`영상 길이를 몰라서 끝 시간을 걷는 속도로 짐작했어요 (${end.toFixed(0)}초)`);
+  }
+  E.posNow = () => { const d = P(); return d ? posAt(d, app.timeline.time()) : null; };
+
+  // ---------- 그리기 ----------
+  view.draw = g => {
+    const m = E.model;
+    if (E.vis.rooms) {
+      view.rooms(m.rooms, { selected: E.sel?.type === 'room' ? E.sel.obj : null, dim: !!E.overlay || ['path', 'mark'].includes(E.tool) });
+      drawScope(g);
+      for (const d of m.doors) { const r = roomOf(d.rooms[0]); view.door(d, r && roomPoly(r), E.sel?.obj === d); }
+      if (E.sel?.type === 'room' && E.sel.obj.kind === 'box' && !E.overlay) drawHandles(g, E.sel.obj);
+    }
+    // 다른 구간 길은 흐리게, 지금 구간은 진하게
+    for (const name of app.sectionNames()) {
+      const d = E.paths[name]; if (!d || E.vis.secs[name] === false) continue;
+      if (name !== E.sec) drawRoute(g, d, secColor(name), 0.35);
+    }
+    if (E.sec && E.vis.secs[E.sec] !== false && P()) {
+      drawCams(g, E.cams[E.sec], secColor(E.sec));
+      drawRoute(g, P(), secColor(E.sec), 1);
+      drawMarks(g, P());
+      const cur = posAt(P(), app.timeline.time());
+      if (cur) { g.fillStyle = T.cursor; g.strokeStyle = T.bg; g.lineWidth = 2; g.beginPath(); g.arc(view.sx(cur[0]), view.sy(cur[1]), 6, 0, 7); g.fill(); g.stroke(); }
+    }
+    if (E.drawRect) {
+      const [a, b] = E.drawRect;
+      g.strokeStyle = T.sel; g.fillStyle = T.selFill; g.lineWidth = 1.5; g.setLineDash([5, 3]);
+      g.beginPath(); g.rect(view.sx(Math.min(a[0], b[0])), view.sy(Math.max(a[1], b[1])), view.px(Math.abs(b[0] - a[0])), view.px(Math.abs(b[1] - a[1])));
+      g.fill(); g.stroke(); g.setLineDash([]);
+      g.fillStyle = T.sel; g.font = '12px system-ui'; g.textAlign = 'center';
+      view.label(`${Math.abs(b[0] - a[0]).toFixed(1)} × ${Math.abs(b[1] - a[1]).toFixed(1)} m`, view.sx((a[0] + b[0]) / 2), view.sy((a[1] + b[1]) / 2));
+    }
+    if (E.overlay) E.overlay.draw(g);
+    if (E.hoverWall) { const { q } = E.hoverWall; g.fillStyle = T.door; g.beginPath(); g.arc(view.sx(q[0]), view.sy(q[1]), 5, 0, 7); g.fill(); }
+    if (!m.rooms.length && !E.overlay && !view.bg) {
+      g.fillStyle = T.mute; g.font = '15px system-ui'; g.textAlign = 'center';
+      g.fillText('대피도 사진을 이 화면에 끌어다 놓으세요', view.w / 2, view.h / 2 - 8);
+      g.font = '12.5px system-ui'; g.fillText('(또는 왼쪽 "방 그리기" 도구로 직접 그려도 돼요)', view.w / 2, view.h / 2 + 14);
+    }
+  };
+  function drawHandles(g, r) {
+    const pts = boxFloor(r), rh = rotHandle(r);
+    g.strokeStyle = T.handle; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(view.sx(r.cx), view.sy(r.cy)); g.lineTo(view.sx(rh[0]), view.sy(rh[1])); g.setLineDash([3, 3]); g.stroke(); g.setLineDash([]);
+    g.fillStyle = T.bg; g.lineWidth = 1.5;
+    for (const [x, y] of pts) { g.beginPath(); g.rect(view.sx(x) - HANDLE, view.sy(y) - HANDLE, HANDLE * 2, HANDLE * 2); g.fill(); g.stroke(); }
+    g.beginPath(); g.arc(view.sx(rh[0]), view.sy(rh[1]), HANDLE, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = T.sel; g.font = '11px system-ui'; g.textAlign = 'center';
+    g.fillText(`${r.w.toFixed(2)} × ${r.d.toFixed(2)} m${r.yaw ? ` · ${r.yaw.toFixed(1)}°` : ''}`, view.sx(r.cx), view.sy(r.cy) + 16);
+  }
+  function drawRoute(g, d, col, alpha) {
+    const st = d.stroke; if (!st || st.length < 2) return;
+    g.save(); g.globalAlpha = alpha; g.strokeStyle = col; g.lineWidth = alpha < 1 ? 2 : 3.5; g.lineJoin = g.lineCap = 'round';
+    g.beginPath(); st.forEach(([x, y], i) => i ? g.lineTo(view.sx(x), view.sy(y)) : g.moveTo(view.sx(x), view.sy(y))); g.stroke();
+    // 방향 화살표 (중간)
+    const pl = new Polyline(st), L = pl.length;
+    for (const f of [0.33, 0.66]) {
+      const p = pl.at(L * f), q = pl.at(Math.min(L, L * f + 0.3)), a = Math.atan2(-(q[1] - p[1]), q[0] - p[0]);
+      const X = view.sx(p[0]), Y = view.sy(p[1]);
+      g.fillStyle = col; g.beginPath(); g.moveTo(X + 7 * Math.cos(a), Y + 7 * Math.sin(a));
+      g.lineTo(X + 6 * Math.cos(a + 2.4), Y + 6 * Math.sin(a + 2.4)); g.lineTo(X + 6 * Math.cos(a - 2.4), Y + 6 * Math.sin(a - 2.4)); g.fill();
+    }
+    g.fillStyle = col; g.beginPath(); g.arc(view.sx(st[0][0]), view.sy(st[0][1]), 5, 0, 7); g.fill();
+    g.restore();
+  }
+  function drawCams(g, xy, col) {
+    if (!xy?.length) return;
+    g.save(); g.globalAlpha = 0.55; g.fillStyle = col;
+    for (const [x, y] of xy) { g.beginPath(); g.arc(view.sx(x), view.sy(y), 1.8, 0, 7); g.fill(); }
+    g.restore();
+  }
+  function drawMarks(g, d) {
+    const pl = lineOf(d), auto = E.autoA[E.sec] || new Set();
+    sortedIdx(d).forEach((i, k) => {
+      const a = d.anchors[i], p = anchorPos(a, pl); if (!p) return;
+      const X = view.sx(p.q[0]), Y = view.sy(p.q[1]), sel = E.sel?.type === 'mark' && E.sel.i === i;
+      g.globalAlpha = auto.has(a) ? 0.7 : 1;
+      g.fillStyle = T.anchor; g.strokeStyle = sel ? T.handle : secColor(E.sec); g.lineWidth = sel ? 3 : 2;
+      g.beginPath(); g.arc(X, Y, 8, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = T.anchorTxt; g.font = '600 10px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(k + 1, X, Y + .5);
+      g.textBaseline = 'alphabetic'; g.font = '11px system-ui'; g.fillStyle = T.label;
+      view.label(fmt(a.t) + (auto.has(a) ? ' (자동)' : ''), X, Y - 12);
+      g.globalAlpha = 1;
+    });
+  }
+  function drawScope(g) {
+    const sc = E.scopes[E.sec]; if (!sc || !E.sec) return;
+    const man = new Set(sc.rooms), auto = new Set(sc.auto_rooms), show = E.tool === 'scope' || man.size;
+    if (!show) return;
+    for (const r of E.model.rooms) {
+      if (!man.has(r.id) && !auto.has(r.id)) continue;
+      view.poly(roomPoly(r));
+      if (man.has(r.id)) { g.fillStyle = T.selFill; g.fill(); g.lineWidth = 2; g.strokeStyle = T.sel; g.stroke(); }
+      else if (!man.size) { g.save(); g.setLineDash([6, 4]); g.lineWidth = 1.5; g.strokeStyle = T.sel; g.stroke(); g.restore(); }
+    }
+  }
+  const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`; };
+  E.fmt = fmt;
+
+  // ---------- 손잡이·찾기 ----------
+  function rotHandle(r) {
+    const off = r.d / 2 + 24 / view.scale, c = Math.cos(r.yaw * RAD), s = Math.sin(r.yaw * RAD);
+    return [r.cx - s * off, r.cy + c * off];
+  }
+  const near = (w, p, px = HANDLE + 3) => Math.hypot(view.px(w[0] - p[0]), view.px(w[1] - p[1])) <= px;
+  function findWall(w) {
+    let best = null;
+    for (const r of E.model.rooms) {
+      const nw = nearestWall(w, roomPoly(r));
+      if (nw && view.px(nw.dist) < 12 && (!best || nw.dist < best.dist)) best = { ...nw, room: r };
+    }
+    return best;
+  }
+  function hitMark(w) {
+    const d = P(); if (!d) return -1;
+    const pl = lineOf(d);
+    for (let i = d.anchors.length - 1; i >= 0; i--) {
+      const p = anchorPos(d.anchors[i], pl);
+      if (p && Math.hypot(view.px(w[0] - p.q[0]), view.px(w[1] - p.q[1])) < 10) return i;
+    }
+    return -1;
+  }
+  // 문 따라가기 (방을 옮기거나 크기를 바꿀 때)
+  function doorTies(r) {
+    const poly = roomPoly(r);
+    return E.model.doors.filter(d => d.rooms.includes(r.id)).map(d => {
+      const nw = nearestWall(d.center, poly), L = Math.hypot(nw.b[0] - nw.a[0], nw.b[1] - nw.a[1]) || 1;
+      const n = [-(nw.b[1] - nw.a[1]) / L, (nw.b[0] - nw.a[0]) / L];
+      let off = (d.center[0] - nw.q[0]) * n[0] + (d.center[1] - nw.q[1]) * n[1];
+      if (Math.abs(off) < 0.3) off = 0;
+      return { d, i: nw.i, u: nw.u, off };
+    });
+  }
+  function applyTies(r, ties) {
+    const poly = roomPoly(r);
+    for (const t of ties) {
+      const a = poly[t.i % poly.length], b = poly[(t.i + 1) % poly.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+      t.d.center = [r3(a[0] + t.u * (b[0] - a[0]) + n[0] * t.off), r3(a[1] + t.u * (b[1] - a[1]) + n[1] * t.off)];
+    }
+  }
+
+  // ---------- 조작 ----------
+  view.panMode = () => E.space || E.tool === 'hand';
+  view.handler = {
+    hover(w) {
+      if (E.overlay) return E.overlay.hover?.(w);
+      if (E.tool === 'door') { E.hoverWall = findWall(w); view.redraw(); }
+      else if (E.hoverWall) { E.hoverWall = null; view.redraw(); }
+    },
+    down(w, ev) {
+      if (E.overlay) return E.overlay.down(w, ev);
+      switch (E.tool) {
+        case 'room': return roomDrawAct(w);
+        case 'door': return addDoor(w);
+        case 'wand': wandAt(w); return {};
+        case 'path': return pathAct(w);
+        case 'mark': {
+          const hit = hitMark(w); if (hit >= 0) return markAct(hit);
+          addMarkAt(w); return {};
+        }
+        case 'scope': {
+          const r = [...E.model.rooms].reverse().find(x => pointInPoly(w, roomPoly(x)));
+          if (r) { toggleScope(r.id); return {}; }
+          return null;
+        }
+        case 'zoom': view.zoomAt(view.sx(w[0]), view.sy(w[1]), ev.altKey ? 1 / 1.6 : 1.6); return {};
+      }
+      return selectDown(w, ev);
+    },
+  };
+
+  function selectDown(w, ev) {
+    const sel = E.sel;
+    if (sel?.type === 'room' && sel.obj.kind === 'box') {
+      const r = sel.obj, pts = boxFloor(r);
+      if (near(w, rotHandle(r))) return rotateAct(r, ev);
+      for (let i = 0; i < 4; i++) if (near(w, pts[i])) return resizeAct(r, pts[(i + 2) % 4]);
+    }
+    const hm = E.vis.secs[E.sec] !== false ? hitMark(w) : -1;
+    if (hm >= 0) return markAct(hm);
+    for (const d of [...E.model.doors].reverse())
+      if (Math.hypot(w[0] - d.center[0], w[1] - d.center[1]) < Math.max(d.width / 2, 8 / view.scale)) { select('door', d); return doorAct(d); }
+    for (const r of [...E.model.rooms].reverse())
+      if (pointInPoly(w, roomPoly(r))) { select('room', r); return moveAct(r, w); }
+    select(null);
+    return null;
+  }
+  function once(fn) { let done = false; return () => { if (!done) { done = true; fn(); } }; }
+  function moveAct(r, w0) {
+    const c0 = r.kind === 'box' ? [r.cx, r.cy] : null, f0 = r.kind === 'poly' ? r.floor.map(p => [...p]) : null;
+    const ties = doorTies(r), cp = once(checkpoint);
+    let moved = false;
+    return {
+      move(w) {
+        if (!moved && Math.hypot(view.px(w[0] - w0[0]), view.px(w[1] - w0[1])) < 3) return;
+        cp();
+        let dx = w[0] - w0[0], dy = w[1] - w0[1];
+        if (r.kind === 'box') {
+          const nx = snap(c0[0] + dx, snapOn()), ny = snap(c0[1] + dy, snapOn());
+          r.cx = r3(nx); r.cy = r3(ny);
+        } else {
+          dx = snap(dx, snapOn()); dy = snap(dy, snapOn());
+          r.floor = f0.map(([x, y]) => [r3(x + dx), r3(y + dy)]);
+        }
+        applyTies(r, ties); moved = true; view.redraw(); props();
+      },
+      up() { if (moved) planChanged(); },
+    };
+  }
+  function resizeAct(r, opp) {
+    const ties = doorTies(r); checkpoint();
+    return {
+      move(w) {
+        const m = [snap(w[0], snapOn()), snap(w[1], snapOn())];
+        const c = Math.cos(r.yaw * RAD), s = Math.sin(r.yaw * RAD), vx = m[0] - opp[0], vy = m[1] - opp[1];
+        const lx = c * vx + s * vy, ly = -s * vx + c * vy;
+        r.w = r3(Math.max(0.2, Math.abs(lx))); r.d = r3(Math.max(0.2, Math.abs(ly)));
+        const sx = Math.sign(lx) || 1, sy = Math.sign(ly) || 1;
+        r.cx = r3(opp[0] + (c * sx * r.w - s * sy * r.d) / 2); r.cy = r3(opp[1] + (s * sx * r.w + c * sy * r.d) / 2);
+        applyTies(r, ties); view.redraw(); props();
+      },
+      up() { planChanged(); },
+    };
+  }
+  function rotateAct(r) {
+    const ties = doorTies(r); checkpoint();
+    return {
+      move(w, ev) {
+        let a = Math.atan2(w[1] - r.cy, w[0] - r.cx) / RAD - 90;
+        a = ((a + 180) % 360 + 360) % 360 - 180;
+        if (!ev.shiftKey) a = Math.round(a / 5) * 5;
+        r.yaw = r3(a); applyTies(r, ties); view.redraw(); props();
+      },
+      up() { planChanged(); },
+    };
+  }
+  function doorAct(d) {
+    const cp = once(checkpoint);
+    let moved = false;
+    return {
+      move(w) {
+        cp(); moved = true;
+        const r = roomOf(d.rooms[0]);
+        const nw = r ? nearestWall(w, roomPoly(r)) : null;
+        d.center = nw ? [r3(nw.q[0]), r3(nw.q[1])] : [r3(w[0]), r3(w[1])];
+        view.redraw(); props();
+      },
+      up() { if (moved) planChanged(); },
+    };
+  }
+  function addDoor(w) {
+    const wall = findWall(w);
+    if (!wall) { toast('방 벽 위를 누르세요', true); return {}; }
+    checkpoint();
+    const q = wall.q, rooms = [wall.room.id];
+    for (const r of E.model.rooms) if (r !== wall.room && nearestWall(q, roomPoly(r)).dist < 0.3) rooms.push(r.id);
+    let n = 1; while (E.model.doors.some(d => d.id === `door${n}`)) n++;
+    const d = { id: `door${n}`, rooms, center: [r3(q[0]), r3(q[1])], width: 0.9, height: 2.1 };
+    E.model.doors.push(d); select('door', d); planChanged();
+    return doorAct(d);
+  }
+  function newRoomId() { let n = E.model.rooms.length + 1; while (roomOf(`room${n}`)) n++; return `room${n}`; }
+  function roomDrawAct(w0) {
+    const a = [snap(w0[0]), snap(w0[1])];
+    E.drawRect = [a, a];
+    return {
+      move(w) { E.drawRect = [a, [snap(w[0]), snap(w[1])]]; view.redraw(); },
+      up() {
+        const [p, q] = E.drawRect; E.drawRect = null;
+        const wd = Math.abs(q[0] - p[0]), dd = Math.abs(q[1] - p[1]);
+        if (wd < 0.5 || dd < 0.5) { toast('끌어서 네모를 그리세요 (0.5 m 이상)'); view.redraw(); return; }
+        checkpoint();
+        const ceil = E.model.rooms[0]?.ceiling_z ?? 2.6;
+        const r = { id: newRoomId(), name: '', kind: 'box', cx: r3((p[0] + q[0]) / 2), cy: r3((p[1] + q[1]) / 2), w: r3(wd), d: r3(dd), yaw: 0, floor_z: 0, ceiling_z: ceil };
+        E.model.rooms.push(r); select('room', r); planChanged();
+      },
+    };
+  }
+  function pathAct(w) {
+    if (!E.sec) { toast('먼저 영상을 넣어 주세요 (오른쪽 "＋ 영상 추가")', true); return {}; }
+    checkpoint();
+    const d = P();
+    const keepManual = d.anchors.filter(a => !E.autoA[E.sec]?.has(a));
+    d.stroke = [[r3(w[0]), r3(w[1])]];
+    return {
+      move(w2) {
+        const last = d.stroke[d.stroke.length - 1];
+        if (Math.hypot(w2[0] - last[0], w2[1] - last[1]) >= MIN_STEP) { d.stroke.push([r3(w2[0]), r3(w2[1])]); view.redraw(); }
+      },
+      up() {
+        if (d.stroke.length < 2) { d.stroke = null; toast('길이 너무 짧아요. 끌어서 그리세요', true); E.undo.pop(); view.redraw(); return; }
+        d.anchors = keepManual;
+        autoAnchors(d);
+        pathChanged();
+        if (keepManual.length) toast(`표시 ${keepManual.length}개를 새 길 위로 옮겼어요. 자리를 확인하세요`);
+        else toast('길을 그렸어요. 영상과 맞추려면 모퉁이에서 "여기 있었음" 표시를 하면 더 정확해요');
+      },
+    };
+  }
+  function addMarkAt(w) {
+    if (!E.sec) { toast('먼저 영상을 넣어 주세요', true); return; }
+    const d = P(), pl = lineOf(d);
+    if (!pl) { toast('먼저 "걸어간 길" 도구로 길을 그리세요', true); return; }
+    const pr = pl.project(w);
+    if (view.px(pr.dist) > 24) { toast('길 가까이를 누르세요', true); return; }
+    checkpoint();
+    const t = r3(app.timeline.time());
+    const auto = E.autoA[E.sec] || new Set();
+    // 같은 시간 근처 자동 표시는 이것으로 바꿈
+    d.anchors = d.anchors.filter(a => !(auto.has(a) && Math.abs(a.t - t) < 0.5));
+    const a = { t, point: [r3(pr.q[0]), r3(pr.q[1])] };
+    d.anchors.push(a);
+    E.sel = { type: 'mark', i: d.anchors.length - 1 };
+    pathChanged(); props();
+    toast(`${fmt(t)} 에 여기 있었음 표시`);
+  }
+  function markAct(i) {
+    const d = P(); E.sel = { type: 'mark', i }; props(); afterChange();
+    const a0 = d.anchors[i];
+    if (a0) app.timeline.seek(a0.t);
+    const cp = once(checkpoint);
+    let moved = false;
+    return {
+      move(w2) {
+        cp(); moved = true;
+        const a = d.anchors[i], pl = lineOf(d), q = pl ? pl.project(w2).q : w2;
+        delete a.s; a.point = [r3(q[0]), r3(q[1])]; E.autoA[E.sec]?.delete(a); view.redraw();
+      },
+      up() { if (moved) { pathChanged(); props(); } },
+    };
+  }
+
+  // ---------- 찍은 방 (범위) ----------
+  async function loadScope(name) {
+    try { E.scopes[name] = await api(`/api/sections/${encodeURIComponent(name)}/scope`); }
+    catch (e) { E.scopes[name] = { rooms: [], auto_rooms: [], auto_basis: null, origin: null, yaml_rooms: [] }; }
+    if (name === E.sec) { props(); view.redraw(); }
+  }
+  async function saveScope(ids) {
+    try {
+      await api(`/api/sections/${encodeURIComponent(E.sec)}/scope`, { method: 'PUT', body: { version: 1, rooms: ids } });
+      toast(ids.length ? `찍은 방: ${ids.map(id => roomOf(id)?.name || id).join(', ')}` : '찍은 방: 자동');
+    } catch (e) { toast(e.message, true); }
+    await loadScope(E.sec);
+  }
+  async function toggleScope(id) {
+    if (!E.sec) { toast('먼저 영상을 넣어 주세요', true); return; }
+    if (E.dirtyPlan || !E.planExists) await E.saveNow();
+    const cur = E.scopes[E.sec]?.rooms || [];
+    saveScope(cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]);
+  }
+  E.scopeAuto = () => { if (E.sec) saveScope([]); };
+
+  // ---------- 자동 방 찾기 (마법봉) ----------
+  function sharedDoor(a, b, id) {
+    const A = [a.cx - a.w / 2, a.cy - a.d / 2, a.cx + a.w / 2, a.cy + a.d / 2], B = [b.cx - b.w / 2, b.cy - b.d / 2, b.cx + b.w / 2, b.cy + b.d / 2], e = 0.05;
+    for (const ax of [0, 1]) {
+      const o = 1 - ax;
+      for (const [p, q] of [[A[ax + 2], B[ax]], [B[ax + 2], A[ax]]]) {
+        if (Math.abs(p - q) > e) continue;
+        const lo = Math.max(A[o], B[o]), hi = Math.min(A[o + 2], B[o + 2]);
+        if (hi - lo < 0.3) continue;
+        const c = ax === 0 ? [r3(p), r3((lo + hi) / 2)] : [r3((lo + hi) / 2), r3(p)];
+        return { id, rooms: [a.id, b.id], center: c, width: r3((hi - lo) * 0.9), height: 2.1 };
+      }
+    }
+    return null;
+  }
+  E.sharedDoor = sharedDoor;
+  let wandBusy = false;
+  async function wandAt(w) {
+    if (E.overlay?.wand) return E.overlay.wand(w);
+    const s = E.model.source || {};
+    if (s.kind !== 'image' || !s.file) { toast('대피도 사진을 먼저 불러오면 쓸 수 있어요 (사진을 화면에 끌어다 놓기)', true); return; }
+    if (wandBusy) return;
+    wandBusy = true; app.busy('방을 찾는 중…');
+    const off = s.offset || [0, 0];
+    try {
+      const j = await api('/api/plan/wand', { method: 'POST', body: {
+        source_file: `floorplan/source/${s.file}`, corners: s.corners, size_m: s.size_m, px_per_m: s.px_per_m,
+        point: [w[0] - off[0], w[1] - off[1]], tol: 18 } });
+      checkpoint();
+      const made = wandRooms(j, E.model.rooms, E.model.doors, off);
+      planChanged();
+      select('room', made[0]);
+      toast(`${j.kind === 'corridor' ? '복도' : '방'}을 찾았어요 (믿음 ${Math.round(j.conf * 100)}%)`);
+    } catch (e) { toast(e.message, true); }
+    finally { wandBusy = false; app.busy(null); }
+  }
+  // 마법봉 결과 -> 박스 방들 (rooms·doors 배열에 더함). importer 도 씀
+  function wandRooms(j, rooms, doors, off) {
+    const base = j.kind === 'corridor' ? 'corr' : 'room', taken = new Set(rooms.map(r => r.id));
+    let n = 1; while ([...taken].some(id => id === `${base}${n}` || id.startsWith(`${base}${n}_`))) n++;
+    const gid = `${base}${n}`, ceil = rooms[0]?.ceiling_z ?? 2.7;
+    const made = j.rooms.map((x, i) => ({
+      id: j.rooms.length > 1 ? `${gid}_${i + 1}` : gid, name: j.kind === 'corridor' ? '복도' : '', floor_z: 0, ceiling_z: ceil,
+      kind: 'box', cx: r3(x.box.center[0] + off[0]), cy: r3(x.box.center[1] + off[1]), w: x.box.size[0], d: x.box.size[1], yaw: 0 }));
+    const dt = new Set(doors.map(d => d.id));
+    for (let a = 0; a < made.length; a++) for (let b = a + 1; b < made.length; b++) {
+      let k = 1; while (dt.has(`${gid}_door${k}`)) k++;
+      const d = sharedDoor(made[a], made[b], `${gid}_door${k}`); if (d) { doors.push(d); dt.add(d.id); }
+    }
+    rooms.push(...made);
+    return made;
+  }
+  E.wandRooms = wandRooms;
+
+  // ---------- 선택·삭제 ----------
+  function select(type, obj) {
+    E.sel = type ? { type, obj } : null;
+    props(); view.redraw(); app.renderLayers();
+  }
+  E.select = select;
+  E.del = () => {
+    const s = E.sel; if (!s) return;
+    if (s.type === 'mark') {
+      checkpoint(); const d = P(); E.autoA[E.sec]?.delete(d.anchors[s.i]); d.anchors.splice(s.i, 1); E.sel = null; pathChanged(); props(); return;
+    }
+    if (s.type !== 'room' && s.type !== 'door') return;
+    checkpoint();
+    if (s.type === 'room') {
+      E.model.rooms = E.model.rooms.filter(r => r !== s.obj);
+      E.model.doors = E.model.doors.map(d => ({ ...d, rooms: d.rooms.filter(id => id !== s.obj.id) })).filter(d => d.rooms.length);
+    } else E.model.doors = E.model.doors.filter(d => d !== s.obj);
+    select(null); planChanged();
+  };
+
+  function setTool(t) {
+    if (!TOOLS.some(x => x.id === t)) return;
+    E.tool = t; E.hoverWall = null;
+    if (E.sel?.type === 'mark' && !['select', 'mark', 'hand', 'zoom'].includes(t)) E.sel = null;
+    document.querySelectorAll('#tools button[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+    $('#tl-mark').classList.toggle('on', t === 'mark');
+    view.cursor = { hand: 'grab', zoom: 'zoom-in', select: '' }[t] ?? 'crosshair';
+    view.c.style.cursor = view.cursor;
+    $('#hint').textContent = HINTS[t];
+    if (t === 'scope' && E.sec && !E.scopes[E.sec]) loadScope(E.sec);
+    if ((t === 'path' || t === 'mark' || t === 'scope') && !E.sec) toast('먼저 영상을 넣어 주세요 (오른쪽 "＋ 영상 추가")', true);
+    if (t === 'wand' && E.model.source?.kind !== 'image' && !E.overlay) toast('자동 방 찾기는 대피도 사진을 불러온 뒤에 쓸 수 있어요');
+    props(); view.redraw();
+  }
+  E.setTool = setTool;
+
+  // ---------- 속성 패널 ----------
+  const num = (label, key, obj, step = 0.1, extra = '') => `<label>${label}</label><input type="number" step="${step}" data-k="${key}" value="${esc(obj[key] == null ? '' : r3(obj[key]))}" ${extra}>`;
+  const txt = (label, key, obj) => `<label>${label}</label><input type="text" data-k="${key}" value="${esc(obj[key] ?? '')}">`;
+  function props() {
+    const el = $('#props'), s = E.sel;
+    if (document.activeElement && el.contains(document.activeElement) && E.editing === (s?.obj ?? s?.i ?? 'none') && document.activeElement.tagName === 'INPUT') {
+      el.querySelectorAll('input[data-k]').forEach(i => { if (i !== document.activeElement && s?.obj && typeof s.obj[i.dataset.k] === 'number') i.value = r3(s.obj[i.dataset.k]); });
+      return;
+    }
+    E.editing = s?.obj ?? s?.i ?? 'none';
+    if (s?.type === 'room') return roomProps(el, s.obj);
+    if (s?.type === 'door') return doorProps(el, s.obj);
+    if (s?.type === 'mark') return markProps(el, s.i);
+    if (s?.type === 'plan') return planProps(el);
+    return sectionProps(el);
+  }
+  E.props = props;
+  function bindInputs(el, o, kind) {
+    el.querySelectorAll('input[data-k]').forEach(i => i.onchange = () => setProp(o, i.dataset.k, i.value, i, kind));
+  }
+  function roomProps(el, o) {
+    const box = o.kind === 'box', h = o.ceiling_z != null ? r3(o.ceiling_z - o.floor_z) : '';
+    el.innerHTML = `<h4>방</h4><div class="form">
+      ${txt('이름', 'name', o)}
+      ${box ? num('가로 (m)', 'w', o) + num('세로 (m)', 'd', o) : '<label>모양</label><span class="small muted">여러 각 (옮기기만)</span>'}
+      <label>천장 높이 (m)</label><input type="number" step="0.1" data-k="_h" value="${h}">
+      </div>
+      <button class="big" id="p-del">이 방 지우기</button>
+      <details class="adv"><summary>고급</summary><div class="form">
+        ${txt('id', 'id', o)}
+        ${box ? num('중심 x', 'cx', o) + num('중심 y', 'cy', o) + num('돌림 (°)', 'yaw', o, 1) : ''}
+        ${num('바닥 높이 z', 'floor_z', o)}${num('천장 z', 'ceiling_z', o)}</div></details>`;
+    bindInputs(el, o, 'room');
+    $('#p-del').onclick = E.del;
+  }
+  function doorProps(el, o) {
+    el.innerHTML = `<h4>문</h4><div class="form">${num('폭 (m)', 'width', o)}</div>
+      <p class="small muted">벽을 따라 끌어서 옮길 수 있어요.</p>
+      <button class="big" id="p-del">이 문 지우기</button>
+      <details class="adv"><summary>고급</summary><div class="form">${txt('id', 'id', o)}
+        <label>이어진 방</label><input type="text" data-k="rooms" value="${esc(o.rooms.join(', '))}">
+        ${num('높이 (m)', 'height', o)}
+        <label>자리</label><span class="small">${r3(o.center[0])}, ${r3(o.center[1])}</span></div></details>`;
+    bindInputs(el, o, 'door');
+    $('#p-del').onclick = E.del;
+  }
+  function markProps(el, i) {
+    const d = P(), a = d?.anchors[i];
+    if (!a) { E.sel = null; return sectionProps(el); }
+    const k = sortedIdx(d).indexOf(i) + 1, auto = E.autoA[E.sec]?.has(a);
+    el.innerHTML = `<h4>여기 있었음 표시 ${k}</h4>
+      <p class="small">${auto ? '자동으로 넣은 표시 (영상 처음·끝). 끌어서 옮기거나 지워도 돼요.' : '영상의 이 시간에 이 자리에 있었다는 뜻이에요.'}</p>
+      <div class="form"><label>영상 시간 (초)</label><input type="number" step="0.1" min="0" id="m-t" value="${a.t}"></div>
+      <div class="btnrow"><button id="m-now" title="아래 영상의 지금 시간으로">지금 시간으로</button><button id="m-seek">이 장면 보기</button></div>
+      <button class="big" id="p-del">이 표시 지우기</button>`;
+    $('#m-t').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v) && v >= 0) { checkpoint(); a.t = r3(v); E.autoA[E.sec]?.delete(a); pathChanged(); } setTimeout(props); };
+    $('#m-now').onclick = () => { checkpoint(); a.t = r3(app.timeline.time()); E.autoA[E.sec]?.delete(a); pathChanged(); props(); };
+    $('#m-seek').onclick = () => app.timeline.seek(a.t);
+    $('#p-del').onclick = E.del;
+  }
+  function planProps(el) {
+    const s = E.model.source || {}, sc = s.scale;
+    const scaleTxt = !sc || sc.source === 'measured' ? '실제로 잰 크기' : `자동으로 짐작 (±${Math.round((sc.rel_sigma || 0.2) * 100)}%, 영상으로 다시 맞춤)`;
+    el.innerHTML = `<h4>도면</h4>
+      <p class="small">방 ${E.model.rooms.length}개 · 문 ${E.model.doors.length}개</p>
+      ${app.project.has_plan_image ? `<div class="form"><label>사진 진하기</label><input type="range" min="0" max="1" step="0.05" id="bg-op" value="${app.bgCfg.opacity}"></div>` : '<p class="small muted">밑그림 사진 없음. 대피도 사진을 끌어다 놓으면 깔려요.</p>'}
+      <div class="form"><label>모든 방 천장</label><input type="number" step="0.1" id="all-ceil" placeholder="m"></div>
+      <p class="small muted">크기: ${esc(scaleTxt)}</p>
+      <h4 style="margin-top:12px">검사</h4><div id="issues">${issuesHtml()}</div>
+      <details class="adv"><summary>고급</summary>
+        <div class="form" id="bg-align"></div>
+        <p class="small muted">밑그림 위치·축척은 plan.json 에 저장됨.</p></details>`;
+    const op = $('#bg-op'); if (op) op.oninput = () => { app.bgCfg.opacity = +op.value; app.saveBgCfg(); app.applyBg(); };
+    $('#all-ceil').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v) && v > 0) { checkpoint(); E.model.rooms.forEach(r => r.ceiling_z = r3(r.floor_z + v)); planChanged(); } };
+    app.bgAlignForm($('#bg-align'));
+    bindIssues();
+  }
+  function sectionProps(el) {
+    if (!E.sec) {
+      el.innerHTML = `<h4>시작하기</h4><p class="small">1. 대피도 사진을 가운데 화면에 끌어다 놓으세요.</p>
+        <p class="small">2. 찍은 영상을 끌어다 놓으세요 (영상마다 구간이 하나씩 생겨요).</p>
+        <p class="small">3. 영상을 찍으며 걸은 길을 그리고 <b>만들기 ▶</b>.</p>
+        <p class="small muted">도면: 방 ${E.model.rooms.length}개 · 문 ${E.model.doors.length}개</p>`;
+      return;
+    }
+    const sec = app.project.sections.find(s => s.name === E.sec) || {}, d = P() || emptyPath(), sc = E.scopes[E.sec];
+    const pl = lineOf(d), marks = E.sortedMarks();
+    const nm = id => esc(roomOf(id)?.name || id);
+    const scopeTxt = !sc ? '<span class="muted">…</span>' : sc.rooms.length ? `${sc.rooms.map(nm).join(', ')} <span class="muted">(직접 고름)</span>`
+      : `자동 <span class="muted">${sc.auto_rooms.length ? '(' + sc.auto_rooms.map(nm).join(', ') + ')' : ''}</span>`;
+    el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(E.sec)}"></span> ${esc(E.sec)}</h4>
+      <p class="small ${sec.video_exists ? 'muted' : 'warn'}">${sec.video_exists ? '영상: ' : '영상을 찾을 수 없음: '}${esc(sec.video || '')}</p>
+      <p class="small">걸어간 길: ${pl ? `<b>${pl.length.toFixed(1)} m</b>` : '<span class="warn">아직 없음</span> → 왼쪽 <b>걸어간 길</b> 도구'}</p>
+      <p class="small">여기 있었음 표시 ${marks.length}개</p>
+      ${marks.length ? `<ul class="marks">${marks.map((m, k) => `<li data-i="${m.i}" class="${E.sel?.type === 'mark' && E.sel.i === m.i ? 'sel' : ''}">
+        <span class="t">${k + 1}. ${fmt(m.t)}${m.auto ? ' <span class="muted">(자동)</span>' : ''}</span><button data-del="${m.i}" title="지우기">×</button></li>`).join('')}</ul>` : ''}
+      <p class="small">찍은 방: ${scopeTxt}</p>
+      ${sc?.rooms.length ? '<button id="sc-auto" class="big">찍은 방을 자동으로</button>' : ''}
+      ${sc?.yaml_rooms?.length ? '<p class="small muted">project.yaml 에 찍은 방이 적혀 있어 여기서 못 바꿔요.</p>' : ''}
+      <details class="adv"><summary>고급</summary><div class="form">
+        ${num('들고 찍은 높이 (m)', 'camera_height', d, 0.05, 'min="0.3"')}${num('위치 오차 xy (m)', 'sigma_xy', d, 0.1, 'min="0.01"')}${num('높이 오차 z (m)', 'sigma_z', d, 0.1, 'min="0.01"')}
+      </div><p class="small muted">들고 찍은 높이를 맞게 넣으면 크기가 더 정확해져요. 찍은 방을 바꾸면 "벽" 단계부터 다시 돌려야 반영돼요.</p>
+      <div class="btnrow"><button id="sec-clear">길 지우기</button></div></details>`;
+    el.querySelectorAll('.marks li').forEach(li => {
+      li.querySelector('.t').onclick = () => { E.sel = { type: 'mark', i: +li.dataset.i }; app.timeline.seek(P().anchors[+li.dataset.i].t); props(); afterChange(); };
+      li.querySelector('[data-del]').onclick = () => { E.sel = { type: 'mark', i: +li.dataset.i }; E.del(); };
+    });
+    el.querySelectorAll('input[data-k]').forEach(i => i.onchange = () => {
+      const v = parseFloat(i.value); if (isNaN(v) || v <= 0) { toast('0 보다 큰 수를 넣으세요', true); i.value = d[i.dataset.k]; return; }
+      checkpoint(); d[i.dataset.k] = v; pathChanged();
+    });
+    const sa = $('#sc-auto'); if (sa) sa.onclick = E.scopeAuto;
+    $('#sec-clear').onclick = () => { checkpoint(); d.stroke = null; d.anchors = []; E.autoA[E.sec]?.clear(); pathChanged(); props(); };
+  }
+  function setProp(o, k, v, input, kind) {
+    checkpoint();
+    if (k === 'id') {
+      v = v.trim();
+      const list = kind === 'room' ? E.model.rooms : E.model.doors;
+      if (!v || list.some(x => x !== o && x.id === v)) { toast('id 가 비었거나 겹쳐요', true); input.value = o.id; E.undo.pop(); return; }
+      if (kind === 'room') {
+        E.model.doors.forEach(d => d.rooms = d.rooms.map(id => id === o.id ? v : id));
+        Object.values(E.scopes).forEach(sc => { if (sc.rooms.includes(o.id)) toast('찍은 방에 쓰인 방 id 를 바꿨어요. 찍은 방을 다시 골라 주세요', true); });
+      }
+      o.id = v;
+    } else if (k === 'name') o.name = v;
+    else if (k === 'rooms') o.rooms = v.split(',').map(x => x.trim()).filter(Boolean);
+    else if (k === 'ceiling_z' && v === '') o.ceiling_z = null;
+    else if (k === '_h') { const n = parseFloat(v); if (!(n > 0)) { toast('0 보다 큰 수', true); E.undo.pop(); setTimeout(props); return; } o.ceiling_z = r3(o.floor_z + n); }
+    else {
+      const n = parseFloat(v);
+      if (isNaN(n) || (['w', 'd', 'width', 'height'].includes(k) && n <= 0)) { toast('0 보다 큰 수를 넣으세요', true); E.undo.pop(); setTimeout(props); return; }
+      const ties = kind === 'room' && ['cx', 'cy', 'w', 'd', 'yaw'].includes(k) ? doorTies(o) : null;
+      o[k] = n;
+      if (ties) applyTies(o, ties);
+    }
+    E.editing = null; planChanged();
+    setTimeout(props);
+  }
+
+  // ---------- 검사 ----------
+  let tCheck = 0;
+  function schedCheck() { clearTimeout(tCheck); tCheck = setTimeout(check, 400); }
+  async function check() {
+    if (!E.model.rooms.length) { showIssues([]); return; }
+    try { showIssues((await api('/api/plan/validate', { method: 'POST', body: toJson(E.model) })).issues); } catch { /* 무시 */ }
+  }
+  function issuesHtml() {
+    const xs = E.issues;
+    if (!xs.length) return '<p class="muted small">문제 없음</p>';
+    return `<ul class="issues">${xs.map((x, i) => `<li class="${x.level}" data-i="${i}" title="누르면 그것을 고름">${x.level === 'error' ? '오류' : '확인'} · ${esc(x.message)}</li>`).join('')}</ul>`;
+  }
+  function bindIssues() {
+    document.querySelectorAll('#issues li').forEach(li => li.onclick = () => {
+      const x = E.issues[+li.dataset.i], doorFirst = x.kind.startsWith('door');
+      for (const id of x.ids) {
+        const d = E.model.doors.find(o => o.id === id), r = roomOf(id);
+        if (doorFirst && d) return select('door', d);
+        if (r) return select('room', r);
+        if (d) return select('door', d);
+      }
+    });
+  }
+  function showIssues(xs) {
+    E.issues = xs;
+    const box = $('#issues'); if (box) { box.innerHTML = issuesHtml(); bindIssues(); }
+    app.renderNotices();
+  }
+
+  // ---------- 3D ----------
+  let t3 = 0;
+  function sched3d() { clearTimeout(t3); t3 = setTimeout(() => app.update3d?.(), 200); }
+
+  function afterChange() { view.redraw(); app.timeline.setMarks(); app.renderLayers(); app.refreshGuide(); if (E.sel?.type !== 'room' && E.sel?.type !== 'door') props(); }
+  E.afterChange = afterChange;
+
+  // ---------- 불러오기 ----------
+  E.loadPlan = async () => {
+    try { E.model = fromJson(await api('/api/plan')); E.planExists = true; }
+    catch (e) { if (e.status !== 404) toast(e.message, true); E.model = { rooms: [], doors: [], source: { kind: 'boxes' } }; E.planExists = false; }
+    E.sel = null; E.dirtyPlan = false; check(); sched3d();
+  };
+  E.loadSection = async name => {
+    if (!name) { E.sec = null; props(); afterChange(); return; }
+    E.sec = name;
+    const hasPath = app.project.sections.find(s => s.name === name)?.has_path;
+    if (!E.paths[name] && !hasPath) { E.paths[name] = emptyPath(); E.pathExists[name] = false; }
+    if (!E.paths[name]) {
+      try { E.paths[name] = Object.assign(emptyPath(), await api(`/api/sections/${encodeURIComponent(name)}/path`)); E.pathExists[name] = true; }
+      catch (e) { if (e.status !== 404) toast(e.message, true); E.paths[name] = emptyPath(); E.pathExists[name] = false; }
+    }
+    if (!E.autoA[name]) E.autoA[name] = new Set();
+    loadScope(name);
+    if (!E.cams[name] && app.project.has_space) api(`/api/sections/${encodeURIComponent(name)}/cameras`).then(j => { E.cams[name] = j.xy; view.redraw(); }).catch(() => {});
+    if (E.sel?.type === 'mark') E.sel = null;
+    props(); afterChange();
+  };
+  E.loadAllPaths = async () => {
+    await Promise.all(app.sectionNames().map(async n => {
+      if (E.paths[n]) return;
+      if (!app.project.sections.find(s => s.name === n)?.has_path) { E.paths[n] = emptyPath(); E.pathExists[n] = false; return; }
+      try { E.paths[n] = Object.assign(emptyPath(), await api(`/api/sections/${encodeURIComponent(n)}/path`)); E.pathExists[n] = true; }
+      catch { E.paths[n] = emptyPath(); E.pathExists[n] = false; }
+    }));
+    view.redraw();
+  };
+  E.fit = () => {
+    const pts = [...E.model.rooms.flatMap(roomPoly), ...Object.entries(E.paths).filter(([n]) => E.vis.secs[n] !== false).flatMap(([, d]) => d.stroke || [])];
+    if (!pts.length && view.bg?.img) {
+      const b = view.bg; pts.push([b.x, b.y], [b.x + b.img.naturalWidth / b.pxPerM, b.y + b.img.naturalHeight / b.pxPerM]);
+    }
+    view.fit(pts);
+  };
+  // 불러온 초안을 적용 (importer)
+  E.applyDraft = (rooms, doors, source, replace) => {
+    checkpoint();
+    const m = E.model;
+    if (replace) { m.rooms = rooms; m.doors = doors; m.source = source; }
+    else {
+      const ren = {}, taken = new Set(m.rooms.map(r => r.id));
+      for (const r of rooms) {
+        let id = r.id, n = 1;
+        if (taken.has(id)) { const base = id.replace(/\d+$/, '') || 'room'; while (taken.has(`${base}${n}`)) n++; id = `${base}${n}`; }
+        ren[r.id] = id; r.id = id; taken.add(id); m.rooms.push(r);
+      }
+      const dt = new Set(m.doors.map(d => d.id));
+      for (const d of doors) { let id = d.id, n = 1; while (dt.has(id)) id = `door${n++}`; d.id = id; dt.add(id); d.rooms = d.rooms.map(x => ren[x] || x); m.doors.push(d); }
+      if (source.image_align) m.source = { ...m.source, image_align: source.image_align };
+    }
+    E.sel = null; planChanged(); E.fit();
+  };
+  E.setOverlay = o => { E.overlay = o; if (!o) schedSave(); view.redraw(); };
+  E.SKIP = SKIP;
+
+  // 도구 막대
+  const ICON = {
+    select: '<path d="M5 3l14 8-6 1.5L10 19z"/>',
+    room: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 12h5M15 12h5"/>',
+    door: '<path d="M4 20h16M7 20V5h7v15"/><path d="M14 5l4 2v13"/><circle cx="12" cy="13" r=".6"/>',
+    wand: '<path d="M4 20L15 9"/><path d="M15 4v3M18.5 5.5l-2 2M20 9h-3M13 6.5l-1.5-1.5"/>',
+    path: '<path d="M4 18c3-1 3-6 7-7s3-5 8-6"/><circle cx="4" cy="18" r="1.6"/>',
+    mark: '<path d="M12 21s-6-6.2-6-11a6 6 0 1112 0c0 4.8-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',
+    scope: '<rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 2.5"/><path d="M9 12l2 2 4-4"/>',
+    hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7c0 4-2.5 7-6 7s-5-2-7-6l-1-2a1.4 1.4 0 012.3-1.5L8 13"/>',
+    zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/>',
+  };
+  $('#tools').innerHTML = TOOLS.map(t => t === 'sep' ? '<div class="tsep"></div>'
+    : `<button data-tool="${t.id}" data-tip="${esc(t.tip)}" aria-label="${esc(t.name)}"><svg viewBox="0 0 24 24">${ICON[t.id]}</svg><span class="k">${t.key}</span></button>`).join('');
+  document.querySelectorAll('#tools button[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+  return E;
+}

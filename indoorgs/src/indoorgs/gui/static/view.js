@@ -80,9 +80,10 @@ export class PlanView {
     if (!b?.img || !b.opacity) return;
     const g = this.g, wm = b.img.naturalWidth / b.pxPerM, hm = b.img.naturalHeight / b.pxPerM;
     g.globalAlpha = b.opacity;
+    if (!b.color) g.filter = 'grayscale(1)';            // 도면은 회색으로 (선·길 색이 잘 보이게)
     // 이미지 왼쪽 아래 = (x, y)
     g.drawImage(b.img, this.sx(b.x), this.sy(b.y + hm), this.px(wm), this.px(hm));
-    g.globalAlpha = 1;
+    g.globalAlpha = 1; g.filter = 'none';
   }
   drawGrid() {
     const g = this.g, s = this.scale;

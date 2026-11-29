@@ -118,3 +118,16 @@ def test_result_points(client, proj):
 
 def test_cameras_empty(client):
     assert client.get("/api/sections/corridor1/cameras").json()["xy"] == []
+
+
+def test_notices_failed_stage(client, proj):
+    (proj / "logs").mkdir(exist_ok=True)
+    (proj / "logs" / "room_b117_extract.log").write_text("[1] extract: 시작\n[2] extract: 실패 영상 없음: x.mp4\n", encoding="utf-8")
+    n = client.get("/api/notices").json()["notices"]
+    assert any(x["level"] == "error" and "room_b117: 사진 뽑기 실패 — 영상 없음" in x["text"] for x in n)
+
+
+def test_upload_video_path_is_absolute(client, proj):
+    client.post("/api/videos/upload?filename=a.mp4", content=b"1")
+    v = yaml.safe_load((proj / "project.yaml").read_text(encoding="utf-8"))["sections"][-1]["video"]
+    assert Path(v).is_absolute() and Path(v).is_file()

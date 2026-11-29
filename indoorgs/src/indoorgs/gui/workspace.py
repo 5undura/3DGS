@@ -204,9 +204,31 @@ def new_project(folder: Path) -> Path:
 
 
 # ---------- 알림 모음 ----------
+STAGE_KO = {"extract": "사진 뽑기", "prior": "길 계산", "register": "사진 위치 맞추기", "diagnose": "잘못 맞은 사진 빼기",
+            "walls": "벽 맞추기", "train": "3D 만들기", "snap": "벽에 붙이기", "cleanup": "정리", "repair": "구멍 메우기",
+            "fill": "빈 곳 채우기", "finetune": "마무리", "merge": "합치기", "report": "보고서"}
+
+
+def _last_line(f: Path) -> str:
+    with f.open("rb") as fh:
+        fh.seek(0, 2)
+        fh.seek(max(0, fh.tell() - 4096))
+        lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    return lines[-1] if lines else ""
+
+
 def notices(project) -> list[dict]:
     """쉬운 말 알림 목록: {level: info|warn|error, text, section?}."""
     out = [{"level": "warn", "text": w} for w in project.warnings()]
+    if project.logs.is_dir():                    # 실패한 단계 (기록 마지막 줄)
+        for f in sorted(project.logs.glob("*.log"), key=lambda x: x.stat().st_mtime, reverse=True):
+            sec, _, stage = f.stem.rpartition("_")
+            if stage not in STAGE_KO:
+                continue
+            m = re.search(rf"{stage}: 실패\s*(.*)$", _last_line(f))
+            if m:
+                who = "전체" if sec == "project" else sec
+                out.append({"level": "error", "section": sec, "text": f"{who}: {STAGE_KO[stage]} 실패 — {m.group(1).strip() or '기록을 보세요'}"})
     for s, sp in project.sections():
         if is_placeholder(s):
             continue

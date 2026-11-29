@@ -261,7 +261,7 @@ def create_app(project_root: str | Path) -> FastAPI:
             raise HTTPException(400, "빈 파일")
         part.replace(dst)
         try:
-            out = _add_section(dst.relative_to(p.root).as_posix(), workspace.section_name_from(filename, {s.name for s in p.cfg.sections}))
+            out = _add_section(dst.as_posix(), workspace.section_name_from(filename, {s.name for s in p.cfg.sections}))
         except HTTPException:
             dst.unlink(missing_ok=True)           # 방금 만든 복사본만 치움
             raise
