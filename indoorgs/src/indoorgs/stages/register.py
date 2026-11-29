@@ -79,9 +79,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 import time
 from pathlib import Path
+
+import numpy as np
 
 from .. import schemas
 from ..colmap import anchored, database, fold, model as cmodel, pair_verify, runner, strata
@@ -139,6 +142,7 @@ INFO = "register.json"      # 어떤 mapper 를 썼는지 (diagnose 가 좌표�
 DB_VERIFIED = "db_verified.db"
 SPARSE_PASS1 = "sparse_pass1"
 SPARSE_ALIGNED = "sparse_aligned"
+SPARSE_FLOOR = "sparse_floor"   # 도면 축척이 추정일 때: 맞춘 모델을 바닥 z = 0 으로 올리거나 내린 것 (colmap/scale_cue.py)
 DB_GLOBAL = "db_global.db"
 PASS1_LIST = "pass1_images.txt"
 ANCH_DIR = "anchored"            # 동선 고정 정합 중간 결과 (init, tri, kept, ...)
@@ -403,6 +407,8 @@ class Register(Stage):
             ctx.log(f"끝나지 않은 sparse -> {move_aside(sparse).name}")
         if aligned_dir.exists() and not mapper_done.exists():
             ctx.log(f"끝나지 않은 {SPARSE_ALIGNED} -> {move_aside(aligned_dir).name}")
+        if (col / SPARSE_FLOOR).exists() and not mapper_done.exists():
+            ctx.log(f"끝나지 않은 {SPARSE_FLOOR} -> {move_aside(col / SPARSE_FLOOR).name}")
         if data.exists():
             ctx.log(f"끝나지 않은 data -> {move_aside(data).name}")
 
@@ -460,6 +466,7 @@ class Register(Stage):
                     old = move_aside(sparse)
                     return fail(f"정합 실패: 모델 없음 (중간 결과 {old.name if old else '-'})")
                 info = {"mapper": used, "pair_verify": None, "aligned": False}
+            info = self._floor_scale(ctx, info)
             info = {"version": schemas.VERSION, **info, "matcher": rc.matcher, "camera_model": rc.camera_model,
                     "mode": mode}
             mapper_done.touch()
@@ -741,6 +748,54 @@ class Register(Stage):
             ctx.log(f"경고: 제약에 직접 맞추기 실패 {e} -> {best.relative_to(col)} 그대로 씀"
                     + (f" (중간 결과 {old.name})" if old else ""))
         return out
+
+    def _floor_scale(self, ctx, info: dict) -> dict:
+        """카메라 높이 단서 (colmap/scale_cue.py). 직접 맞춘 모델(aligned)에서 바닥·카메라 높이를 재어 info["scale_cue"] 에 기록.
+        도면 축척이 추정(plan.json source.scale)이고 scale.auto 면 모델을 z 로만 옮겨 바닥 = 0 (xy 는 도면 좌표 그대로)
+        -> colmap/sparse_floor/0 을 쓰고 info["model"] 을 바꿈. 최종 크기 고침은 merge 가 함 (구간 모두의 단서를 모아서).
+        실측 도면이면 기록만 (예전 그대로)."""
+        if not info.get("aligned") or not info.get("model") or not ctx.project.has_space:
+            return info
+        from ..colmap import scale_cue
+        from ..space import plan_scale
+        p, sc = ctx.paths, ctx.project.cfg.scale
+        col = p.colmap
+        try:
+            plan = schemas.load_plan(ctx.project.plan_json)
+            pinfo = plan_scale.plan_scale_info(plan.source)
+            pri = _read_priors(p.priors) or {}
+            zs = [f["xyz"][2] for f in pri.get("frames", [])]
+            h = float(np.median(zs)) if zs else 1.4
+            model = cmodel.read_model(col / info["model"])
+            meas = scale_cue.measure_model(model, h)
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"경고: 카메라 높이 재기 실패 {e}")
+            info["scale_cue"] = {"ok": False, "reason": str(e)}
+            return info
+        cue = scale_cue.camera_cue(meas, h, sc.camera_height_sigma)
+        if cue and meas.get("n_floor", 0) < sc.min_floor_points:
+            meas["reason"] = f"바닥 점 {meas['n_floor']}개 < {sc.min_floor_points}"
+            cue = None
+        rec = {**{k: (round(v, 4) if isinstance(v, float) else v) for k, v in meas.items()},
+               "plan_scale": pinfo["source"], "h_assumed": round(h, 4),
+               "cue": {k: round(v, 4) for k, v in cue.items()} if cue else None, "z_shift_m": 0.0, "applied": False}
+        if cue:
+            ctx.log(f"카메라 높이: 바닥 위 {meas['cam_height']:.2f} (도면 좌표), 가정 {h:.2f} m -> 도면/실제 {cue['k']:.3f}"
+                    + (f", 천장까지 {meas['room_height']:.2f}" if meas.get("room_height") else ""))
+        else:
+            ctx.log(f"카메라 높이 못 잼: {meas.get('reason', '')}")
+        if pinfo["source"] != "measured" and sc.auto and cue:
+            dz = -float(meas["floor_z"])
+            tgt, tmp = col / SPARSE_FLOOR / "0", col / SPARSE_FLOOR / "0_tmp"
+            cmodel.write_model(pair_verify.transform_model(model, 1.0, np.eye(3), np.array([0.0, 0.0, dz])), tmp)
+            tmp.rename(tgt)
+            rec.update(z_shift_m=round(dz, 4), applied=True, source_model=info["model"])
+            info["model"] = f"{SPARSE_FLOOR}/0"
+            ctx.log(f"도면 크기가 추정이라 바닥을 z = 0 으로 ({dz:+.2f}), 최종 크기는 merge 에서 고침")
+        elif pinfo["source"] == "measured" and cue and abs(math.log(cue["k"])) > 0.15:
+            ctx.log(f"참고: 카메라 높이로 보면 도면 크기가 {cue['k']:.2f} 배 (실측 도면이라 안 고침, 도면 치수·path.json camera_height 확인)")
+        info["scale_cue"] = rec
+        return info
 
     # ---------------------------------------------------------------- 동선 고정 정합 (실험용)
     def _map_anchored(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:

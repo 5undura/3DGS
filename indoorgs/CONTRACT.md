@@ -42,6 +42,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/priors.json         prior
     colmap/db.db  colmap/sparse/<n>/   register
     colmap/sparse_pass1/ db_verified.db sparse_aligned/0   register (위치 제약 + pair_verify 일 때: 1차, 짝 지운 DB 사본, 제약에 맞춘 모델)
+    colmap/sparse_floor/0      register (도면 크기가 추정일 때: 맞춘 모델의 바닥을 z = 0 으로)
     data/images  data/sparse/0         register (왜곡 보정 사진, 학습 입력)
     diagnose.json  data_clean/         diagnose
     walls/planes.json  data_seed/      walls (도면 좌표일 때만: 면 다시 맞추기 + 초기 점 심기)
@@ -72,6 +73,11 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 - merge 자르기 (`merge.crop_to_scope` 기본 켬·`crop_margin` 0.3·`crop_door` 1.0, 도면 좌표 구간이 둘 이상일 때만): 구간 변환을 곱한 뒤
   촬영 범위 방(수동 > walls/planes.json 자동 rooms > 카메라) 바닥 + margin 밖 스플랫을 뺌, 범위 방 문 중심 수평 문 폭/2 + crop_door 안은 남김, 높이는 안 봄.
   `layout.json sections.<구간>.crop`: `{"applied", "rooms", "rooms_source", "doors_kept", "margin_m", "door_m", "kept", "dropped"}`, `count` = 남긴 수, `notes` 에 한 줄.
+- 실제 크기 (`merge.scale_correction`, 11-29): plan.json `source.scale` 이 추정이고 `scale.auto` 면 구간별 `register.json scale_cue.cue.k` x 구간 변환 축척
+  (plan_align·ICP) = 도면/실제를 도면 추정 사전(`rel_sigma`)과 log 역분산 가중으로 합쳐(`colmap/scale_cue.combine`, 2.5σ 넘게 어긋나면 사전 버림)
+  모든 구간 변환 앞에 원점 기준 `factor` = 1/k 배 (자르기 뒤, 바닥 z = 0 그대로). `layout.json scale`: `{"applied", "factor", "k", "rel_sigma",
+  "prior_dropped", "used", "k_cues", "plan_scale", "sections": {<구간>: {"used", "k_model", "section_scale", "k_plan", ...}}, "message", "reason", "warn"}`.
+  실측 도면이면 `applied: false`, 카메라 높이로 15% 넘게 다르면 `warn`.
 
 ## 4. 파일 형식
 
@@ -81,6 +87,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 
 [`examples/demo/project.yaml`](examples/demo/project.yaml) 참고. 필드와 기본값은 `config.py`의 데이터클래스가 기준이다.
 첫 실제 실행은 [`examples/first_run/project.yaml`](examples/first_run/project.yaml) (Brush 기준선, 학습에 영향 주는 벽 기능·정리·재학습 끔, 사다리 주석).
+`scale: {auto: true, camera_height_sigma: 0.12, min_floor_points: 150}` (11-29): 도면 크기가 추정일 때 영상(카메라 높이)으로 최종 크기 고침.
 
 ### frames/done.json (extract가 씀)
 
@@ -104,6 +111,10 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 
 - 방은 `box`(중심·크기·회전) 또는 `floor`(바닥 다각형, 반시계) 중 하나. 읽을 때 `box`로 `floor`를 계산하고, `Room.box`에 박스 정보도 남겨 다시 쓸 때 `box`로 저장한다.
 - `source.kind`: `boxes` | `dxf` | `svg` | `image`. 이미지면 `px_per_m`, 원근 보정 네 점(`corners`)·`size_m`을 함께 적는다.
+- `source.scale` (선택, 11-29): 도면 크기를 실제로 쟀는지. `{"source": "measured" | "estimated" | "default", "basis", "rel_sigma", ...}`.
+  사진에 실제 크기·px/m 을 안 주면 `space/plan_scale.py` 가 문·복도 폭으로 추정(`estimated`, `basis` `doors`·`corridors`, `rel_sigma`,
+  `range`(배율 ±2σ: 실제 크기가 추정의 lo~hi 배), `n_doors`, `n_corridors`, `iters`, 네 점이면 `aspect` `focal`|`sides`), 못 찾으면 `default`. 그때 `size_m`·`px_per_m` 은 추정값.
+  **없으면 실측으로 봄** (예전 도면·박스·DXF, 예전 그대로). 추정이면 register 가 바닥을 z = 0 으로 옮기고 merge 가 카메라 높이로 최종 크기를 고침 (아래 register.json `scale_cue`, layout.json `scale`).
 - `source.image_align` (선택): 도면 배경(`plan.png`) 정렬 `{"px_per_m": 50, "origin_px": [x, y], "flip_y": true}`. `origin_px`는 도면 (0, 0)이 놓이는 이미지 픽셀, `flip_y`면 이미지 y 아래 = 도면 y 위. GUI가 읽고 씀. 불러온 원본 도면은 `floorplan/source/`에 보관.
 - 편집·불러오기 API는 `indoorgs.space` (`SpaceModel`, `import_dxf/svg/image`).
 
@@ -222,6 +233,7 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
   회전은 기울기를 실제로 맞춘 면 법선으로(3° 넘으면 안 함), 축척·이동은 면 위치 최소제곱, 그 면 없이 맞춘 예측 잔차가 0.15 m + 0.02 x 거리 넘는 면은 뺌.
   `apply` = 마주 보는 맞춘 면 쌍이 남고 |축척-1| ≤ 15%, 이동 ≤ 1 m. merge 가 `walls.plan_align`(기본 켬) 이고 `apply` 이고 `source_identity` 가 지금 모델과 같을 때
   그 구간 PLY 에 곱함 (layout.json `source: "floorplan+walls"`, `plan_align` 에 이유). 학습·snap·repair 는 모델 좌표 그대로.
+- 도면 크기가 추정(plan.json `source.scale`)이면 `scale_check` 는 `z` 축을, `plan_align` 은 천장 면을 뺌 (천장 높이는 짐작한 m 인데 모델은 도면 좌표라 비교가 안 됨).
 - `data_seed/`: `data_clean/`과 같은 사진(링크) + `sparse/0`에 면 위 초기 점(색은 사진에서, 트랙 없음)을 더한 모델. 초기 점은 맞춘 면(`fit[].source` 가 `"fit"` 또는 `"infer"`, `walls.seed_scaled` 면 `"fit_scaled"` 도)에만.
   train은 `data_seed` > `data_clean` > `data` 순으로 읽되, `data_seed`는 walls 가 이 구간에 적용(`walls.enabled`, 도면 좌표)되고 `walls.seed`가 켜져 있고
   `source_identity`(`{"n_images", "images_bin_sha1"}`, 만든 원본 모델)가 지금 `data_clean`(없으면 `data`) 모델과 같을 때만 쓴다.
@@ -282,6 +294,12 @@ false 면 그 옵션을 빼고 모든 사진으로 학습, `psnr` null (최종 �
  "aligned": true, "align": {"scale": 1.04, "leveled_deg": 0.4, "resid_median_m": 0.28, "far_1m": 18, "transform": {}},
  "model": "sparse_aligned/0"}
 ```
+- `scale_cue` (직접 맞춤(aligned)이고 plan.json 이 있을 때, `colmap/scale_cue.py`): 맞춘 모델에서 잰 바닥·카메라 높이.
+  `{"ok", "floor_z", "cam_height"(바닥 위 카메라 높이, 도면 좌표 단위), "cam_height_chunks", "spread_rel", "n_floor", "ceiling_z", "room_height",
+  "plan_scale", "h_assumed"(priors z 중앙 = path.json camera_height), "cue": {"k"(= 도면 좌표/실제), "rel_sigma", "h_model", "h_assumed"} | null,
+  "z_shift_m", "applied", "source_model", "reason"}`. 도면 크기가 추정이고 `scale.auto` 면 맞춘 모델을 z 로만 옮겨 바닥 = 0 →
+  `colmap/sparse_floor/0`, `model` 이 그것을 가리킴 (xy 는 도면 좌표 그대로). diagnose `far_from_prior` 는 제약 z 에 `z_shift_m` 을 더해 비교.
+  실측 도면이면 기록만 (15% 넘게 다르면 로그 참고).
 - 도면 좌표 = `mapper == "pose_prior_mapper"` 또는 `aligned == true` (`stages.diagnose.paths_in_plan_coords`). `aligned`면 data/ 가 맞춘 모델에서 나오므로 far_from_prior 도 맞춘 뒤 좌표로 잰다.
 - `pair_verify`: 검증 통계, 건너뛰었으면 `{"skipped": 이유}`, 한 번 정합(plain)이면 `null`. `model`: undistort 에 쓴 모델 (colmap/ 기준, 없으면 `sparse` 의 가장 큰 모델).
 - (pair_verify 2차) `pass2_priors`, `folded`(고른 시도가 접힘 판정이면 true, 판정 못 하면 null), `pass2_attempts`: 시도마다

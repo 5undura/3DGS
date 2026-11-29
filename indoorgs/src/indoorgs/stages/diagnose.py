@@ -349,6 +349,12 @@ class Diagnose(Stage):
             # register 가 동선 시간 경고로 고정점 거리를 다시 나눠 정합함 -> 그 위치 제약과 비교 (원래 동선은 틀렸다고 본 것)
             priors = schemas.read_json(p.colmap / str(timing["priors"]))
             ctx.log(f"동선 시간 경고로 다시 나눈 위치 제약({timing['priors']})과 비교")
+        zs = float(((reg or {}).get("scale_cue") or {}).get("z_shift_m") or 0.0)
+        if priors and zs:
+            # register 가 도면 크기 추정이라 바닥을 z = 0 으로 옮김 -> 제약 높이도 같이 옮겨 비교 (xy 는 그대로)
+            priors = {**priors, "frames": [{**f, "xyz": [f["xyz"][0], f["xyz"][1], f["xyz"][2] + zs]}
+                                           for f in priors.get("frames", [])]}
+            ctx.log(f"제약 높이를 바닥 옮김만큼 ({zs:+.2f}) 옮겨 비교")
         r = diagnose_model(m, plan, priors, far_m=far["m"])
         warn = []
         if timing and timing.get("warn"):

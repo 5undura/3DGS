@@ -54,6 +54,14 @@
 - [ ] 줄자 도면 구간의 `walls\planes.json` `plan_align`: `scale`(동선 축척 오차, 1 ± 몇 %), `rot_deg`(1° 안 기대), `dropped`(잘못 잡은 면). merge 뒤 `merged\building.ply` 를
   SuperSplat 에서 열어 벽이 도면(줄자 치수)과 맞는지. 도면이 손대중이면 `walls: {plan_align: false}`
 
+## 3¾. 실제 크기 자동 (11-29, 도면 사진에 실제 길이를 안 넣었을 때)
+- [ ] 대피도 사진 불러오기 (네 점만): 초안 방 크기가 대충 맞는지 (예: 강의실 6~9 m). `plan.json` `source.scale.source` 가 `estimated`
+- [ ] 동선 화면 카메라 높이: 찍을 때 든 높이(바닥에서 카메라까지, 대략)를 넣기. 기본 1.4 m
+- [ ] 정합 뒤 구간 `colmap\register.json` `scale_cue`: `ok: true`, `cam_height_chunks` 값들이 서로 5% 안 (바닥이 실제로 보였는지),
+  `n_floor` 수백 개 이상, `room_height`/`cam_height` x 들고 찍은 높이 ≈ 실제 천장 높이(지하 2.4~3 m). 실패(`reason`)면 바닥이 어둡거나 안 찍힌 것 → 알려 줄 것
+- [ ] merge 뒤 `merged\layout.json` `scale.message` ("영상으로 크기 맞춤 … ×…") 와 Unity 에서 문 높이(약 2.0~2.1 m)·복도 폭이 플레이어 키에 맞는지.
+  10% 넘게 틀리면 `scale_cue` 값과 같이 알려 줄 것
+
 ## 4. 보강·합치기 (C)
 - [ ] layout_v4 로 합친 `merged\building.ply` 가 팀원 `place.py` 결과와 같은지 (SH 회전·unity_fix): 두 PLY 의 점 수가 같고 같은 순서 점의 위치 차이 1mm 이내, SH 계수(f_rest)도 같음, Unity 에 넣었을 때 같은 자리. 다르면 unity_fix(merge 는 적용 안 하고 layout.json notes 에만 적음) 차이인지 먼저 볼 것
 - [ ] fill 결과(`fill\holes_backdrop.ply`, 반경 배수 3)를 VR 에서 확인: 바닥·천장 구멍이 메워지고 벽이 뭉개지지 않음

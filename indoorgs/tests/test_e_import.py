@@ -53,11 +53,15 @@ def test_import_svg(client, proj):
     assert r2.json()["source_file"] == "floorplan/source/도면_2.svg"
 
 
-def test_import_svg_needs_scale(client, proj):
+def test_import_svg_scale_optional(client, proj):
+    # 축척을 몰라도 됨 (11-29): 대충 잡고 source.scale = default -> 영상으로 크기 맞춤 (merge)
     r = up(client, "a.svg", SVG.encode())
-    assert r.status_code == 400 and "축척" in r.json()["detail"]
-    assert not (proj / "floorplan" / "source" / "a.svg").exists()     # 실패하면 방금 만든 원본 치움
-    assert up(client, "a.txt", b"x").status_code == 400
+    assert r.status_code == 200
+    sc = r.json()["plan"]["source"]["scale"]
+    assert sc["source"] == "default" and "자동" in r.json()["warnings"][0]
+    r = up(client, "a.txt", b"x")
+    assert r.status_code == 400
+    assert not (proj / "floorplan" / "source" / "a.txt").exists()     # 실패하면 방금 만든 원본 치움
     assert up(client, "a.svg", b"<svg", px_per_m=10).status_code == 400
 
 

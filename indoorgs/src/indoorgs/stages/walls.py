@@ -134,7 +134,10 @@ class Walls(Stage):
         if not (src / "sparse" / "0").exists():
             return StageResult(False, "data_clean/ 또는 data/ 에 COLMAP 모델 없음 (diagnose 먼저)")
         m = cmodel.read_model(src / "sparse" / "0")
-        plan = schemas.load_plan(ctx.project.plan_json)
+        from ..colmap.scale_cue import plan_for_section
+        plan, kz = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
+        if kz:
+            ctx.log(f"도면 크기 추정: 천장·문 높이를 도면 좌표로 x{kz:.3f} (카메라 높이 기준)")
         centers = np.array([im.center for im in m.images.values()]) if m.images else np.zeros((0, 3))
         from .. import scope
         try:
@@ -155,9 +158,13 @@ class Walls(Stage):
         xyz = np.array([pt.xyz for pt in m.points.values()]) if m.points else np.zeros((0, 3))
         w = np.array([len(pt.track) for pt in m.points.values()], float) if m.points else None
         rep: dict = {}
+        # 도면 크기가 추정이면(source.scale) 천장 높이(짐작 m)와 모델(도면 좌표) 높이를 비교하지 않음 (space/plan_scale.py)
+        from ..space import plan_scale
+        est = plan_scale.is_estimated(plan.source)
+        skip_axes, skip_kinds = (("z",), ("ceiling",)) if est else ((), ())
         fitted, info = refine.refine_planes(planes, xyz, weights=w, search=wc.search,
                                             trust_plan_dims=wc.trust_plan_dims, scale_search=wc.scale_search,
-                                            centers=centers, report=rep)
+                                            centers=centers, report=rep, scale_skip_axes=skip_axes)
         trusted = [q for q, i in zip(fitted, info) if i.get("source") in seed_sources(wc)]   # 초기 점은 맞춘 면에만
         before = refine.flatness(xyz, planes)
         after = refine.flatness(xyz, fitted)
@@ -168,13 +175,13 @@ class Walls(Stage):
                 tag = " (축척으로 옮겨 넓힌 탐색)" if i["source"] == "fit_scaled" else ""
                 ctx.log(f"  {i['id']}: 도면보다 {i['shift_m'] * 100:+.0f}cm, 기울기 {i.get('tilt_deg', 0):.1f}도{tag}")
         # 축척 확인: 2차 탐색에 쓴 것(fit 만)과 최종(fit + fit_scaled, 먼 끝 벽 쌍까지)
-        sc = refine.scale_check(planes, fitted, info, sources=("fit", "fit_scaled"))
+        sc = refine.scale_check(planes, fitted, info, sources=("fit", "fit_scaled"), skip_axes=skip_axes)
         sc["used_for_search"] = rep.get("scale_check", {}).get("scale")
         if sc["warn"]:
             ctx.log("경고: " + sc["message"])
         # 도면 벽을 축척·수평 기준으로: 맞춘 면 -> 도면 면 닮음 변환 (기록만, merge 가 walls.plan_align 이면 곱함)
         from ..walls import plan_align
-        pal = plan_align.fit_plan_align(planes, fitted, info, centers=centers)
+        pal = plan_align.fit_plan_align(planes, fitted, info, centers=centers, skip_kinds=skip_kinds)
         pal["enabled"] = bool(wc.plan_align)
         ctx.log(pal["message"] + ("" if wc.plan_align else " (walls.plan_align 꺼짐: merge 에서 안 씀)"))
         p.walls.mkdir(parents=True, exist_ok=True)

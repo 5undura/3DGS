@@ -23,6 +23,7 @@ kept·dropped 기록. layout.json 배치(도면 좌표 아님) 구간은 안 자
 from __future__ import annotations
 
 import datetime as dt
+import math
 import shutil
 import warnings
 from pathlib import Path
@@ -184,6 +185,52 @@ def crop_mask(P: np.ndarray, plan, rooms, margin: float, door_m: float) -> tuple
     return keep, doors
 
 
+def scale_correction(project, secs, on_plan: list[str], layout: dict, log=lambda m: None) -> dict:
+    """실제 크기 자동 (colmap/scale_cue.py). 도면 축척이 추정(plan.json source.scale)이고 scale.auto 면
+    구간별 카메라 높이 단서(register.json scale_cue.cue.k = 모델/실제)에 구간 변환 축척(plan_align·ICP)을 곱해
+    도면 좌표/실제 k_i 를 모으고 도면 추정 사전과 합쳐(scale_cue.combine) factor = 1/k 를 구함.
+    돌려줌 layout.json "scale" 기록. "applied" 면 모든 구간 변환 앞에 원점 기준 factor 배 (바닥 z = 0 은 그대로)."""
+    from ..colmap import scale_cue
+    from ..space import plan_scale
+    if not (project.has_space and on_plan):
+        return {"applied": False, "reason": "도면 좌표 구간 없음"}
+    plan = schemas.load_plan(project.plan_json)
+    pinfo = plan_scale.plan_scale_info(plan.source)
+    cues, per = [], {}
+    for sec, paths in secs:
+        if sec.name not in on_plan:
+            continue
+        f = paths.colmap / "register.json"
+        rec = (schemas.read_json(f).get("scale_cue") or {}) if f.exists() else {}
+        cue = rec.get("cue")
+        if not cue:
+            per[sec.name] = {"used": False, "reason": rec.get("reason", "카메라 높이 기록 없음 (register 다시 돌리면 생김)")}
+            continue
+        sM = float(np.cbrt(np.linalg.det(np.asarray(layout[sec.name]["matrix"], float)[:3, :3])))
+        k = float(cue["k"]) * sM
+        cues.append({"k": k, "rel_sigma": float(cue["rel_sigma"])})
+        per[sec.name] = {"used": True, "k_model": cue["k"], "section_scale": round(sM, 5), "k_plan": round(k, 5),
+                         "rel_sigma": cue["rel_sigma"], "h_model": cue.get("h_model"), "h_assumed": cue.get("h_assumed")}
+    comb = scale_cue.combine(pinfo["rel_sigma"], cues)
+    out = {"plan_scale": pinfo, "sections": per, **{k: (round(v, 5) if isinstance(v, float) else v) for k, v in comb.items()}}
+    if pinfo["source"] == "measured":
+        out.update(applied=False, factor=1.0, reason="도면이 실측 크기 (예전 그대로, 카메라 높이는 확인용)")
+        if cues and abs(math.log(comb.get("k_cues", 1.0))) > 0.15:
+            out["warn"] = f"카메라 높이로 보면 도면 크기가 {comb['k_cues']:.2f} 배: 도면 치수나 path.json camera_height 확인"
+            log("참고: " + out["warn"])
+        return out
+    if not project.cfg.scale.auto:
+        out.update(applied=False, factor=1.0, reason="scale.auto 꺼짐")
+        return out
+    if not cues:
+        out.update(applied=False, factor=1.0, reason=comb["message"])
+        log("경고: " + comb["message"])
+        return out
+    out["applied"] = True
+    log(comb["message"])
+    return out
+
+
 class Merge(Stage):
     name = "merge"
     scope = "project"
@@ -278,6 +325,15 @@ class Merge(Stage):
             notes.append("자르지 않음: 도면 좌표 구간이 하나뿐 (겹칠 구간 없음)")
         elif not mc.crop_to_scope and len(on_plan) > 1:
             notes.append("자르지 않음: merge.crop_to_scope 꺼짐")
+        # 실제 크기 (도면 축척이 추정일 때): 모든 구간에 원점 기준 같은 배율 (자르기는 도면 좌표에서 끝남)
+        scale_rec = scale_correction(pr, secs, on_plan, layout, ctx.log)
+        if scale_rec.get("applied"):
+            S = np.diag([scale_rec["factor"]] * 3 + [1.0])
+            for n in names:
+                layout[n]["matrix"] = S @ layout[n]["matrix"]
+            notes.append(scale_rec["message"])
+        elif scale_rec.get("warn"):
+            notes.append(scale_rec["warn"])
         # 합치기
         items = [(plys[n], None if np.allclose(layout[n]["matrix"], np.eye(4)) else layout[n]["matrix"]) for n in names]
         with warnings.catch_warnings(record=True) as caught:
@@ -292,7 +348,7 @@ class Merge(Stage):
             keep = pr.merged / f"layout_input_{dt.datetime.now():%Y%m%d_%H%M%S}.json"
             shutil.move(str(pr.layout_json), str(keep))
             notes.append(f"입력 layout.json 은 {keep.name} 로 옮겨 보존")
-        out = {"version": 1, "count": res["count"], "notes": notes, "sections": {}}
+        out = {"version": 1, "count": res["count"], "notes": notes, "scale": scale_rec, "sections": {}}
         for n, k in zip(names, res["parts"]):
             e = layout[n]
             out["sections"][n] = {"matrix_4x4": [[round(float(v), 8) for v in row] for row in e["matrix"]],

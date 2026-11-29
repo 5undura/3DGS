@@ -23,8 +23,9 @@ export function initImport(ctx) {
     if (!kind) { toast('.dxf .svg 또는 사진만', true); return; }
     close();
     const old = S.model.source || {};
-    cur = { file: f, kind, corners: [], opt: kind === 'svg' ? { px_per_m: old.kind === 'svg' && old.px_per_m || 100, recenter: true }
-      : kind === 'dxf' ? { recenter: true } : { px_per_m: 50, size_m: [10, 10], save_png: true } };
+    // 크기(축척)는 기본 자동: 사진은 문·복도 폭으로 대충 잡고 영상으로 다시 맞춤. 아는 길이는 '고급'에서 (선택)
+    cur = { file: f, kind, corners: [], opt: kind === 'svg' ? { recenter: true, ppm_hint: old.kind === 'svg' && old.px_per_m || '' }
+      : kind === 'dxf' ? { recenter: true } : { save_png: true } };
     setPanel(true);
     if (kind === 'image') showPhoto();
     optionsPanel();
@@ -37,21 +38,20 @@ export function initImport(ctx) {
 
   // ---------- 1. 설정 ----------
   function optionsPanel() {
-    const o = cur.opt, k = cur.kind;
-    let body = '';
-    if (k === 'svg') body = `<label>px / m</label><input type="number" step="1" id="imp-ppm" value="${o.px_per_m}">`;
-    if (k === 'dxf') body = `<label>m / 도면단위</label><input type="number" step="0.001" id="imp-scale" placeholder="파일 단위로 자동" value="${o.scale_m ?? ''}">`;
-    if (k === 'image') body = `<label>가로 (m)</label><input type="number" step="0.1" id="imp-w" value="${o.size_m[0]}">
-      <label>세로 (m)</label><input type="number" step="0.1" id="imp-h" value="${o.size_m[1]}">
-      <label>보정 px / m</label><input type="number" step="1" id="imp-ppm" value="${o.px_per_m}">
-      <label></label><label class="chk"><input type="checkbox" id="imp-flat" ${cur.flat ? 'checked' : ''}> 네 점 없이 (위에서 본 그림, px/m = 그림 축척)</label>
+    const o = cur.opt, k = cur.kind, v = x => (x == null || Number.isNaN(x) ? '' : x);
+    let adv = '';     // 고급 (접힘): 아는 길이가 있을 때만
+    if (k === 'svg') adv = `<label>px / m</label><input type="number" step="1" id="imp-ppm" placeholder="자동" value="${v(o.px_per_m ?? o.ppm_hint)}">`;
+    if (k === 'dxf') adv = `<label>m / 도면단위</label><input type="number" step="0.001" id="imp-scale" placeholder="파일 단위로 자동" value="${v(o.scale_m)}">`;
+    if (k === 'image') adv = `<label>실제 가로 (m)</label><input type="number" step="0.1" id="imp-w" placeholder="모르면 비움" value="${v(o.size_m?.[0])}">
+      <label>실제 세로 (m)</label><input type="number" step="0.1" id="imp-h" placeholder="모르면 비움" value="${v(o.size_m?.[1])}">
+      <label>px / m</label><input type="number" step="1" id="imp-ppm" placeholder="자동" value="${v(o.px_per_m)}">
+      <label></label><label class="chk"><input type="checkbox" id="imp-flat" ${cur.flat ? 'checked' : ''}> 네 점 없이 (이미 반듯한 그림)</label>
       <label></label><label class="chk"><input type="checkbox" id="imp-png" ${o.save_png ? 'checked' : ''}> 적용할 때 plan.png 로 저장</label>
       <label></label><label class="chk" title="새 방식: 복도·방 영역 분할 + 문 + 믿음. 예전: 이진화 빈 공간 덩어리"><input type="checkbox" id="imp-old" ${o.method === 'binary' ? 'checked' : ''}> 예전 방식 (이진화)</label>`;
-    if (k !== 'image') body += `<label></label><label class="chk"><input type="checkbox" id="imp-rc" ${o.recenter ? 'checked' : ''}> 왼쪽 아래를 (0, 0) 으로</label>`;
-    panel.innerHTML = `<h3>도면 불러오기</h3><p class="small muted">${esc(cur.file.name)} · ${k.toUpperCase()}</p>
-      ${k === 'image' ? '<p class="small">사진 위에서 도면 네 모서리를 클릭하고, 그 사각형의 실제 가로·세로를 넣으세요.</p>'
-        : '<p class="small">축척을 확인하세요. 초안을 본 뒤 두 점 실측으로 고칠 수 있음.</p>'}
-      <div class="form">${body}</div>
+    if (k !== 'image') adv += `<label></label><label class="chk"><input type="checkbox" id="imp-rc" ${o.recenter ? 'checked' : ''}> 왼쪽 아래를 (0, 0) 으로</label>`;
+    panel.innerHTML = `<h3>도면 불러오기</h3><p class="small muted">${esc(cur.file.name)}</p>
+      <p class="small">${k === 'image' ? '사진에서 도면의 네 모서리를 클릭하세요. ' : ''}크기는 자동으로 맞춥니다.</p>
+      <details class="adv"><summary class="small muted">실제 길이를 아시면 (선택)</summary><div class="form">${adv}</div></details>
       <div class="btnrow"><button class="primary" id="imp-go">초안 만들기</button><button id="imp-cancel">취소</button></div>`;
     $('#imp-go').onclick = go;
     $('#imp-cancel').onclick = close;
@@ -59,19 +59,21 @@ export function initImport(ctx) {
   }
   function readOptions() {
     const o = cur.opt, num = id => parseFloat($(id)?.value);
-    if (cur.kind === 'svg') o.px_per_m = num('#imp-ppm');
+    const pos = x => x > 0 ? x : undefined;
+    if (cur.kind === 'svg') { o.px_per_m = pos(num('#imp-ppm')); if (o.px_per_m === undefined) delete o.px_per_m; }
     if (cur.kind === 'dxf') { const v = num('#imp-scale'); if (isNaN(v)) delete o.scale_m; else o.scale_m = v; }
     if (cur.kind === 'image') {
-      o.size_m = [num('#imp-w'), num('#imp-h')]; o.px_per_m = num('#imp-ppm'); o.save_png = $('#imp-png').checked;
+      const w = pos(num('#imp-w')), h = pos(num('#imp-h')), p = pos(num('#imp-ppm'));
+      if (w && h) o.size_m = [w, h]; else delete o.size_m;          // 둘 다 있어야 씀, 아니면 자동
+      if (p) o.px_per_m = p; else delete o.px_per_m;
+      o.save_png = $('#imp-png').checked;
       o.method = $('#imp-old').checked ? 'binary' : 'segment';
-      if (cur.flat) { delete o.corners; } else {
-        if (cur.corners.length !== 4) throw new Error('사진에서 네 모서리를 클릭하세요');
-        if (!(o.size_m[0] > 0 && o.size_m[1] > 0)) throw new Error('가로·세로 실제 길이(m)를 넣으세요');
+      if (cur.flat) { delete o.corners; delete o.size_m; } else {
+        if (cur.corners.length !== 4) throw new Error('사진에서 도면 네 모서리를 클릭하세요');
         o.corners = cur.corners.map(p => p.map(Math.round));
       }
     }
     if ($('#imp-rc')) o.recenter = $('#imp-rc').checked;
-    if ('px_per_m' in o && !(o.px_per_m > 0)) throw new Error('px / m 는 양수');
   }
 
   async function post(opt) {
@@ -112,7 +114,7 @@ export function initImport(ctx) {
   }
   function hidePhoto() { $('#space-photo').classList.add('hidden'); }
   function photoMsg() {
-    $('#space-photo-msg').textContent = cur.flat ? '네 점 없이: 그림 전체를 px/m 축척으로 읽음'
+    $('#space-photo-msg').textContent = cur.flat ? '네 점 없이: 그림 전체를 읽음'
       : `도면 네 모서리 클릭 (순서 상관없음) · ${cur.corners.length}/4`;
   }
   function ordered(ps) {        // 왼위, 오른위, 오른아래, 왼아래 (image_import.order_corners 와 같은 방식)
@@ -226,25 +228,29 @@ export function initImport(ctx) {
     setBg();
   }
 
-  function scaleText() {
-    const s = S.preview.j.plan.source;
+  function scaleText() {         // 고급 안에서만 보임 (기본 화면에는 축척 말 없음)
+    const s = S.preview.j.plan.source, sc = s.scale;
     if (s.kind === 'svg') return `${r3(s.px_per_m)} px/m`;
     if (s.kind === 'dxf') return `${s.scale_m} m/단위 (INSUNITS ${s.insunits})`;
-    return s.size_m ? `${s.size_m[0]} × ${s.size_m[1]} m, ${s.px_per_m} px/m` : `${s.px_per_m} px/m`;
+    const base = s.size_m ? `${r3(s.size_m[0])} × ${r3(s.size_m[1])} m, ${r3(s.px_per_m)} px/m` : `${r3(s.px_per_m)} px/m`;
+    return sc && sc.source !== 'measured' ? `${base} (자동 추정 ±${Math.round(sc.rel_sigma * 100)}%, 영상으로 다시 맞춤)` : base;
   }
   function previewPanel() {
-    const P = S.preview, j = P.j, b = j.bounds;
+    const P = S.preview, j = P.j;
     const ms = P.measure, mlen = ms?.length === 2 ? Math.hypot(ms[1][0] - ms[0][0], ms[1][1] - ms[0][1]) : null;
     panel.innerHTML = `<h3>도면 불러오기 · 초안</h3>
-      <p class="small">방 ${P.rooms.length}개 · 선분 ${P.segs.length}개${b ? ` · 전체 ${r3(b[2] - b[0])} × ${r3(b[3] - b[1])} m` : ''}</p>
-      <p class="small muted">축척 ${esc(scaleText())} · 초안 방을 끌면 위치 이동</p>
+      <p class="small">방 ${P.rooms.length}개 · 문 ${P.doors.length}개 · 방을 끌면 위치 이동</p>
       ${j.warnings.length ? `<ul class="warnlist">${j.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-      <div class="btnrow"><button id="imp-measure" class="${P.measure ? 'on' : ''}">${P.measure ? '실측 끄기' : '두 점 실측'}</button>
-        <button id="imp-back">설정 다시</button></div>
-      ${P.measure ? `<p class="small">${mlen == null ? '초안에서 길이를 아는 두 점을 클릭 (끝점에 붙음)' : `잰 길이 ${r3(mlen)} m`}</p>
-        ${mlen ? `<div class="form"><label>실제 길이 (m)</label><input type="number" step="0.01" id="imp-real"></div>
-        <div class="btnrow"><button id="imp-rescale">이 길이로 축척 고치기</button></div>` : ''}` : ''}
       ${wandHtml()}${selHtml()}
+      <details class="adv" ${P.measure ? 'open' : ''}><summary class="small muted">실제 길이를 아시면 (선택)</summary>
+        <p class="small muted">${esc(scaleText())}</p>
+        <p class="small muted">대피도의 거리 글자(예: 20m 화살표)도 실제 길이로 쓸 수 있음.</p>
+        <div class="btnrow"><button id="imp-measure" class="${P.measure ? 'on' : ''}">${P.measure ? '재기 끄기' : '두 점 재기'}</button>
+          <button id="imp-back">설정 다시</button></div>
+        ${P.measure ? `<p class="small">${mlen == null ? '길이를 아는 두 점을 클릭 (끝점에 붙음)' : `잰 길이 ${r3(mlen)} m`}</p>
+          ${mlen ? `<div class="form"><label>실제 길이 (m)</label><input type="number" step="0.01" id="imp-real"></div>
+          <div class="btnrow"><button id="imp-rescale">이 길이로 맞추기</button></div>` : ''}` : ''}
+      </details>
       <div class="btnrow"><button class="primary" id="imp-replace" title="기존 방·문 대신 초안으로">바꾸기</button>
         <button id="imp-add" title="기존 방에 합치기 (id 겹치면 새 id)">추가하기</button><button id="imp-cancel">취소</button></div>
       <p class="small muted">적용해도 저장 전까지 plan.json 은 그대로.</p>`;
@@ -335,7 +341,7 @@ export function initImport(ctx) {
     P.busy = true;
     try {
       const j = await api('/api/plan/wand', { method: 'POST', body: {
-        source_file: P.j.source_file, corners: o.corners, size_m: o.size_m, px_per_m: P.j.plan.source.px_per_m,
+        source_file: P.j.source_file, corners: o.corners, size_m: P.j.plan.source.size_m, px_per_m: P.j.plan.source.px_per_m,
         point: [w[0] - P.off[0], w[1] - P.off[1]], tol: P.tol } });
       const base = j.kind === 'corridor' ? 'corr' : 'room', taken = new Set(P.rooms.map(r => r.id));
       let n = 1; while ([...taken].some(id => id === `${base}${n}` || id.startsWith(`${base}${n}_`))) n++;
@@ -361,9 +367,9 @@ export function initImport(ctx) {
     const k = real / measured, s = S.preview.j.plan.source, o = cur.opt;
     if (cur.kind === 'svg') o.px_per_m = s.px_per_m / k;
     else if (cur.kind === 'dxf') o.scale_m = s.scale_m * k;
-    else if (o.corners) o.size_m = o.size_m.map(v => r3(v * k));
+    else if (o.corners) { o.size_m = s.size_m.map(v => r3(v * k)); o.px_per_m = s.px_per_m; }   // 실측 = 크기 고정
     else o.px_per_m = s.px_per_m / k;
-    try { const j = await post({ ...o, save_png: false }); endPreview(); startPreview(j); toast(`축척 고침 (×${r3(k)})`); }
+    try { const j = await post({ ...o, save_png: false }); endPreview(); startPreview(j); toast(`길이 맞춤 (×${r3(k)})`); }
     catch (e) { toast(e.message, true); }
   }
 

@@ -404,8 +404,10 @@ def segment(img: np.ndarray, ppm: float, opts: SegOptions | None = None, prep: P
         it = make_item(m, prep, o, kind, corr_lab)
         if it is not None:
             items.append(it)
-    doors = find_doors(prep, items, o)
-    return {"items": items, "doors": doors, "dropped": dropped, "prep": prep, "colour_mode": corr_lab is not None}
+    soft: list[float] = []
+    doors = find_doors(prep, items, o, soft=soft)
+    return {"items": items, "doors": doors, "door_widths_soft": soft, "dropped": dropped, "prep": prep,
+            "colour_mode": corr_lab is not None}
 
 
 def long_lines(ink: np.ndarray, run_px: int) -> np.ndarray:
@@ -416,10 +418,14 @@ def long_lines(ink: np.ndarray, run_px: int) -> np.ndarray:
 
 
 def find_doors(prep: Prepared, items: list[Item], o: SegOptions,
-               max_wall_m: float = 1.0, min_w_m: float = 0.5, max_w_m: float = 2.5) -> list[tuple[float, float, float, int, int]]:
+               max_wall_m: float = 1.0, min_w_m: float = 0.5, max_w_m: float = 2.5,
+               soft: list | None = None) -> list[tuple[float, float, float, int, int]]:
     """서로 다른 영역의 박스 두 개가 벽 하나(max_wall_m 안)를 사이에 두고 마주 보면, 그 사이 띠를 벽 방향으로 훑어
-    잉크가 하나도 없는 줄이 min_w_m~max_w_m 이어진 곳 = 문. 돌려줌 (cx, cy, 폭 px, 영역 a, 영역 b)."""
+    잉크가 하나도 없는 줄이 min_w_m~max_w_m 이어진 곳 = 문. 돌려줌 (cx, cy, 폭 px, 영역 a, 영역 b).
+    soft 를 주면 문마다 '반 밝기 폭'(px)을 더함: 잉크 문턱(종이의 0.88)은 흐린 사진에서 벽 가장자리 번짐까지 잉크로 봐서
+    틈이 좁게 나옴 -> 띠 열마다 가장 어두운 밝기가 (종이 + 벽 밝기)/2 보다 밝은 곳까지 넓힘 (축척 추정용, plan_scale)."""
     ppm = prep.ppm
+    vmax = prep.norm.max(axis=2) if soft is not None else None
     gap = int(max_wall_m * ppm)
     out = []
     boxes = [(k, b) for k, it in enumerate(items) for b in it.boxes]
@@ -457,8 +463,31 @@ def find_doors(prep: Prepared, items: list[Item], o: SegOptions,
                         cx, cy = (c, m) if horiz else (m, c)
                         if not any(math.dist((cx, cy), d[:2]) < 0.8 * ppm for d in out):
                             out.append((float(cx), float(cy), float(run), ka, kb))
+                            if soft is not None:
+                                soft.append(_soft_width(vmax, horiz, s0, s1, lo + t - run, lo + t, run))
                     run = 0
     return out
+
+
+def _soft_width(vmax: np.ndarray, horiz: bool, s0: int, s1: int, a: int, b: int, run: int) -> float:
+    """문 틈 [a, b) (벽 방향 좌표)을 반 밝기 기준으로 넓힌 폭 px. 띠 = 벽 가로질러 s0..s1."""
+    n = vmax.shape[1] if horiz else vmax.shape[0]
+    lo, hi = max(0, a - run), min(n, b + run)
+    strip = vmax[s0:s1, lo:hi] if horiz else vmax[lo:hi, s0:s1].T
+    if strip.size == 0:
+        return float(run)
+    col = strip.min(axis=0)                          # 열마다 가장 어두운 곳
+    paper = float(np.median(col[a - lo:b - lo])) if b > a else 1.0
+    wall = float(np.percentile(col, 5))
+    if paper - wall < 0.15:
+        return float(run)
+    mid = (paper + wall) / 2
+    L, R = a - lo, b - lo
+    while L > 0 and col[L - 1] > mid:
+        L -= 1
+    while R < len(col) and col[R] > mid:
+        R += 1
+    return float(max(run, R - L))
 
 
 # ---------------- 마법봉 ----------------

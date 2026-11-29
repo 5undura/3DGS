@@ -20,6 +20,7 @@ DXF_EXT = {".dxf"}
 SVG_EXT = {".svg"}
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
 MAX_SEGMENTS = 20000
+SVG_GUESS_PPM = 100.0     # SVG 축척을 모를 때 (CAD 내보내기 흔한 값, 대충)
 
 
 class ImportError_(ValueError):
@@ -87,7 +88,7 @@ def _pos(v: float | None, name: str) -> float | None:
 
 def run_import(floorplan: Path, filename: str, data: bytes, opt: dict[str, Any]) -> dict:
     """opt: px_per_m, scale_m(DXF m/단위), scale_points [[x1,y1],[x2,y2],m], corners [[x,y]x4], size_m [w,h],
-    save_png, recenter, min_area, snap_tol. 돌려줌: plan, warnings, segments, kind, source_file, ..."""
+    save_png, recenter, min_area, snap_tol. 사진은 size_m·px_per_m 이 없으면 축척 자동 추정 (out["scale"]). 돌려줌: plan, warnings, segments, kind, source_file, ..."""
     kind = kind_of(filename)
     if not data:
         raise ImportError_("빈 파일")
@@ -128,12 +129,18 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
         if sp:
             (x1, y1), (x2, y2), m = sp
             pts = ((float(x1), float(y1)), (float(x2), float(y2)), float(m))
-        if ppm is None and pts is None:
-            raise ImportError_("SVG 는 축척이 필요: px_per_m 또는 두 점 실측")
+        guess = ppm is None and pts is None
+        if guess:
+            ppm = SVG_GUESS_PPM            # 모름: 대충 잡고 영상으로 다시 맞춤 (source.scale = default)
         try:
-            return space.import_svg(src, dopt, px_per_m=ppm, scale_points=pts)
+            res = space.import_svg(src, dopt, px_per_m=ppm, scale_points=pts)
         except ValueError as e:
             raise ImportError_(str(e)) from e
+        if guess:
+            from ..space import plan_scale
+            res.model.source["scale"] = {"source": "default", "basis": "svg_guess", "rel_sigma": plan_scale.DEFAULT_SIGMA}
+            res.warnings.insert(0, "크기는 영상으로 자동으로 맞춥니다.")
+        return res
     if kind == "dxf":
         scale = _pos(opt.get("scale_m"), "scale_m")
         if sp:
@@ -143,15 +150,19 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
                 raise ImportError_("두 점 실측: 두 점이 같거나 거리가 0")
             scale = float(m) / d
         return space.import_dxf(src, dopt, scale=scale)
-    # 사진
+    # 사진. 실제 크기(size_m)·px_per_m 은 선택: 없으면 축척 자동 추정 (space/plan_scale.py)
     import cv2
-    ppm = _pos(opt.get("px_per_m"), "px_per_m") or 50.0
+    ppm = _pos(opt.get("px_per_m"), "px_per_m")
     corners, size_m = opt.get("corners"), opt.get("size_m")
-    if corners is not None:
-        if len(corners) != 4 or size_m is None or len(size_m) != 2:
-            raise ImportError_("사진: 네 모서리 점과 실제 크기(가로, 세로 m)가 필요")
+    if corners is not None and len(corners) != 4:
+        raise ImportError_("사진: 도면 네 모서리 점이 필요")
+    if size_m is not None and corners is None:
+        size_m = None                         # 네 점 없이 크기만 = 쓸 데 없음 (예전 GUI 기본값 [10, 10])
+    if size_m is not None:
+        if len(size_m) != 2:
+            raise ImportError_("실제 크기는 (가로, 세로 m) 두 값")
         size_m = (_pos(float(size_m[0]), "가로"), _pos(float(size_m[1]), "세로"))
-        if size_m[0] * ppm * size_m[1] * ppm > 40e6:
+        if size_m[0] * (ppm or 50.0) * size_m[1] * (ppm or 50.0) > 40e6:
             raise ImportError_("보정 이미지가 너무 큼 (px_per_m 를 줄일 것)")
     method = opt.get("method", "segment")
     if method not in ("segment", "binary"):
@@ -160,6 +171,9 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
         res = space.import_image(src, dopt, corners=corners, size_m=size_m, px_per_m=ppm, method=method)
     except ValueError as e:
         raise ImportError_(str(e)) from e
+    ppm = float(res.model.source["px_per_m"])
+    size_m = res.model.source.get("size_m", size_m)
+    out["scale"] = res.extra.get("scale")
     if "items" in res.extra:
         out["items"] = res.extra["items"]
         _remember(src, corners, size_m, ppm, res.extra["rectified"], res.extra["seg"]["prep"])

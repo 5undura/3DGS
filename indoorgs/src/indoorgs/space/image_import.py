@@ -53,6 +53,37 @@ def rectify(img: np.ndarray, corners, size_m: tuple[float, float], px_per_m: flo
     return out, H
 
 
+def rect_size_px(corners, img_shape=None) -> tuple[float, float, str]:
+    """사진 속 네 점 사각형의 (가로 px, 세로 px, 방법). 실제 크기를 모를 때 보정 그림 크기.
+    가로 = 위·아래 변 길이 평균. 세로/가로 비는 핀홀 카메라(주점 = 사진 가운데, 정사각 화소)로 두 소실점에서
+    초점 거리를 구해 계산 (Zhang & He 2007, 화이트보드 비율). 초점이 안 나오면(거의 정면, 이상한 값) 변 길이 평균 비."""
+    tl, tr, br, bl = order_corners(corners).astype(float)
+    w = (np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2
+    h = (np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2
+    how = "sides"
+    if img_shape is not None:
+        u0, v0 = img_shape[1] / 2.0, img_shape[0] / 2.0
+        m1, m2, m3, m4 = (np.array([p[0], p[1], 1.0]) for p in (tl, tr, bl, br))   # (0,0) (w,0) (0,h) (w,h)
+        try:
+            k2 = np.dot(np.cross(m1, m4), m3) / np.dot(np.cross(m2, m4), m3)
+            k3 = np.dot(np.cross(m1, m4), m2) / np.dot(np.cross(m3, m4), m2)
+            n2, n3 = k2 * m2 - m1, k3 * m3 - m1
+            den = n2[2] * n3[2]
+            diag = math.hypot(img_shape[0], img_shape[1])
+            if abs(den) > 1e-9:
+                f2 = -((n2[0] * n3[0] - (n2[0] * n3[2] + n2[2] * n3[0]) * u0 + n2[2] * n3[2] * u0 * u0)
+                       + (n2[1] * n3[1] - (n2[1] * n3[2] + n2[2] * n3[1]) * v0 + n2[2] * n3[2] * v0 * v0)) / den
+                if f2 > 0 and 0.3 * diag < math.sqrt(f2) < 5 * diag:
+                    Ai = np.linalg.inv(np.array([[math.sqrt(f2), 0, u0], [0, math.sqrt(f2), v0], [0, 0, 1.0]]))
+                    r = math.sqrt(float(n2 @ Ai.T @ Ai @ n2) / float(n3 @ Ai.T @ Ai @ n3))   # 가로/세로
+                    # 변 길이 비와 30% 넘게 다르면 믿지 않음 (네 점이 정확한 직사각형이 아닐 수 있음)
+                    if 0.7 < r / (w / h) < 1.3:
+                        h, how = w / r, "focal"
+        except (ZeroDivisionError, FloatingPointError, np.linalg.LinAlgError):
+            pass
+    return float(w), float(h), how
+
+
 def wall_mask(img: np.ndarray, block_m: float | None = None, px_per_m: float = 50.0) -> np.ndarray:
     """어두운 선 = 255. block_m 을 주면 적응형 이진화(조명 고르지 않은 사진), 아니면 Otsu."""
     # 밝기(GRAY) 대신 세 채널 중 최댓값(HSV 의 V): 초록 대피 화살표·빨간 기호는 GRAY 로는 어두워(110, 87)
@@ -176,25 +207,58 @@ def detect_rooms(img: np.ndarray, px_per_m: float, *, door_close_m: float = 1.1,
 
 
 def import_image(image, opts: DraftOptions | None = None, *, corners=None, size_m: tuple[float, float] | None = None,
-                 px_per_m: float = 50.0, door_close_m: float = 1.1, min_len_m: float = 0.5,
+                 px_per_m: float | None = None, door_close_m: float = 1.1, min_len_m: float = 0.5,
                  adaptive_block_m: float | None = None, method: str = "segment", seg_opts=None) -> DraftResult:
     """도면 사진(경로 또는 BGR 배열) -> DraftResult.
 
-    corners·size_m 을 주면 원근 보정 후 px_per_m 로 다시 그림. 안 주면 이미지가 이미 위에서 본 것이고
-    px_per_m 이 그 이미지 축척이어야 함. extra: rectified(보정 이미지), homography, wall_mask.
+    corners·size_m 을 주면 원근 보정 후 px_per_m(없으면 50) 로 다시 그림 = 실측 축척.
+    corners 만 주면(실제 크기 모름) 네 점 사각형 비율(rect_size_px)로 보정하고 축척은 자동 추정(plan_scale).
+    corners 없이 px_per_m 을 주면 이미 위에서 본 그림이고 그 축척 = 실측. 둘 다 없으면 자동 추정.
+    source.scale 에 {"source": "measured"|"estimated"|"default", ...} 기록 (plan_scale 머리말).
+    extra: rectified(보정 이미지), homography, wall_mask, scale(기록).
     method="segment"(기본): plan_segment 영역 분할 -> 복도(ㄱ·T 는 여러 박스)·방 박스 + 문 + 믿음(extra["items"]).
     method="binary": 예전 방식 (이진화 빈 공간 덩어리 -> 다각형).
     """
+    from . import plan_scale
+    if method not in ("segment", "binary"):
+        raise ValueError(f"모르는 method: {method}")
     opts = opts or DraftOptions(boxes=True)
     img = read_image(image) if isinstance(image, (str, Path)) else image
     warnings: list[str] = []
     Hm = None
-    if corners is not None:
-        if size_m is None:
-            raise ValueError("corners 를 주면 size_m(실제 가로, 세로 m)도 필요")
+    so = seg_opts
+    if method == "segment" and so is None:
+        from . import plan_segment as ps
+        so = ps.SegOptions(min_room_m2=max(opts.min_area, 0.5) * 2)
+    if corners is not None and size_m is not None:
+        px_per_m = float(px_per_m or 50.0)
         img, Hm = rectify(img, corners, size_m, px_per_m)
+        scale = {"source": "measured", "basis": "size_m"}
+    elif corners is not None:
+        # 실제 크기 모름: 사진 속 비율로 원래 해상도 그대로 보정 -> 축척 추정 -> 그 축척으로 다시 보정
+        wpx, hpx, how = rect_size_px(corners, img.shape)
+        native, _ = rectify(img, corners, (wpx, hpx), 1.0)
+        est, scale = plan_scale.estimate_ppm(native, so if method == "segment" else None)
+        size_m = (wpx / est, hpx / est)
+        px_per_m = max(est, plan_scale.MIN_SEG_PPM)
+        if size_m[0] * size_m[1] * px_per_m ** 2 > 40e6:
+            px_per_m = math.sqrt(40e6 / (size_m[0] * size_m[1]))
+        img, Hm = rectify(img, corners, size_m, px_per_m)
+        scale.update({"aspect": how, "px_per_m": px_per_m})
+    elif px_per_m is not None:
+        scale = {"source": "measured", "basis": "px_per_m"}
+    else:
+        px_per_m, scale = plan_scale.estimate_ppm(img, so if method == "segment" else None)
+    px_per_m = float(px_per_m)
+    scale = plan_scale.round_rec(scale)
+    if scale["source"] != "measured":
+        warnings.append(plan_scale.human_message(scale))
     if method == "segment":
-        return _import_segment(img, Hm, opts, corners, size_m, px_per_m, seg_opts, min_len_m)
+        res = _import_segment(img, Hm, opts, corners, size_m, px_per_m, so, min_len_m)
+        res.model.source["scale"] = scale
+        res.warnings[:0] = warnings
+        res.extra["scale"] = scale
+        return res
     if method != "binary":
         raise ValueError(f"모르는 method: {method}")
     mask = wall_mask(img, adaptive_block_m, px_per_m)
@@ -204,7 +268,7 @@ def import_image(image, opts: DraftOptions | None = None, *, corners=None, size_
     if not segs:
         warnings.append("벽 선분을 못 찾음 (이진화·축척 확인)")
     warnings.append("사진 초안: 방 크기는 벽 안쪽 치수, 글자·기호가 벽으로 잡힐 수 있으니 확인할 것")
-    source = {"kind": "image", "px_per_m": px_per_m}
+    source = {"kind": "image", "px_per_m": px_per_m, "scale": scale}
     if corners is not None:
         source["corners"] = [[float(x), float(y)] for x, y in order_corners(corners)]
         source["size_m"] = [float(size_m[0]), float(size_m[1])]
@@ -212,7 +276,7 @@ def import_image(image, opts: DraftOptions | None = None, *, corners=None, size_
     draft_opts = DraftOptions(**{**opts.__dict__, "drop_outer": False, "recenter": False})
     res = build_draft(rooms, [], draft_opts, source, warnings)
     res.segments = segs
-    res.extra.update({"rectified": img, "homography": Hm, "wall_mask": mask})
+    res.extra.update({"rectified": img, "homography": Hm, "wall_mask": mask, "scale": scale})
     return res
 
 

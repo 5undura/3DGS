@@ -127,14 +127,16 @@ def _residuals(ids, plan_by, fit_by, M):
 def fit_plan_align(plan_planes: list[Plane], fitted: list[Plane], infos: list[dict], *,
                    centers: np.ndarray | None = None, sources=SOURCES, max_rot_deg: float = MAX_ROT_DEG,
                    max_scale_dev: float = MAX_SCALE_DEV, max_shift_m: float = MAX_SHIFT_M,
-                   outlier_m: float = OUTLIER_M, rel_tol: float = REL_TOL) -> dict:
+                   outlier_m: float = OUTLIER_M, rel_tol: float = REL_TOL, skip_kinds=()) -> dict:
     """돌려줌 {"apply", "matrix_4x4", "scale", "rot_deg", "tilt_before_deg", "tilt_after_deg", "shift_m", "pivot",
     "planes_used", "dropped", "pairs", "resid_before_m", "resid_after_m", "rms_before_m", "rms_after_m", "message"}.
-    resid = 맞춘 면 가운데의 도면 면까지 부호 거리 (변환 전·후, 도면 좌표)."""
+    resid = 맞춘 면 가운데의 도면 면까지 부호 거리 (변환 전·후, 도면 좌표).
+    skip_kinds: 뺄 면 종류 (도면 크기가 추정이면 ("ceiling",): 천장 높이는 짐작 m 라 도면 좌표 축척과 안 맞음)."""
     src = {i["id"]: i for i in infos}
     plan_by = {p.id: p for p in plan_planes}
     fit_by = {q.id: q for q in fitted}
-    ids = [q.id for q in fitted if (src.get(q.id) or {}).get("source") in sources and q.id in plan_by]
+    ids = [q.id for q in fitted if (src.get(q.id) or {}).get("source") in sources and q.id in plan_by
+           and q.kind not in skip_kinds]
     out = {"apply": False, "matrix_4x4": np.eye(4).tolist(), "scale": 1.0, "rot_deg": 0.0, "shift_m": 0.0,
            "planes_used": [], "dropped": [], "pairs": [], "sources": list(sources), "message": ""}
     out["resid_before_m"] = {k: round(v, 4) for k, v in _residuals(ids, plan_by, fit_by, None).items()}

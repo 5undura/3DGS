@@ -88,7 +88,8 @@ class Fill(Stage):
             return StageResult(False, "data_clean/ 또는 data/ 에 COLMAP 모델(sparse/0) 없음")
         plan = None
         if in_plan_coords(ctx):
-            plan = schemas.load_plan(ctx.project.plan_json)
+            from ..colmap.scale_cue import plan_for_section
+            plan, _ = plan_for_section(schemas.load_plan(ctx.project.plan_json), ctx.paths.colmap)
             ctx.log("도면 좌표 구간: 바닥·천장을 plan.json 방에서 정함")
         elif ctx.project.has_space:
             ctx.log("plan.json 은 있지만 이 구간은 도면 좌표로 정합 안 됨(register.json mapper 가 pose_prior_mapper 아님)"

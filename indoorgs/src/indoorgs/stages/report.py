@@ -199,6 +199,14 @@ def build_html(project) -> str:
     lay_txt = (NONE if lay is None else
                f"구간 {len(lay_secs)}개" if isinstance(lay_secs, (list, dict)) else "있음")
     merged = f"building.ply: {'있음' if data['building'] else NONE} · layout.json: {lay_txt}"
+    lsc = (lay or {}).get("scale") if isinstance(lay, dict) else None
+    if isinstance(lsc, dict):      # 실제 크기 (merge.scale_correction): 쉬운 말 한 줄
+        if lsc.get("applied"):
+            merged += f" · 크기: {_e(lsc.get('message', ''))}"
+        elif lsc.get("warn"):
+            merged += f" · 크기 참고: {_e(lsc['warn'])}"
+        elif lsc.get("reason"):
+            merged += f" · 크기: {_e(lsc['reason'])}"
 
     diag_notes = []
     for s in secs:

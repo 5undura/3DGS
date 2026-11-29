@@ -475,10 +475,11 @@ def _axis_label(n: np.ndarray, tol_deg: float) -> str:
 
 
 def scale_check(planes: list[Plane], fitted: list[Plane], infos: list[dict], *, sources=("fit",),
-                tol: float = SCALE_WARN, axis_tol_deg: float = 10.0) -> dict:
+                tol: float = SCALE_WARN, axis_tol_deg: float = 10.0, skip_axes=()) -> dict:
     """마주 보는 면 쌍(같은 방, 법선 반대)이 둘 다 sources 로 맞춰졌을 때 맞춘 폭/도면 폭 = 모델 축척/도면 축척.
     벽 쌍은 법선 방향으로 축(x, y, '<각>deg'), 바닥-천장은 z. 축별·전체 비율 = Σ fit·plan / Σ plan² (긴 쌍에 무게).
     돌려줌 {"scale", "plan_over_fit", "axes": {축: {"ratio", "n_pairs", "plan_m"}}, "pairs", "tol", "warn", "message"}.
+    skip_axes: 뺄 축 (도면 크기가 추정이면 ("z",): 도면 천장 높이는 실제 m 짐작인데 모델은 도면 좌표라 비교가 안 됨).
     scale 은 쌍이 없으면 None. ("infer" 면은 맞춘 면의 이동을 그대로 옮긴 것이라 폭이 늘 도면과 같아 쓰지 않음.)"""
     src = {i["id"]: i.get("source") for i in infos}
     after = {q.id: q for q in fitted}
@@ -502,6 +503,7 @@ def scale_check(planes: list[Plane], fitted: list[Plane], infos: list[dict], *, 
         if plan_h > 0:
             pairs.append({"room": room, "a": f0.id, "b": c0.id, "plan_m": plan_h, "fit_m": fit_h,
                           "ratio": fit_h / plan_h, "axis": "z"})
+    pairs = [q for q in pairs if q["axis"] not in skip_axes]
     axes: dict = {}
     for q in pairs:
         ax = axes.setdefault(q["axis"], {"fp": 0.0, "pp": 0.0, "n_pairs": 0, "plan_m": 0.0})
@@ -628,7 +630,7 @@ def refine_planes(planes: list[Plane], xyz: np.ndarray, *, weights: np.ndarray |
                   relax_max_se: float = 0.004, relax_min_span: float = 0.6, relax_min_inlier_frac: float = 0.6,
                   trust_plan_dims: bool = False, infer_max_dev: float = 0.015,
                   scale_search: bool = False, centers: np.ndarray | None = None, scale_tol: float = 0.05,
-                  max_search: float = 1.5, report: dict | None = None,
+                  max_search: float = 1.5, report: dict | None = None, scale_skip_axes=(),
                   rng=0) -> tuple[list[Plane], list[dict]]:
     """도면 면 -> 점에 맞춘 면. 맞출 수 없는 면은 도면 면 그대로 (info["source"] == "plan").
 
@@ -687,7 +689,7 @@ def refine_planes(planes: list[Plane], xyz: np.ndarray, *, weights: np.ndarray |
                         "edge_band": band_k, "source": "fit"}
             infos[k].pop("reason", None)
             out[k] = fitted
-    sc = scale_check(planes, out, infos)
+    sc = scale_check(planes, out, infos, skip_axes=scale_skip_axes)
     if report is not None:
         report["scale_check"] = sc
     if scale_search:

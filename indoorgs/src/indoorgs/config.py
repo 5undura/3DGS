@@ -172,6 +172,16 @@ class MergeCfg:
 
 
 @dataclass
+class ScaleCfg:
+    """실제 크기 자동 (colmap/scale_cue.py, space/plan_scale.py). 도면 축척이 추정(plan.json source.scale.source 가
+    estimated·default)일 때만: register 가 바닥을 z = 0 으로 옮기고, merge 가 카메라 높이로 최종 크기를 고침.
+    실측 도면(기록 없음 포함)은 예전 그대로 (카메라 높이는 확인용으로 기록만)."""
+    auto: bool = True
+    camera_height_sigma: float = 0.12   # 들고 찍은 카메라 높이(path.json camera_height) 불확실 (m). 사람·자세 따라 1.2~1.6
+    min_floor_points: int = 150         # 바닥 봉우리 점이 이보다 적으면 단서로 안 씀
+
+
+@dataclass
 class ProjectConfig:
     sections: list[Section]
     tools: Tools = field(default_factory=Tools)
@@ -184,6 +194,7 @@ class ProjectConfig:
     cleanup: CleanupCfg = field(default_factory=CleanupCfg)
     finetune: FinetuneCfg = field(default_factory=FinetuneCfg)
     merge: MergeCfg = field(default_factory=MergeCfg)
+    scale: ScaleCfg = field(default_factory=ScaleCfg)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -242,9 +253,10 @@ def parse(data: dict) -> ProjectConfig:
         cleanup=_build(CleanupCfg, data.get("cleanup"), "cleanup"),
         finetune=_build(FinetuneCfg, data.get("finetune"), "finetune"),
         merge=_build(MergeCfg, data.get("merge"), "merge"),
+        scale=_build(ScaleCfg, data.get("scale"), "scale"),
     )
     extra = set(data) - {"sections", "tools", "gpu_profile", "extract", "register", "train", "fill", "walls", "cleanup",
-                         "finetune", "merge"}
+                         "finetune", "merge", "scale"}
     if extra:
         raise ConfigError(f"모르는 최상위 항목 {sorted(extra)}")
     ft = cfg.finetune
@@ -284,6 +296,11 @@ def parse(data: dict) -> ProjectConfig:
     if not isinstance(mg.crop_to_scope, bool) or not all(
             isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in (mg.crop_margin, mg.crop_door)):
         raise ConfigError(f"merge: crop_to_scope 는 true/false, crop_margin·crop_door 는 0 이상 수 ({mg})")
+    sc = cfg.scale
+    if not isinstance(sc.auto, bool) or not isinstance(sc.camera_height_sigma, (int, float)) \
+            or isinstance(sc.camera_height_sigma, bool) or sc.camera_height_sigma <= 0 \
+            or not isinstance(sc.min_floor_points, int) or sc.min_floor_points < 1:
+        raise ConfigError(f"scale: auto 는 true/false, camera_height_sigma 는 0 보다 큰 수, min_floor_points 는 1 이상 정수 ({sc})")
     return cfg
 
 

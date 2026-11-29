@@ -165,7 +165,8 @@ class Snap(Stage):
         unfit = [q.id for q in planes if q not in used]
         if unfit:
             ctx.log(f"맞추지 못한 면 {len(unfit)}개는 안 씀 (도면 그대로라 실제 위치 모름): {', '.join(unfit)}")
-        plan = schemas.load_plan(ctx.project.plan_json)
+        from ..colmap.scale_cue import plan_for_section
+        plan, _ = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
         out = run / SNAP_PLY
         for old in (out, run / CLEAN_PLY, run / REMOVED_PLY, run / REPAIR_PLY):   # 낡은 결과가 남지 않게 (fill 이 잘못 고름)
             if old.exists():
@@ -316,7 +317,8 @@ class Cleanup(Stage):
         in_plan = bool(ctx.project.has_space and model_in_plan_coords(ctx))
         plan, planes = None, None
         if in_plan:
-            plan = schemas.load_plan(ctx.project.plan_json)
+            from ..colmap.scale_cue import plan_for_section
+            plan, _ = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
             if walls_apply(ctx) and p.planes_json.exists():
                 planes, fit, _ = load_planes(p)
                 nf = len(fitted_planes(planes, fit))
