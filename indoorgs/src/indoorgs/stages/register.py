@@ -16,10 +16,10 @@
      SpatialPairGenerator 의 faiss kNN, max_distance 넘으면 끊음 -> 촘촘한 영상에서 먼 짝이 빠짐). 통계 colmap/candidates.json
   4) db.db -> db_verified.db 복사, 사본에서 1차 자세와 안 맞는 짝 삭제 (colmap/pair_verify.py)  (verify.done = 통계 JSON)
      ※ 사본에는 매처를 다시 돌리지 않는다 (지운 짝이 되살아남: 4.2.1 controllers/feature_matching_utils.cc)
-  5) mapper --database_path db_verified.db -> colmap/sparse (실패하면 pose_prior_mapper).
-     register.pass2_priors (기본 false) 면 pose_prior_mapper 먼저 (실패하면 mapper). gimbal_level 이 꺼져 있어도 제약 먼저
-     (일반 mapper 결과는 위 방향을 몰라 도면에 못 맞춤). v4 같은 db_verified.db 에서 mapper 6/6 맞음·2.6~3배 빠름,
-     pose_prior_mapper 는 3번 중 2번 접힘 (experiments/e2e_v4/SPEED.md 4절)
+  5) pose_prior_mapper --database_path db_verified.db -> colmap/sparse (실패하면 mapper).
+     register.pass2_priors false 면 일반 mapper 먼저 (실패하면 pose_prior_mapper; gimbal_level 이 꺼져 있으면 위 방향을 몰라
+     도면에 못 맞추므로 그래도 제약 먼저). 일반 mapper 는 2.6~3배 빠르지만 3배 촘촘한 복도에서 seed 3개 중 2번 접힘,
+     pose_prior_mapper 는 3/3 맞음 -> 기본 true (experiments/e2e_v4/SPEED.md 4·5절)
   6) 가장 큰 모델을 수평 맞추고 제약에 다시 맞춤 -> colmap/sparse_aligned/0
      -> 접힘 검사 (colmap/fold.py: 제약에서 1 m 넘는 사진 비율, 맞춤 잔차, 순간이동, 1차 기준 자세와 회전 차).
      접혔으면 --Mapper.random_seed 1, 2, ... 로 5)~6) 다시 (최대 register.fold_retries 번). 접힌 시도는

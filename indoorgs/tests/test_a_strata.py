@@ -55,7 +55,7 @@ def test_register_candidates_strata(tmp_path, monkeypatch):
     _patch_verify(monkeypatch, names, fake)
     assert Register().run(ctx).ok
     assert fake.names() == ["feature_extractor", "sequential_matcher", "pose_prior_mapper", "matches_importer",
-                            "mapper", "image_undistorter"]
+                            "pose_prior_mapper", "image_undistorter"]
     col = ctx.paths.colmap
     mi = fake.calls[3]
     assert arg(mi, "--match_type") == "pairs" and arg(mi, "--database_path").endswith("db.db")

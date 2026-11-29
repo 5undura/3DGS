@@ -65,14 +65,15 @@ class RegisterCfg:
     # 속도 (experiments/e2e_v4/SPEED.md). 1차는 짝 검증용 기준 자세만 있으면 되므로 N장마다만 정합하고 사이는 보간 가능
     pass1_stride: int = 3              # 1차 pose_prior_mapper 를 N장마다 (1 = 모두, 예전). 사이 사진은 같은 모델 안 앞뒤로 보간(간격 2N 이하만)
     pass2_mapper: str = "incremental"  # incremental | global (실험용·위험: 2차를 global_mapper 로, 빠르지만 seed 따라 접힘)
-    # 2차 incremental 을 pose_prior_mapper(위치 제약)로 할지. false = 일반 mapper 뒤 수평·제약 맞춤 (v4 6/6 맞음, 2.6~3배 빠름;
-    # pose_prior_mapper 는 같은 DB 에서 3번 중 2번 접힘. SPEED.md 4절). gimbal_level 이 꺼져 있으면 위 방향을 몰라 항상 제약 씀
-    pass2_priors: bool = False
+    # 2차 incremental 을 pose_prior_mapper(위치 제약)로 할지 (예전 흐름). false = 일반 mapper 뒤 수평·제약 맞춤 (2.6~3배 빠름).
+    # 기본 true: v4 보통 밀도에서는 일반 mapper 8/9·pose_prior 7/9 맞음이지만, 3배 촘촘(781장)에서는 일반 mapper 1/3·pose_prior 3/3
+    # (SPEED.md 4·5절). 실제 영상(1,380장)은 촘촘한 쪽. gimbal_level 이 꺼져 있으면 false 라도 제약 먼저
+    pass2_priors: bool = True
     # 접힘 검사 + 다시 (colmap/fold.py, SPEED.md 4절). 2차 결과가 접힌 것 같으면 다른 seed(--Mapper.random_seed)로 다시
     fold_retries: int = 2              # 다시 하는 최대 횟수 (0 = 검사만). 모두 접히면 맞춤 잔차가 가장 작은 시도
-    fold_far_frac: float = 0.2         # 접힘: 제약에서 1 m 넘는 사진 비율이 이보다 큼 (v4 맞음 7%, 접힘 38%)
+    fold_far_frac: float = 0.2         # 접힘: 제약에서 1 m 넘는 사진 비율이 이보다 큼 (v4 맞음 7~10%, 접힘 14~91%)
     fold_resid_m: float = 1.0          # 접힘: 제약 맞춤 잔차 중앙(m)이 이보다 큼
-    fold_teleports: int = 5            # 접힘: 순간이동이 이 이상 (v4 맞음 0, 접힘 10. 0 = 안 봄)
+    fold_teleports: int = 5            # 접힘: 순간이동이 이 이상 (v4 맞음 incremental 0·global 0~6, 접힘 대부분 9~15. 0 = 안 봄)
     fold_rot_frac: float = 0.2         # 접힘: 1차 기준 자세와 회전이 30° 넘게 다른 사진 비율이 이보다 큼
     # 동선 고정 정합 (실험용, experiments/anchored/RESULTS.md, colmap/anchored.py). 위치 제약이 있을 때만.
     # two_pass = 위 흐름 그대로 (기본). anchored = 동선 위치 + 동선 방향(요) + 짐벌 수평으로 자세를 먼저 정하고

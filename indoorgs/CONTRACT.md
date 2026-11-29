@@ -151,7 +151,7 @@ sequential(앞뒤 `seq_overlap`장, `quadratic_overlap 0`, 루프 검출 없음)
 `register.candidates: strata` 면 위치 제약으로 `strata_near_m` 안 모두 + 그 밖 `verify_max_distance` 까지 `strata_band_m` 띠마다 `strata_every` 장에 1장, 앞뒤 `seq_overlap` 장 안은 뺌
 → `colmap/strata_pairs.txt` → `matches_importer --match_type pairs`. 후보 통계 `colmap/candidates.json`, 설정은 `candidates.done` 지문에)
 → `db.db`를 `db_verified.db`로 복사해 1차 자세(수평 맞춤 + 제약에 다시 맞춤)와 상대 회전 30°·이동 방향 45° 넘게 다른 짝을 `two_view_geometries`에서 삭제
-→ `db_verified.db`로 2차 `mapper`(실패하면 `pose_prior_mapper`; `register.pass2_priors: true` 이거나 `gimbal_level: false` 면 `pose_prior_mapper` 먼저)
+→ `db_verified.db`로 2차 `pose_prior_mapper`(실패하면 `mapper`; `register.pass2_priors: false` 면 `mapper` 먼저, 단 `gimbal_level: false` 면 그래도 `pose_prior_mapper` 먼저)
 → 가장 큰 모델을 수평 맞추고 제약에 닮음 변환으로 맞춤 → `colmap/sparse_aligned/0` → 접힘 검사(`colmap/fold.py`) → undistort.
 접힘(제약에서 1 m 넘는 사진 비율 > `fold_far_frac`, 맞춤 잔차 중앙 > `fold_resid_m`, 순간이동 >= `fold_teleports`, 1차 기준 자세와 30° 넘게 다른 회전 비율 > `fold_rot_frac` 중 하나)이면
 `--Mapper.random_seed 1, 2, …`(global 은 `--GlobalMapper.random_seed`)로 2차부터 다시, 최대 `fold_retries`(기본 2)번. 접힌 시도는 `sparse_fold<k>_<시각>`·`sparse_aligned_fold<k>_<시각>` 로 옆으로,
@@ -163,7 +163,7 @@ sequential(앞뒤 `seq_overlap`장, `quadratic_overlap 0`, 루프 검출 없음)
 `pass1.done` 내용에 `|stride=N` 이 붙고(1 이면 예전 그대로), 바뀌면 후보 짝 전이면 1차부터, 후 이면 매칭부터 다시. `verify.done` settings 에도 `pass1_stride`(1 아닐 때).
 `register.pass2_mapper: global`(실험용, 기본 incremental) 이면 2차를 `db_verified.db` 사본 `db_global.db` 에 `view_graph_calibrator` → `global_mapper` (위치 제약 안 씀 → 수평 맞춤 + 제약에 맞춤이 필수,
 `gimbal_level: false` 면 `aligned: false`). 실패하면 위 incremental 순서. register.json 에 `pass1_stride`·`pass2_mapper`·`pass2_priors` 기록, `pass2_mapper`·`pass2_priors` 가 바뀌면 2차부터 다시
-(`pass2_priors` 가 없는 예전 register.json 은 `true` 로 봄 → 새 기본 `false` 에서는 2차만 다시 돈다).
+(`pass2_priors` 가 없는 예전 register.json 은 `true`(= 기본)로 봄 → 다시 안 돎).
 `register.mode: anchored`(실험용, 기본 `two_pass` = 위 흐름; `experiments/anchored/RESULTS.md`, `colmap/anchored.py`)면 incremental 대신 동선 고정 정합:
 sequential(위와 같음) → 앞뒤 짝 회전으로 요 → 동선 거리 `anchored_max_dist_m`·요 차이 `anchored_max_yaw_deg` 안 짝 목록 `colmap/anchored_pairs.txt` → `matches_importer --match_type pairs`
 → 자세 그래프(상대 회전 평균 + 짐벌 롤 0 + 약한 동선 요, 이동 방향 + 동선 위치) → `colmap/anchored/init` (점 없음)

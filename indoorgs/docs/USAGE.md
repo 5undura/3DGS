@@ -114,7 +114,7 @@ GUI 의 **프로젝트** 화면에서도 구간·영상이 맞는지 볼 수 있
   후보 범위: `verify_max_distance`(12 m, 매칭이 너무 오래 걸리면 8), `verify_max_neighbors`(300). 6 m·80장은 부족했음
   속도: 1차는 기본 3장마다만 정합하고 사이는 보간 (`pass1_stride: 3`, 예전처럼 전부면 1). 합성 복도에서 더 빠르고 접힘도 줄었음 (`experiments/e2e_v4/SPEED.md`).
   `pass2_mapper: global` 은 2차가 4~5배 빠르지만 **실험용, 위험** (seed 에 따라 크게 접힘). 쓰면 diagnose 결과(순간이동·뺀 사진)를 꼭 확인
-  2차는 기본으로 위치 제약 없는 일반 `mapper` 뒤 수평·도면 맞춤 (`pass2_priors: false`; 합성 복도에서 더 빠르고 안 접힘). 예전처럼 `pose_prior_mapper` 로 하려면 `pass2_priors: true`.
+  2차는 기본으로 `pose_prior_mapper` (`pass2_priors: true`). `false` 면 위치 제약 없는 일반 `mapper` 뒤 수평·도면 맞춤 — 2.6~3배 빠르지만 촘촘한 영상에서 더 자주 접혀 기본은 아님 (`experiments/e2e_v4/SPEED.md` 4·5절).
   2차 결과가 접힌 것 같으면(도면에서 1 m 넘게 떨어진 사진이 많음·순간이동 등) seed 를 바꿔 최대 2번 더 돌림 (`fold_retries: 2`, 0 이면 검사만).
   다시 돌 때마다 2차 시간만큼 더 걸림. 로그 "2차 결과가 접힌 것 같음" 과 `register.json` `pass2_attempts` 로 확인
   `candidates: strata` (선택): 후보 짝을 "가까운 순 300장" 대신 거리 띠별로 솎아 고름 (가까운 `strata_near_m` 안 모두 + 먼 띠는 `strata_every` 장에 1장). 촘촘한 영상에서 먼 짝이 빠지지 않게. `experiments/e2e_v4/SPEED.md` 5절

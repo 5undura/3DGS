@@ -7,10 +7,9 @@ register 의 2차 정합 뒤, 수평·제약 맞춤(pair_verify.align_model_to_p
 - rot_frac: 1차 기준 자세(pass1, 도면 좌표)와 카메라 회전이 rot_tol_deg 넘게 다른 사진 비율.
   거울·좌우 뒤집힘·반대로 놓인 구간처럼 위치는 비슷해도 방향이 틀린 경우를 잡음
 
-합성 복도 v4 (experiments/e2e_v4/SPEED.md 4절, 2차 seed 18번):
-  맞은 실행   far 18/255 (7%), 잔차 0.28 m, 순간이동 0, 회전 0~8/157
-  접힌 실행   far 97/255 (38%), 잔차 0.47 m, 순간이동 10       (s1 incremental seed 2, 정답 기준 97장 틀림)
-  맞춤 실패   far 239/261, 잔차 5.5 m, 회전 212/212             (s3 global)
+합성 복도 v4·3배 촘촘 (experiments/e2e_v4/SPEED.md 4절, 2차 결과 43개: 도면 기준 틀린 15개 모두 잡음, 맞은 28개 중 1개 잡음):
+  맞은 실행   1 m 넘는 비율 7.0~10%, 잔차 0.27~0.29 m, 순간이동 0~6, 회전 0~3%
+  접힌 실행   1 m 넘는 비율 14~91%, 순간이동 1~15, 회전 1~100% (14~15% 인 3개는 순간이동 15 로만 잡힘)
 문턱은 config register.fold_* (TODO(PC): 실제 영상에서 맞은 실행의 값 확인).
 """
 from __future__ import annotations
