@@ -263,13 +263,14 @@ def _angle(c: float) -> float:
 
 def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg: float = 30.0,
                  dir_tol_deg: float = 45.0, min_baseline_m: float = 1.0, drop_unknown: bool = True,
-                 min_inliers: int = 15) -> dict:
+                 min_inliers: int = 15, keep_pairs: set | None = None) -> dict:
     """db_path 의 two_view_geometries 에서 1차 자세와 안 맞는 짝을 지움 (DB 를 고침 -> 사본에만 쓸 것). 돌려줌: 통계.
     - 이름 순(=시간 순)으로 앞뒤 seq_keep 장 안의 짝은 그대로 둠
     - 두 사진 다 기준 자세가 있으면: inlier 로 구한 상대 회전이 기준과 rot_tol_deg 넘게 다르거나,
       기준 기선이 min_baseline_m 이상인데 이동 방향이 dir_tol_deg 넘게 다르면 삭제. 상대 자세를 못 구하면 삭제
     - 한쪽이라도 기준 자세가 없으면 drop_unknown 일 때 삭제
-    - inlier 가 min_inliers 미만인 짝은 mapper 도 안 쓰므로 건드리지 않음 (pairs 에도 안 셈)"""
+    - inlier 가 min_inliers 미만인 짝은 mapper 도 안 쓰므로 건드리지 않음 (pairs 에도 안 셈)
+    - keep_pairs (pair_id 집합) 의 짝은 따로 검사했으므로 그대로 둠 (anchored 의 반대 방향 짝)"""
     with closing(sqlite3.connect(str(db_path))) as c:
         ims = dict(c.execute("SELECT image_id, name FROM images"))
         order = {i: k for k, (n, i) in enumerate(sorted((n, i) for i, n in ims.items()))}
@@ -287,6 +288,9 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
             continue
         if abs(order[i1] - order[i2]) <= seq_keep:
             st["kept_sequential"] += 1
+            continue
+        if keep_pairs and pid in keep_pairs:
+            st["kept"] += 1
             continue
         a, b = ref.poses.get(ims[i1]), ref.poses.get(ims[i2])
         if a is None or b is None:

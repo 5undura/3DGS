@@ -14,6 +14,8 @@
   FLIP_UP_Z 미만이면 모델이 뒤집힘(위아래·좌우 거울로 놓임, e2e_v4 한 번 정합 -0.83) -> data_clean 을 만들지 않고 실패
   (뒤집힌 모델을 train 에 넘기지 않음; 남아 있던 data_clean 도 _prev_ 로 옮김). register.json align 회전 행렬식이 음수(거울)여도 실패.
   TILT_UP_Z 미만이면 경고만.
+- route_timing (register.mode anchored): register.json anchored_timing 의 동선 시간 검사 결과를 옮기고 경고면 warnings 에.
+  register 가 다시 나눈 동선(priors_retimed.json)으로 정합했으면 far_from_prior 도 그것과 비교
 - excluded = 위 셋의 합집합 -> data_clean/sparse/0 (원본 data/ 는 그대로)
 
 data_clean/images 는 사진을 복사하지 않고 data/images 를 가리킴:
@@ -191,8 +193,16 @@ class Diagnose(Stage):
             except Exception:  # noqa: BLE001
                 reg = None
         far = far_threshold(reg)
+        timing = (reg or {}).get("anchored_timing") or None
+        if priors and timing and timing.get("retimed") and (p.colmap / str(timing.get("priors"))).exists():
+            # register 가 동선 시간 경고로 고정점 거리를 다시 나눠 정합함 -> 그 위치 제약과 비교 (원래 동선은 틀렸다고 본 것)
+            priors = schemas.read_json(p.colmap / str(timing["priors"]))
+            ctx.log(f"동선 시간 경고로 다시 나눈 위치 제약({timing['priors']})과 비교")
         r = diagnose_model(m, plan, priors, far_m=far["m"])
         warn = []
+        if timing and timing.get("warn"):
+            warn.append(str(timing.get("message", "동선 시간이 틀렸을 수 있음"))
+                        + (" -> register 가 다시 나눈 동선으로 다시 정합함" if timing.get("retimed") else ""))
         orient = orientation_check(m, reg) if in_plan else None
         if priors and far["basis"] != "default":
             ctx.log(f"far_from_prior 문턱 {far['m']:.2f} m (직접 맞춤 잔차 중앙 {far['resid_median_m']:.2f} m x {FAR_K:g})")
@@ -209,7 +219,9 @@ class Diagnose(Stage):
                "teleports": r["teleports"], "outside_space": r["outside_space"],
                "far_from_prior": r["far_from_prior"],
                "far_from_prior_threshold": far if priors else None,
-               "orientation": orient, "excluded": sorted(excluded), "warnings": warn}
+               "orientation": orient, "excluded": sorted(excluded), "warnings": warn,
+               "route_timing": None if not timing else {k: timing.get(k) for k in (
+                   "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")}}
         if orient and orient["tilted"]:
             warn.append(orient["message"])
         for w in warn:

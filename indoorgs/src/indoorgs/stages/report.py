@@ -205,7 +205,10 @@ def build_html(project) -> str:
                               f"동선에서 멂 {len(dg.get('far_from_prior', []))}"
                               + (f" (문턱 {_num((dg.get('far_from_prior_threshold') or {}).get('m'), '{:.2f}')} m)"
                                  if dg.get("far_from_prior_threshold") else "")
-                              + (f", <b>{_e(dg['failed'])}</b>" if dg.get("failed") else "") + "</li>")
+                              + (f", <b>{_e(dg['failed'])}</b>" if dg.get("failed") else "")
+                              + (f'<br><span class="warn">동선 시간 경고</span>: {_e(dg["route_timing"].get("message"))}'
+                                 + (" (다시 나눈 동선으로 다시 정합함)" if dg["route_timing"].get("retimed") else "")
+                                 if (dg.get("route_timing") or {}).get("warn") else "") + "</li>")
     diag = "<ul>" + "".join(diag_notes) + "</ul>" if diag_notes else f"<p>{NONE}</p>"
 
     wall_notes = []

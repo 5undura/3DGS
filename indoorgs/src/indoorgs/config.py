@@ -71,6 +71,13 @@ class RegisterCfg:
     anchored_window: int = 40          # finish=windowed: 창 크기 (사진 수, 반씩 겹침)
     anchored_max_points_per_image: int = 0  # 마무리 전 사진마다 트랙 긴 점만 이만큼 남김 (0 = 안 줄임)
     anchored_focal: float | None = None  # 초점거리 px (없으면 F 행렬들로 추정)
+    # 구간 축척 잇기·동선 시간 검사 (RESULTS.md 7절). 끝에서 도는 곳 등에서 모델이 조각으로 나뉘면 조각 축척을 동선에서 가져와
+    # 고정점 시간이 틀리면 조각 축척이 틀린 채 굳음 -> 반대 방향 짝(같은 벽을 서로 다른 쪽에서 봄)으로 조각을 잇고 검사
+    anchored_cross_pairs: bool = True  # 반대 방향 짝 후보도 매칭 (요 차이 anchored_max_yaw_deg 넘고 시선이 앞에서 만남). 그래프·1차 마무리엔 안 씀
+    anchored_cross_max_dist_m: float = 6.0  # 반대 방향 짝 후보: 동선 수평 거리 이 안
+    anchored_cross_per_image: int = 30  # 반대 방향 짝 후보: 사진마다 가까운 순 최대
+    anchored_timing_warn: float = 0.08  # 고정점 구간 축척(k)이 서로 이 비율 넘게 다르면 동선 시간 경고 (0 = 검사 안 함)
+    anchored_retime: bool = True       # 경고가 나면 고정점의 선 위 거리를 다시 나눈 동선으로 그래프부터 한 번 더 (반대 방향 짝 넣고)
     ba_use_gpu: bool = False           # anchored 의 BA 를 Ceres GPU 로 (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA 빌드에서만
 
 

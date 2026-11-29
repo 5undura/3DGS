@@ -127,7 +127,8 @@ class DbData:
     geoms: dict[tuple[int, int], dict] = field(default_factory=dict)    # (id1<id2) -> {"m": (k,2), "config", "F"}
 
 
-def read_db(db: Path, min_inliers: int = 15) -> DbData:
+def read_db(db: Path, min_inliers: int = 15, exclude: set | None = None) -> DbData:
+    """exclude: 빼고 읽을 짝 (이름 쌍 집합, 순서 상관없음. anchored 의 반대 방향 짝은 자세 그래프에 안 씀)."""
     with closing(sqlite3.connect(str(db))) as c:
         names = dict(c.execute("SELECT image_id, name FROM images"))
         imcam = dict(c.execute("SELECT image_id, camera_id FROM images"))
@@ -139,9 +140,12 @@ def read_db(db: Path, min_inliers: int = 15) -> DbData:
     cid, model, w, h, pb = cams[0]
     cam = (cid, model, w, h, np.frombuffer(pb, np.float64).copy())
     geoms = {}
+    ex = {frozenset(p) for p in (exclude or ())}
     for pid, r, blob, cfg, F in rows:
         i2 = pid % MAX_ID
         i1 = (pid - i2) // MAX_ID
+        if ex and frozenset((names.get(i1), names.get(i2))) in ex:
+            continue
         geoms[(i1, i2)] = {"m": np.frombuffer(blob, np.uint32).reshape(r, 2), "config": cfg,
                            "F": None if F is None or len(F) != 72 else np.frombuffer(F, np.float64).reshape(3, 3)}
     return DbData(names, cam, imcam, kp, geoms)
@@ -627,6 +631,7 @@ class GraphParams:
     min_inliers: int = 30
     sigma_yaw_deg: float = 30.0         # 동선 요 약한 제약 (v4 합성 영상은 진행 방향에서 ±40° 까지 흔들림)
     max_shift_m: float = 3.0            # 자세 그래프 위치가 동선에서 이보다 멀면 초기 모델에서 뺌 (순간이동 방지)
+    exclude: frozenset = frozenset()    # 그래프에 안 쓸 짝 (이름 쌍). 반대 방향 짝: 회전이 E 행렬로 잘 안 나옴 (RESULTS.md 7절)
 
 
 def route_order(priors: dict, names: list[str] | None = None, fps: float = 30.0):
@@ -662,7 +667,7 @@ def solve_graph(db: Path, priors: dict, names: list[str] | None = None, prm: Gra
     if n < 3:
         raise ValueError(f"동선 위치가 있는 사진이 {n}장 (3장 이상 필요)")
     head = route_headings(P, T)
-    dbd = read_db(db)
+    dbd = read_db(db, exclude=prm.exclude)
     focal, finfo = (prm.focal, {"given": True}) if prm.focal else _focal_from_db(dbd, order)
     K, dist = camera_K(dbd, focal)
     rels = collect_relposes(dbd, order, K, dist, seq_graph=prm.seq_graph, extra_per_image=prm.extra_per_image,
@@ -690,6 +695,24 @@ def solve_graph(db: Path, priors: dict, names: list[str] | None = None, prm: Gra
                       "translations": round(time.time() - t2, 2)}}
     return {"order": order, "R": R, "C": C, "use": use, "focal": focal, "K": K, "dist": dist, "heading": head,
             "rels": used, "dbd": dbd, "stats": st}
+
+
+def pair_ids(db: Path, name_pairs) -> dict:
+    """이름 쌍 -> DB pair_id (두 사진이 다 있는 것만). 돌려줌 {frozenset(이름 쌍): pair_id}."""
+    with closing(sqlite3.connect(str(db))) as c:
+        ids = {n: i for i, n in c.execute("SELECT image_id, name FROM images")}
+    out = {}
+    for a, b in name_pairs:
+        if a in ids and b in ids:
+            out[frozenset((a, b))] = pair_id(ids[a], ids[b])
+    return out
+
+
+def delete_pairs(db: Path, pids) -> int:
+    """two_view_geometries 에서 짝 삭제 (사본에만 쓸 것). 돌려줌 지운 줄 수."""
+    with closing(sqlite3.connect(str(db))) as c, c:
+        cur = c.executemany("DELETE FROM two_view_geometries WHERE pair_id=?", [(int(p),) for p in pids])
+        return cur.rowcount if cur.rowcount is not None else 0
 
 
 def graph_yaw(g: dict) -> np.ndarray:
@@ -778,3 +801,310 @@ def merge_windows(base: cmodel.Model, results: list[tuple[list[str], cmodel.Mode
     if results:                                  # 카메라(초점거리·왜곡)는 가운데 창 BA 값
         cams = dict(results[len(results) // 2][1].cameras)
     return cmodel.Model(cams, images, {}), st
+
+
+# ---------------------------------------------------------------- 5) 구간 축척 잇기·동선 시간 검사 (RESULTS.md 7절)
+# 끝에서 도는 곳처럼 점이 이어지지 않는 곳에서 모델이 단단한 조각(segment) 여럿으로 나뉘면 조각마다 축척을 동선에서 가져옴
+# -> 고정점 시간이 틀리면(동선 간격이 틀리면) 조각 축척이 틀린 채 굳음 (v4 +2 s: 앞 조각 10% 작음). 고치는 길:
+#   a) 반대 방향 짝 (select_cross_pairs): 같은 벽을 서로 다른 쪽에서 보는 사진(요 차이 60° 넘게, 시선이 앞쪽에서 만남).
+#      앞뒤 조각을 3D 점으로 잇는 유일한 짝. 복도 끝끼리 닮아 가짜 짝이 많으므로 회전을 알고(그래프/모델) 이동 방향만
+#      RANSAC 으로 구해 inlier 비율로 거름 (verify_cross_pairs). v4: 후보 1,362 -> 281, 가짜 0
+#   b) timing_check: 단단한 조각 안에서 고정점 구간마다 (동선 거리 / 모델 거리) = k (동선 간격 / 진짜 간격),
+#      조각끼리는 a) 의 3D-3D 대응으로 축척 비. 구간 k 가 서로 다르면 고정점 시간 오차 -> 경고, 새 고정점 시간 추정
+#   c) retime_knots: 선(stroke)은 그대로 두고 고정점의 선 위 거리만 다시 나눠 동선을 다시 만들어 그래프부터 다시
+def select_cross_pairs(P: np.ndarray, yaw: np.ndarray, max_dist_m: float = 6.0, min_yaw_deg: float = 60.0,
+                       max_depth_m: float = 10.0, max_per_image: int = 30, min_gap: int = 20) -> list[tuple[int, int]]:
+    """반대 방향 짝 후보 (i<j): 동선 수평 거리 max_dist_m 안, 요 차이 min_yaw_deg 넘음, 순서 차 min_gap 넘음, 두 시선(수평)이
+    두 사진 앞 0.3~max_depth_m 에서 만남 (같은 벽 부분을 봄). 사진마다 가까운 순 max_per_image 개."""
+    P, yaw = np.asarray(P, float), np.asarray(yaw, float)
+    n = len(P)
+    ct = math.cos(math.radians(min_yaw_deg))
+    U = np.stack([np.cos(yaw), np.sin(yaw)], 1)
+    out = set()
+    for i in range(n):
+        d = np.linalg.norm(P[:, :2] - P[i, :2], axis=1)
+        ok = (d <= max_dist_m) & (np.cos(yaw - yaw[i]) < ct) & (np.abs(np.arange(n) - i) > min_gap)
+        cand = []
+        for j in np.flatnonzero(ok):
+            M = np.stack([U[i], -U[j]], 1)
+            if abs(np.linalg.det(M)) < 1e-6:
+                continue
+            lam = np.linalg.solve(M, P[j, :2] - P[i, :2])
+            if 0.3 < lam[0] < max_depth_m and 0.3 < lam[1] < max_depth_m:
+                cand.append((d[j], int(j)))
+        for _, j in sorted(cand)[:max_per_image]:
+            out.add((min(i, j), max(i, j)))
+    return sorted(out)
+
+
+def direction_given_rotation(b1: np.ndarray, b2: np.ndarray, R21: np.ndarray, thr_rad: float, iters: int = 200,
+                             seed: int = 0) -> tuple[np.ndarray, np.ndarray, float] | None:
+    """회전을 알 때 (R21 = cam2_from_cam1) 이동 방향만: cam1 좌표의 cam2 중심 방향 c (단위). 두 점 RANSAC (c = n_a x n_b,
+    n = b1 x R21^T b2), 잔차 = cam2 광선이 에피폴라 면에서 벗어난 각. 깊이가 양수인 쪽으로 부호. 돌려줌 (c, inlier, 시차 중앙°)."""
+    if len(b1) < 5:
+        return None
+    r2 = b2 @ R21                                            # cam2 광선을 cam1 방향으로
+    nrm = np.cross(b1, r2)
+    nn = np.linalg.norm(nrm, axis=1)
+    rng = np.random.default_rng(seed)
+
+    def resid(c):
+        pl = np.cross(c[None], b1)
+        pl /= np.maximum(np.linalg.norm(pl, axis=1, keepdims=True), 1e-12)
+        return np.abs(np.sum(pl * r2, 1))
+    a = rng.integers(0, len(b1), iters)
+    b = (a + rng.integers(1, len(b1), iters)) % len(b1)
+    H = np.cross(nrm[a], nrm[b])                             # 가설 (iters, 3)
+    hn = np.linalg.norm(H, axis=1)
+    H = H[hn > 1e-12] / hn[hn > 1e-12, None]
+    if not len(H):
+        return None
+    pl = np.cross(H[:, None, :], b1[None])                   # (h, n, 3)
+    pl /= np.maximum(np.linalg.norm(pl, axis=2, keepdims=True), 1e-12)
+    cnt = (np.abs(np.einsum("hnk,nk->hn", pl, r2)) < thr_rad).sum(1)
+    best = resid(H[int(np.argmax(cnt))]) < thr_rad
+    if best.sum() < 3:
+        return None
+    sel = best & (nn > 1e-9)
+    c = np.linalg.svd(nrm[sel] / nn[sel, None])[2][-1]
+    lam = np.array([np.linalg.lstsq(np.stack([u, -v], 1), c, rcond=None)[0] for u, v in zip(b1[sel], r2[sel])])
+    if np.sum((lam[:, 0] < 0) & (lam[:, 1] < 0)) > np.sum((lam[:, 0] > 0) & (lam[:, 1] > 0)):
+        c = -c
+    inl = resid(c) < thr_rad
+    par = float(np.degrees(np.median(np.arccos(np.clip(np.sum(b1[inl] * r2[inl], 1), -1, 1))))) if inl.any() else 0.0
+    return c, inl, par
+
+
+def verify_cross_pairs(dbd: DbData, order: list[str], R_wc: dict, K: np.ndarray, dist: np.ndarray,
+                       pairs: list[tuple[int, int]], min_inliers: int = 15, min_frac: float = 0.7,
+                       min_parallax_deg: float = 3.0, thr_px: float = 2.0) -> list[dict]:
+    """반대 방향 짝 검사: DB 의 검증된 매칭 + 알려진 회전 (R_wc: 이름 -> world_from_cam) 으로 이동 방향만 구해
+    inlier 가 min_inliers 이상이고 비율 min_frac 이상, 시차 min_parallax_deg 이상인 짝만.
+    돌려줌 [{"i", "j", "n", "frac", "parallax_deg", "dir_w" (월드 i->j 방향), "kp": (i 특징점 번호, j 특징점 번호)}]."""
+    byname = {nm: iid for iid, nm in dbd.names.items()}
+    out = []
+    for i, j in pairs:
+        ni, nj = order[i], order[j]
+        if ni not in R_wc or nj not in R_wc or ni not in byname or nj not in byname:
+            continue
+        a, b = byname[ni], byname[nj]
+        g = dbd.geoms.get((min(a, b), max(a, b)))
+        if g is None or len(g["m"]) < min_inliers or a not in dbd.keypoints or b not in dbd.keypoints:
+            continue
+        m = g["m"] if a < b else g["m"][:, ::-1]
+        b1 = _bearings(dbd.keypoints[a][m[:, 0]], K, dist)
+        b2 = _bearings(dbd.keypoints[b][m[:, 1]], K, dist)
+        Ri, Rj = R_wc[ni], R_wc[nj]
+        r = direction_given_rotation(b1, b2, Rj.T @ Ri, thr_px / K[0, 0], seed=i * 7919 + j)
+        if r is None:
+            continue
+        c, inl, par = r
+        if inl.sum() < min_inliers or inl.mean() < min_frac or par < min_parallax_deg:
+            continue
+        out.append({"i": int(i), "j": int(j), "n": int(inl.sum()), "frac": round(float(inl.mean()), 3),
+                    "parallax_deg": round(par, 1), "dir_w": Ri @ c, "kp": (m[inl, 0], m[inl, 1])})
+    return out
+
+
+def rigid_segments(m: cmodel.Model, order: list[str], min_shared: int = 20, window: int = 6) -> list[list[int]]:
+    """모델 안에서 3D 점으로 이어진 조각: 시간 순 등록 사진에서 앞 window 장과 뒤 window 장이 같이 보는 점이
+    min_shared 미만인 곳에서 끊음. 돌려줌 조각마다 순서 번호 목록 (order 기준)."""
+    idx = {nm: k for k, nm in enumerate(order)}
+    ims = sorted((idx[im.name], im) for im in m.images.values() if im.name in idx)
+    if not ims:
+        return []
+    S = [set(int(x) for x in im.pid if x >= 0) for _, im in ims]
+    segs, cur = [], [ims[0][0]]
+    for a in range(len(ims) - 1):
+        left = set().union(*S[max(0, a - window + 1):a + 1])
+        right = set().union(*S[a + 1:a + 1 + window])
+        if len(left & right) < min_shared:
+            segs.append(cur)
+            cur = []
+        cur.append(ims[a + 1][0])
+    segs.append(cur)
+    return segs
+
+
+def _arc(C: np.ndarray, smooth: int = 2) -> np.ndarray:
+    """시간 순 중심 (n,3) 의 수평 누적 거리 (앞뒤 smooth 장 이동 평균 뒤)."""
+    if len(C) < 2:
+        return np.zeros(len(C))
+    Q = C[:, :2]
+    if smooth > 0 and len(Q) > 2 * smooth + 1:
+        k = np.ones(2 * smooth + 1) / (2 * smooth + 1)
+        Q = np.stack([np.convolve(np.pad(Q[:, a], smooth, mode="edge"), k, mode="valid") for a in range(2)], 1)
+    return np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))]
+
+
+def _sim3_scale(XA: np.ndarray, XB: np.ndarray, thr: float = 0.3, iters: int = 300, seed: int = 0):
+    """XA ~ s R XB + t 의 s (RANSAC 3점 + inlier Umeyama). 돌려줌 (s, inlier 수, inlier 퍼짐 m) 또는 None."""
+    n = len(XA)
+    if n < 6:
+        return None
+    rng = np.random.default_rng(seed)
+    best = None
+    for _ in range(iters):
+        sel = rng.choice(n, 3, replace=False)
+        if np.linalg.norm(np.cross(XB[sel[1]] - XB[sel[0]], XB[sel[2]] - XB[sel[0]])) < 1e-4:
+            continue
+        s, A, b = _umeyama(XB[sel], XA[sel])
+        inl = np.linalg.norm(s * XB @ A.T + b - XA, axis=1) < thr
+        if best is None or inl.sum() > best.sum():
+            best = inl
+    if best is None or best.sum() < 6:
+        return None
+    for _ in range(3):
+        s, A, b = _umeyama(XB[best], XA[best])
+        best = np.linalg.norm(s * XB @ A.T + b - XA, axis=1) < thr
+        if best.sum() < 6:
+            return None
+    spread = float(np.sqrt(np.sum(XB[best].var(0))))
+    return float(s), int(best.sum()), spread
+
+
+def timing_check(m: cmodel.Model, order: list[str], T: np.ndarray, knots_t: list[float], knots_s: list[float],
+                 crosses: list[dict] | None = None, min_part_m: float = 2.0,
+                 min_part_frames: int = 8, min_shared: int = 20, min_corr: int = 20, min_spread_m: float = 1.0,
+                 warn_frac: float = 0.08) -> dict:
+    """동선 시간 검사 + 구간 축척 추정. 고정점 구간 I (knots_t[a]~knots_t[a+1]) 마다 k_I = 동선 간격 / 진짜 간격 (상대값).
+      조각 안: log(동선 거리 / 모델 거리) = log k_I - log σ_조각 (σ = 모델 축척, 조각마다 하나)
+      조각 사이: 반대 방향 짝(crosses)의 같은 특징점 3D 점끼리 닮음 변환 축척 = σ_A / σ_B
+    가중 최소제곱 (가중 = 동선 거리, 대응 수), 기준 = 구간 동선 거리 가중 평균 log k = 0.
+    돌려줌 dict: intervals [{t0, t1, k, n_parts, linked}], segments, links, spread (최대/최소 k - 1), warn, ..."""
+    idx = {nm: k for k, nm in enumerate(order)}
+    ims = {idx[im.name]: im for im in m.images.values() if im.name in idx}
+    segs = rigid_segments(m, order, min_shared=min_shared)
+    seg_of = {k: s for s, ks in enumerate(segs) for k in ks}
+    kt, ks = [float(x) for x in knots_t], [float(x) for x in knots_s]
+    nI = max(0, len(kt) - 1)
+
+    def s_at(t):
+        return float(np.interp(t, kt, ks)) if kt else 0.0
+
+    def interval(t):
+        if nI == 0:
+            return None
+        return int(min(nI - 1, max(0, np.searchsorted(kt, t, "right") - 1)))
+    parts = []
+    for s, kk in enumerate(segs):
+        C = np.array([ims[k].center for k in kk])
+        a = _arc(C)
+        lab = np.array([interval(T[k]) if interval(T[k]) is not None else -1 for k in kk])
+        for I in sorted(set(lab.tolist()) - {-1}):
+            sel = np.flatnonzero(lab == I)
+            if len(sel) < min_part_frames:
+                continue
+            k0, k1 = kk[sel[0]], kk[sel[-1]]
+            dr = abs(s_at(T[k1]) - s_at(T[k0]))
+            da = a[sel[-1]] - a[sel[0]]
+            if dr < min_part_m or da <= 1e-6:
+                continue
+            parts.append({"segment": s, "interval": I, "frames": [order[k0], order[k1]], "route_m": round(dr, 3),
+                          "model_m": round(float(da), 3), "w": min(dr, da)})
+    links = []
+    if crosses:
+        pts = {}                                        # (seg A, seg B) -> [(XA, XB)]
+        for c in crosses:
+            i, j = c["i"], c["j"]
+            if i not in ims or j not in ims or seg_of.get(i) is None or seg_of.get(j) is None:
+                continue
+            sA, sB = seg_of[i], seg_of[j]
+            if sA == sB:
+                continue
+            pa, pb = ims[i].pid, ims[j].pid
+            for ki, kj in zip(*c["kp"]):
+                if ki < len(pa) and kj < len(pb) and pa[ki] >= 0 and pb[kj] >= 0 and pa[ki] != pb[kj]:
+                    key, xa, xb = ((sA, sB), m.points[int(pa[ki])].xyz, m.points[int(pb[kj])].xyz) if sA < sB else \
+                        ((sB, sA), m.points[int(pb[kj])].xyz, m.points[int(pa[ki])].xyz)
+                    pts.setdefault(key, []).append((xa, xb))
+        for (sA, sB), lst in sorted(pts.items()):
+            XA, XB = np.array([p[0] for p in lst]), np.array([p[1] for p in lst])
+            r = _sim3_scale(XA, XB)
+            ok = r is not None and r[1] >= min_corr and r[2] >= min_spread_m
+            links.append({"a": sA, "b": sB, "corr": len(lst), "scale": None if r is None else round(r[0], 4),
+                          "inliers": None if r is None else r[1], "spread_m": None if r is None else round(r[2], 2),
+                          "used": bool(ok)})
+    # 미지수: log k (nI) + log σ (조각 수). 관측 parts, links. 기준: Σ w log k = 0
+    nS = len(segs)
+    rows, rhs, wts = [], [], []
+    for p in parts:
+        r = np.zeros(nI + nS)
+        r[p["interval"]] = 1.0
+        r[nI + p["segment"]] = -1.0
+        rows.append(r); rhs.append(math.log(p["route_m"] / p["model_m"])); wts.append(math.sqrt(p["w"]))
+    for lk in links:
+        if lk["used"]:
+            r = np.zeros(nI + nS)
+            r[nI + lk["a"]] = 1.0
+            r[nI + lk["b"]] = -1.0
+            rows.append(r); rhs.append(math.log(lk["scale"])); wts.append(math.sqrt(lk["inliers"]))
+    # 연결: 구간-조각 이분 그래프 (parts) + 조각-조각 (links). 가장 큰 덩어리만 비교
+    par = list(range(nI + nS))
+
+    def f(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+    for p in parts:
+        par[f(p["interval"])] = f(nI + p["segment"])
+    for lk in links:
+        if lk["used"]:
+            par[f(nI + lk["a"])] = f(nI + lk["b"])
+    observed = sorted({p["interval"] for p in parts})
+    comp = {}
+    for I in observed:
+        comp.setdefault(f(I), []).append(I)
+    main = max(comp.values(), key=lambda v: (len(v), sum(ks[I + 1] - ks[I] for I in v)), default=[])
+    logk = np.full(nI, np.nan)
+    if rows and main:
+        rw = np.array(wts)
+        Aw = np.array(rows) * rw[:, None]
+        bw = np.array(rhs) * rw
+        g = np.zeros(nI + nS)
+        for I in main:
+            g[I] = abs(ks[I + 1] - ks[I])
+        g /= max(g.sum(), 1e-9)
+        Aw = np.vstack([Aw, 10.0 * g])
+        bw = np.r_[bw, 0.0]
+        x = np.linalg.lstsq(Aw, bw, rcond=None)[0]
+        for I in main:
+            logk[I] = x[I]
+    ivs = []
+    for I in range(nI):
+        ivs.append({"t0": kt[I], "t1": kt[I + 1], "route_m": round(abs(ks[I + 1] - ks[I]), 3),
+                    "k": None if not np.isfinite(logk[I]) else round(float(math.exp(logk[I])), 4),
+                    "n_parts": sum(1 for p in parts if p["interval"] == I)})
+    ksel = [math.exp(v) for v in logk if np.isfinite(v)]
+    spread = (max(ksel) / min(ksel) - 1.0) if len(ksel) >= 2 else 0.0
+    return {"intervals": ivs, "segments": [[order[s[0]], order[s[-1]], len(s)] for s in segs], "parts": parts,
+            "links": links, "spread": round(spread, 4), "warn": bool(spread > warn_frac),
+            "warn_frac": warn_frac, "compared_intervals": len(ksel)}
+
+
+def retime_knots(knots_t: list[float], knots_s: list[float], ks: list[float | None]) -> list[float]:
+    """구간 k (동선 간격 / 진짜 간격) 로 고정점의 선 위 거리를 다시 나눔: 구간 진짜 거리 ∝ 동선 거리 / k,
+    첫·마지막 고정점 거리는 그대로 (선 전체 길이 유지). k 가 없는(비교 못 한) 구간은 1 (동선 그대로)."""
+    d = np.diff(np.asarray(knots_s, float))
+    kk = np.array([1.0 if k is None else float(k) for k in ks])
+    nd = d / kk
+    tot = d.sum()
+    if abs(nd.sum()) < 1e-12:
+        return [float(x) for x in knots_s]
+    nd *= tot / nd.sum()
+    return [float(x) for x in np.r_[knots_s[0], knots_s[0] + np.cumsum(nd)]]
+
+
+def anchor_time_shifts(knots_t: list[float], knots_s: list[float], new_s: list[float]) -> list[float]:
+    """다시 나눈 동선(new_s, 같은 시간 knots_t) 에서 원래 고정점 거리 knots_s[a] 에 닿는 시간 - 원래 시간."""
+    t = np.asarray(knots_t, float)
+    ns = np.asarray(new_s, float)
+    out = []
+    for a, s in enumerate(knots_s):
+        if np.all(np.diff(ns) >= 0):
+            ta = float(np.interp(s, ns, t))
+        else:
+            ta = float(t[a])
+        out.append(round(ta - float(t[a]), 3))
+    return out

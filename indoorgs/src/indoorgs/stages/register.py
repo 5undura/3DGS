@@ -33,7 +33,12 @@
      ba = (bundle_adjuster -> point_triangulator) x anchored_ba_rounds -> image_registrator -> point_triangulator
      windowed = 영상 순서 창마다 bundle_adjuster (창 입력 자세에 닮음 맞춤) -> point_triangulator -> image_registrator -> ...
      none = image_registrator -> point_triangulator
-     -> colmap/sparse/0 -> 6) 과 같이 수평·제약 맞춤 -> sparse_aligned/0 -> image_undistorter  (mapper.done)
+     -> colmap/sparse/0 -> 6) 과 같이 수평·제약 맞춤 -> sparse_aligned/0
+  5) 동선 시간 검사 (anchored_timing_warn > 0, path.json 있을 때): 2) 에서 반대 방향 짝 후보(anchored_cross.txt, 요 차이
+     anchored_max_yaw_deg 넘고 시선이 앞에서 만남)도 같이 매칭해 두고 (그래프·db_anchored.db 에서는 뺌), 모델 회전으로 검사한 짝의
+     3D 점으로 조각끼리 축척 비 + 조각 안 고정점 구간마다 동선 거리/모델 거리 -> 구간 k 가 서로 다르면 경고 (register.json
+     anchored_timing). anchored_retime 이면 고정점 선 위 거리를 다시 나눈 동선(priors_retimed.json)과 반대 방향 짝으로
+     3)~4) 한 번 더 (1차 결과는 anchored/pass1_*) -> image_undistorter  (mapper.done)
 
 확인한 버전·출처 (2026-11-27)
 - COLMAP 4.2.1 (태그 4.2.1, 커밋 bd1fcf6 = 사용자 PC 버전과 같음) 소스 github.com/colmap/colmap
@@ -124,6 +129,8 @@ DB_GLOBAL = "db_global.db"
 PASS1_LIST = "pass1_images.txt"
 ANCH_DIR = "anchored"            # 동선 고정 정합 중간 결과 (init, tri, kept, ...)
 ANCH_PAIRS = "anchored_pairs.txt"
+ANCH_CROSS = "anchored_cross.txt"   # 그중 반대 방향 짝 (그래프·1차 마무리에서 뺌, 동선 시간 검사·다시 정합에 씀)
+PRIORS_RETIMED = "priors_retimed.json"   # 동선 시간 경고로 고정점 거리를 다시 나눈 위치 제약 (diagnose 가 이것과 비교)
 DB_ANCHORED = "db_anchored.db"
 MIN_REF_FRAC = 0.5          # 기준 자세가 사진의 이 비율 미만이면 검증 안 하고 1차 결과를 씀
 
@@ -175,7 +182,39 @@ def _verify_settings(rc) -> dict:
 
 def _anch_cand_tag(rc) -> str:
     """동선 고정 정합의 짝 후보 설정 지문 (바뀌면 db.db 매칭부터 다시: 짝이 이미 DB 에 들어감)."""
-    return f"anchored|{rc.seq_overlap}|{rc.anchored_max_dist_m}|{rc.anchored_max_yaw_deg}|{rc.anchored_pairs_per_image}"
+    tag = f"anchored|{rc.seq_overlap}|{rc.anchored_max_dist_m}|{rc.anchored_max_yaw_deg}|{rc.anchored_pairs_per_image}"
+    if rc.anchored_cross_pairs:
+        tag += f"|cross|{rc.anchored_cross_max_dist_m}|{rc.anchored_cross_per_image}"
+    return tag
+
+
+def _read_pair_names(path: Path) -> list[tuple[str, str]]:
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        a = line.split()
+        if len(a) == 2:
+            out.append((a[0], a[1]))
+    return out
+
+
+def _timing_message(tc: dict, knots_t: list[float]) -> str:
+    """동선 시간 검사 결과 -> 한국어 한 줄 (경고 아니면 요약)."""
+    ivs = [iv for iv in tc.get("intervals", []) if iv.get("k") is not None]
+    ktxt = ", ".join(f"{iv['t0']:g}~{iv['t1']:g}초 {iv['k']:.2f}" for iv in ivs)
+    if not tc.get("warn"):
+        return f"동선 시간 검사 통과 (구간 축척 차이 {tc.get('spread', 0):.0%}" + (f": {ktxt})" if ktxt else ")")
+    sh = tc.get("anchor_shift_s") or []
+    bad = [(a, t, d) for a, (t, d) in enumerate(zip(knots_t, sh)) if abs(d) >= 0.5]
+    if bad:
+        who = ", ".join(f"{a + 1}번 고정점(t={t:g}초 -> 약 {t + d:.1f}초, {d:+.1f}초)" for a, t, d in bad)
+    else:
+        lo = min(ivs, key=lambda iv: iv["k"])
+        hi = max(ivs, key=lambda iv: iv["k"])
+        who = f"{lo['t0']:g}~{lo['t1']:g}초 / {hi['t0']:g}~{hi['t1']:g}초 구간 앞뒤 고정점"
+    return (f"동선 시간이 틀렸을 수 있음: 고정점 구간마다 동선 간격과 영상 속 이동 거리 비가 최대 {tc['spread']:.0%} 다름"
+            f" ({ktxt}). 의심: {who}. 영상에서 그 고정점 시각을 다시 확인할 것")
 
 
 def _anch_settings(rc) -> dict:
@@ -183,7 +222,7 @@ def _anch_settings(rc) -> dict:
     return {k: getattr(rc, k) for k in ("anchored_verify_rot_deg", "anchored_min_obs", "anchored_finish",
                                         "anchored_prior_sigma_scale", "anchored_ba_rounds", "anchored_ba_iters", "anchored_window",
                                         "anchored_max_points_per_image", "anchored_focal", "ba_use_gpu",
-                                        "gimbal_level")}
+                                        "gimbal_level", "anchored_timing_warn", "anchored_retime")}
 
 
 def _pass1_tag(path: Path, rc) -> str:
@@ -332,7 +371,7 @@ class Register(Stage):
             ctx.log(f"끝나지 않은 {DB_VERIFIED} -> {move_aside(dbv).name}")
         if verify and (col / DB_GLOBAL).exists() and not mapper_done.exists():
             ctx.log(f"끝나지 않은 {DB_GLOBAL} -> {move_aside(col / DB_GLOBAL).name}")
-        for nm in (ANCH_DIR, DB_ANCHORED):
+        for nm in (ANCH_DIR, DB_ANCHORED, PRIORS_RETIMED):
             if anch and (col / nm).exists() and not mapper_done.exists():
                 ctx.log(f"끝나지 않은 {nm} -> {move_aside(col / nm).name}")
         if sparse.exists() and not mapper_done.exists():
@@ -561,28 +600,25 @@ class Register(Stage):
 
     # ---------------------------------------------------------------- 동선 고정 정합 (실험용)
     def _map_anchored(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:
-        """register.mode anchored 의 2)~4) + 수평·제약 맞춤. 돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
+        """register.mode anchored 의 2)~5) + 수평·제약 맞춤. 돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col, db, sparse = p.colmap, p.db, p.sparse
         priors = _read_priors(p.priors)
         names = [f.name for f in frames]
-        prm = anchored.GraphParams(focal=rc.anchored_focal)
         secs: dict[str, float] = {}
-        gpu_m = [OPT_MAPPER_GPU, "1"] if rc.ba_use_gpu else []
-        gpu_b = [OPT_BA_GPU, "1"] if rc.ba_use_gpu else []
         try:
             n_pri, _ = database.write_pose_priors(db, priors)      # pose_prior_mapper 마무리용 (다른 마무리는 안 씀)
         except Exception as e:  # noqa: BLE001
             n_pri = 0
             ctx.log(f"경고: 위치 제약 쓰기 실패 {e}")
 
-        # 2) 동선 근처 짝 후보 -> matches_importer
+        # 2) 동선 근처 짝 후보 (+ 반대 방향 짝 후보) -> matches_importer
         pst: dict = {}
         if not mk[CAND_DONE].exists():
             t0 = time.time()
             order, P, _, _ = anchored.route_order(priors, names)
             try:
-                g0 = anchored.solve_graph(db, priors, names, prm)
+                g0 = anchored.solve_graph(db, priors, names, anchored.GraphParams(focal=rc.anchored_focal))
                 yaw, src = anchored.graph_yaw(g0), "graph"
             except Exception as e:  # noqa: BLE001
                 ctx.log(f"경고: 앞뒤 짝만으로 회전 못 구함 {e} -> 동선 진행 방향을 요로")
@@ -592,51 +628,100 @@ class Register(Stage):
                                                                  max_yaw_deg=rc.anchored_max_yaw_deg,
                                                                  max_per_image=rc.anchored_pairs_per_image)
                      if j - i > rc.seq_overlap]                 # 앞뒤 seq_overlap 장은 sequential 이 이미 매칭
-            anchored.write_pairs_file(col / ANCH_PAIRS, order, pairs)
+            cross = []
+            if rc.anchored_cross_pairs:
+                have = set(pairs)
+                cross = [c for c in anchored.select_cross_pairs(P, yaw, max_dist_m=rc.anchored_cross_max_dist_m,
+                                                                min_yaw_deg=rc.anchored_max_yaw_deg,
+                                                                max_per_image=rc.anchored_cross_per_image,
+                                                                min_gap=rc.seq_overlap) if c not in have]
+            anchored.write_pairs_file(col / ANCH_PAIRS, order, pairs + cross)
+            anchored.write_pairs_file(col / ANCH_CROSS, order, cross)
             secs["pairs_select"] = round(time.time() - t0, 2)
-            pst = {"pairs": len(pairs), "yaw_source": src}
-            ctx.log(f"동선 짝 후보 {len(pairs)}개 ({ANCH_PAIRS}, 요 {src})")
-            if pairs:
+            pst = {"pairs": len(pairs), "cross_pairs": len(cross), "yaw_source": src}
+            ctx.log(f"동선 짝 후보 {len(pairs)}개 + 반대 방향 짝 후보 {len(cross)}개 ({ANCH_PAIRS}, 요 {src})")
+            if pairs or cross:
                 r = colmap(CMD_MATCHES_IMPORTER, "--database_path", db, OPT_MATCH_LIST, col / ANCH_PAIRS,
                            OPT_MATCH_TYPE, "pairs")
                 if not r.ok:
                     return StageResult(False, f"{CMD_MATCHES_IMPORTER} 실패 (코드 {r.code}). 다시 실행하면 이어서 함")
             mk[CAND_DONE].write_text(_anch_cand_tag(rc), encoding="utf-8")
+        cross_names = _read_pair_names(col / ANCH_CROSS)
+        prm = anchored.GraphParams(focal=rc.anchored_focal, exclude=frozenset(frozenset(c) for c in cross_names))
 
-        # 3) 자세 그래프 -> 초기 모델, 짝 정리
+        # 3)~4) 자세 그래프 -> 삼각측량 -> 마무리 (반대 방향 짝은 빼고)
         work = col / ANCH_DIR
         if work.exists():
             move_aside(work)
         work.mkdir(parents=True)
+        res = self._anchored_pass(ctx, colmap, priors, names, prm, work, col / DB_ANCHORED, n_pri, cross_names, None, secs)
+        if isinstance(res, StageResult):
+            return res
+        st = {**res.pop("anchored"), "pairs": pst or None, "python_seconds": secs}
+        out = self._align(ctx, sparse / "0", priors, res["mapper"], {**res, "anchored_settings": _anch_settings(rc)})
+
+        # 5) 동선 시간 검사 (+ 경고가 나면 다시 나눈 동선으로 한 번 더)
+        tc = None
+        if rc.anchored_timing_warn > 0:
+            t0 = time.time()
+            tc, crosses = self._anchored_timing(ctx, col / out["model"], priors, names, cross_names)
+            secs["timing_check"] = round(time.time() - t0, 2)
+            if tc.get("warn"):
+                ctx.log("경고: " + tc["message"])
+            if tc.get("warn") and rc.anchored_retime and tc.get("retime_s"):
+                out2 = self._anchored_retime(ctx, colmap, tc, crosses, names, prm, work, cross_names, secs)
+                if out2 is not None:
+                    out2["anchored"]["pass1"] = {"model": out.get("model"), "align": out.get("align"), "graph": st.get("graph")}
+                    st, out = {**st, **out2.pop("anchored")}, out2
+                    tc = out.get("anchored_timing", tc)
+        schemas.write_json(work / "anchored.json", st)
+        out.update({"anchored": st, "anchored_finish": rc.anchored_finish, "anchored_settings": _anch_settings(rc)})
+        if tc is not None:
+            out["anchored_timing"] = tc
+        return out
+
+    def _anchored_pass(self, ctx, colmap, priors: dict, names: list[str], prm, work: Path, dbx: Path, n_pri: int,
+                       cross_names: list, keep_cross: set | None, secs: dict) -> dict | StageResult:
+        """자세 그래프 -> dbx 사본(제약 sigma 배수, 짝 정리, 반대 방향 짝 중 keep_cross 만 남김) -> 삼각측량 -> 마무리 -> sparse/0.
+        돌려줌 {"mapper", "pair_verify", "aligned", "model", "anchored": 통계} 또는 StageResult(False)."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        col, db, sparse = p.colmap, p.db, p.sparse
+        gpu_m = [OPT_MAPPER_GPU, "1"] if rc.ba_use_gpu else []
+        gpu_b = [OPT_BA_GPU, "1"] if rc.ba_use_gpu else []
         t0 = time.time()
         try:
             g = anchored.solve_graph(db, priors, names, prm)
         except Exception as e:  # noqa: BLE001
             return StageResult(False, f"동선 고정 정합: 자세 그래프 실패 {e}")
-        secs["graph"] = round(time.time() - t0, 2)
+        secs["graph" if keep_cross is None else "graph2"] = round(time.time() - t0, 2)
         gst = g["stats"]
         ctx.log(f"자세 그래프: {gst['used']}/{gst['frames']}장 (연결 {gst['connected']}, 동선에서 먼 것 {gst['dropped_far']}), "
                 f"초점 {gst['focal']}, 상대 회전 잔차 중앙 {gst['rotation'].get('rel_res_median_deg')}°, "
                 f"동선 표시(멈춤·급회전) {gst['route_flagged']}장")
-        dbx = col / DB_ANCHORED
         if dbx.exists():
             move_aside(dbx)
         shutil.copy2(db, dbx)
-        if rc.anchored_finish == "prior_mapper" and n_pri and rc.anchored_prior_sigma_scale != 1:
+        if rc.anchored_finish == "prior_mapper" and n_pri:
             # 그래프·삼각측량으로 이미 동선 근처라 제약은 흐름(drift)만 막으면 됨. 원래 sigma(0.5 m)로 묶으면
             # 직선 복도에서 위치를 동선에 맞추려고 카메라 전체가 복도 축 둘레로 2~3° 기울어짐 (v4, RESULTS.md 3절)
             k = float(rc.anchored_prior_sigma_scale)
             loose = {**priors, "frames": [{**f, "sigma": [k * float(v) for v in f.get("sigma", [1.0, 1.0, 1.0])]}
                                           for f in priors["frames"]]}
             database.write_pose_priors(dbx, loose)
+        keep_ids: set = set()
+        if cross_names:
+            ids = anchored.pair_ids(dbx, cross_names)
+            keep_ids = {pid for key, pid in ids.items() if keep_cross and key in keep_cross}
+            anchored.delete_pairs(dbx, [pid for pid in ids.values() if pid not in keep_ids])
         vst = None
         if rc.anchored_verify_rot_deg > 0:
             t0 = time.time()
             vst = pair_verify.verify_pairs(dbx, anchored.reference_from_graph(g), seq_keep=prm.seq_graph,
                                            rot_tol_deg=rc.anchored_verify_rot_deg, dir_tol_deg=180.0,
-                                           drop_unknown=False)
-            secs["pair_check"] = round(time.time() - t0, 2)
-            ctx.log(f"짝 정리: {vst['pairs']}개 중 {vst['dropped']}개 삭제 (회전 {vst['drop_rot']}, 자세 못 구함 {vst['drop_no_pose']})")
+                                           drop_unknown=False, keep_pairs=keep_ids or None)
+            secs["pair_check" if keep_cross is None else "pair_check2"] = round(time.time() - t0, 2)
+            ctx.log(f"짝 정리: {vst['pairs']}개 중 {vst['dropped']}개 삭제 (회전 {vst['drop_rot']}, 자세 못 구함 {vst['drop_no_pose']})"
+                    + (f", 반대 방향 짝 {len(keep_ids)}개 넣음" if keep_ids else ""))
         init = anchored.initial_model(g["dbd"], g["order"], g["R"], g["C"], g["use"], g["focal"])
         if len(init.images) < 2:
             return StageResult(False, f"동선 고정 정합: 초기 자세 {len(init.images)}장")
@@ -709,12 +794,100 @@ class Register(Stage):
             old = move_aside(sparse)
             return StageResult(False, f"동선 고정 정합 마무리({fin}) 실패 (중간 결과 {old.name if old else '-'})")
         used = CMD_PRIOR_MAPPER if fin == "prior_mapper" else "anchored"
-        st = {"graph": gst, "pairs": pst or None, "pair_check": vst, "weak_removed": len(weak), "thin": thin,
-              "windows": wst, "python_seconds": secs}
-        schemas.write_json(work / "anchored.json", st)
-        out = {"mapper": used, "pair_verify": None, "aligned": False, "model": f"{p.sparse.name}/0",
-               "anchored": st, "anchored_finish": fin, "anchored_settings": _anch_settings(rc)}
-        return self._align(ctx, out0, priors, used, out)
+        st = {"graph": gst, "pair_check": vst, "weak_removed": len(weak), "thin": thin, "windows": wst,
+              "cross_kept": len(keep_ids)}
+        return {"mapper": used, "pair_verify": None, "aligned": False, "model": f"{p.sparse.name}/0", "anchored": st}
+
+    def _anchored_timing(self, ctx, model_dir: Path, priors: dict, names: list[str], cross_names: list,
+                         knots_s: list[float] | None = None):
+        """5) 동선 시간 검사 (anchored.timing_check). knots_s: 고정점 선 위 거리를 바꿔 검사 (다시 나눈 동선).
+        돌려줌 (register.json 에 넣을 dict, 검사 통과한 반대 방향 짝 목록)."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        if not p.path_json.exists():
+            return {"skipped": "path.json 없음 (고정점 시간을 모름)"}, []
+        try:
+            from ..pathing import PathModel
+            pm = PathModel(schemas.load_path(p.path_json))
+            if knots_s is not None:
+                pm.ss = [float(x) for x in knots_s]
+            m = cmodel.read_model(model_dir)
+            order, _, T, _ = anchored.route_order(priors, names)
+            idx = {nm: k for k, nm in enumerate(order)}
+            cp = [(idx[a], idx[b]) for a, b in cross_names if a in idx and b in idx]
+            crosses = []
+            if cp:
+                want = {frozenset(c) for c in cross_names}
+                dbd = anchored.read_db(p.db)
+                dbd.geoms = {k: v for k, v in dbd.geoms.items()
+                             if frozenset((dbd.names.get(k[0]), dbd.names.get(k[1]))) in want}
+                cam = next(iter(m.cameras.values()))
+                K, dist = pair_verify.camera_to_cv(cam)
+                Rw = {im.name: im.R.T for im in m.images.values()}
+                crosses = anchored.verify_cross_pairs(dbd, order, Rw, K, dist, cp)
+            tc = anchored.timing_check(m, order, T, pm.ts, pm.ss, crosses, warn_frac=rc.anchored_timing_warn)
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"경고: 동선 시간 검사 실패 {e}")
+            return {"skipped": f"검사 실패: {e}"}, []
+        tc["cross_candidates"], tc["cross_verified"] = len(cross_names), len(crosses)
+        for q in tc["parts"]:
+            q["w"] = round(float(q["w"]), 3)
+        ks = [iv["k"] for iv in tc["intervals"]]
+        if tc["compared_intervals"] >= 2:
+            ns = anchored.retime_knots(pm.ts, pm.ss, ks)
+            tc["retime_s"] = [round(x, 3) for x in ns]
+            tc["anchor_shift_s"] = anchored.anchor_time_shifts(pm.ts, pm.ss, ns)
+        tc["message"] = _timing_message(tc, pm.ts)
+        ctx.log(f"동선 시간 검사: 조각 {len(tc['segments'])}개, 반대 방향 짝 {len(crosses)}/{len(cross_names)}개 통과, "
+                f"구간 k " + ", ".join(f"{iv['t0']:g}~{iv['t1']:g}s {iv['k'] if iv['k'] is not None else '-'}"
+                                      for iv in tc["intervals"]) + f", 차이 {tc['spread']:.1%}")
+        return tc, crosses
+
+    def _anchored_retime(self, ctx, colmap, tc: dict, crosses: list, names: list[str], prm, work: Path,
+                         cross_names: list, secs: dict) -> dict | None:
+        """경고가 난 뒤: 고정점의 선 위 거리를 tc["retime_s"] 로 바꾼 동선 -> priors_retimed.json -> 그래프부터 한 번 더
+        (검사 통과한 반대 방향 짝을 넣어 조각을 3D 점으로 이음). 1차 결과는 work/pass1_* 로 옮김. 실패하면 1차로 되돌리고 None."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        col, sparse = p.colmap, p.sparse
+        from ..pathing import build_priors
+        from ..schemas import Anchor, CameraPath
+        t0 = time.time()
+        path = schemas.load_path(p.path_json)
+        anc = sorted(path.anchors, key=lambda a: a.t)
+        new = CameraPath([Anchor(a.t, a.point, s) for a, s in zip(anc, tc["retime_s"])], path.stroke,
+                         path.camera_height, path.sigma_xy, path.sigma_z)
+        fps = float(schemas.read_json(p.frames_done)["fps"])
+        pri2, _ = build_priors(new, names, fps)
+        schemas.write_json(col / PRIORS_RETIMED, pri2)
+        n2 = len(pri2["frames"])                    # db_anchored.db 에는 _anchored_pass 가 씀 (db.db 의 제약은 원래 동선 그대로)
+        moved = {}
+        for nm, dst in ((p.sparse.name, "pass1_sparse"), (SPARSE_ALIGNED, "pass1_aligned"), (DB_ANCHORED, "pass1_db_anchored.db")):
+            if (col / nm).exists():
+                (col / nm).rename(work / dst)
+                moved[nm] = work / dst
+        order = anchored.route_order(pri2, names)[0]
+        keep = {frozenset((order[c["i"]], order[c["j"]])) for c in crosses}
+        ctx.log(f"동선을 다시 나눔 (고정점 시간 오차 추정 " + ", ".join(f"{s:+.1f}s" for s in tc.get("anchor_shift_s", []))
+                + f") -> {PRIORS_RETIMED}, 반대 방향 짝 {len(keep)}개 넣고 그래프부터 다시")
+        w2 = work / "retime"
+        w2.mkdir(parents=True, exist_ok=True)
+        res = self._anchored_pass(ctx, colmap, pri2, names, prm, w2, col / DB_ANCHORED, n2, cross_names, keep, secs)
+        if isinstance(res, StageResult):
+            ctx.log(f"경고: 다시 나눈 동선으로 정합 실패 ({res.message}) -> 1차 결과를 씀")
+            if sparse.exists():
+                move_aside(sparse)
+            for nm, src in moved.items():
+                if (col / nm).exists():
+                    move_aside(col / nm)
+                src.rename(col / nm)
+            return None
+        out = self._align(ctx, sparse / "0", pri2, res["mapper"], {**res})
+        tc2, _ = self._anchored_timing(ctx, col / out["model"], pri2, names, cross_names, knots_s=tc["retime_s"])
+        secs["retime_total"] = round(time.time() - t0, 2)
+        out["anchored_timing"] = {**tc, "retimed": True, "priors": PRIORS_RETIMED,
+                                  "after": {k: tc2.get(k) for k in ("intervals", "spread", "links", "segments", "warn")}}
+        st = res["anchored"]
+        out["anchored"] = {"retime": st}
+        return out
 
     def _verify(self, ctx, priors: dict, names: list[str]) -> dict:
         """load_reference + db_verified.db 복사 + verify_pairs. 못 하면 {"skipped": 이유, ...}.

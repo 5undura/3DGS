@@ -146,6 +146,11 @@ sequential(위와 같음) → 앞뒤 짝 회전으로 요 → 동선 거리 `anc
 → 마무리 `anchored_finish`: `prior_mapper`(기본: `pose_prior_mapper --input_path`, 사본의 제약 sigma x `anchored_prior_sigma_scale`) | `ba`(`bundle_adjuster`↔`point_triangulator` 반복) | `windowed` | `none`,
 뒤 셋은 `image_registrator` → `point_triangulator` 로 나머지 등록 → `colmap/sparse/0` → 수평·제약 맞춤 `sparse_aligned/0`. 완료 표시 `matching.done`(= `anchored`) `candidates.done`(짝 설정 지문) `mapper.done`.
 register.json: `mode: anchored`, `mapper`(`pose_prior_mapper` 또는 `anchored`), `anchored`(그래프·짝 통계, 파이썬 단계 초), `anchored_finish`, `anchored_settings`(바뀌면 그래프부터 다시). 위치 제약이 없으면 기본 흐름.
+동선 시간 검사(`anchored_timing_warn` > 0, `path.json` 필요): 짝 후보 때 반대 방향 짝(`anchored_cross_pairs`, 요 차이 `anchored_max_yaw_deg` 넘고 시선이 앞에서 만남, `colmap/anchored_cross.txt`)도 매칭 (그래프·1차 `db_anchored.db` 에서는 뺌)
+→ 마무리 뒤 모델 회전으로 이 짝을 검사(이동 방향만 RANSAC, inlier 비율 0.7)하고 조각(점이 안 이어지는 곳에서 나뉜 모델) 사이 축척 비 + 조각 안 고정점 구간별 동선 거리/모델 거리로 구간 k
+→ k 차이가 `anchored_timing_warn`(8%) 넘으면 경고 + `anchored_retime` 이면 고정점의 선 위 거리를 다시 나눈 `colmap/priors_retimed.json` 으로 그래프부터 한 번 더 (반대 방향 짝 넣음, 1차는 `colmap/anchored/pass1_*`).
+register.json `anchored_timing`: `intervals`(구간 `t0 t1 k`), `segments`, `links`, `spread`, `warn`, `message`(한국어), `anchor_shift_s`(고정점별 추정 시간 오차), `retime_s`, `retimed`, `priors`, `after`.
+diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed` 면 `far_from_prior` 를 `priors_retimed.json` 과 비교. report 진단 줄에 표시.
 
 ### diagnose.json (diagnose가 씀)
 
