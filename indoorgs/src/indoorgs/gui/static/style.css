@@ -273,3 +273,20 @@ iframe{flex:1;border:0;width:100%;background:var(--sub)}
   .viewseg{left:auto;right:10px;transform:none;top:46px}
   .hint{display:none}
 }
+
+/* 단순하게 (11-29): 여백 넉넉히, 보이는 것 적게 */
+.msub{padding:4px 10px 2px;font-size:11px;color:var(--dim)}
+.savest{font-size:11.5px;color:var(--dim);margin-left:8px}
+#top{gap:10px;padding:0 14px}
+.runtxt{min-width:0}
+.runtxt.idle{display:none}
+#tools{width:52px;gap:6px;padding:10px 0}
+#tools .more{display:flex;flex-direction:column;align-items:center;gap:6px}
+#tools .more.hidden{display:none!important}
+.props{padding:12px 14px 18px}
+.props p{margin:8px 0}
+.layer{padding:8px 10px 8px 6px}
+.guide{padding:12px 14px;width:280px}
+.guide li{padding:5px 0}
+.notes.empty{display:none}
+#timeline.none{display:none}

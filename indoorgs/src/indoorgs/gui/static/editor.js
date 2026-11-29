@@ -11,26 +11,26 @@ const WALK = 1.0;              // 영상 길이를 모를 때 걷는 속도 짐�
 const SEC_COLORS = ['#4cc9f0', '#f7a440', '#7bd389', '#e86bb0', '#b59cf0', '#f2d04b', '#5fb8a8', '#ef6f6c'];
 const SKIP = '[촬영 안 함]';
 
-export const TOOLS = [
-  { id: 'select', key: 'V', name: '선택·옮기기', tip: '선택·옮기기 (V)\n방·문·표시를 눌러 고르고 끌어서 옮김' },
+export const TOOLS = [          // more: 처음엔 접어 둠 (⋯ 로 펼침, 단축키는 늘 됨)
+  { id: 'select', key: 'V', name: '고르기·옮기기', tip: '고르기·옮기기 (V)\n방·문·표시를 눌러 고르고 끌어서 옮김' },
   { id: 'room', key: 'R', name: '방 그리기', tip: '방 그리기 (R)\n끌어서 네모 방을 그림' },
   { id: 'door', key: 'D', name: '문 넣기', tip: '문 넣기 (D)\n방 벽을 누르면 문' },
-  { id: 'wand', key: 'W', name: '자동 방 찾기', tip: '자동 방 찾기 (W)\n대피도 사진의 빈 방 안쪽을 누르면\n그 방을 알아서 그림' },
   'sep',
   { id: 'path', key: 'P', name: '걸어간 길', tip: '걸어간 길 그리기 (P)\n영상 찍으며 걸은 길을 끌어서 그림' },
   { id: 'mark', key: 'M', name: '여기 있었음', tip: '여기 있었음 표시 (M)\n아래 영상을 그 장면에 두고\n길 위 그 자리를 누름' },
-  { id: 'scope', key: 'S', name: '찍은 방', tip: '찍은 방 고르기 (S)\n이 영상이 찍은 방을 눌러 넣기·빼기\n(안 고르면 자동)' },
   'sep',
   { id: 'hand', key: 'H', name: '화면 이동', tip: '화면 이동 (H, 또는 Space 누른 채 끌기)' },
-  { id: 'zoom', key: 'Z', name: '확대', tip: '확대 (Z)\n누르면 확대, Alt+누르면 축소, 휠도 됨' },
+  { id: 'wand', key: 'W', name: '자동 방 찾기', more: true, tip: '자동 방 찾기 (W)\n대피도 사진의 빈 방 안쪽을 누르면\n그 방을 알아서 그림' },
+  { id: 'scope', key: 'S', name: '찍은 방', more: true, tip: '찍은 방 고르기 (S)\n이 영상이 찍은 방을 눌러 넣기·빼기\n(안 고르면 자동)' },
+  { id: 'zoom', key: 'Z', name: '확대', more: true, tip: '확대 (Z)\n누르면 확대, Alt+누르면 축소, 휠도 됨' },
 ];
 const HINTS = {
-  select: '눌러서 고르기 · 끌어서 옮기기 · 모서리: 크기 · 위 동그라미: 돌리기 · 빈 곳 끌기: 화면 이동 · 휠: 확대',
+  select: '누르면 고르기 · 끌면 옮기기 · 휠: 확대',
   room: '빈 곳에서 끌면 네모 방이 생겨요',
   door: '방 벽을 누르면 문이 생겨요 (붙은 방끼리 자동 연결)',
   wand: '대피도 사진에서 빠진 방·복도 안쪽을 누르세요',
-  path: '영상을 찍으며 걸은 길을 처음부터 끝까지 끌어서 그리세요 (다시 그리면 바뀜)',
-  mark: '아래 영상을 움직여 장면을 고른 뒤, 그때 서 있던 곳을 길 위에서 누르세요',
+  path: '걸은 길을 처음부터 끝까지 끌어서 그리세요',
+  mark: '아래에서 장면을 고르고, 그때 있던 곳을 길 위에서 누르세요',
   scope: '이 영상이 찍은 방을 누르세요 (채움 = 고름, 점선 = 자동이면 쓸 방)',
   hand: '끌어서 화면 이동',
   zoom: '누르면 확대 · Alt+누르면 축소',
@@ -54,12 +54,12 @@ export function createEditor(app) {
   E.secColor = secColor;
 
   // ---------- 되돌리기 ----------
-  function snapshot() { return JSON.stringify({ m: toJson(E.model), sec: E.sec, p: E.sec ? P() : null, a: [...(E.autoA[E.sec] || [])] }); }
+  function snapshot() { return JSON.stringify({ m: toJson(E.model), sec: E.sec, p: E.sec ? P() : null, a: (E.sec && P() ? P().anchors.map((x, i) => (E.autoA[E.sec]?.has(x) ? i : -1)).filter(i => i >= 0) : []) }); }
   function checkpoint() { E.undo.push(snapshot()); if (E.undo.length > 100) E.undo.shift(); E.redo = []; }
   function restore(s) {
     const o = JSON.parse(s);
     E.model = fromJson(o.m);
-    if (o.sec && o.p) { E.paths[o.sec] = o.p; E.autoA[o.sec] = new Set(o.a); if (o.sec !== E.sec) app.selectSection(o.sec); E.dirtyPath.add(o.sec); }
+    if (o.sec && o.p) { E.paths[o.sec] = o.p; E.autoA[o.sec] = new Set(o.a.map(i => o.p.anchors[i]).filter(Boolean)); if (o.sec !== E.sec) app.selectSection(o.sec); E.dirtyPath.add(o.sec); }
     E.sel = null; E.dirtyPlan = true; schedSave(); afterChange();
   }
   E.undoAct = () => { if (!E.undo.length) { toast('더 되돌릴 것이 없어요'); return; } E.redo.push(snapshot()); restore(E.undo.pop()); toast('되돌림'); };
@@ -68,8 +68,8 @@ export function createEditor(app) {
   // ---------- 자동 저장 ----------
   let tSave = 0;
   function planChanged() { E.dirtyPlan = true; schedSave(); afterChange(); sched3d(); schedCheck(); }
-  function pathChanged() { if (E.sec) E.dirtyPath.add(E.sec); schedSave(); afterChange(); }
-  function schedSave() { app.saveState('저장 안 됨…'); clearTimeout(tSave); tSave = setTimeout(saveAll, 800); }
+  function pathChanged() { if (E.sec) { if (P()?.stroke) autoAnchors(P()); E.dirtyPath.add(E.sec); } schedSave(); afterChange(); }
+  function schedSave() { app.saveState('저장 중…'); clearTimeout(tSave); tSave = setTimeout(saveAll, 800); }
   async function saveAll() {
     if (E.overlay) { app.saveState('초안 확인 중 (아직 저장 안 함)'); return; }
     const msgs = [];
@@ -96,7 +96,7 @@ export function createEditor(app) {
         const s = app.project.sections.find(x => x.name === name); if (s) s.has_path = true;
       } catch (e) { msgs.push(`${name}: ${e.message}`); }
     }
-    app.saveState(msgs.length ? '저장 못 함: ' + msgs.join(' · ') : '모두 저장됨', !!msgs.length);
+    app.saveState(msgs.length ? '저장 못 함: ' + msgs.join(' · ') : '저장됨', !!msgs.length);
     app.refreshGuide();
   }
   E.saveNow = async () => { clearTimeout(tSave); E.dirtyPlan = E.dirtyPlan || !E.planExists && E.model.rooms.length > 0; await saveAll(); };
@@ -124,18 +124,25 @@ export function createEditor(app) {
     if (dur > 0) return dur;
     const pl = lineOf(d); return pl ? r3(pl.length / WALK) : 0;
   }
-  // 길만 그리고 표시가 모자라면 시작(0초)·끝(영상 끝)을 자동으로 (일정 속도로 걸었다고 봄)
-  function autoAnchors(d) {
+  // 길의 처음·끝에 사용자 표시가 없으면 자동 표시: 처음 = 0초, 끝 = 영상 끝 (영상 길이를 모르면 마지막 표시 + 남은 거리 / 걷는 속도).
+  // 표시를 넣거나 옮길 때마다 다시 계산 (사용자 표시는 그대로)
+  function autoAnchors(d, tell = false) {
     const auto = E.autoA[E.sec] || (E.autoA[E.sec] = new Set());
     const manual = d.anchors.filter(a => !auto.has(a));
-    if (manual.length >= 2 || !d.stroke) return;
-    d.anchors = manual;
     auto.clear();
-    const pl = lineOf(d), end = videoLen(d);
-    const hasNear = (t) => manual.some(a => Math.abs(a.t - t) < 0.5);
-    if (!hasNear(0)) { const a = { t: 0, point: [...d.stroke[0]] }; d.anchors.push(a); auto.add(a); }
-    if (!hasNear(end) && end > 0) { const a = { t: end, point: [...d.stroke[d.stroke.length - 1]] }; d.anchors.push(a); auto.add(a); }
-    if (!(app.timeline.duration() > 0) && pl) toast(`영상 길이를 몰라서 끝 시간을 걷는 속도로 짐작했어요 (${end.toFixed(0)}초)`);
+    d.anchors = manual;
+    const pl = lineOf(d);
+    if (!pl) return;
+    const ms = manual.map(a => ({ a, s: anchorPos(a, pl)?.s ?? 0 }));
+    if (!ms.some(m => m.s < 0.5 || m.a.t < 0.5)) { const a = { t: 0, point: [...d.stroke[0]] }; d.anchors.push(a); auto.add(a); }
+    if (!ms.some(m => m.s > pl.length - 0.5)) {
+      const dur = app.timeline.duration();
+      const last = ms.reduce((b, m) => (!b || m.a.t > b.a.t ? m : b), null);
+      let end = last ? last.a.t + Math.max(0, pl.length - last.s) / WALK : pl.length / WALK;
+      if (dur > 0) end = Math.max(dur, last ? last.a.t + 0.5 : 0);
+      const a = { t: r3(end), point: [...d.stroke[d.stroke.length - 1]] }; d.anchors.push(a); auto.add(a);
+      if (tell && !(dur > 0)) toast(`영상 길이를 몰라서 끝 시간을 걷는 속도로 짐작했어요 (${end.toFixed(0)}초)`);
+    }
   }
   E.posNow = () => { const d = P(); return d ? posAt(d, app.timeline.time()) : null; };
 
@@ -430,7 +437,7 @@ export function createEditor(app) {
       up() {
         if (d.stroke.length < 2) { d.stroke = null; toast('길이 너무 짧아요. 끌어서 그리세요', true); E.undo.pop(); view.redraw(); return; }
         d.anchors = keepManual;
-        autoAnchors(d);
+        autoAnchors(d, true);
         pathChanged();
         if (keepManual.length) toast(`표시 ${keepManual.length}개를 새 길 위로 옮겼어요. 자리를 확인하세요`);
         else toast('길을 그렸어요. 영상과 맞추려면 모퉁이에서 "여기 있었음" 표시를 하면 더 정확해요');
@@ -450,8 +457,8 @@ export function createEditor(app) {
     d.anchors = d.anchors.filter(a => !(auto.has(a) && Math.abs(a.t - t) < 0.5));
     const a = { t, point: [r3(pr.q[0]), r3(pr.q[1])] };
     d.anchors.push(a);
-    E.sel = { type: 'mark', i: d.anchors.length - 1 };
-    pathChanged(); props();
+    pathChanged();
+    E.sel = { type: 'mark', i: d.anchors.indexOf(a) }; props(); afterChange();
     toast(`${fmt(t)} 에 여기 있었음 표시`);
   }
   function markAct(i) {
@@ -466,7 +473,7 @@ export function createEditor(app) {
         const a = d.anchors[i], pl = lineOf(d), q = pl ? pl.project(w2).q : w2;
         delete a.s; a.point = [r3(q[0]), r3(q[1])]; E.autoA[E.sec]?.delete(a); view.redraw();
       },
-      up() { if (moved) { pathChanged(); props(); } },
+      up() { if (moved) { pathChanged(); E.sel = { type: 'mark', i: d.anchors.indexOf(a0) }; props(); afterChange(); } },
     };
   }
 
@@ -570,6 +577,7 @@ export function createEditor(app) {
     E.tool = t; E.hoverWall = null;
     if (E.sel?.type === 'mark' && !['select', 'mark', 'hand', 'zoom'].includes(t)) E.sel = null;
     document.querySelectorAll('#tools button[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+    if (TOOLS.find(x => x.id === t)?.more) $('#tools-more-box').classList.remove('hidden');
     $('#tl-mark').classList.toggle('on', t === 'mark');
     view.cursor = { hand: 'grab', zoom: 'zoom-in', select: '' }[t] ?? 'crosshair';
     view.c.style.cursor = view.cursor;
@@ -632,12 +640,13 @@ export function createEditor(app) {
     if (!a) { E.sel = null; return sectionProps(el); }
     const k = sortedIdx(d).indexOf(i) + 1, auto = E.autoA[E.sec]?.has(a);
     el.innerHTML = `<h4>여기 있었음 표시 ${k}</h4>
-      <p class="small">${auto ? '자동으로 넣은 표시 (영상 처음·끝). 끌어서 옮기거나 지워도 돼요.' : '영상의 이 시간에 이 자리에 있었다는 뜻이에요.'}</p>
+      <p class="small">${auto ? '자동으로 넣은 표시 (길의 처음·끝). 끌어서 옮기거나 시간을 고치면 내 표시가 돼요.' : '영상의 이 시간에 이 자리에 있었다는 뜻이에요.'}</p>
       <div class="form"><label>영상 시간 (초)</label><input type="number" step="0.1" min="0" id="m-t" value="${a.t}"></div>
       <div class="btnrow"><button id="m-now" title="아래 영상의 지금 시간으로">지금 시간으로</button><button id="m-seek">이 장면 보기</button></div>
       <button class="big" id="p-del">이 표시 지우기</button>`;
-    $('#m-t').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v) && v >= 0) { checkpoint(); a.t = r3(v); E.autoA[E.sec]?.delete(a); pathChanged(); } setTimeout(props); };
-    $('#m-now').onclick = () => { checkpoint(); a.t = r3(app.timeline.time()); E.autoA[E.sec]?.delete(a); pathChanged(); props(); };
+    const keep = () => { E.sel = { type: 'mark', i: d.anchors.indexOf(a) }; };
+    $('#m-t').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v) && v >= 0) { checkpoint(); a.t = r3(v); E.autoA[E.sec]?.delete(a); pathChanged(); keep(); } setTimeout(props); };
+    $('#m-now').onclick = () => { checkpoint(); a.t = r3(app.timeline.time()); E.autoA[E.sec]?.delete(a); pathChanged(); keep(); props(); };
     $('#m-seek').onclick = () => app.timeline.seek(a.t);
     $('#p-del').onclick = E.del;
   }
@@ -660,10 +669,7 @@ export function createEditor(app) {
   }
   function sectionProps(el) {
     if (!E.sec) {
-      el.innerHTML = `<h4>시작하기</h4><p class="small">1. 대피도 사진을 가운데 화면에 끌어다 놓으세요.</p>
-        <p class="small">2. 찍은 영상을 끌어다 놓으세요 (영상마다 구간이 하나씩 생겨요).</p>
-        <p class="small">3. 영상을 찍으며 걸은 길을 그리고 <b>만들기 ▶</b>.</p>
-        <p class="small muted">도면: 방 ${E.model.rooms.length}개 · 문 ${E.model.doors.length}개</p>`;
+      el.innerHTML = '<p class="small muted">방이나 문을 누르면 여기에서 고칠 수 있어요.</p>';
       return;
     }
     const sec = app.project.sections.find(s => s.name === E.sec) || {}, d = P() || emptyPath(), sc = E.scopes[E.sec];
@@ -672,7 +678,7 @@ export function createEditor(app) {
     const scopeTxt = !sc ? '<span class="muted">…</span>' : sc.rooms.length ? `${sc.rooms.map(nm).join(', ')} <span class="muted">(직접 고름)</span>`
       : `자동 <span class="muted">${sc.auto_rooms.length ? '(' + sc.auto_rooms.map(nm).join(', ') + ')' : ''}</span>`;
     el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(E.sec)}"></span> ${esc(E.sec)}</h4>
-      <p class="small ${sec.video_exists ? 'muted' : 'warn'}">${sec.video_exists ? '영상: ' : '영상을 찾을 수 없음: '}${esc(sec.video || '')}</p>
+      <p class="small ${sec.video_exists ? 'muted' : 'warn'}" title="${esc(sec.video || '')}">${sec.video_exists ? '영상: ' : '영상을 찾을 수 없음: '}${esc(String(sec.video || '').split(/[\\/]/).pop())}</p>
       <p class="small">걸어간 길: ${pl ? `<b>${pl.length.toFixed(1)} m</b>` : '<span class="warn">아직 없음</span> → 왼쪽 <b>걸어간 길</b> 도구'}</p>
       <p class="small">여기 있었음 표시 ${marks.length}개</p>
       ${marks.length ? `<ul class="marks">${marks.map((m, k) => `<li data-i="${m.i}" class="${E.sel?.type === 'mark' && E.sel.i === m.i ? 'sel' : ''}">
@@ -759,7 +765,8 @@ export function createEditor(app) {
 
   // ---------- 불러오기 ----------
   E.loadPlan = async () => {
-    try { E.model = fromJson(await api('/api/plan')); E.planExists = true; }
+    try {
+      if (!app.project.has_space) throw Object.assign(new Error('없음'), { status: 404 }); E.model = fromJson(await api('/api/plan')); E.planExists = true; }
     catch (e) { if (e.status !== 404) toast(e.message, true); E.model = { rooms: [], doors: [], source: { kind: 'boxes' } }; E.planExists = false; }
     E.sel = null; E.dirtyPlan = false; check(); sched3d();
   };
@@ -827,8 +834,11 @@ export function createEditor(app) {
     hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7c0 4-2.5 7-6 7s-5-2-7-6l-1-2a1.4 1.4 0 012.3-1.5L8 13"/>',
     zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/>',
   };
-  $('#tools').innerHTML = TOOLS.map(t => t === 'sep' ? '<div class="tsep"></div>'
-    : `<button data-tool="${t.id}" data-tip="${esc(t.tip)}" aria-label="${esc(t.name)}"><svg viewBox="0 0 24 24">${ICON[t.id]}</svg><span class="k">${t.key}</span></button>`).join('');
+  const btn = t => `<button data-tool="${t.id}" data-tip="${esc(t.tip)}" aria-label="${esc(t.name)}"><svg viewBox="0 0 24 24">${ICON[t.id]}</svg><span class="k">${t.key}</span></button>`;
+  $('#tools').innerHTML = TOOLS.filter(t => t === 'sep' || !t.more).map(t => t === 'sep' ? '<div class="tsep"></div>' : btn(t)).join('')
+    + `<button id="tools-more" data-tip="도구 더 보기\n(자동 방 찾기 · 찍은 방 · 확대)" aria-label="도구 더 보기"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg></button>
+    <div class="more hidden" id="tools-more-box">${TOOLS.filter(t => t.more).map(btn).join('')}</div>`;
   document.querySelectorAll('#tools button[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+  $('#tools-more').onclick = () => $('#tools-more-box').classList.toggle('hidden');
   return E;
 }

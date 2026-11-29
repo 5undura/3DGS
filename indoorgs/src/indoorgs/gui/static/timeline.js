@@ -55,7 +55,7 @@ export function createTimeline(app) {
     if (!sec) return;
     dur = 0;
     $('#video-msg').textContent = app.project.sections.find(s => s.name === sec)?.video_exists
-      ? '이 영상은 브라우저에서 못 틀어요 (H.265 등). 시간 막대로 시간은 고를 수 있어요'
+      ? '화면에서는 못 틀어요 (H.265 등). 시간 막대는 쓸 수 있어요'
       : '영상 파일 없음';
     setMarks();
   });

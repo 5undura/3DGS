@@ -52,7 +52,8 @@ async function main() {
   initRunDialog();
   pollStatus();
   loadNotices();
-  app.saveState(app.editor.planExists ? '모두 저장됨' : '');
+  api('/api/results/plys').then(j => { app.plys = j.plys; app.refreshGuide(); }).catch(() => {});
+  app.saveState(app.editor.planExists ? '저장됨' : '');
 }
 
 // ---------- 구간 ----------
@@ -90,7 +91,7 @@ app.renderLayers = () => {
     </div>`;
   h += secs.map(s => {
     const vis = E.vis.secs[s.name] !== false, sel = E.sec === s.name && !selPlan, d = E.paths[s.name];
-    const sub = !s.video_exists ? '<span class="warn">영상 없음</span>' : d?.stroke ? `길 ${d.anchors.length ? '· 표시 ' + d.anchors.length : ''}` : '길 아직 없음';
+    const sub = !s.video_exists ? '<span class="warn">영상 없음</span>' : d?.stroke ? '길 있음' : '길 아직 없음';
     return `<div class="layer ${sel ? 'sel' : ''}" data-layer="${esc(s.name)}">
       <button class="eye ${vis ? '' : 'off'}" data-eye="${esc(s.name)}" title="이 구간 길 보이기/숨기기">${vis ? EYE : EYE_OFF}</button>
       <span class="sw" style="background:${E.secColor(s.name)}"></span>
@@ -137,7 +138,10 @@ app.refreshGuide = () => {
       ${i === now && s.btn ? `<br><button data-g="${i}">${s.btn[0]}</button>` : ''}</span></li>`).join('')}</ol>`;
   $('#guide-x').onclick = () => { app.guideMini = !mini; app.refreshGuide(); };
   el.querySelectorAll('[data-g]').forEach(b => b.onclick = () => steps[+b.dataset.g].btn[1]());
-  $('#btn-result').disabled = !app.project.has_building && !(app.plys?.length);
+  const hasRes = !!(app.project.has_building || app.plys?.length);
+  $('#btn-result').classList.toggle('hidden', !hasRes);
+  $('#v-result').classList.toggle('hidden', !hasRes);
+  $('#timeline').classList.toggle('none', !app.sectionNames().length);
 };
 
 // ---------- 알림 ----------
@@ -153,6 +157,7 @@ app.renderNotices = () => {
   if (rs && rs.finished && rs.ok === false && !app.notices.some(x => x.text.includes(' 실패 — '))) list.unshift({ level: 'error', text: `만들기 실패${rs.error ? ': ' + rs.error : ''}. 고급 > 단계별 실행·기록에서 무엇이 실패했는지 볼 수 있어요` });
   const n = list.filter(x => x.level !== 'info').length;
   $('#notes-n').textContent = list.length;
+  $('#notes').classList.toggle('empty', !list.length);
   $('#notes-btn').className = `notesbtn ${list.some(x => x.level === 'error') ? 'err' : n ? 'has' : ''}`;
   $('#notes-list').innerHTML = list.length ? list.map(x => `<p class="${x.level}">${esc(x.text)}</p>`).join('') : '<p class="info">알릴 것 없음</p>';
 };
@@ -324,6 +329,7 @@ function renderRun() {
   else if (st.rows.some(r => r.state === 'fail')) msg = `실패한 단계가 있어요 (${done}/${rows.length}) · 다시 누르면 이어서`;
   else msg = done ? `${done}/${rows.length}단계 끝 · 누르면 이어서` : '준비됨';
   $('#run-msg').textContent = msg;
+  document.querySelector('.runtxt').classList.toggle('idle', !rs.running && !done && !st.rows.some(r => r.state === 'fail'));
   $('#btn-make').classList.toggle('hidden', !!rs.running);
   $('#btn-stop').classList.toggle('hidden', !rs.running);
   $('#btn-make').disabled = !app.sectionNames().length;
