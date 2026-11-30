@@ -45,6 +45,10 @@ class RegisterCfg:
     mapper: str = "incremental"      # incremental | global  (복도 1 실험: global 은 못 씀)
     use_floorplan_prior: bool = True  # plan.json + path.json 이 있을 때만 의미 있음
     camera_model: str = "OPENCV"
+    # 특징점·짝짓기 COLMAP 옵션을 그대로 덧붙임 (예: 학습된 특징점 ALIKED·LightGlue 시험. 이름은 PC 에서 -h 로 확인한 것만).
+    # extract_args -> feature_extractor, match_args -> 모든 *_matcher 와 matches_importer. 바꾸면 특징점부터 다시 (db.db 는 옆으로 옮김)
+    extract_args: list[str] = field(default_factory=list)
+    match_args: list[str] = field(default_factory=list)
     seq_overlap: int = 20             # sequential 일 때 앞뒤 몇 장과 매칭
     loop_detection: bool = True       # sequential 일 때 같은 곳 다시 지나면 연결 (어휘 트리 필요)
     vocab_tree: str | None = None     # 어휘 트리 파일 (없으면 COLMAP 이 인터넷에서 받음, 오프라인이면 루프 검출 없이 다시)
@@ -307,6 +311,10 @@ def parse(data: dict) -> ProjectConfig:
             v = getattr(v, p)
         if v not in allowed:
             raise ConfigError(f"{'.'.join(path)} = {v!r}: {sorted(allowed, key=str)} 중 하나")
+    for k in ("extract_args", "match_args"):
+        v = getattr(cfg.register, k)
+        if not isinstance(v, list) or not all(isinstance(a, (str, int, float)) for a in v):
+            raise ConfigError(f"register.{k}: 옵션과 값을 차례로 적은 목록 (예: [\"--옵션\", \"값\"])")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0(제한 없음) 또는 50 이상 정수")

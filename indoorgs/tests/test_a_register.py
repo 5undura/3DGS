@@ -837,3 +837,31 @@ def test_register_fold_retry_default_prior_mapper_gets_seed(tmp_path, monkeypatc
     assert arg(p2b, "--Mapper.random_seed") == "1" and arg(p2b, "--overwrite_priors_covariance") == "0"
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
     assert info["mapper"] == "pose_prior_mapper" and [a["folded"] for a in info["pass2_attempts"]] == [True, False]
+
+
+def test_register_feature_args_passthrough(tmp_path, monkeypatch):
+    """register.extract_args·match_args 를 feature_extractor·모든 매처에 그대로 덧붙이고, 바뀌면 매칭부터 다시."""
+    root = make_project(tmp_path / "p")
+    ctx, logs = ctx_of(root)
+    names = _write_priors(ctx)
+    rc = ctx.project.cfg.register
+    rc.extract_args, rc.match_args = ["--X.type", "A"], ["--Y.type", "B"]
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    assert Register().run(ctx).ok
+    by = {fake.key(c): c for c in fake.calls}
+    assert arg(by["feature_extractor"], "--X.type") == "A"
+    assert "--Y.type" not in by["feature_extractor"]
+    for m in ("sequential_matcher", "spatial_matcher"):
+        assert arg(by[m], "--Y.type") == "B"
+    assert "feat=" in (ctx.paths.colmap / "matching.done").read_text()
+    # 옵션을 바꾸면 이전 DB 는 옆으로 옮기고 특징점부터 다시
+    rc.match_args = ["--Y.type", "C"]
+    fake2 = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake2)
+    _patch_verify(monkeypatch, names, fake2)
+    ctx2 = StageContext(ctx.project, ctx.section, ctx.paths, logs.append)
+    Register().run(ctx2)
+    assert fake2.names()[0] == "feature_extractor"
+    assert any("매칭 방식이 바뀜" in m for m in logs)

@@ -305,6 +305,7 @@ class Register(Stage):
         if not frames:
             return StageResult(False, "frames/ 에 사진 없음")
         rc = ctx.project.cfg.register
+        MA = [str(a) for a in rc.match_args]
         col, db, sparse, data = p.colmap, p.db, p.sparse, p.data
         col.mkdir(parents=True, exist_ok=True)
         tool_log = ctx.project.logs / f"{ctx.section.name}_register_colmap.log"
@@ -313,6 +314,9 @@ class Register(Stage):
             ctx.log("경고: register.mode anchored 는 위치 제약(priors.json)이 있어야 함 -> 기본 흐름으로")
         verify = self.verify_mode(ctx) and not anch
         mode = "anchored" if anch else "pair_verify" if verify else "plain"
+        if rc.extract_args or rc.match_args:      # 특징점·짝짓기 옵션이 바뀌면 매칭부터 다시
+            mode += "|feat=" + json.dumps([list(map(str, rc.extract_args)), list(map(str, rc.match_args))],
+                                          ensure_ascii=False)
 
         def colmap(*args) -> runner.ToolResult:
             ctx.log(f"COLMAP {args[0]}")
@@ -418,7 +422,7 @@ class Register(Stage):
         # 1) 특징점 + 매칭 (pair_verify 면 1차용 sequential 만)
         if not match_done.exists():
             r = colmap(CMD_FEATURES, "--database_path", db, "--image_path", p.frames,
-                       OPT_SINGLE_CAMERA, "1", OPT_CAMERA_MODEL, rc.camera_model)
+                       OPT_SINGLE_CAMERA, "1", OPT_CAMERA_MODEL, rc.camera_model, *map(str, rc.extract_args))
             if not r.ok:
                 move_aside(db)
                 return fail(f"{CMD_FEATURES} 실패 (코드 {r.code})")
@@ -431,13 +435,13 @@ class Register(Stage):
                 if lp and rc.vocab_tree:
                     a += [OPT_SEQ_VOCAB, rc.vocab_tree]
                 return a
-            margs = ["--database_path", db] + (seq_args(loop) if matcher == "sequential" else [])
+            margs = ["--database_path", db] + (seq_args(loop) if matcher == "sequential" else []) + MA
             r = colmap(f"{matcher}_matcher", *margs)
             if not r.ok and loop:
                 # 어휘 트리 다운로드 실패(오프라인) 등 -> 루프 검출 없이 다시. 매칭은 DB 에 이어 쓰므로 그대로 다시 돌림
                 ctx.log(f"경고: loop_detection 매칭 실패 (코드 {r.code}) -> loop_detection 0 으로 다시 "
                         "(어휘 트리를 받아 두고 project.yaml register.vocab_tree 에 경로를 적으면 루프 검출 가능)")
-                r = colmap(f"{matcher}_matcher", "--database_path", db, *seq_args(False))
+                r = colmap(f"{matcher}_matcher", "--database_path", db, *seq_args(False), *MA)
             if not r.ok:
                 move_aside(db)
                 return fail(f"{matcher}_matcher 실패 (코드 {r.code})")
@@ -506,6 +510,7 @@ class Register(Stage):
     def _map_verified(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:
         """pair_verify 흐름의 2)~6). 돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
         p, rc = ctx.paths, ctx.project.cfg.register
+        MA = [str(a) for a in rc.match_args]
         col, db, sparse = p.colmap, p.db, p.sparse
         pass1_dir, dbv = col / SPARSE_PASS1, col / DB_VERIFIED
         priors = _read_priors(p.priors)
@@ -548,7 +553,7 @@ class Register(Stage):
             t0 = time.time()
             cinfo: dict = {"method": "exhaustive" if rc.matcher == "exhaustive" else rc.candidates}
             if rc.matcher == "exhaustive":
-                r = colmap("exhaustive_matcher", "--database_path", db)
+                r = colmap("exhaustive_matcher", "--database_path", db, *MA)
             elif rc.candidates == "strata":
                 names = sorted(f.name for f in frames)
                 pairs, sst = strata.strata_pairs(strata.priors_positions(priors, names), rc.seq_overlap,
@@ -560,10 +565,10 @@ class Register(Stage):
                 r = runner.ToolResult(0)
                 if pairs:
                     r = colmap(CMD_MATCHES_IMPORTER, "--database_path", db, OPT_MATCH_LIST, col / STRATA_PAIRS,
-                               OPT_MATCH_TYPE, "pairs")
+                               OPT_MATCH_TYPE, "pairs", *MA)
             else:
                 r = colmap(CMD_SPATIAL, "--database_path", db, OPT_SPA_MAX_DIST, str(rc.verify_max_distance),
-                           OPT_SPA_MAX_NN, str(rc.verify_max_neighbors), OPT_SPA_IGNORE_Z, "1")
+                           OPT_SPA_MAX_NN, str(rc.verify_max_neighbors), OPT_SPA_IGNORE_Z, "1", *MA)
             if not r.ok:
                 return StageResult(False, f"후보 짝 매칭 실패 (코드 {r.code}). 다시 실행하면 이어서 함")
             cinfo["seconds"] = round(time.time() - t0, 1)
@@ -801,6 +806,7 @@ class Register(Stage):
     def _map_anchored(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:
         """register.mode anchored 의 2)~5) + 수평·제약 맞춤. 돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
         p, rc = ctx.paths, ctx.project.cfg.register
+        MA = [str(a) for a in rc.match_args]
         col, db, sparse = p.colmap, p.db, p.sparse
         priors = _read_priors(p.priors)
         names = [f.name for f in frames]
@@ -841,7 +847,7 @@ class Register(Stage):
             ctx.log(f"동선 짝 후보 {len(pairs)}개 + 반대 방향 짝 후보 {len(cross)}개 ({ANCH_PAIRS}, 요 {src})")
             if pairs or cross:
                 r = colmap(CMD_MATCHES_IMPORTER, "--database_path", db, OPT_MATCH_LIST, col / ANCH_PAIRS,
-                           OPT_MATCH_TYPE, "pairs")
+                           OPT_MATCH_TYPE, "pairs", *MA)
                 if not r.ok:
                     return StageResult(False, f"{CMD_MATCHES_IMPORTER} 실패 (코드 {r.code}). 다시 실행하면 이어서 함")
             mk[CAND_DONE].write_text(_anch_cand_tag(rc), encoding="utf-8")

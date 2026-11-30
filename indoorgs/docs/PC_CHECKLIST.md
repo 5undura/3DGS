@@ -40,7 +40,13 @@
   - 볼 것: 정합된 장수, 순간이동·접힘 수(`diagnose.json`), 매칭 시간, 정합 시간, 흰 벽 구간 3D 점 수
   - DB 는 특징점 종류가 다르면 섞이면 안 됨 → 새 프로젝트 폴더에서
   - 결과를 `3_train/README.md` 표에 기록
-- [ ] 나으면 지운에게: `register` 설정에 특징점 종류 옵션을 추가 (확인한 이름으로)
+- 돌리는 법 (코드 수정 없이, 11-30 추가): `project.yaml` 의 `register:` 에 확인한 옵션을 그대로 적음
+  ```yaml
+  register:
+    extract_args: ["--<확인한 특징점 옵션>", "<값>"]     # feature_extractor 에 붙음
+    match_args:   ["--<확인한 짝짓기 옵션>", "<값>"]     # 모든 *_matcher·matches_importer 에 붙음
+  ```
+  값을 바꾸면 매칭부터 다시 돎 (예전 db.db 는 옆으로 옮겨 보존). SIFT 기준과 비교하려면 **프로젝트 폴더를 따로** (같은 프레임 복사)
 
 ## 2. 진단·학습 입력 (A, C)
 - [ ] 정션으로 만든 `data_clean\images` 를 Brush·LichtFeld 가 읽는지: `dir sections\<s>\data_clean` 에 `<JUNCTION> images` 표시, 학습 로그의 사진 수 = 정합 장수 − 뺀 장수
