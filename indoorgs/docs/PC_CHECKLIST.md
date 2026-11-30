@@ -32,6 +32,16 @@
   가 바로 `-9` 로 돌아오고 작업 관리자에 colmap.exe 가 안 남음 (코드: `colmap/runner.py` `_kill_tree`, POSIX 는 테스트로 확인)
 - [ ] 공간+동선 있는 구간의 pose_prior_mapper 결과가 **도면 좌표**로 나오는지: `sections\<s>\colmap\sparse\0` 의 카메라 위치를 report.html 도면 위 점으로 보고 동선과 겹치는지 (기대: 어긋남 1m 이내)
 
+## 1½. 학습된 특징점·짝짓기 (ALIKED·LightGlue) 비교 (11-30 제안, 아직 코드 없음)
+흰 벽에서 SIFT 짝이 적거나 틀리는 문제를 학습된 특징점으로 줄일 수 있는지. **옵션 이름은 추측 금지 — 아래 `-h` 로 확인**.
+- [ ] `& $C feature_extractor -h` 에 특징점 종류를 고르는 옵션이 있는지 (ALIKED 등이 값으로 보이는지). 있으면 옵션 이름·값을 그대로 적어 두기
+- [ ] `& $C sequential_matcher -h`, `spatial_matcher -h` 에 짝짓기 종류(LightGlue 등) 옵션이 있는지. 있으면 이름·값 기록
+- [ ] 둘 다 있으면 복도 1(1,100장, 같은 프레임)으로 비교: SIFT(지금 기본) vs ALIKED+LightGlue. 한 번에 하나만 바꿈
+  - 볼 것: 정합된 장수, 순간이동·접힘 수(`diagnose.json`), 매칭 시간, 정합 시간, 흰 벽 구간 3D 점 수
+  - DB 는 특징점 종류가 다르면 섞이면 안 됨 → 새 프로젝트 폴더에서
+  - 결과를 `3_train/README.md` 표에 기록
+- [ ] 나으면 지운에게: `register` 설정에 특징점 종류 옵션을 추가 (확인한 이름으로)
+
 ## 2. 진단·학습 입력 (A, C)
 - [ ] 정션으로 만든 `data_clean\images` 를 Brush·LichtFeld 가 읽는지: `dir sections\<s>\data_clean` 에 `<JUNCTION> images` 표시, 학습 로그의 사진 수 = 정합 장수 − 뺀 장수
 - [ ] `data_clean` 모델이 PINHOLE 이고 사진이 `data_clean\images` 에 있음: `& $C model_analyzer --path sections\<s>\data_clean\sparse\0` → cameras 모델 PINHOLE
