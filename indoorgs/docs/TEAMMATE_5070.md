@@ -21,7 +21,7 @@
 | COLMAP 4.2.1 이상 | github.com/colmap/colmap/releases → Windows **CUDA** 빌드 zip | 압축만 풀면 됨. 예: `C:\tools\colmap\COLMAP.bat`. 50 시리즈는 옛 버전이 안 돌 수 있으니 최신 |
 | Brush 0.3.0 | github.com/ArthurBrussee/brush/releases → Windows exe | 예: `C:\tools\brush\brush_app.exe` |
 
-### 1-2. LichtFeld Studio 빌드 (고화질 학습기, 무료 소스 빌드)
+### 1-2. LichtFeld Studio 빌드 (**필수**, 고화질 학습기, 무료 소스 빌드)
 원문: `3_train/LICHTFELD_SETUP.md`. 5070 기준으로 정리하면:
 
 1. 설치 (Visual Studio Installer):
@@ -48,7 +48,8 @@
    - 빌드용 .bat 을 만들면 안에 한글 금지
 5. 확인: `build` 안의 `LichtFeld-Studio.exe --help` 가 옵션 목록을 보여 주면 성공 (`--pose-opt` 가 보여야 함)
 
-LichtFeld 빌드가 끝까지 안 되면 Brush 만으로 진행해도 됩니다 (2절부터 동일, 학습기만 brush).
+LichtFeld 는 **꼭 설치**해 주세요 (8절에서 Brush 와 비교하는 게 이번 실험의 핵심). 빌드가 막히면 에러 화면을 찍어 지운에게 보내고,
+그동안 2~7절(Brush)은 먼저 진행해도 됩니다.
 
 ### 1-3. 저장소와 IndoorGS 설치
 ```
@@ -131,7 +132,7 @@ git checkout indoorgs
   - 보고서: `hall_c12\report.html` (브라우저로 열기) — 정합된 사진 수, 빠진 사진(순간이동 등), 학습 시간, PSNR, 반투명 비율, 벽 비침 %
 - SuperSplat 또는 Unity 에 `building.ply` 를 넣어 **벽이 비치는지, 복도 1·2 이음매가 맞는지, 크기가 사람 키에 맞는지** 눈으로 확인
 
-## 8. LichtFeld 로 한 번 더 (고화질 비교)
+## 8. LichtFeld 로 한 번 더 (필수, 고화질 비교)
 Brush 결과를 남긴 채로 학습기만 바꿔 다시 돌립니다 (정합은 다시 안 함).
 1. `project.yaml` 에서 `train: {trainer: lichtfeld, preset: default}` 로 고치고 저장
 2. 터미널: `D:\3DGS\.venv\Scripts\indoorgs run D:\scan\hall_c12 --rerun train`
