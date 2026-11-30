@@ -1,0 +1,2 @@
+열: 정답 | raw | base | fitted | in3 | in5 | out5
+행: img_096.png_U-, img_096.png_R+, img_096.png_Y+, img_096.png_U+

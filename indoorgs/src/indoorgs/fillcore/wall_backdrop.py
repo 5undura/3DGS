@@ -1,0 +1,162 @@
+"""벽 바탕층을 맞춘 벽 면(walls/planes.json) 위에 깔기 (fill.walls = "fitted").
+
+예전 벽 바탕층(backdrop.samples_from_plan/points 의 WALL)은 도면 다각형 경계·점 추정 평면 위라 복도 1 에서 80% 가 실제 벽과
+5 cm 넘게 어긋났고, 1/4 크기 사진 6장 중간값 색이라 흐려서 반투명 벽 스플랫 뒤로 비치면 뭉개져 보였음 (그래서 holes_only).
+여기서는
+- 면: walls 단계가 정합 점으로 맞춘 면 (fit source 가 seed 와 같은 기준, stages/walls.seed_sources). 모델 좌표 그대로
+  (walls 단계가 scale_cue.plan_for_section 으로 만든 면이라 도면 크기 추정 배율도 이미 들어 있음).
+- 어디에: 면을 cell 칸으로 나눠 repair.seethrough_cells 로 '학습 카메라가 본 칸' 중 '학습 스플랫이 안 덮은 칸'
+  (면 띠 래스터 -> ±0.3 m -> 학습 카메라 광선, wall_seethrough 와 같은 판정) 만. 둘레로 dilate 칸 넓힘 (본 칸 안에서만).
+  문 구멍(Plane.holes)과 그 가장자리 spacing/2 안, 면 범위 밖에는 안 둠.
+- 위치: 면에서 behind 만큼 바깥(방 밖 쪽, -n). 실제 벽 스플랫 앞에 서지 않게.
+- 색: walls.facetex 사진 투영 텍스처 (노출 이득 보정 + 상위 보기 중앙값, 텍셀 = spacing, 피라미드로 앨리어싱 방지).
+  텍스처가 못 본 샘플은 같은 면의 가장 가까운 사진 텍셀 색, 면에 사진 텍셀이 하나도 없으면 안 둠.
+- 모양: 면에 붙은 납작한 원판 (축 U, V, n), 불투명 0.99, 지름 방향 σ = 0.6 x spacing, 두께 σ 0.2 mm, f_rest 0.
+
+공개 API
+  wall_backdrop(train, planes, use_ids, model, image_dir, *, cameras=None, ...) -> (GaussianPly, info)
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from .. import plyio
+from ..walls.planes import WALL, Plane
+
+BEHIND = 0.015       # 면 뒤로 (m)
+SPACING = 0.025      # 원판 간격 (m)
+CELL = 0.05          # 덮임 판정 칸 (m)
+MIN_COVER = 0.5      # 덮임이 이보다 낮은 칸 (wall_seethrough 와 같음)
+DILATE = 1           # 구멍 칸 둘레로 넓히는 칸 수
+
+
+def _sub_samples(bad: np.ndarray, cell: float, spacing: float) -> np.ndarray:
+    """구멍 칸 (nv,nu) 안의 원판 위치 uv (n,2): 칸마다 k x k 개, k = round(cell / spacing)."""
+    k = max(1, int(round(cell / spacing)))
+    iv, iu = np.nonzero(bad)
+    if len(iu) == 0:
+        return np.zeros((0, 2))
+    o = (np.arange(k) + 0.5) * (cell / k)
+    ou, ov = [m.ravel() for m in np.meshgrid(o, o)]
+    u = (iu[:, None] * cell + ou[None]).ravel()
+    v = (iv[:, None] * cell + ov[None]).ravel()
+    return np.stack([u, v], 1)
+
+
+def _away_from_holes(pl: Plane, uv: np.ndarray, margin: float) -> np.ndarray:
+    ok = pl.contains_uv(uv)
+    for (u0, u1, v0, v1) in pl.holes:
+        ok &= ~((uv[:, 0] > u0 - margin) & (uv[:, 0] < u1 + margin) & (uv[:, 1] > v0 - margin) & (uv[:, 1] < v1 + margin))
+    return ok
+
+
+def _dilate(bad: np.ndarray, allowed: np.ndarray, n: int) -> np.ndarray:
+    if n <= 0 or not bad.any():
+        return bad & allowed
+    from scipy import ndimage as ndi
+    return ndi.binary_dilation(bad, np.ones((3, 3), bool), iterations=n) & allowed
+
+
+def _colors(tex, uv: np.ndarray) -> np.ndarray | None:
+    """텍스처 색 (n,3) 0..1. 못 본 샘플은 가장 가까운 사진 텍셀. 사진 텍셀이 없으면 None."""
+    from scipy.spatial import cKDTree
+    from ..walls.facetex import SRC_NONE
+
+    known = tex.inside & (tex.source != SRC_NONE)
+    if not known.any():
+        return None
+    rgb, src = tex.sample(uv)
+    miss = src == SRC_NONE
+    if miss.any():
+        ki, kj = np.nonzero(known)
+        kuv = np.stack([(kj + 0.5) * tex.res, (ki + 0.5) * tex.res], 1)
+        nn = cKDTree(kuv).query(uv[miss])[1]
+        rgb[miss] = tex.image[ki[nn], kj[nn]].astype(np.float64)
+    return np.clip(rgb / 255.0, 0, 1)
+
+
+def to_disc_splats(P: np.ndarray, planes_n: np.ndarray, U: np.ndarray, V: np.ndarray, rgb: np.ndarray,
+                   spacing: float, names: list[str]) -> plyio.GaussianPly:
+    """면에 붙은 불투명 원판 (속성 순서 = names)."""
+    Rm = np.stack([U, V, planes_n], 2)
+    q = plyio.mat_to_quat(Rm)
+    ply = plyio.make(len(P), names, ["comment IndoorGS wall backdrop (fitted planes)"])
+    d = ply.data
+    for i in range(3):
+        d[f"f_dc_{i}"] = (rgb[:, i] - 0.5) / plyio.SH_C0
+    d["opacity"] = np.log(0.99 / 0.01)
+    for i in range(4):
+        d[f"rot_{i}"] = q[:, i]
+    d["scale_0"] = np.log(0.6 * spacing)
+    d["scale_1"] = np.log(0.6 * spacing)
+    d["scale_2"] = np.log(2e-4)
+    for i, k in enumerate("xyz"):
+        d[k] = P[:, i]
+    return ply
+
+
+def wall_backdrop(train: plyio.GaussianPly, planes: list[Plane], use_ids, model, image_dir, *, cameras=None,
+                  behind: float = BEHIND, spacing: float = SPACING, cell: float = CELL, min_cover: float = MIN_COVER,
+                  dilate: int = DILATE, max_view_dist: float = 12.0, tex_max_cameras: int = 300,
+                  names: list[str] | None = None, textures: dict | None = None,
+                  log: Callable = lambda m: None) -> tuple[plyio.GaussianPly, dict]:
+    """planes: 모든 면 (가림 판정용, 모델 좌표). use_ids: 바탕층을 깔 벽 id (맞춘 면). model: colmap.model.Model.
+    cameras: 카메라 중심 (M,3), None 이면 model 의 사진 중심. textures: {id: FaceTexture} 를 주면 사진 투영을 건너뜀 (시험용).
+    돌려줌 (바탕층 PLY (names 순서), info)."""
+    from ..walls import facetex, repair
+
+    names = names or train.names
+    if cameras is None:
+        cameras = np.array([im.center for im in model.images.values()]) if model.images else np.zeros((0, 3))
+    cams = np.asarray(cameras, float).reshape(-1, 3)
+    use = set(use_ids)
+    todo = [(j, p) for j, p in enumerate(planes) if p.kind == WALL and p.id in use]
+    info: dict = {"mode": "fitted", "behind_m": behind, "spacing_m": spacing, "cell_m": cell, "min_cover": min_cover,
+                  "dilate": dilate, "planes_used": [p.id for _, p in todo], "faces": {}}
+    per: list[tuple[Plane, np.ndarray]] = []
+    for j, pl in todo:
+        r = repair.seethrough_cells(train, planes, j, cams if len(cams) else None, cell=cell, min_cover=min_cover,
+                                    max_view_dist=max_view_dist)
+        bad = r["bad"] & r["seen"]
+        grown = _dilate(bad, r["seen"], dilate)
+        uv = _sub_samples(grown, cell, spacing)
+        if len(uv):
+            uv = uv[_away_from_holes(pl, uv, 0.5 * spacing)]
+        a = cell * cell
+        info["faces"][pl.id] = {"seen_m2": round(float(r["seen"].sum()) * a, 3),
+                                "seethrough_m2": round(float(bad.sum()) * a, 3),
+                                "backdrop_m2": round(float(grown.sum()) * a, 3), "samples": int(len(uv))}
+        if len(uv):
+            per.append((pl, uv))
+    if per and textures is None:
+        textures = facetex.build_face_textures(planes, model, image_dir, res=spacing, inpaint=False,
+                                               faces=[p.id for p, _ in per], max_cameras=tex_max_cameras)
+    Ps, Ns, Us, Vs, Cs = [], [], [], [], []
+    for pl, uv in per:
+        tex = (textures or {}).get(pl.id)
+        rgb = _colors(tex, uv) if tex is not None else None
+        if rgb is None:
+            info["faces"][pl.id]["skipped"] = "사진 텍셀 없음"
+            info["faces"][pl.id]["samples"] = 0
+            continue
+        X = pl.point(uv[:, 0], uv[:, 1])
+        X = X - (pl.signed_dist(X) + behind)[:, None] * pl.n          # 면 위로 투영한 뒤 behind 만큼 바깥
+        Ps.append(X)
+        Ns.append(np.tile(pl.n, (len(X), 1)))
+        Us.append(np.tile(pl.U, (len(X), 1)))
+        Vs.append(np.tile(np.cross(pl.n, pl.U), (len(X), 1)))
+        Cs.append(rgb)
+    if Ps:
+        out = to_disc_splats(np.concatenate(Ps), np.concatenate(Ns), np.concatenate(Us), np.concatenate(Vs),
+                             np.concatenate(Cs), spacing, names)
+    else:
+        out = plyio.make(0, names, ["comment IndoorGS wall backdrop (fitted planes)"])
+    info["added"] = int(out.n)
+    info["seethrough_m2"] = round(sum(f["seethrough_m2"] for f in info["faces"].values()), 3)
+    info["seen_m2"] = round(sum(f["seen_m2"] for f in info["faces"].values()), 3)
+    log(f"벽 바탕층(맞춘 면 {len(todo)}개): 본 넓이 {info['seen_m2']:.2f} m² 중 안 덮인 곳 {info['seethrough_m2']:.2f} m² "
+        f"-> 원판 {info['added']:,}개 (면 뒤 {behind * 100:.1f} cm, 간격 {spacing * 100:.1f} cm)")
+    return out, info

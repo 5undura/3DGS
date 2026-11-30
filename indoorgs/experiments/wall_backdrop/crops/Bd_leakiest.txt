@@ -1,0 +1,2 @@
+열: 정답 | raw | legacy | fitted | fitted_c09 | in5 | in10 | out5 | out10
+행: img_120.png_R-, img_120.png_Y+, img_008.png_R+, img_112.png_Y+

@@ -117,7 +117,25 @@ class TrainCfg:
 @dataclass
 class FillCfg:
     enabled: bool = True             # 학습이 못 덮은 곳 뒤에 바탕층(backdrop)을 깔아 뒤가 비치지 않게 (끄면 학습 결과 그대로)
-    holes_only: bool = True          # 벽 바탕층은 빼고 바닥·천장 구멍만 (복도 1 결론)
+    holes_only: bool = True          # 예전 벽 바탕층(도면 경계)은 빼고 바닥·천장 구멍만 (복도 1 결론). walls 를 적으면 walls 가 이김
+    walls: str | None = None         # 벽 바탕층: off | fitted | legacy. 안 적으면(null) holes_only 에 따름 (True -> fitted, False -> legacy)
+    #   기본 = fitted (11-30 experiments/wall_backdrop: 테스트 PSNR 변화 -0.06~0.00 dB(잡음 안), 비침 렌더 0.94 -> 0.64%,
+    #   벽 구멍 낸 장면 +6.0 dB). 맞춘 면이 없으면(도면 좌표 아님, planes.json 없음·다른 모델) 저절로 off. 예전 기본은 walls: off
+    #   fitted = walls/planes.json 의 맞춘 벽 면 뒤에, 학습 카메라가 본 칸 중 학습 스플랫이 안 덮은 곳만, 사진 투영 색 원판
+    #   (fillcore/wall_backdrop.py, 도면 좌표 구간만. 아니면 off). legacy = 예전 도면 경계·점 추정 벽 (복도 1: 80% 가 5 cm 넘게 어긋남)
+    wall_behind: float = 0.015       # fitted: 면 뒤(방 밖)로 미는 거리 (m)
+    wall_spacing: float = 0.025      # fitted: 원판 간격 (m) = 텍스처 해상도
+    wall_min_cover: float = 0.5      # fitted: 덮임이 이보다 낮은 칸에만 (벽 비침 % 와 같은 기준)
+
+
+FILL_WALLS = ("off", "fitted", "legacy")
+
+
+def fill_walls_mode(fc: "FillCfg") -> str:
+    """fill.walls 가 비었으면 holes_only 로 정함 (holes_only: false 는 예전처럼 legacy)."""
+    if fc.walls is None:
+        return "fitted" if fc.holes_only else "legacy"
+    return fc.walls
 
 
 @dataclass
@@ -214,6 +232,7 @@ _ENUMS = {
     ("register", "mode"): {"two_pass", "anchored"},
     ("register", "anchored_finish"): {"prior_mapper", "ba", "windowed", "none"},
     ("train", "trainer"): {"brush", "lichtfeld"},
+    ("fill", "walls"): {None, *FILL_WALLS},
 }
 
 
@@ -280,12 +299,14 @@ def parse(data: dict) -> ProjectConfig:
     st = cfg.cleanup.steps
     if not isinstance(st, list) or any(x not in CLEANUP_STEPS for x in st) or len(set(st)) != len(st):
         raise ConfigError(f"cleanup.steps = {st!r}: {list(CLEANUP_STEPS)} 중에서 겹치지 않게 (목록)")
+    if cfg.fill.walls is False:                # YAML 1.1: off -> False
+        cfg.fill.walls = "off"
     for path, allowed in _ENUMS.items():
         v = cfg
         for p in path:
             v = getattr(v, p)
         if v not in allowed:
-            raise ConfigError(f"{'.'.join(path)} = {v!r}: {sorted(allowed)} 중 하나")
+            raise ConfigError(f"{'.'.join(path)} = {v!r}: {sorted(allowed, key=str)} 중 하나")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0(제한 없음) 또는 50 이상 정수")

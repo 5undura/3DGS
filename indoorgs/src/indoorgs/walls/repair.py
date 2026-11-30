@@ -27,6 +27,7 @@
 공개 API
   coverage_map(ply, plane, cell=.., band=..)      -> (덮임 0..1 (nv,nu), 면 안 셀 bool (nv,nu))
   wall_seethrough(ply, planes, cameras, ...)      -> '벽 비침 %' (보이는 면 칸 중 덮임 < min_cover 넓이 비율, 광선 확인)
+  seethrough_cells(ply, planes, j, cameras, ...)  -> 면 하나의 칸별 비침·본 칸 (fill 벽 바탕층이 씀)
   repair_faces(ply, planes, *, cell=0.05, min_cover=0.5, max_hole_m2=4.0, cameras=None, rng=0, texture=None, ...)
                                                    -> (새 GaussianPly, info)
   repair_file(in_ply, out_ply, planes, **opts)    -> info   (in == out 이면 거부)
@@ -187,6 +188,46 @@ def coverage_map(ply: GaussianPly, plane: Plane, cell: float = 0.05, band: float
     return 1.0 - np.exp(-tau), gr.inside
 
 
+def seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, cameras=None, *, cell: float = 0.10,
+                     min_cover: float = 0.5, band: float = 0.06, uv_margin: float = 0.05,
+                     hole_search: float | None = 0.30, max_view_dist: float = 12.0, max_view_deg: float = 80.0,
+                     max_cams: int = 256, ray_behind: float = 0.5, ray_front: float = 0.06, ray_cams: int = 5) -> dict:
+    """면 planes[j] 하나의 칸별 판정 (wall_seethrough 와 fill 벽 바탕층이 같이 씀).
+    돌려줌 {"bad": 비침 칸 (nv,nu) (seen 과 AND 안 함), "seen": 카메라가 본 면 안 칸, "inside": 면 안 칸, "nu", "nv", "cell"}.
+    cameras 가 없으면 seen = inside, 광선 검사 없음."""
+    cams = None if cameras is None else np.asarray(cameras, np.float64).reshape(-1, 3)
+    pl = planes[j]
+    d = ply.data
+    xyz = ply.xyz
+    tau_thr = -np.log1p(-min_cover)
+    gr = _Grid(pl, cell)
+    nu, nv, inside = gr.nu, gr.nv, gr.inside
+    g = _face_members(xyz, pl, band, uv_margin)
+    uv, a, b, c, al, good = _inplane(d, g, pl)
+    bad = inside & (_raster_tau(uv[good], a[good], b[good], c[good], al[good], cell, nu, nv) < tau_thr)
+    if hole_search is not None and hole_search > band and bad.any():
+        gw = _face_members(xyz, pl, hole_search, uv_margin)
+        wuv, wa, wb, wc, wal, wgood = _inplane(d, gw, pl)
+        bad &= ~(_raster_tau(wuv[wgood], wa[wgood], wb[wgood], wc[wgood], wal[wgood], cell, nu, nv) >= tau_thr)
+    seen = inside.copy()
+    if cams is not None and inside.any():
+        cv_, cu_ = np.nonzero(inside)
+        T = pl.point((cu_ + 0.5) * cell, (cv_ + 0.5) * cell)
+        vis, vmat, vcams = _seen(pl, j, planes, T, cams, max_dist=max_view_dist, max_deg=max_view_deg, cell=cell,
+                                 max_cams=max_cams, return_matrix=True)
+        seen[cv_[~vis], cu_[~vis]] = False
+        sel = vis & bad[cv_, cu_]
+        if sel.any():
+            sd_all = xyz @ pl.n - pl.d
+            gr_ = np.flatnonzero((sd_all > -(ray_behind + 0.3)) & (sd_all < ray_front + 0.3)
+                                 & pl.contains_uv(pl.uv(xyz), 3.0 * ray_behind))
+            rc = _ray_coverage(d, gr_, pl, T[sel], vmat[sel], vcams, behind=ray_behind, front=ray_front,
+                               n_cams=ray_cams)
+            hit = np.isfinite(rc) & (rc >= min_cover)
+            bad[cv_[sel][hit], cu_[sel][hit]] = False
+    return {"bad": bad, "seen": seen, "inside": inside, "nu": nu, "nv": nv, "cell": cell}
+
+
 def wall_seethrough(ply: GaussianPly, planes: list[Plane], cameras=None, *, cell: float = 0.10, min_cover: float = 0.5,
                     band: float = 0.06, uv_margin: float = 0.05, hole_search: float | None = 0.30,
                     max_view_dist: float = 12.0, max_view_deg: float = 80.0, max_cams: int = 256,
@@ -195,42 +236,17 @@ def wall_seethrough(ply: GaussianPly, planes: list[Plane], cameras=None, *, cell
     구멍 판정은 repair_faces 와 같음: 면 띠(band) 래스터 덮임 -> ±hole_search 안 덮임 -> 학습 카메라 광선 덮임
     (_ray_coverage, 면 뒤 ray_behind 까지) 셋 다 모자라야 비침. 불투명도 0.5 미만 개수(translucent_ratio)와 달리
     실제로 벽 너머가 보이는 넓이를 잼. cameras (M,3) 가 없으면 모든 면 안 칸을 보고 광선 검사는 안 함.
-    돌려줌 {"faces": {id: {"kind", "seen_m2", "seethrough_m2", "pct"}}, "walls_pct", "all_pct", "cell", "min_cover", ...}."""
+    칸 판정은 seethrough_cells. 돌려줌 {"faces": {id: {"kind", "seen_m2", "seethrough_m2", "pct"}}, "walls_pct", "all_pct", "cell", "min_cover", ...}."""
     t0 = time.time()
     cams = None if cameras is None else np.asarray(cameras, np.float64).reshape(-1, 3)
-    d = ply.data
-    xyz = ply.xyz
-    tau_thr = -np.log1p(-min_cover)
     cell_a = cell * cell
     faces: dict = {}
     for j, pl in enumerate(planes):
-        gr = _Grid(pl, cell)
-        nu, nv, inside = gr.nu, gr.nv, gr.inside
-        g = _face_members(xyz, pl, band, uv_margin)
-        uv, a, b, c, al, good = _inplane(d, g, pl)
-        bad = inside & (_raster_tau(uv[good], a[good], b[good], c[good], al[good], cell, nu, nv) < tau_thr)
-        if hole_search is not None and hole_search > band and bad.any():
-            gw = _face_members(xyz, pl, hole_search, uv_margin)
-            wuv, wa, wb, wc, wal, wgood = _inplane(d, gw, pl)
-            bad &= ~(_raster_tau(wuv[wgood], wa[wgood], wb[wgood], wc[wgood], wal[wgood], cell, nu, nv) >= tau_thr)
-        seen = inside.copy()
-        if cams is not None and inside.any():
-            cv_, cu_ = np.nonzero(inside)
-            T = pl.point((cu_ + 0.5) * cell, (cv_ + 0.5) * cell)
-            vis, vmat, vcams = _seen(pl, j, planes, T, cams, max_dist=max_view_dist, max_deg=max_view_deg, cell=cell,
-                                     max_cams=max_cams, return_matrix=True)
-            seen[cv_[~vis], cu_[~vis]] = False
-            sel = vis & bad[cv_, cu_]
-            if sel.any():
-                sd_all = xyz @ pl.n - pl.d
-                gr_ = np.flatnonzero((sd_all > -(ray_behind + 0.3)) & (sd_all < ray_front + 0.3)
-                                     & pl.contains_uv(pl.uv(xyz), 3.0 * ray_behind))
-                rc = _ray_coverage(d, gr_, pl, T[sel], vmat[sel], vcams, behind=ray_behind, front=ray_front,
-                                   n_cams=ray_cams)
-                hit = np.isfinite(rc) & (rc >= min_cover)
-                bad[cv_[sel][hit], cu_[sel][hit]] = False
-        n_seen = int(seen.sum())
-        n_bad = int((bad & seen).sum())
+        r = seethrough_cells(ply, planes, j, cams, cell=cell, min_cover=min_cover, band=band, uv_margin=uv_margin,
+                             hole_search=hole_search, max_view_dist=max_view_dist, max_view_deg=max_view_deg,
+                             max_cams=max_cams, ray_behind=ray_behind, ray_front=ray_front, ray_cams=ray_cams)
+        n_seen = int(r["seen"].sum())
+        n_bad = int((r["bad"] & r["seen"]).sum())
         faces[pl.id] = {"kind": pl.kind, "seen_m2": round(n_seen * cell_a, 3), "seethrough_m2": round(n_bad * cell_a, 3),
                         "pct": round(100.0 * n_bad / n_seen, 2) if n_seen else None}
 

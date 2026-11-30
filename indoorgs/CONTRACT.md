@@ -317,6 +317,11 @@ false 면 그 옵션을 빼고 모든 사진으로 학습, `psnr` null (최종 �
 ### fill/fill.json (fill이 씀)
 
 바닥·천장 면의 출처(`plan.json` 또는 점에서 추정), 추가한 바탕층 수, 임계값(반경 배수 3, 덮임 기준 1.0).
+`walls`: `"off"` | `"fitted"` | `"legacy"` (실제로 쓴 벽 바탕층, `fill.walls` 가 fitted 여도 맞춘 면이 없으면 off).
+fitted 면 `wall_backdrop`: `{"mode": "fitted", "behind_m", "spacing_m", "cell_m", "min_cover", "dilate", "planes_used": [면 id],
+"faces": {id: {"seen_m2", "seethrough_m2", "backdrop_m2", "samples", "skipped"?}}, "added", "seen_m2", "seethrough_m2"}` (`added` 는 전체 추가 수에도 더함).
+fitted 원판: `walls/planes.json` 맞춘 벽(seed 와 같은 source)의 면 뒤 `fill.wall_behind`(1.5 cm), 학습 카메라가 본 칸 중 `repair.seethrough_cells`
+덮임 < `fill.wall_min_cover` 칸(+둘레 1칸), 문 구멍 밖, 색 = `walls/facetex` 사진 투영. planes.json `source_identity` 가 fill 모델과 같을 때만.
 
 ## 5. 함수 모양
 

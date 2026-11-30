@@ -1,0 +1,169 @@
+"""fill.walls = fitted: 맞춘 벽 면 뒤 원판 바탕층 (fillcore/wall_backdrop.py) — 면 뒤, 문 구멍 밖, 안 덮이고 본 칸만."""
+import json
+
+import numpy as np
+import pytest
+
+from indoorgs import config, plyio, schemas
+from indoorgs.colmap import model as cm
+from indoorgs.fillcore import wall_backdrop as wb
+from indoorgs.stages.walls import model_identity
+from indoorgs.walls import planes as wp
+from test_c_fill import COLOR, HEIGHT, ROOM, make_model, make_project, run_fill, surface_points
+
+DOOR = dict(id="d", rooms=["r"], center=[0.0, ROOM[2]], width=0.9, height=2.0)   # 벽 y0 (r:w0) 가운데 문
+
+
+def room_plan(door=True):
+    x0, x1, y0, y1 = ROOM
+    return schemas.parse_plan({"version": schemas.VERSION, "units": "m",
+                               "rooms": [{"id": "r", "floor": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                                          "floor_z": 0.0, "ceiling_z": HEIGHT}],
+                               "doors": [DOOR] if door else []})
+
+
+def splats(P, names=None):
+    p = plyio.make(len(P), names or plyio.brush_names(2), ["comment Exported from Brush"])
+    for i, k in enumerate("xyz"):
+        p.data[k] = P[:, i]
+    p.data["opacity"] = 3.0
+    p.data["rot_0"] = 1
+    for i in range(3):
+        p.data[f"scale_{i}"] = np.log(0.02)
+    return p
+
+
+def wall_points_without(patches):
+    """방 면 위 점에서 patches [(축, 값, (a0, a1), (z0, z1))] 를 뺌. 축 'y' = 벽 y=값, 'x' = 벽 x=값."""
+    P = surface_points(0.03, np.random.default_rng(2))
+    keep = np.ones(len(P), bool)
+    for ax, val, (a0, a1), (z0, z1) in patches:
+        k = 1 if ax == "y" else 0
+        o = 0 if ax == "y" else 1
+        keep &= ~((np.abs(P[:, k] - val) < 1e-6) & (P[:, o] > a0) & (P[:, o] < a1) & (P[:, 2] > z0) & (P[:, 2] < z1))
+    return P[keep]
+
+
+@pytest.fixture()
+def room(tmp_path):
+    C = make_model(tmp_path / "sparse" / "0", tmp_path / "images")
+    return cm.read_model(tmp_path / "sparse" / "0"), tmp_path / "images", C
+
+
+def test_backdrop_behind_plane_outside_doors_only_in_holes(room):
+    m, img, C = room
+    planes = wp.planes_from_plan(room_plan(), ["r"])
+    w0 = next(p for p in planes if p.id == "r:w0")
+    assert w0.holes                                                       # 문이 r:w0 에 뚫림
+    # 벽 y0 의 문 주변 넓게 (x -1..1, z < 2.2) 학습 스플랫 없음 (문 구멍 자체도 학습 스플랫 없음)
+    train = splats(wall_points_without([("y", ROOM[2], (-1.0, 1.0), (-1, 2.2))]))
+    out, info = wb.wall_backdrop(train, planes, [p.id for p in planes], m, img, cameras=C)
+    assert out.n > 50 and info["added"] == out.n
+    P = out.xyz
+    sd = w0.signed_dist(P)
+    assert np.allclose(sd, -wb.BEHIND, atol=1e-4)                       # 모두 r:w0 뒤 1.5 cm (방 밖)
+    uv = w0.uv(P)
+    u_door = (DOOR["center"][0] - ROOM[0]) + np.array([-0.45, 0.45])
+    in_door = (uv[:, 0] > u_door[0]) & (uv[:, 0] < u_door[1]) & (uv[:, 1] < 2.0)
+    assert not in_door.any()                                            # 문 구멍엔 없음
+    assert (uv[:, 1] > 2.0).any()                                       # 문 위 빈 곳은 채움
+    assert np.all(np.abs(uv[:, 0] - 3.0) < 1.0 + 0.1)                   # 구멍 둘레(칸 1개 넓힘)까지만
+    assert info["faces"]["r:w1"]["samples"] == 0                        # 덮인 벽엔 없음
+    # 납작 원판, 법선 = 면 법선, 불투명, 색 = 사진 색
+    R = plyio.quat_to_mat(np.stack([out.data[f"rot_{i}"] for i in range(4)], 1).astype(float))
+    assert np.abs(R[:, :, 2] @ w0.n).min() > 0.999
+    assert (out.opacity() > 0.98).all()
+    assert np.exp(out.data["scale_2"]).max() < 1e-3
+    rgb = 0.5 + plyio.SH_C0 * np.stack([out.data[f"f_dc_{i}"] for i in range(3)], 1)
+    np.testing.assert_allclose(np.median(rgb, 0), np.array(COLOR) / 255, atol=0.08)
+
+
+def test_backdrop_only_seen_cells_and_used_faces(room):
+    m, img, C = room
+    planes = wp.planes_from_plan(room_plan(door=False), ["r"])
+    w1 = next(p for p in planes if p.id == "r:w1")                     # x = x1 벽
+    w3 = next(p for p in planes if p.id == "r:w3")                     # x = x0 벽
+    train = splats(wall_points_without([("x", ROOM[1], (-0.5, 0.5), (0.5, 1.5)),
+                                        ("x", ROOM[0], (-0.5, 0.5), (0.5, 1.5))]))
+    # 카메라를 x0 쪽에만 두고 3 m 안만 봄 -> x1 벽 구멍은 아무도 못 봄
+    near = C[C[:, 0] < -1.0]
+    out, info = wb.wall_backdrop(train, planes, [p.id for p in planes], m, img, cameras=near, max_view_dist=3.0)
+    assert out.n > 0
+    assert np.allclose(w3.signed_dist(out.xyz), -wb.BEHIND, atol=1e-4)  # 전부 x0 벽 뒤
+    assert info["faces"]["r:w1"]["samples"] == 0 and info["faces"]["r:w1"]["seethrough_m2"] == 0
+    # use_ids 에 없는 면(맞추지 못한 면)엔 안 깜
+    out2, info2 = wb.wall_backdrop(train, planes, ["r:w1"], m, img, cameras=C)
+    assert info2["planes_used"] == ["r:w1"]
+    assert np.allclose(w1.signed_dist(out2.xyz), -wb.BEHIND, atol=1e-4)
+
+
+def test_backdrop_no_holes_adds_nothing(room):
+    m, img, C = room
+    planes = wp.planes_from_plan(room_plan(door=False), ["r"])
+    out, info = wb.wall_backdrop(splats(surface_points(0.03, np.random.default_rng(2))), planes,
+                                 [p.id for p in planes], m, img, cameras=C)
+    assert out.n == 0 and info["added"] == 0
+
+
+# ---------------- 단계 ----------------
+def write_planes(paths, sources: dict, identity=True):
+    planes = wp.planes_from_plan(room_plan(door=False), ["r"])
+    fit = [{"id": p.id, "source": sources.get(p.id, "fit")} for p in planes]
+    ident = model_identity(paths.data_clean / "sparse" / "0") if identity else {"n_images": 1, "images_bin_sha1": "x"}
+    schemas.write_json(paths.planes_json, {"version": schemas.VERSION, "rooms": ["r"], "source_identity": ident,
+                                           "planes": [wp.plane_to_json(p) for p in planes], "fit": fit})
+
+
+def project_without_x0_wall(tmp_path):
+    pr = make_project(tmp_path / "p", plan=True)
+    sec, paths = pr.sections()[0]
+    f = paths.train_run("brush", "default") / "splat.ply"
+    t = plyio.read(f)
+    keep = t.data["x"] > ROOM[0] + 0.05                                  # x0 벽 (r:w3) 제거
+    plyio.write(f, plyio.GaussianPly(t.data[keep], t.comments))
+    return pr, paths, int(keep.sum())
+
+
+def test_fill_stage_fitted_walls(tmp_path):
+    pr, paths, n_train = project_without_x0_wall(tmp_path)
+    write_planes(paths, {})
+    pr.cfg.fill.walls = "fitted"
+    res, paths, logs = run_fill(pr)
+    assert res.ok, res.message
+    info = json.loads((paths.fill / "fill.json").read_text(encoding="utf-8"))
+    assert info["walls"] == "fitted" and info["wall_backdrop"]["added"] > 100
+    add = plyio.read(paths.fill_ply).data[n_train:]
+    wall = add[(add["z"] > 0.3) & (add["z"] < HEIGHT - 0.3)]
+    assert len(wall) > 100
+    assert np.allclose(wall["x"], ROOM[0] - 0.015, atol=1e-3)           # 맞춘 면 x0 의 1.5 cm 뒤
+    # 예전 바닥·천장 바탕층은 그대로 (바닥 구멍)
+    assert ((add["z"] < 0.05) & (np.abs(add["x"] - 1.0) < 0.6)).any()
+
+
+def test_fill_stage_fitted_skips_unfitted_and_stale_planes(tmp_path):
+    pr, paths, n_train = project_without_x0_wall(tmp_path)
+    write_planes(paths, {"r:w3": "plan"})                                # x0 벽은 못 맞춤 -> 안 깜
+    pr.cfg.fill.walls = "fitted"
+    res, paths, logs = run_fill(pr)
+    assert res.ok
+    info = json.loads((paths.fill / "fill.json").read_text(encoding="utf-8"))
+    assert "r:w3" not in info["wall_backdrop"]["planes_used"] and info["wall_backdrop"]["added"] == 0
+    write_planes(paths, {}, identity=False)                              # 다른 모델에서 나온 planes.json
+    res, paths, logs = run_fill(pr)
+    assert res.ok and any("모델과 다름" in m for m in logs)
+    info = json.loads((paths.fill / "fill.json").read_text(encoding="utf-8"))
+    assert info["walls"] == "off" and "wall_backdrop" not in info
+
+
+def test_fill_walls_config():
+    base = {"sections": [{"name": "a", "video": "x.mp4"}]}
+    c = config.parse(dict(base))
+    assert c.fill.walls is None and config.fill_walls_mode(c.fill) == "fitted"      # 기본 (11-30 wall_backdrop)
+    c = config.parse(dict(base, fill={"holes_only": False}))
+    assert config.fill_walls_mode(c.fill) == "legacy"
+    c = config.parse(dict(base, fill={"walls": False}))                 # YAML 의 off
+    assert c.fill.walls == "off"
+    c = config.parse(dict(base, fill={"walls": "fitted", "holes_only": False}))
+    assert config.fill_walls_mode(c.fill) == "fitted"
+    with pytest.raises(config.ConfigError):
+        config.parse(dict(base, fill={"walls": "planes"}))

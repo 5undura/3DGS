@@ -5,6 +5,9 @@ tools/fill/fill_section.py(바탕층) + merge_holes.py(바탕층 중 학습 스�
   아니면 예전처럼 점에서 추정.
 - cfg.fill.enabled = True(기본): 끄면 이 단계를 건너뛰고 finetune·merge 도 holes_backdrop.ply 를 안 씀.
 - cfg.fill.holes_only = True(기본): 벽 바탕층은 빼고 바닥·천장 구멍만. False 면 벽도 구멍이면 넣음.
+- cfg.fill.walls (off | fitted | legacy, 비면 holes_only 에 따름: True -> fitted (기본), False -> legacy): fitted 면 예전 벽 바탕층 대신 walls/planes.json 의
+  맞춘 벽 면 뒤에 원판 바탕층 (fillcore/wall_backdrop.py). 도면 좌표 구간이고 planes.json 이 지금 모델에서 나왔을 때만,
+  아니면 로그를 남기고 off 처럼. 바닥·천장은 그대로.
 - 결과 = 학습 스플랫 전부 + 고른 바탕층 (학습 PLY 의 속성 순서·주석 그대로).
 - 시작점 보강 sparse(fill_section 6단계, 재학습용)는 이 단계에서 안 만듦.
 """
@@ -47,8 +50,11 @@ def in_plan_coords(ctx: StageContext) -> bool:
 
 def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: schemas.Plan | None,
               holes_only: bool = True, log=lambda m: None, step: int = VIEW_STEP,
-              thr: float = COVER_THR, rmul: float = RADIUS_MUL) -> tuple[plyio.GaussianPly, dict]:
-    """학습 PLY + COLMAP 모델 (+ 도면) -> (합친 PLY, 정보)."""
+              thr: float = COVER_THR, rmul: float = RADIUS_MUL, wall_planes: list | None = None,
+              wall_ids=None, wall_opts: dict | None = None) -> tuple[plyio.GaussianPly, dict]:
+    """학습 PLY + COLMAP 모델 (+ 도면) -> (합친 PLY, 정보).
+    wall_planes 를 주면 (fill.walls = fitted) 예전 벽 바탕층은 빼고 (holes_only 무시) 그 면 중 wall_ids 벽 뒤에
+    wall_backdrop.wall_backdrop 원판을 더함. wall_planes = 가림 판정용 모든 면 (모델 좌표)."""
     cams = colmap_io.read_cameras(model / "cameras.bin")
     ims = colmap_io.read_images(model / "images.bin")
     pts = colmap_io.read_points3D(model / "points3D.bin")
@@ -65,10 +71,46 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
     log(f"바탕층 샘플 {len(sm.P):,} (방식 {sm.info['mode']})")
     col = bd.colorize(sm, ims, cams[ims[0]["cam"]], image_dir, step, log)
     back = bd.to_splats(sm, col, train.names)
-    hole = bd.hole_mask(train, back.xyz, sm.kind, thr, rmul, keep_walls=not holes_only, log=log)
-    out = plyio.GaussianPly(np.concatenate([train.data, back.data[hole]]), list(train.comments))
-    info = dict(sm.info, samples=int(len(sm.P)), added=int(hole.sum()), train=int(train.n), holes_only=holes_only)
+    fitted = wall_planes is not None
+    hole = bd.hole_mask(train, back.xyz, sm.kind, thr, rmul, keep_walls=not (holes_only or fitted), log=log)
+    parts = [train.data, back.data[hole]]
+    info = dict(sm.info, samples=int(len(sm.P)), added=int(hole.sum()), train=int(train.n), holes_only=holes_only,
+                walls="fitted" if fitted else ("off" if holes_only else "legacy"))
+    if fitted:
+        from ..colmap import model as cmodel
+        from ..fillcore import wall_backdrop as wb
+        m = cmodel.read_model(model)
+        wback, winfo = wb.wall_backdrop(train, wall_planes, wall_ids if wall_ids is not None else
+                                        [p.id for p in wall_planes], m, image_dir, log=log, **(wall_opts or {}))
+        parts.append(wback.data)
+        info["wall_backdrop"] = winfo
+        info["added"] += int(wback.n)
+    out = plyio.GaussianPly(np.concatenate(parts), list(train.comments))
     return out, info
+
+
+def fitted_wall_planes(ctx: StageContext, model: Path) -> tuple[list | None, list[str] | None, str]:
+    """fill.walls = fitted 에 쓸 (모든 면, 바탕층 깔 벽 id, 이유). 못 쓰면 (None, None, 이유).
+    조건: 벽 기능이 이 구간에 적용(도면 좌표·walls.enabled), planes.json 이 fill 이 쓰는 모델에서 나옴,
+    맞춘 벽(fit source 가 seed 와 같은 기준: fit·infer, walls.seed_scaled 면 fit_scaled)이 하나 이상."""
+    from .snap import load_planes
+    from .walls import model_identity, seed_sources, walls_apply
+    p = ctx.paths
+    if not walls_apply(ctx):
+        return None, None, "도면 좌표 구간이 아니거나 walls.enabled 꺼짐"
+    if not p.planes_json.exists():
+        return None, None, "walls/planes.json 없음 (walls 단계 먼저)"
+    try:
+        planes, fit, d = load_planes(p)
+    except Exception as e:  # noqa: BLE001
+        return None, None, f"planes.json 읽기 실패 {e}"
+    if d.get("source_identity") != model_identity(model):
+        return None, None, "planes.json 을 만든 모델이 지금 fill 이 쓰는 모델과 다름"
+    ok = seed_sources(ctx.project.cfg.walls)
+    ids = [q.id for q in planes if q.kind == "wall" and (fit.get(q.id) or {}).get("source") in ok]
+    if not ids:
+        return None, None, f"맞춘 벽 없음 (source {list(ok)})"
+    return planes, ids, "ok"
 
 
 class Fill(Stage):
@@ -98,9 +140,22 @@ class Fill(Stage):
         elif ctx.project.has_space:
             ctx.log("plan.json 은 있지만 이 구간은 도면 좌표로 정합 안 됨(register.json mapper 가 pose_prior_mapper 아님)"
                     " -> 점에서 추정")
+        fc = ctx.project.cfg.fill
+        from ..config import fill_walls_mode
+        mode = fill_walls_mode(fc)
+        wall_planes = wall_ids = None
+        if mode == "fitted":
+            wall_planes, wall_ids, why = fitted_wall_planes(ctx, model)
+            if wall_planes is None:
+                ctx.log(f"벽 바탕층 안 깜 (fill.walls = fitted): {why}")
+            else:
+                ctx.log(f"벽 바탕층: 맞춘 벽 {len(wall_ids)}개 {wall_ids}")
         try:
             train = plyio.read(src)
-            out, info = make_fill(train, model, image_dir, plan, ctx.project.cfg.fill.holes_only, ctx.log)
+            out, info = make_fill(train, model, image_dir, plan, fc.holes_only or mode != "legacy", ctx.log,
+                                  wall_planes=wall_planes, wall_ids=wall_ids,
+                                  wall_opts=dict(behind=fc.wall_behind, spacing=fc.wall_spacing,
+                                                 min_cover=fc.wall_min_cover))
         except (ValueError, plyio.PlyError) as e:
             return StageResult(False, f"보강 실패: {e}")
         plyio.write(ctx.paths.fill_ply, out)

@@ -65,6 +65,10 @@
 ## 4. 보강·합치기 (C)
 - [ ] layout_v4 로 합친 `merged\building.ply` 가 팀원 `place.py` 결과와 같은지 (SH 회전·unity_fix): 두 PLY 의 점 수가 같고 같은 순서 점의 위치 차이 1mm 이내, SH 계수(f_rest)도 같음, Unity 에 넣었을 때 같은 자리. 다르면 unity_fix(merge 는 적용 안 하고 layout.json notes 에만 적음) 차이인지 먼저 볼 것
 - [ ] fill 결과(`fill\holes_backdrop.ply`, 반경 배수 3)를 VR 에서 확인: 바닥·천장 구멍이 메워지고 벽이 뭉개지지 않음
+- [ ] (11-30) 복도 1 벽 바탕층 `fill.walls: fitted`(새 기본) vs `"off"`: 같은 학습 PLY 로 fill 만 두 번 (`--rerun fill`, 앞 결과는 `_prev_` 로 남음).
+  `fill\fill.json` `wall_backdrop.seethrough_m2`·`added`·`planes_used`, 보고서 벽 비침 %, 그리고 **VR 에서 흰 벽이 비치지 않는지 / 뭉개지거나
+  두 겹으로 보이지 않는지**(특히 게시판·문틀 근처). 뭉개지면 `walls\planes.json` `fit[].shift_m` 이 큰 벽(합성: 안쪽 10 cm 오차부터 −2 dB)인지 보고
+  `walls: "off"` 로 되돌림. 반투명이 많이 남으면 `wall_min_cover: 0.9` 도 한 번 (`experiments/wall_backdrop/RESULTS.md`)
 - [ ] 문 근처 ICP: `merged\layout.json` notes 의 수용 비율과 보정량이 제한(회전 3도·이동 0.3m) 안. 제한에 자주 걸리면 값 조정
 - [ ] 300만 × 6구간 합칠 때 메모리: 작업 관리자에서 최대 메모리 (기대: PC 메모리 안에서 끝남. 넘치면 merge 를 나눠 쓰는 방식이 필요 → C 에게)
 
