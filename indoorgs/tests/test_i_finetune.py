@@ -211,3 +211,19 @@ def test_config_effective_walls_defaults():
     for bad in ({"iters": 0}, {"lr_mean": -1}, {"lr_scale": "x"}, {"nope": 1}):
         with pytest.raises(config.ConfigError):
             config.parse({**base, "finetune": bad})
+
+
+def test_fill_disabled_ignores_backdrop(tmp_path):
+    """fill.enabled: false 면 fill 단계 건너뜀, 남아 있는 holes_backdrop.ply 도 merge 입력으로 안 씀."""
+    from types import SimpleNamespace
+    from indoorgs.config import FillCfg
+    from indoorgs.stages import finetune
+    from indoorgs.stages.fill import Fill
+    fp = tmp_path / "holes_backdrop.ply"
+    fp.write_text("x")
+    paths = SimpleNamespace(fill_ply=fp)
+    proj = SimpleNamespace(cfg=SimpleNamespace(fill=FillCfg(enabled=True)))
+    assert finetune.finetune_input(proj, paths) == fp
+    assert Fill().applies(SimpleNamespace(project=proj))
+    proj.cfg.fill.enabled = False
+    assert not Fill().applies(SimpleNamespace(project=proj))

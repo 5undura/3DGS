@@ -178,6 +178,7 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
 
 - **완성본 보기** = 결과 PLY 를 점으로 줄여 가운데에서 봄. 메뉴 > 고급 > 결과 자세히 = `report.html`: 구간별 프레임 수, 정합 장수, PSNR, 반투명 비율, 벽 비침 %, 뺀 사진(순간이동·회전 튐·관측 부족·재투영), 도면 기준 변환, 도면 위 카메라 위치
 - 구간 PLY: `sections\<구간>\train\<학습기>_<프리셋>\splat.ply` (벽에 붙인 것 `splat_walls.ply`, 정리한 것 `splat_clean.ply`, 메운 것 `splat_repaired.ply`), 구멍 메운 것 `sections\<구간>\fill\holes_backdrop.ply`, 재학습한 것 `...\train\<학습기>_<프리셋>\finetune\splat_ft.ply` (합치기가 쓰는 최종)
+- 바탕층(backdrop): 기본 켬. 학습이 못 덮은 바닥·천장 구멍 뒤에 깔아 뒤가 비치지 않게 함. 끄려면 `fill: {enabled: false}` (merge 도 학습 결과를 그대로 씀). 벽까지 깔려면 `fill: {holes_only: false}`
 - 건물 하나: `merged\building.ply`
 - 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity(AVT 저장소)에서
 

@@ -116,6 +116,7 @@ class TrainCfg:
 
 @dataclass
 class FillCfg:
+    enabled: bool = True             # 학습이 못 덮은 곳 뒤에 바탕층(backdrop)을 깔아 뒤가 비치지 않게 (끄면 학습 결과 그대로)
     holes_only: bool = True          # 벽 바탕층은 빼고 바닥·천장 구멍만 (복도 1 결론)
 
 

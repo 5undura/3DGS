@@ -3,6 +3,7 @@
 tools/fill/fill_section.py(바탕층) + merge_holes.py(바탕층 중 학습 스플랫이 안 덮은 곳만 합침) 이식.
 - 면: 구간이 도면 좌표로 정합됐으면(plan.json + register.json mapper = pose_prior_mapper, diagnose.model_in_plan_coords) 카메라가 든 방의 floor_z·ceiling_z·바닥 다각형,
   아니면 예전처럼 점에서 추정.
+- cfg.fill.enabled = True(기본): 끄면 이 단계를 건너뛰고 finetune·merge 도 holes_backdrop.ply 를 안 씀.
 - cfg.fill.holes_only = True(기본): 벽 바탕층은 빼고 바닥·천장 구멍만. False 면 벽도 구멍이면 넣음.
 - 결과 = 학습 스플랫 전부 + 고른 바탕층 (학습 PLY 의 속성 순서·주석 그대로).
 - 시작점 보강 sparse(fill_section 6단계, 재학습용)는 이 단계에서 안 만듦.
@@ -72,6 +73,9 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
 
 class Fill(Stage):
     name = "fill"
+
+    def applies(self, ctx: StageContext) -> bool:
+        return bool(ctx.project.cfg.fill.enabled)      # fill.enabled: false 면 건너뜀 (merge 도 fill 결과를 안 씀)
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.fill_ply]
