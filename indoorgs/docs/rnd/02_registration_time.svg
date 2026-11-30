@@ -1,0 +1,20 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='720' height='420' viewBox='0 0 720 420' font-family='Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, sans-serif'>
+<rect width='720' height='420' fill='#ffffff'/>
+<text x='70' y='32' font-size='20' font-weight='700' fill='#191919'>정합 시간</text>
+<text x='70' y='56' font-size='13' fill='#666666'>합성 복도 261장, 같은 CPU. 동선 고정은 실험용 (기울기 흔들림)</text>
+<line x1='70' x2='700' y1='360.0' y2='360.0' stroke='#e6e6e6' stroke-width='1'/><text x='62' y='364.0' font-size='12' fill='#666666' text-anchor='end'>0s</text>
+<line x1='70' x2='700' y1='292.5' y2='292.5' stroke='#e6e6e6' stroke-width='1'/><text x='62' y='296.5' font-size='12' fill='#666666' text-anchor='end'>150s</text>
+<line x1='70' x2='700' y1='225.0' y2='225.0' stroke='#e6e6e6' stroke-width='1'/><text x='62' y='229.0' font-size='12' fill='#666666' text-anchor='end'>300s</text>
+<line x1='70' x2='700' y1='157.5' y2='157.5' stroke='#e6e6e6' stroke-width='1'/><text x='62' y='161.5' font-size='12' fill='#666666' text-anchor='end'>450s</text>
+<line x1='70' x2='700' y1='90.0' y2='90.0' stroke='#e6e6e6' stroke-width='1'/><text x='62' y='94.0' font-size='12' fill='#666666' text-anchor='end'>600s</text>
+<path d='M147.0,360 V104.80000000000001 Q147.0,100.80000000000001 151.0,100.80000000000001 H199.0 Q203.0,100.80000000000001 203.0,104.80000000000001 V360 Z' fill='#257de0'/>
+<text x='175.0' y='94.80000000000001' font-size='13' font-weight='600' fill='#191919' text-anchor='middle'>576</text>
+<text x='175.0' y='382' font-size='13' fill='#191919' text-anchor='middle'>일반 COLMAP</text>
+<path d='M357.0,360 V161.95 Q357.0,157.95 361.0,157.95 H409.0 Q413.0,157.95 413.0,161.95 V360 Z' fill='#257de0'/>
+<text x='385.0' y='151.95' font-size='13' font-weight='600' fill='#191919' text-anchor='middle'>449</text>
+<text x='385.0' y='382' font-size='13' fill='#191919' text-anchor='middle'>IndoorGS 기본</text>
+<path d='M567.0,360 V258.25 Q567.0,254.25 571.0,254.25 H619.0 Q623.0,254.25 623.0,258.25 V360 Z' fill='#257de0'/>
+<text x='595.0' y='248.25' font-size='13' font-weight='600' fill='#191919' text-anchor='middle'>235</text>
+<text x='595.0' y='382' font-size='13' fill='#191919' text-anchor='middle'>동선 고정(실험)</text>
+<line x1='70' x2='700' y1='360' y2='360' stroke='#666666' stroke-width='1'/>
+</svg>
