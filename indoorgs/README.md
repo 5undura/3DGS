@@ -4,6 +4,7 @@
 
 **설치·사용법: [`docs/USAGE.md`](docs/USAGE.md)** (Windows, 더블클릭 `windows/install.bat` → `new_project.bat` → `IndoorGS.bat`).
 실제 PC 에서 확인할 것: [`docs/PC_CHECKLIST.md`](docs/PC_CHECKLIST.md).
+팀원(5070) 따라 하기: [`docs/TEAMMATE_5070.md`](docs/TEAMMATE_5070.md).
 
 지금 상태 (2026-11-27): **1차(A 코어·CLI, B 공간, C 보강·합치기, D GUI) + 2차(E 도면 불러오기·검사, F SH 회전·재실행·취소, G 설치·문서) 모두 합쳐짐.**
 - 추출 → 동선 위치 → 정합 → 진단 → 학습(Brush·LichtFeld) → 보강 → 합치기 → 보고서 단계가 모두 코드로 있음
