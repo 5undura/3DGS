@@ -16,8 +16,14 @@ def test_config_section_rooms_and_merge():
     c = config.parse({"sections": [{"name": "a", "video": "a.mp4", "rooms": ["A", "B"]}, {"name": "b", "video": "b.mp4"}],
                       "merge": {"crop_margin": 0.5}})
     assert c.sections[0].rooms == ["A", "B"] and c.sections[1].rooms == []
-    assert c.merge.crop_to_scope is True and c.merge.crop_margin == 0.5 and c.merge.crop_door == 1.0
+    # 12-01: 방 자르기 기본 끔, 촬영 위치 기준 나누기 기본
+    assert c.merge.crop_to_scope is False and c.merge.crop_margin == 0.5 and c.merge.crop_door == 1.0
+    assert c.merge.split == "trajectory" and c.merge.level_floor and c.merge.seam_align and c.merge.door_icp
     assert config.parse({"sections": [{"name": "a", "video": "a"}]}).merge.crop_margin == 0.3
+    assert config.parse({"sections": [{"name": "a", "video": "a"}], "merge": {"split": False}}).merge.split == "off"
+    for bad in ({"split": "rooms"}, {"split_bias": {"zz": -0.3}}, {"split_bias": {"a": "x"}}, {"seam_align": 1}):
+        with pytest.raises(config.ConfigError, match="merge"):
+            config.parse({"sections": [{"name": "a", "video": "a"}], "merge": bad})
     for bad in ({"rooms": "A"}, {"rooms": ["A", "A"]}, {"rooms": [1]}):
         with pytest.raises(config.ConfigError, match="rooms"):
             config.parse({"sections": [{"name": "a", "video": "a", **bad}]})
@@ -133,7 +139,7 @@ def _run_merge(pr):
 
 
 def test_merge_crops_to_scope_keeps_door_zone(tmp_path):
-    pr, Pa, Pb = _crop_project(tmp_path)
+    pr, Pa, Pb = _crop_project(tmp_path, "merge: {crop_to_scope: true, split: off}\n")
     pa, pb = pr.section("a"), pr.section("b")
     schemas.write_json(pa.scope_json, {"version": 1, "rooms": ["A"]})                       # a: 수동
     pb.walls.mkdir(parents=True)
@@ -160,12 +166,14 @@ def test_merge_crops_to_scope_keeps_door_zone(tmp_path):
 
 
 def test_merge_crop_off_or_no_rooms(tmp_path):
-    pr, Pa, Pb = _crop_project(tmp_path, "merge: {crop_to_scope: false}\n")
+    pr, Pa, Pb = _crop_project(tmp_path)                                  # 기본: 방 자르기 끔
     res, _ = _run_merge(pr)
+    lay = schemas.read_json(pr.layout_json)
     assert res.ok and plyio.read(pr.building_ply).n == len(Pa) + len(Pb)
-    assert any("crop_to_scope 꺼짐" in n for n in schemas.read_json(pr.layout_json)["notes"])
+    assert "crop" not in lay["sections"]["a"]
+    assert any("나누지 않음" in n for n in lay["notes"])                   # 정합 모델(카메라)이 없어 나누기도 안 함
     # 켜져 있어도 범위 방을 모르면 (수동 없음, 정합 모델 없음) 자르지 않음
-    pr2, Pa2, Pb2 = _crop_project(tmp_path / "x")
+    pr2, Pa2, Pb2 = _crop_project(tmp_path / "x", "merge: {crop_to_scope: true}\n")
     res, _ = _run_merge(pr2)
     lay = schemas.read_json(pr2.layout_json)
     assert res.ok and lay["count"] == len(Pa2) + len(Pb2)

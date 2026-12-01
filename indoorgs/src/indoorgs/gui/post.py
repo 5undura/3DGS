@@ -28,7 +28,7 @@ RUN_NAME = re.compile(r"^[A-Za-z0-9_\-]+$")
 # GUI 에서 고치는 항목: (키, 형, 최소, 최대)
 WALLS_EDIT = {"enabled": bool, "seed": bool, "snap": bool, "repair": bool, "texture": bool,
               "band": (0.0, 0.5), "color_tol": (0.0, 1.0)}
-CLEANUP_EDIT = {"enabled": bool, "steps": list}
+CLEANUP_EDIT = {"enabled": "auto_bool", "steps": list}     # enabled: "auto" | true | false
 
 
 class SettingsError(ValueError):
@@ -143,7 +143,8 @@ def texture_file(sp, file: str) -> Path:
 def post_settings(cfg) -> dict:
     w, c = cfg.walls, cfg.cleanup
     return {"walls": {k: getattr(w, k) for k in WALLS_EDIT},
-            "cleanup": {"enabled": c.enabled, "steps": list(c.steps)},
+            "cleanup": {"enabled": c.enabled, "steps": list(c.steps), "effective": config_mod.cleanup_on(cfg),
+                        "trainer": cfg.train.trainer, "auto_trainers": list(config_mod.CLEANUP_AUTO_TRAINERS)},
             "cleanup_steps": list(config_mod.CLEANUP_STEPS)}
 
 
@@ -167,7 +168,10 @@ def _check(body: dict) -> dict:
         got = {}
         for k, v in vals.items():
             t = spec[k]
-            if t is bool:
+            if t == "auto_bool":
+                if not (isinstance(v, bool) or v == "auto"):
+                    raise SettingsError(f"{sec}.{k}: auto 또는 켬/끔(true/false)이어야 함")
+            elif t is bool:
                 if not isinstance(v, bool):
                     raise SettingsError(f"{sec}.{k}: 켬/끔(true/false)이어야 함")
             elif t is list:

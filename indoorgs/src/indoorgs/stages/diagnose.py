@@ -21,6 +21,12 @@
   문턱 max(15도, 5 x 둘레 회전 속도 중앙값 x 프레임 간격). 위치는 맞는데 방향만 틀린 사진(순간이동이 못 잡음)
 - low_observations: 3D 점 관측이 min(30, 0.1 x 중앙값) 보다 적은 사진. high_reproj_error: 사진별 평균 재투영 오차가
   max(2 px, 3 x 중앙값) 넘는 사진 (OPENCV 계열 왜곡까지 계산). 둘 다 15% 넘게 나오면 빼지 않고 경고만
+- revisit (diagnose.revisit_check, 도면 좌표일 때만, 사진은 안 뺌): 시간이 revisit_min_gap 장 넘게 떨어졌는데 db.db 에서
+  일치점이 많은 짝(같은 곳을 다시 찍음)을 register 가 쓴 모델(register.json model)로 에피폴라 오차를 잼 (colmap/revisit.py).
+  같은 특징점의 3D 어긋남이 register.refine_max_offset_m 넘는 짝은 닮은 다른 곳(대피도·안내문)으로 보고 뺌.
+  사진 번호 50장 단위로 오차 중앙이 revisit_warn_px 넘는 곳 -> 경고 (이중상 의심). 복도 1 이중상: 보정 전 25~59 px, 보정 후 0.8~0.9 px
+  (PSNR 은 촬영한 길 근처만 봐서 통과했음, RESULT_5070_CORRIDOR12.md 3-4)
+- register 접힘 판정(register.json folded)이면 문제 구간과 함께 경고로 옮김
 - excluded = 위 검사들의 합집합 -> data_clean/sparse/0 (원본 data/ 는 그대로)
 
 data_clean/images 는 사진을 복사하지 않고 data/images 를 가리킴:
@@ -317,6 +323,48 @@ def diagnose_model(m: cmodel.Model, plan=None, priors: dict | None = None, far_m
             "quality_thresholds": qual["thresholds"]}
 
 
+def revisit_check(ctx: StageContext, reg: dict | None) -> dict:
+    """재방문 일관성 (머리말). 돌려줌 diagnose.json revisit: {"pairs", "median_px", ..., "blocks", "kinds", "warn", "message"}
+    또는 {"skipped": 이유}."""
+    from ..colmap import revisit
+    from .register import best_model
+    p, dc = ctx.paths, ctx.project.cfg.diagnose
+    rel = (reg or {}).get("model")
+    mdir = p.colmap / rel if rel else best_model(p.sparse)[0]
+    if mdir is None or not Path(mdir).exists():
+        return {"skipped": "정합 모델 없음"}
+    if not p.db.exists():
+        return {"skipped": "db.db 없음"}
+    m = cmodel.read_model(mdir)
+    if not m.cameras:
+        return {"skipped": "카메라 없음"}
+    pd = revisit.read_pairs(p.db, next(iter(m.cameras.values())), min_gap=dc.revisit_min_gap)
+    recs = revisit.assess(m, pd, ctx.project.cfg.register.refine_max_offset_m)
+    kinds: dict[str, int] = {}
+    for r in recs:
+        kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
+    out = {"model": str(Path(mdir).relative_to(p.colmap).as_posix()) if Path(mdir).is_relative_to(p.colmap) else str(mdir),
+           "min_gap": dc.revisit_min_gap, "warn_px": dc.revisit_warn_px, "kinds": kinds,
+           **revisit.summarize(recs, dc.revisit_warn_px)}
+    bl = revisit.blocks(recs, pd.names, warn_px=dc.revisit_warn_px)
+    out["blocks"] = bl
+    out["warn"] = bool(bl)
+    refined = bool(((reg or {}).get("refine") or {}).get("applied"))
+    if bl:
+        where = ", ".join(f"{b['a']} <-> {b['b']} {b['median_px']} px ({b['pairs']}짝)" for b in bl[:5])
+        out["message"] = (f"재방문 일관성: 같은 곳을 다시 찍은 짝 {out.get('pairs', 0)}개 중 에피폴라 오차 중앙 "
+                          f"{out.get('median_px')} px, 10 px 넘는 짝 {out.get('over_10px_frac', 0):.0%}. 어긋난 곳: {where}"
+                          " -> 두 번 지난 곳이 어긋나 같은 물체가 두 겹(이중상)일 수 있음. 3D 로 그 구간을 확인"
+                          + (" (재방문 보정 뒤에도 남음)" if refined else
+                             " (register.refine_revisits 를 켜고 register 를 다시: data 폴더를 옆으로 옮기고 run)"))
+    elif out.get("pairs"):
+        out["message"] = (f"재방문 일관성 통과: 같은 곳 짝 {out['pairs']}개, 오차 중앙 {out['median_px']} px, "
+                          f"10 px 넘는 짝 {out['over_10px_frac']:.0%} (닮은 다른 곳 {kinds.get('lookalike', 0)}개 뺌)")
+    else:
+        out["message"] = "재방문 일관성: 다시 찍은 짝 없음 (검사할 것 없음)"
+    return out
+
+
 class Diagnose(Stage):
     name = "diagnose"
 
@@ -357,6 +405,24 @@ class Diagnose(Stage):
             ctx.log(f"제약 높이를 바닥 옮김만큼 ({zs:+.2f}) 옮겨 비교")
         r = diagnose_model(m, plan, priors, far_m=far["m"])
         warn = []
+        rv = None
+        if in_plan and ctx.project.cfg.diagnose.revisit_check:
+            try:
+                rv = revisit_check(ctx, reg)
+            except Exception as e:  # noqa: BLE001
+                rv = {"skipped": f"검사 실패: {type(e).__name__}: {e}"}
+            if rv.get("warn"):
+                warn.append(rv["message"])
+            elif rv.get("message"):
+                ctx.log(rv["message"])
+            elif rv.get("skipped"):
+                ctx.log(f"재방문 일관성 검사 건너뜀: {rv['skipped']}")
+        if (reg or {}).get("folded"):
+            from ..colmap import fold
+            att = [a for a in (reg.get("pass2_attempts") or []) if a.get("chosen")]
+            loc = fold.where((att[0].get("fold") if att else None) or {})
+            warn.append("register 가 2차 정합을 접힘으로 판정 (" + "; ".join((att[0].get("why") if att else None) or [])
+                        + ")" + (f". 문제 구간: {loc}" if loc else "") + " -> 그 구간을 3D 로 확인")
         if timing and timing.get("warn"):
             warn.append(str(timing.get("message", "동선 시간이 틀렸을 수 있음"))
                         + (" -> register 가 다시 나눈 동선으로 다시 정합함" if timing.get("retimed") else ""))
@@ -390,7 +456,8 @@ class Diagnose(Stage):
                "far_from_prior_threshold": far if priors else None,
                "orientation": orient, "excluded": sorted(excluded), "warnings": warn,
                "route_timing": None if not timing else {k: timing.get(k) for k in (
-                   "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")}}
+                   "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")},
+               "revisit": rv}
         if orient and orient["tilted"]:
             warn.append(orient["message"])
         for w in warn:

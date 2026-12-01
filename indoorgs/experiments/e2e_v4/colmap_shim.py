@@ -54,10 +54,17 @@ COMMANDS = {
     # AddBundleAdjustmentOptions), exe/image.cc RunImageRegistrator (DB, input_path, output_path, AddMapperOptions;
     # --image_path 없음). shim 은 register.py 가 쓰는 것만
     "matches_importer": {**DB, "--match_list_path": str, "--match_type": str},
+    # 재방문 보정 (register refine_revisits): 팀원이 PC COLMAP 4.2.1 로 돌린 옵션 (real_corridor12/1_refine_poses.py)
     "point_triangulator": {**DB, "--image_path": str, "--input_path": str, "--output_path": str,
-                           "--clear_points": _bool, "--refine_intrinsics": _bool, "--Mapper.ba_use_gpu": _bool},
+                           "--clear_points": _bool, "--refine_intrinsics": _bool, "--Mapper.ba_use_gpu": _bool,
+                           "--Mapper.filter_max_reproj_error": float, "--Mapper.tri_merge_max_reproj_error": float,
+                           "--Mapper.tri_complete_max_reproj_error": float, "--Mapper.tri_create_max_angle_error": float,
+                           "--Mapper.tri_continue_max_angle_error": float, "--Mapper.ba_refine_focal_length": _bool,
+                           "--Mapper.ba_refine_extra_params": _bool},
     "bundle_adjuster": {"--input_path": str, "--output_path": str, "--BundleAdjustmentCeres.max_num_iterations": int,
-                        "--BundleAdjustmentCeres.use_gpu": _bool},
+                        "--BundleAdjustmentCeres.use_gpu": _bool, "--BundleAdjustment.refine_focal_length": _bool,
+                        "--BundleAdjustment.refine_extra_params": _bool, "--BundleAdjustment.refine_principal_point": _bool,
+                        "--BundleAdjustmentCeres.max_num_images_direct_sparse_cpu_solver": int},
     "image_registrator": {**DB, "--input_path": str, "--output_path": str},
     # exe/sfm.cc RunViewGraphCalibrator (AddDatabaseOptions + 선택 옵션), RunGlobalMapper (AddDatabaseOptions,
     # AddImageOptions, output_path, AddGlobalMapperOptions). register.py 가 쓰는 것만
@@ -215,6 +222,16 @@ def main(argv: list[str]) -> int:
             mp.num_threads = THREADS
             if "--Mapper.ba_use_gpu" in o:
                 mp.ba_use_gpu = o["--Mapper.ba_use_gpu"]
+            # option_manager.cc AddMapperOptions: Mapper.filter_* -> mapper, Mapper.tri_* -> triangulation, Mapper.ba_refine_*
+            for k, (obj, attr) in {"--Mapper.filter_max_reproj_error": (mp.mapper, "filter_max_reproj_error"),
+                                   "--Mapper.tri_merge_max_reproj_error": (mp.triangulation, "merge_max_reproj_error"),
+                                   "--Mapper.tri_complete_max_reproj_error": (mp.triangulation, "complete_max_reproj_error"),
+                                   "--Mapper.tri_create_max_angle_error": (mp.triangulation, "create_max_angle_error"),
+                                   "--Mapper.tri_continue_max_angle_error": (mp.triangulation, "continue_max_angle_error"),
+                                   "--Mapper.ba_refine_focal_length": (mp, "ba_refine_focal_length"),
+                                   "--Mapper.ba_refine_extra_params": (mp, "ba_refine_extra_params")}.items():
+                if k in o:
+                    setattr(obj, attr, o[k])
             rec = pycolmap.triangulate_points(rec, o["--database_path"], o["--image_path"], out,
                                               o.get("--clear_points", True), mp, o.get("--refine_intrinsics", False))
             print(f"SHIM points {rec.num_points3D()}", flush=True)
@@ -224,6 +241,14 @@ def main(argv: list[str]) -> int:
                 bo.ceres.solver_options.max_num_iterations = o["--BundleAdjustmentCeres.max_num_iterations"]
             if "--BundleAdjustmentCeres.use_gpu" in o:
                 bo.ceres.use_gpu = o["--BundleAdjustmentCeres.use_gpu"]
+            for k, attr in (("--BundleAdjustment.refine_focal_length", "refine_focal_length"),
+                            ("--BundleAdjustment.refine_extra_params", "refine_extra_params"),
+                            ("--BundleAdjustment.refine_principal_point", "refine_principal_point")):
+                if k in o:
+                    setattr(bo, attr, o[k])
+            if "--BundleAdjustmentCeres.max_num_images_direct_sparse_cpu_solver" in o:
+                bo.ceres.max_num_images_direct_sparse_cpu_solver = o[
+                    "--BundleAdjustmentCeres.max_num_images_direct_sparse_cpu_solver"]
             bo.ceres.solver_options.num_threads = THREADS
             pycolmap.bundle_adjustment(rec, bo)
             rec.write(str(out))

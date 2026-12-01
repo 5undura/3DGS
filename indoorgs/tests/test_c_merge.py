@@ -140,7 +140,9 @@ def test_icp_recovers_small_offset_at_door(tmp_path):
     assert res.ok, res.message
     lay = schemas.read_json(pr.layout_json)["sections"]
     assert lay["a"]["source"] == "floorplan" and np.allclose(lay["a"]["matrix_4x4"], np.eye(4))
-    assert lay["b"]["source"] == "floorplan+icp" and lay["b"]["icp_door"] == "AB"
+    # 12-01: 바닥 수평·벽 방향·이음부 이동(seam) 뒤 문 ICP 는 수평만. 기울기·높이는 바닥 수평이 고침
+    assert lay["b"]["source"] == "floorplan+seam+icp" and lay["b"]["icp_door"] == "AB" and lay["b"]["icp_planar"]
+    assert lay["b"]["level"]["applied"] and lay["b"]["seam"]["yaw"]["applied"]
     T = np.array(lay["b"]["matrix_4x4"])
     E = T @ D                                                  # 단위 행렬에 가까워야 함
     assert align.rot_deg(E) < 0.3

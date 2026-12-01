@@ -114,7 +114,9 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
     if log_file is not None:
         log_file = Path(log_file)
         log_file.parent.mkdir(parents=True, exist_ok=True)
-        f = log_file.open("a", encoding="utf-8")
+        # 줄 단위 버퍼(buffering=1) + 줄마다 flush: 몇 시간짜리 COLMAP 진행이 로그에 바로 보이게 (복도 1·2 실행에서
+        # 기본 8 KB 버퍼라 늦게 써짐, RESULT_5070_CORRIDOR12.md 5절 7). Windows 에서도 텍스트 모드 buffering=1 은 줄 단위
+        f = log_file.open("a", encoding="utf-8", buffering=1)
         f.write(f"\n[{dt.datetime.now():%Y-%m-%d %H:%M:%S}] $ {subprocess.list2cmdline(cmd)}\n")
         f.flush()
     try:
@@ -138,6 +140,7 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
                 tail.append(line)
                 if f:
                     f.write(line + "\n")
+                    f.flush()
                 if echo:
                     echo(line)
             code = p.wait()

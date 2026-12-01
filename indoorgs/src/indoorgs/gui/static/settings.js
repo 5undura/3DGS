@@ -33,11 +33,17 @@ export function initSettings() {
           <input type="number" id="ps-color" min="0" max="1" step="0.01" value="${w.color_tol}">
         </div></div>
       <div class="card"><h4>학습 후 정리 <span class="muted small">모든 구간</span></h4>
-        <label class="chk"><input type="checkbox" id="ps-clean" ${c.enabled ? 'checked' : ''}> 정리 켬 (splat_clean.ply)</label>
+        <label>정리 (splat_clean.ply)
+          <select id="ps-clean">
+            <option value="auto" ${c.enabled === 'auto' ? 'selected' : ''}>자동 (${esc(c.auto_trainers.join(', '))} 만 켬)</option>
+            <option value="true" ${c.enabled === true ? 'selected' : ''}>켬</option>
+            <option value="false" ${c.enabled === false ? 'selected' : ''}>끔</option>
+          </select></label>
+        <p class="small muted">지금 학습기 ${esc(c.trainer)}: 정리 ${c.effective ? '함' : '안 함'}. LichtFeld 결과는 정리하면 벽이 번져 자동이면 끔.</p>
         <div style="margin-top:6px">${order.map(s => `<label class="chk"><input type="checkbox" data-step="${s}" ${c.steps.includes(s) ? 'checked' : ''}> ${STEP_TXT[s] || s}</label>`).join('')}</div>
         <p class="small muted">바늘 쪼개기는 스플랫 수를 늘림 (기록만).</p></div>`;
     $('#ps-dirty').textContent = '';
-    box.querySelectorAll('input').forEach(i => i.oninput = () => { $('#ps-dirty').textContent = '저장 안 됨'; });
+    box.querySelectorAll('input, select').forEach(i => i.oninput = () => { $('#ps-dirty').textContent = '저장 안 됨'; });
   }
 
   async function save() {
@@ -48,7 +54,7 @@ export function initSettings() {
     if (!isFinite(walls.band) || !isFinite(walls.color_tol)) { toast('숫자를 확인하세요', true); return; }
     const steps = [...box.querySelectorAll('[data-step]')].filter(i => i.checked).map(i => i.dataset.step);
     try {
-      cur = await api('/api/settings/post', { method: 'PUT', body: { walls, cleanup: { enabled: $('#ps-clean').checked, steps } } });
+      cur = await api('/api/settings/post', { method: 'PUT', body: { walls, cleanup: { enabled: { auto: 'auto', true: true, false: false }[$('#ps-clean').value], steps } } });
       render(); toast('설정 저장함 (다음 실행부터)');
     } catch (e) { toast(e.message, true); }
   }

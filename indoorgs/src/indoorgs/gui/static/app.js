@@ -289,6 +289,17 @@ async function startMake(section = null, until = null) {
   if (E.hasUnsaved()) await E.saveNow();
   const noRoute = app.project.sections.filter(s => !s.placeholder && !E.paths[s.name]?.stroke).map(s => s.name);
   if (noRoute.length && E.model.rooms.length && !confirm(`걸어간 길이 없는 구간이 있어요: ${noRoute.join(', ')}\n길을 그리면 결과가 더 좋아요. 그래도 만들까요?`)) return;
+  // 시작 전 확인: 돌 단계와 대략 시간 (정합이 중단된 구간은 몇 시간짜리 정합이 처음부터 다시 돎)
+  let plan = null;
+  try {
+    const q = new URLSearchParams();
+    if (section) q.set('section', section);
+    if (until) q.set('until', until);
+    plan = await api('/api/run/plan?' + q.toString());
+  } catch (e) { toast(e.message, true); return; }
+  if (!plan.sections.length) { toast('할 일이 없어요 (모두 끝남)'); return; }
+  const warn = plan.long ? '\n\n정합은 중간부터 이어 하지 않아요. 몇 시간 걸려요.' : '';
+  if (!confirm(`이렇게 돌아요:\n\n${plan.text}${warn}\n\n시작할까요?`)) return;
   try {
     await api('/api/run', { method: 'POST', body: { section, until } });
     toast('만들기 시작! 오래 걸려요. 창을 닫지 마세요');

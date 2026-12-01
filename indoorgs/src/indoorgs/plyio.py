@@ -166,6 +166,18 @@ def read_xyz(path: str | Path) -> np.ndarray:
         del mm
 
 
+def read_fields(path: str | Path, names: list[str]) -> dict[str, np.ndarray]:
+    """속성 몇 개만 float64 로 (memmap, merge 나누기·이음부 맞춤). 없는 이름은 KeyError."""
+    h = read_header(path)
+    if h.count == 0:
+        return {k: np.zeros(0) for k in names}
+    mm = np.memmap(path, dtype=h.dtype, mode="r", offset=h.data_offset, shape=(h.count,))
+    try:
+        return {k: np.asarray(mm[k], float) for k in names}
+    finally:
+        del mm
+
+
 def _header_bytes(dtype: np.dtype, count: int, comments: list[str]) -> bytes:
     lines = ["ply", "format binary_little_endian 1.0"]
     lines += [c if c.startswith(("comment", "obj_info")) else "comment " + c for c in comments]

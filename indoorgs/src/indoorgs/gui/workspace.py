@@ -325,3 +325,60 @@ def cameras_xy(sp, n: int = 400) -> list[list[float]]:
         return []
     step = max(1, len(c) // n)
     return [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in c[::step]]
+
+
+# ---------- 만들기 전 확인 (12-01: 정합이 중단된 구간에서 만들기를 누르면 몇 시간짜리 정합이 말없이 다시 시작) ----------
+# 단계별 대략 시간 (분, 최소~최대). RTX 5070 실제 영상 1100장 기준 (docs/RESULT_5070_CORRIDOR12.md): 추출 17분,
+# 정합 2.5~6.6시간 (2차 정합 한 번 약 3시간 + 접힘 재시도), 학습 Brush 21~24분 / LichtFeld 46~52분.
+STAGE_MINUTES = {"extract": (10, 30), "prior": (0, 1), "register": (120, 420), "diagnose": (1, 10), "walls": (1, 10),
+                 "train": (20, 60), "snap": (1, 5), "cleanup": (1, 5), "repair": (1, 10), "fill": (2, 15),
+                 "finetune": (5, 20), "merge": (1, 10), "report": (0, 2)}
+LONG_STAGES = ("register", "train")
+
+
+def _fmt_minutes(lo: float, hi: float) -> str:
+    def one(m):
+        return f"{m / 60:.0f}시간" if m >= 90 else f"{m:.0f}분"
+    if hi < 5:
+        return "몇 분"
+    return f"{one(lo)}~{one(hi)}" if one(lo) != one(hi) else one(hi)
+
+
+def run_plan(project, section: str | None = None, until: str | None = None) -> dict:
+    """만들기를 누르면 돌 단계 (stages.base.status 의 todo) 와 대략 시간. 기록(logs/<구간>_<단계>.log)이 있는데 안 끝난
+    단계는 '처음부터 다시' 로 표시 (정합은 이어 하지 않음). 돌려줌 {sections: [{section, stages: [{stage, label, again,
+    minutes}], minutes, text}], minutes, long, text}."""
+    from ..stages.base import all_stages, status
+    names = [s.name for s in all_stages()]
+    if until and until not in names:
+        raise KeyError(f"모르는 단계 {until}")
+    upto = names[: names.index(until) + 1] if until else names
+    by: dict[str, list] = {}
+    for sec, stage, state in status(project):
+        if state != "todo" or stage not in upto or (section and sec not in (section, "*")):
+            continue
+        if section and sec == "*":
+            continue                              # 구간 하나만 돌리면 합치기·보고서는 안 돎 (run_all)
+        log = project.logs / f"{'project' if sec == '*' else sec}_{stage}.log"
+        again = log.is_file() and log.stat().st_size > 0
+        lo, hi = STAGE_MINUTES.get(stage, (1, 10))
+        by.setdefault(sec, []).append({"stage": stage, "label": STAGE_KO.get(stage, stage), "again": again,
+                                       "minutes": [lo, hi]})
+    out, tlo, thi, long_ = [], 0, 0, False
+    for sec, rows in by.items():
+        lo, hi = sum(r["minutes"][0] for r in rows), sum(r["minutes"][1] for r in rows)
+        tlo, thi = tlo + lo, thi + hi
+        parts = []
+        for r in rows:
+            if r["stage"] in LONG_STAGES or r["again"]:
+                parts.append(f"{r['label']} {'처음부터 다시' if r['again'] else '처음부터'} "
+                             f"({_fmt_minutes(*r['minutes'])})")
+        short = [r["label"] for r in rows if not (r["stage"] in LONG_STAGES or r["again"])]
+        if short:
+            parts.append(", ".join(short) + " (몇 분씩)")
+        long_ |= any(r["stage"] == "register" for r in rows)
+        who = "전체" if sec == "*" else sec
+        out.append({"section": sec, "stages": rows, "minutes": [lo, hi], "text": f"{who}: " + "; ".join(parts)})
+    head = f"대략 {_fmt_minutes(tlo, thi)}" if out else "할 일 없음 (모두 끝남)"
+    return {"sections": out, "minutes": [tlo, thi], "long": long_,
+            "text": "\n".join([o["text"] for o in out] + [head])}

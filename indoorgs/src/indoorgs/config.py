@@ -69,6 +69,19 @@ class RegisterCfg:
     verify_rot_tol_deg: float = 30.0   # 상대 회전이 1차 자세와 이보다 다르면 삭제
     verify_dir_tol_deg: float = 45.0   # 이동 방향이 1차 자세와 이보다 다르면 삭제
     verify_max_far_m: float = 1.5      # 1차에서 제약과 이보다 먼 사진은 기준에서 뺌
+    # 1차 기준 자세가 없는 사진의 먼 짝 (복도 1: 43,859개 중 20,491개를 지워 재방문 연결이 끊김 -> 이중상, RESULT_5070 3-4).
+    # drop = 예전 (모두 지움). loose = verify_loose_gap 장까지 보간한 기준으로 같은 검사, 그래도 없으면 지움 (기본).
+    # keep = 검사 없이 둠 (대피도처럼 닮은 다른 곳 가짜 짝이 2차에 들어갈 위험). 지운 짝은 refine_revisits 가 2차 모델로 다시 살림
+    verify_unknown: str = "loose"
+    verify_loose_gap: int = 12         # loose: 같은 1차 모델 안 앞뒤 이웃 순서 간격 이 이하면 보간 (엄격 기준은 2 x pass1_stride)
+    # 재방문 보정 (pair_verify 흐름, 2차 정합 뒤. colmap/revisit.py, 팀원 experiments/real_corridor12/1_refine_poses.py).
+    # db.db 의 먼 짝을 2차 모델로 다시 고름 (같은 특징점의 3D 어긋남 < refine_max_offset_m 이면 같은 곳, 넘으면 닮은 다른 곳이라 뺌)
+    # -> db_refine.db -> point_triangulator + bundle_adjuster 를 허용 오차 refine_schedule px 로 반복 (내부 파라미터 고정)
+    # -> 원래 좌표에 닮음 변환 -> colmap/sparse_refined/0. 재방문 짝 에피폴라 오차가 나빠지면 안 씀. 복도 1: 25~59 px -> 0.8~0.9 px, 약 25분
+    refine_revisits: bool = True
+    refine_max_offset_m: float = 0.6   # 도면 좌표 m. 복도 1 의 닮은 다른 곳(대피도·안내문)은 1 m 넘게 떨어져 있었음
+    refine_epi_keep_px: float = 8.0    # 3D 점이 부족한 먼 짝은 지금 자세의 에피폴라 오차가 이 아래일 때만 남김
+    refine_schedule: list[float] = field(default_factory=lambda: [80.0, 40.0, 20.0, 10.0, 4.0])   # 반복마다 허용 오차 (px)
     gimbal_level: bool = True          # 화면 수평 유지(짐벌) 가정으로 모델을 수평 맞춤. 손으로 기울여 찍은 영상이면 끔
     # 속도 (experiments/e2e_v4/SPEED.md). 1차는 짝 검증용 기준 자세만 있으면 되므로 N장마다만 정합하고 사이는 보간 가능
     pass1_stride: int = 3              # 1차 pose_prior_mapper 를 N장마다 (1 = 모두, 예전). 사이 사진은 같은 모델 안 앞뒤로 보간(간격 2N 이하만)
@@ -78,9 +91,14 @@ class RegisterCfg:
     # (SPEED.md 4·5절). 실제 영상(1,380장)은 촘촘한 쪽. gimbal_level 이 꺼져 있으면 false 라도 제약 먼저
     pass2_priors: bool = True
     # 접힘 검사 + 다시 (colmap/fold.py, SPEED.md 4절). 2차 결과가 접힌 것 같으면 다른 seed(--Mapper.random_seed)로 다시
-    fold_retries: int = 2              # 다시 하는 최대 횟수 (0 = 검사만). 모두 접히면 맞춤 잔차가 가장 작은 시도
-    fold_far_frac: float = 0.2         # 접힘: 제약에서 1 m 넘는 사진 비율이 이보다 큼 (v4 맞음 7~10%, 접힘 14~91%)
-    fold_resid_m: float = 1.0          # 접힘: 제약 맞춤 잔차 중앙(m)이 이보다 큼
+    # 다시 하는 최대 횟수 (0 = 검사·보고만). 모두 접히면 맞춤 잔차가 가장 작은 시도. 앞 시도와 수치가 사실상 같으면 더 안 함.
+    # null(기본) = 자동: 2차가 pose_prior_mapper(pass2_priors true, pass2_mapper incremental)면 0, 일반 mapper·global 이면 1.
+    # 근거: 합성 v4 에서 기본 흐름(1차 3장마다 + pose_prior_mapper)은 seed 9번 모두 안 접힘, 접힘은 일반 mapper·global·stride 1 에서만
+    # seed 따라 남 (SPEED.md 2·4절). 실제 복도 1·2 는 다시 해도 수치가 같았고 회당 2~3시간 (RESULT_5070 3-2·3-3)
+    fold_retries: int | None = None
+    fold_far_frac: float = 0.2         # 접힘: 제약에서 far_m 넘는 사진 비율이 이보다 큼 (v4 맞음 7~10%, 접힘 14~91%)
+    fold_far_sigma: float = 3.0        # far_m = max(1 m, 이 값 x 동선 오차). 동선 오차 = max(sigma_xy, 잔차 중앙/1.18) (최대 1 m) (colmap/fold.py)
+    fold_resid_m: float = 1.0          # 접힘: 제약 맞춤 잔차 중앙(m)이 max(이 값, 2.5 x sigma_xy) 보다 큼
     fold_teleports: int = 5            # 접힘: 순간이동이 이 이상 (v4 맞음 incremental 0·global 0~6, 접힘 대부분 9~15. 0 = 안 봄)
     fold_rot_frac: float = 0.2         # 접힘: 1차 기준 자세와 회전이 30° 넘게 다른 사진 비율이 이보다 큼
     # 동선 고정 정합 (실험용, experiments/anchored/RESULTS.md, colmap/anchored.py). 위치 제약이 있을 때만.
@@ -107,6 +125,17 @@ class RegisterCfg:
     anchored_timing_warn: float = 0.08  # 고정점 구간 축척(k)이 서로 이 비율 넘게 다르면 동선 시간 경고 (0 = 검사 안 함)
     anchored_retime: bool = True       # 경고가 나면 고정점의 선 위 거리를 다시 나눈 동선으로 그래프부터 한 번 더 (반대 방향 짝 넣고)
     ba_use_gpu: bool = False           # anchored 의 BA 를 Ceres GPU 로 (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA 빌드에서만
+
+
+@dataclass
+class DiagnoseCfg:
+    """진단 (stages/diagnose.py). 재방문 일관성: 시간이 revisit_min_gap 장 넘게 떨어졌는데 일치점이 많은 짝(다시 찍은 곳)을
+    최종 모델로 에피폴라 오차를 재어, 사진 번호 50장 단위로 오차 중앙이 revisit_warn_px 넘는 곳을 경고 (사진은 안 뺌).
+    PSNR·다른 검사가 통과해도 남는 이중상(복도 1 소화전, 보정 전 25~59 px)을 잡으려는 것. 3D 어긋남이
+    register.refine_max_offset_m 넘는 짝은 닮은 다른 곳으로 보고 안 셈. 도면 좌표 모델에서만"""
+    revisit_check: bool = True
+    revisit_min_gap: int = 30
+    revisit_warn_px: float = 5.0
 
 
 @dataclass
@@ -171,8 +200,22 @@ CLEANUP_STEPS = ("floaters", "huge", "needles", "sh")   # walls/cleanup.STEPS �
 class CleanupCfg:
     """학습 후 자동 정리 (모든 구간, snap 뒤·repair 앞). stages/snap.Cleanup, walls/cleanup.py.
     바늘 쪼개기로 스플랫 수가 늘어남 (기본값에서 바늘 1개 -> 보통 7~8 조각). 증가는 clean.json·보고서에 기록만."""
-    enabled: bool = True             # splat_clean.ply 를 만들고 repair·fill·merge 가 그것을 씀
+    # splat_clean.ply 를 만들고 repair·fill·merge 가 그것을 씀. auto(기본) = 학습기가 CLEANUP_AUTO_TRAINERS 일 때만 켬
+    # (12-01 실제 영상: LichtFeld 결과에 floaters 를 쓰면 벽 색을 만들던 스플랫까지 지워 벽이 번짐 -> LichtFeld 는 끔.
+    #  Brush 는 11-28 RESULTS2 그대로 켬). true/false 로 적으면 학습기와 상관없이 그대로
+    enabled: bool | str = "auto"
     steps: list[str] = field(default_factory=lambda: ["floaters"])   # 차례대로 (CLEANUP_STEPS 중). RESULTS2: floaters 만 이득, 나머지는 영향 없음
+
+
+CLEANUP_AUTO_TRAINERS = ("brush",)   # cleanup.enabled: auto 일 때 정리를 켜는 학습기
+
+
+def cleanup_on(cfg: "ProjectConfig") -> bool:
+    """정리를 실제로 하는지: cleanup.enabled 가 true/false 면 그대로, auto 면 학습기로 (CLEANUP_AUTO_TRAINERS)."""
+    e = cfg.cleanup.enabled
+    if isinstance(e, bool):
+        return e
+    return cfg.train.trainer in CLEANUP_AUTO_TRAINERS
 
 
 FINETUNE_TRAINERS = ("brush",)   # finetune 을 지원하는 학습기 (trainers/*.finetune_unsupported == "")
@@ -192,10 +235,22 @@ class FinetuneCfg:
 
 @dataclass
 class MergeCfg:
-    """합치기 (stages/merge.py). 도면 좌표 구간이 둘 이상일 때만 자름 (layout.json 배치 구간은 안 자름)."""
-    crop_to_scope: bool = True       # 구간 촬영 범위(수동, 없으면 카메라 기준 자동) 방 밖 스플랫을 뺌 (복도 영상이 본 방 = 중복)
-    crop_margin: float = 0.3         # 방 다각형 바깥으로 이만큼(m)은 남김 (벽 두께·도면 오차)
-    crop_door: float = 1.0           # 범위 방의 문 중심에서 문 폭/2 + 이 거리(m) 안은 늘 남김 (문 이음매)
+    """합치기 (stages/merge.py, seams.py). 12-01 실제 영상(복도 1·2, docs/RESULT_5070_CORRIDOR12.md) 뒤 기본 바꿈:
+    방 단위 자르기 끔 -> 촬영 위치 기준 나누기, 도면 좌표 구간은 바닥 수평·벽 방향·이음부 벽으로 맞춤, 문 ICP 는 수평만."""
+    split: str = "trajectory"        # trajectory: 스플랫마다 카메라 중심이 수평으로 더 가까운 구간 것만 남김 (구간 둘 이상, 카메라 있는 구간) | off
+    split_band: float = 0.5          # 가까운 구간과 거리 차이가 이 안(m)인 이음부는 그 자리를 본 카메라가 많은 구간이 가짐
+    split_bias: dict = field(default_factory=dict)   # {구간: m} 그 구간 거리에 더함 (음수 = 그 구간이 더 가짐, 손 보정)
+    crop_to_scope: bool = False      # 예전 방식: 구간 촬영 범위 방 밖 스플랫을 뺌. 12-01 기본 끔 (벽 색 만들던 방 밖 스플랫까지 버려 검은 구멍)
+    crop_margin: float = 0.3         # crop_to_scope: 방 다각형 바깥으로 이만큼(m)은 남김 (벽 두께·도면 오차)
+    crop_door: float = 1.0           # crop_to_scope: 범위 방의 문 중심에서 문 폭/2 + 이 거리(m) 안은 늘 남김 (문 이음매)
+    level_floor: bool = True         # 도면 좌표 구간: 스플랫 바닥 평면을 도면 floor_z 수평면으로 (기울기 3도·높이 0.3 m 까지)
+    seam_align: bool = True          # 도면 좌표 구간: 주된 벽 방향을 도면 벽 방향에 (수평 회전), 뒤 구간은 앞 구간과 이음부 벽 단면으로 수평 이동
+    seam_max_yaw: float = 8.0        # 수평 회전 한도 (도). 넘으면 안 돌림
+    seam_max_shift: float = 2.5      # 이음부 수평 이동 한도 (m). 실제 복도 1 은 약 1.8 m 어긋났음
+    door_icp: bool = True            # 문 근처 ICP 미세 정렬. 결과에서 수평 회전·수평 이동만 씀 (겹침 적을 때 높이를 12 cm 틀어 놓은 일)
+
+
+MERGE_SPLITS = ("trajectory", "off")
 
 
 @dataclass
@@ -215,6 +270,7 @@ class ProjectConfig:
     gpu_profile: str = "8gb"         # 8gb | 12gb
     extract: ExtractCfg = field(default_factory=ExtractCfg)
     register: RegisterCfg = field(default_factory=RegisterCfg)
+    diagnose: DiagnoseCfg = field(default_factory=DiagnoseCfg)
     train: TrainCfg = field(default_factory=TrainCfg)
     fill: FillCfg = field(default_factory=FillCfg)
     walls: WallsCfg = field(default_factory=WallsCfg)
@@ -275,6 +331,7 @@ def parse(data: dict) -> ProjectConfig:
         gpu_profile=data.get("gpu_profile", "8gb"),
         extract=_build(ExtractCfg, data.get("extract"), "extract"),
         register=_build(RegisterCfg, data.get("register"), "register"),
+        diagnose=_build(DiagnoseCfg, data.get("diagnose"), "diagnose"),
         train=_build(TrainCfg, data.get("train"), "train"),
         fill=_build(FillCfg, data.get("fill"), "fill"),
         walls=_build(WallsCfg, data.get("walls"), "walls"),
@@ -283,8 +340,8 @@ def parse(data: dict) -> ProjectConfig:
         merge=_build(MergeCfg, data.get("merge"), "merge"),
         scale=_build(ScaleCfg, data.get("scale"), "scale"),
     )
-    extra = set(data) - {"sections", "tools", "gpu_profile", "extract", "register", "train", "fill", "walls", "cleanup",
-                         "finetune", "merge", "scale"}
+    extra = set(data) - {"sections", "tools", "gpu_profile", "extract", "register", "diagnose", "train", "fill",
+                         "walls", "cleanup", "finetune", "merge", "scale"}
     if extra:
         raise ConfigError(f"모르는 최상위 항목 {sorted(extra)}")
     ft = cfg.finetune
@@ -322,17 +379,52 @@ def parse(data: dict) -> ProjectConfig:
     if isinstance(st, bool) or not isinstance(st, int) or st < 1:
         raise ConfigError(f"register.pass1_stride = {st!r}: 1 이상 정수")
     fr = cfg.register.fold_retries
-    if isinstance(fr, bool) or not isinstance(fr, int) or fr < 0:
-        raise ConfigError(f"register.fold_retries = {fr!r}: 0 이상 정수")
+    if fr is not None and (isinstance(fr, bool) or not isinstance(fr, int) or fr < 0):
+        raise ConfigError(f"register.fold_retries = {fr!r}: 0 이상 정수 또는 null(자동)")
+    dg = cfg.diagnose
+    if not isinstance(dg.revisit_check, bool) or isinstance(dg.revisit_min_gap, bool) \
+            or not isinstance(dg.revisit_min_gap, int) or dg.revisit_min_gap < 1 \
+            or isinstance(dg.revisit_warn_px, bool) or not isinstance(dg.revisit_warn_px, (int, float)) \
+            or dg.revisit_warn_px <= 0:
+        raise ConfigError(f"diagnose: revisit_check 는 true/false, revisit_min_gap 은 1 이상 정수, "
+                          f"revisit_warn_px 는 0 보다 큰 수 ({dg})")
+    rg = cfg.register
+    if rg.verify_unknown not in ("drop", "loose", "keep"):
+        raise ConfigError(f"register.verify_unknown = {rg.verify_unknown!r}: drop | loose | keep")
+    sch = rg.refine_schedule
+    if isinstance(rg.verify_loose_gap, bool) or not isinstance(rg.verify_loose_gap, int) or rg.verify_loose_gap < 2 \
+            or not isinstance(sch, list) or not sch or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                                              and v > 0 for v in sch) \
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+                       for v in (rg.refine_max_offset_m, rg.refine_epi_keep_px, rg.fold_far_sigma)):
+        raise ConfigError("register: verify_loose_gap 는 2 이상 정수, refine_schedule 은 0 보다 큰 수 목록, "
+                          "refine_max_offset_m·refine_epi_keep_px·fold_far_sigma 는 0 보다 큰 수 "
+                          f"({rg.verify_loose_gap!r}, {sch!r}, {rg.refine_max_offset_m!r}, {rg.refine_epi_keep_px!r}, "
+                          f"{rg.fold_far_sigma!r})")
     ev = cfg.register.strata_every
     if isinstance(ev, bool) or not isinstance(ev, int) or ev < 1 or not (
             cfg.register.strata_band_m > 0 and cfg.register.strata_near_m >= 0):
         raise ConfigError(f"register.strata_*: every 1 이상 정수, band_m > 0, near_m >= 0 "
                           f"({ev!r}, {cfg.register.strata_band_m!r}, {cfg.register.strata_near_m!r})")
+    if cfg.cleanup.enabled is None:
+        cfg.cleanup.enabled = "auto"
+    if not (isinstance(cfg.cleanup.enabled, bool) or cfg.cleanup.enabled == "auto"):
+        raise ConfigError(f"cleanup.enabled = {cfg.cleanup.enabled!r}: auto, true, false 중 하나")
     mg = cfg.merge
-    if not isinstance(mg.crop_to_scope, bool) or not all(
-            isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in (mg.crop_margin, mg.crop_door)):
-        raise ConfigError(f"merge: crop_to_scope 는 true/false, crop_margin·crop_door 는 0 이상 수 ({mg})")
+    if mg.split is False:                      # YAML 1.1: off -> False
+        mg.split = "off"
+    if not all(isinstance(getattr(mg, k), bool) for k in ("crop_to_scope", "level_floor", "seam_align", "door_icp")) \
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+                       for v in (mg.crop_margin, mg.crop_door, mg.split_band, mg.seam_max_yaw, mg.seam_max_shift)):
+        raise ConfigError(f"merge: crop_to_scope·level_floor·seam_align·door_icp 는 true/false, 거리·각도는 0 이상 수 ({mg})")
+    if mg.split not in MERGE_SPLITS:
+        raise ConfigError(f"merge.split = {mg.split!r}: {list(MERGE_SPLITS)} 중 하나")
+    if not isinstance(mg.split_bias, dict) or not all(
+            isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) for k, v in mg.split_bias.items()):
+        raise ConfigError(f"merge.split_bias = {mg.split_bias!r}: {{구간 이름: m}} (음수 = 그 구간이 더 가짐)")
+    unknown = set(mg.split_bias) - {s.name for s in cfg.sections}
+    if unknown:
+        raise ConfigError(f"merge.split_bias: 모르는 구간 {sorted(unknown)}")
     sc = cfg.scale
     if not isinstance(sc.auto, bool) or not isinstance(sc.camera_height_sigma, (int, float)) \
             or isinstance(sc.camera_height_sigma, bool) or sc.camera_height_sigma <= 0 \

@@ -213,12 +213,13 @@ def test_config_effective_walls_defaults():
             config.parse({**base, "finetune": bad})
 
 
-def test_fill_disabled_ignores_backdrop(tmp_path):
+def test_fill_disabled_ignores_backdrop(tmp_path, monkeypatch):
     """fill.enabled: false 면 fill 단계 건너뜀, 남아 있는 holes_backdrop.ply 도 merge 입력으로 안 씀."""
     from types import SimpleNamespace
     from indoorgs.config import FillCfg
-    from indoorgs.stages import finetune
+    from indoorgs.stages import fill as fill_mod, finetune
     from indoorgs.stages.fill import Fill
+    monkeypatch.setattr(fill_mod, "fill_valid", lambda project, paths: paths.fill_ply.exists())   # 입력 대조는 따로 시험
     fp = tmp_path / "holes_backdrop.ply"
     fp.write_text("x")
     paths = SimpleNamespace(fill_ply=fp)

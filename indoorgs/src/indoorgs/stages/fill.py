@@ -4,6 +4,8 @@ tools/fill/fill_section.py(바탕층) + merge_holes.py(바탕층 중 학습 스�
 - 면: 구간이 도면 좌표로 정합됐으면(plan.json + register.json mapper = pose_prior_mapper, diagnose.model_in_plan_coords) 카메라가 든 방의 floor_z·ceiling_z·바닥 다각형,
   아니면 예전처럼 점에서 추정.
 - cfg.fill.enabled = True(기본): 끄면 이 단계를 건너뛰고 finetune·merge 도 holes_backdrop.ply 를 안 씀.
+- 입력 = stages/snap.best_ply (cleanup 이 꺼지면 - LichtFeld 기본 - 학습 원본 splat.ply). fill.json "source" 가 지금 입력과
+  다르거나 입력보다 오래되면 낡은 결과로 보고 다시 만듦 (fill_valid, 예전 것은 _prev_ 로).
 - cfg.fill.holes_only = True(기본): 벽 바탕층은 빼고 바닥·천장 구멍만. False 면 벽도 구멍이면 넣음.
 - cfg.fill.walls (off | fitted | legacy, 비면 holes_only 에 따름: True -> fitted (기본), False -> legacy): fitted 면 예전 벽 바탕층 대신 walls/planes.json 의
   맞춘 벽 면 뒤에 원판 바탕층 (fillcore/wall_backdrop.py). 도면 좌표 구간이고 planes.json 이 지금 모델에서 나왔을 때만,
@@ -31,6 +33,28 @@ def train_ply(ctx: StageContext) -> Path:
     """최신 학습 (_2, _3 ...) 의 결과. repaired > clean > walls > splat.ply (stages/snap.best_ply)."""
     from .snap import train_ply as snapped
     return snapped(ctx)
+
+
+def fill_valid(project, paths) -> bool:
+    """fill/holes_backdrop.ply 를 써도 되나: 있고, fill.json "source" 가 지금 고른 학습 결과(best_ply: 정리를 끄면
+    splat.ply)와 같은 파일(실행 폴더/이름)이고 그보다 새것. 12-01: LichtFeld 에서 cleanup 을 끄면 정리한 것으로
+    만든 예전 fill 을 merge 가 계속 쓰던 문제."""
+    import re
+    from .snap import best_ply, chain_flags
+    f = paths.fill_ply
+    if not f.exists():
+        return False
+    t = project.cfg.train
+    src = best_ply(paths.latest_train_run(t.trainer, t.preset), *chain_flags(project, paths))
+    js = paths.fill / "fill.json"
+    if js.exists():
+        try:
+            rec = schemas.read_json(js).get("source")
+        except Exception:  # noqa: BLE001
+            rec = None
+        if rec and re.split(r"[\\/]", str(rec))[-2:] != [src.parent.name, src.name]:
+            return False
+    return not src.exists() or f.stat().st_mtime >= src.stat().st_mtime
 
 
 def model_dirs(ctx: StageContext) -> tuple[Path | None, Path]:
@@ -125,10 +149,18 @@ class Fill(Stage):
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.fill]
 
+    def is_done(self, ctx: StageContext) -> bool:
+        return super().is_done(ctx) and fill_valid(ctx.project, ctx.paths)    # 입력이 바뀌면 (예: 정리 끔) 다시
+
     def run(self, ctx: StageContext) -> StageResult:
         src = train_ply(ctx)
         if not src.exists():
             return StageResult(False, f"학습 결과 없음: {src} (train 먼저)")
+        if ctx.paths.fill_ply.exists() and not fill_valid(ctx.project, ctx.paths):
+            from ..colmap.runner import move_aside
+            for old in (ctx.paths.fill_ply, ctx.paths.fill / "fill.json"):     # 입력이 바뀐 예전 결과는 덮지 않고 옆으로
+                if old.exists():
+                    ctx.log(f"입력이 바뀐 예전 {old.name} -> {move_aside(old, 'prev').name}")
         model, image_dir = model_dirs(ctx)
         if model is None:
             return StageResult(False, "data_clean/ 또는 data/ 에 COLMAP 모델(sparse/0) 없음")

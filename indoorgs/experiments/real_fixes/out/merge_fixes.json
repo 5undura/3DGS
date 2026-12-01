@@ -1,0 +1,217 @@
+{
+ "split": {
+  "splats": [
+   359965,
+   207623
+  ],
+  "keep_all": {
+   "kept": 567588,
+   "hole_pct": 0.0,
+   "overlap_cells_10cm": 10732,
+   "far_blurry": 13204,
+   "seam_sigma_cm": 2.35
+  },
+  "room_crop": {
+   "kept": 555190,
+   "hole_pct": 0.14,
+   "overlap_cells_10cm": 9985,
+   "far_blurry": 11382,
+   "seam_sigma_cm": 2.35
+  },
+  "split_band0": {
+   "kept": 506419,
+   "hole_pct": 0.22,
+   "overlap_cells_10cm": 600,
+   "far_blurry": 0,
+   "seam_sigma_cm": 2.34,
+   "seam_by_views_A": 1304
+  },
+  "split_default": {
+   "kept": 506348,
+   "hole_pct": 0.23,
+   "overlap_cells_10cm": 1427,
+   "far_blurry": 0,
+   "seam_sigma_cm": 2.29,
+   "seam_by_views_A": 6695
+  }
+ },
+ "misaligned": {
+  "old_crop": {
+   "hole_pct_A": 0.2,
+   "hole_pct_B": 29.52,
+   "kept": 515434
+  },
+  "new_split": {
+   "hole_pct_A": 0.21,
+   "hole_pct_B": 0.23,
+   "kept": 506663
+  },
+  "new_crop_after_align": {
+   "hole_pct_A": 0.2,
+   "hole_pct_B": 0.05,
+   "kept": 555320
+  }
+ },
+ "align": [
+  {
+   "case": "yaw 5도",
+   "before_median_m": 0.133,
+   "old": {
+    "median_m": 0.23,
+    "p95_m": 0.414,
+    "worst_median_m": 0.467,
+    "dz_m": 0.0,
+    "tilt_deg": 0.0,
+    "yaw_deg": 4.44,
+    "icp_used": 0
+   },
+   "new": {
+    "median_m": 0.005,
+    "p95_m": 0.008,
+    "worst_median_m": 0.006,
+    "dz_m": 0.002,
+    "tilt_deg": 0.08,
+    "yaw_deg": 0.1,
+    "icp_used": 0
+   }
+  },
+  {
+   "case": "바닥 12 cm",
+   "before_median_m": 0.12,
+   "old": {
+    "median_m": 0.025,
+    "p95_m": 0.041,
+    "worst_median_m": 0.025,
+    "dz_m": 0.0,
+    "tilt_deg": 0.15,
+    "yaw_deg": 0.41,
+    "icp_used": 5
+   },
+   "new": {
+    "median_m": 0.002,
+    "p95_m": 0.003,
+    "worst_median_m": 0.002,
+    "dz_m": 0.001,
+    "tilt_deg": 0.04,
+    "yaw_deg": 0.0,
+    "icp_used": 0
+   }
+  },
+  {
+   "case": "옆 기울기 0.4도",
+   "before_median_m": 0.015,
+   "old": {
+    "median_m": 0.015,
+    "p95_m": 0.024,
+    "worst_median_m": 0.025,
+    "dz_m": 0.003,
+    "tilt_deg": 0.37,
+    "yaw_deg": 0.0,
+    "icp_used": 0
+   },
+   "new": {
+    "median_m": 0.001,
+    "p95_m": 0.002,
+    "worst_median_m": 0.002,
+    "dz_m": 0.001,
+    "tilt_deg": 0.02,
+    "yaw_deg": 0.0,
+    "icp_used": 0
+   }
+  },
+  {
+   "case": "이음부 1.2 m 이동",
+   "before_median_m": 1.237,
+   "old": {
+    "median_m": 1.237,
+    "p95_m": 1.237,
+    "worst_median_m": 1.473,
+    "dz_m": 0.0,
+    "tilt_deg": 0.0,
+    "yaw_deg": 0.0,
+    "icp_used": 0
+   },
+   "new": {
+    "median_m": 0.003,
+    "p95_m": 0.003,
+    "worst_median_m": 0.005,
+    "dz_m": 0.0,
+    "tilt_deg": 0.0,
+    "yaw_deg": 0.0,
+    "icp_used": 0
+   }
+  },
+  {
+   "case": "모두 (5도 + 12 cm + 0.4도 + 1.2 m)",
+   "before_median_m": 1.214,
+   "old": {
+    "median_m": 1.221,
+    "p95_m": 1.347,
+    "worst_median_m": 1.627,
+    "dz_m": 0.109,
+    "tilt_deg": 0.36,
+    "yaw_deg": 5.0,
+    "icp_used": 1
+   },
+   "new": {
+    "median_m": 0.003,
+    "p95_m": 0.004,
+    "worst_median_m": 0.007,
+    "dz_m": 0.001,
+    "tilt_deg": 0.03,
+    "yaw_deg": 0.02,
+    "icp_used": 0
+   }
+  },
+  {
+   "case": "오차 없음",
+   "before_median_m": 0.0,
+   "old": {
+    "median_m": 0.0,
+    "p95_m": 0.0,
+    "worst_median_m": 0.0,
+    "dz_m": 0.0,
+    "tilt_deg": 0.0,
+    "yaw_deg": 0.0,
+    "icp_used": 0
+   },
+   "new": {
+    "median_m": 0.0,
+    "p95_m": 0.0,
+    "worst_median_m": 0.0,
+    "dz_m": 0.0,
+    "tilt_deg": 0.0,
+    "yaw_deg": 0.0,
+    "icp_used": 0
+   }
+  }
+ ],
+ "limits": [
+  {
+   "case": "이동 2.0 m (복도 폭)",
+   "before_m": 2.0,
+   "after_m": 0.003
+  },
+  {
+   "case": "이동 2.4 m",
+   "before_m": 2.4,
+   "after_m": 0.002
+  },
+  {
+   "case": "7.5도 + 1.8 m + 20 cm",
+   "before_m": 1.845,
+   "after_m": 0.007
+  },
+  {
+   "case": "8.2도 (한도 8도 밖)",
+   "before_m": 0.218,
+   "after_m": 0.217
+  },
+  {
+   "case": "이동 3.0 m (한도 2.5 m 밖)",
+   "before_m": 3.0,
+   "after_m": 1.996
+  }
+ ],
+ "seconds": 112.5
+}

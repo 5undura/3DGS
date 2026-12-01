@@ -171,7 +171,7 @@ def test_cleanup_moves_stale_outputs_aside(tmp_path):
 def test_cleanup_config():
     base_d = {"sections": [{"name": "a", "video": "v.mp4"}]}
     c = config.parse(base_d)
-    assert c.cleanup.enabled and c.cleanup.steps == ["floaters"]          # 11-28 RESULTS2 기본값
+    assert c.cleanup.enabled == "auto" and config.cleanup_on(c) and c.cleanup.steps == ["floaters"]   # 11-28 RESULTS2 (Brush), 12-01 LichtFeld 는 auto 로 끔
     w = c.walls
     # 11-29: snap·flatten 도 기본 끔 (예전 finetune+seed 자동 켬은 +0.24 dB 1회 근거뿐). remove_behind·repair 도 끔
     assert (w.seed, w.snap, w.repair, w.remove_behind, w.flatten, w.trust_plan_dims) == (True, False, False, False, False,

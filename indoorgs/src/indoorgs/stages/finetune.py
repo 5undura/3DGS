@@ -63,7 +63,8 @@ def ft_on(project) -> bool:
 
 def finetune_input(project, paths) -> Path:
     """finetune 의 입력 = finetune 이 없을 때 merge 가 쓰는 PLY (fill > best_ply)."""
-    if project.cfg.fill.enabled and paths.fill_ply.exists():
+    from .fill import fill_valid
+    if project.cfg.fill.enabled and fill_valid(project, paths):
         return paths.fill_ply
     from .snap import best_ply, chain_flags
     return best_ply(_latest_run(project, paths), *chain_flags(project, paths))

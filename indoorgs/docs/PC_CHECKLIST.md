@@ -26,11 +26,47 @@
   `global_mapper -h | Select-String random_seed` → `--GlobalMapper.random_seed` (pass2_mapper global 일 때만)
   (코드: `stages/register.py` `OPT_MAPPER_SEED`, `OPT_GLOBAL_SEED`)
 - [~] (11-29: 옵션 있음, `--match_type arg (=pairs) {'pairs','raw','inliers'}`. strata_pairs 읽기는 아직) (11-29, `register.candidates: strata` 쓸 때만) `& $C matches_importer -h` → `--match_list_path`, `--match_type` (pairs). `colmap\strata_pairs.txt` 줄이 `이름1 이름2` 로 읽히는지 (로그에 짝 수)
-- [ ] (11-29) 2차 접힘 검사 문턱: 실제 영상 정상 정합의 `register.json` `pass2_attempts[0].fold` 값(`far_frac`, `resid_median_m`, `teleports`, `rot_frac`)이
+- [~] (11-29) 2차 접힘 검사 문턱: 실제 영상 정상 정합의 `register.json` `pass2_attempts[0].fold` 값(`far_frac`, `resid_median_m`, `teleports`, `rot_frac`)이
   `register.fold_*` 문턱(0.2, 1.0 m, 5, 0.2)보다 충분히 작은지. 정상인데 접힘으로 보고 다시 돌면(2차 x3 시간) 문턱을 올릴 것 (`colmap/fold.py`)
+  → 12-01 복도 1·2 (대충 그린 동선): 헛경고 (1 m 넘는 30%, 중앙 0.80 m / 0.62 m, 회전 50% / 28%). 문턱을 동선 오차에 맞추게 고침 → 아래 1¼ 에서 확인
 - [x] (11-29 확인: 1.2초 만에 `-9`, colmap.exe 안 남음) `runner.run(timeout=...)` 이 Windows 에서 `COLMAP.bat` → `colmap.exe` 까지 끝내는지: `python -c "from indoorgs.colmap import runner; print(runner.run(['<COLMAP.bat>', 'mapper', '-h'], timeout=0.01).code)"`
   가 바로 `-9` 로 돌아오고 작업 관리자에 colmap.exe 가 안 남음 (코드: `colmap/runner.py` `_kill_tree`, POSIX 는 테스트로 확인)
 - [ ] 공간+동선 있는 구간의 pose_prior_mapper 결과가 **도면 좌표**로 나오는지: `sections\<s>\colmap\sparse\0` 의 카메라 위치를 report.html 도면 위 점으로 보고 동선과 겹치는지 (기대: 어긋남 1m 이내)
+
+## 1¼. 실제 영상 첫 실행 고침 확인 (12-01, 복도 1 다시) — [RESULT_5070_CORRIDOR12.md](RESULT_5070_CORRIDOR12.md) 5절 1·2·3·7
+근거·합성 결과: `experiments/real_fixes/RESULTS_register.md`. 옵션 이름은 팀원이 이 PC 에서 돌린 `experiments/real_corridor12/1_refine_poses.py` 와 같음.
+- [ ] **재방문 보정만 (정합 다시 안 함, 약 25~30분)**: 복도 1 의 첫 2차 정합 프로젝트(`corridor_fold1_check` 같은, `mapper.done` 있는 것)를 **복사한 폴더**에서
+  `sections\corridor1\data` 를 `data_old` 로 이름 바꾸고 `& $IG run <복사본> --section corridor1 --until register`.
+  - 로그(`logs\corridor1_register.log`): "재방문 보정: db.db 의 먼 짝 N개 중 같은 곳 … / 닮은 다른 곳 … 뺌" — 팀원 수동 결과(남김 30,566, 닮은 다른 곳 9,040)와 비슷한지
+  - "재방문 보정 1/5 … 5/5" 가 돌고 "재방문 보정 씀: 같은 곳 짝 … 오차 중앙 A -> B px" 에서 B 가 1~2 px 안쪽인지 (수동: 25~59 → 0.8~0.9 px)
+  - "어긋난 곳 (보정 전): #250~299 <-> #300~349 …" 처럼 소화전 구간이 나오는지
+  - `colmap\sparse_refined\0` 생김, `register.json` `refine.applied: true`, `model: sparse_refined/0`. 카메라 이동 중앙 수 cm (수동: 3.5 cm, 최대 28 cm)
+  - COLMAP 출력 로그(`logs\corridor1_register_colmap.log`)가 **실행 중에 줄마다** 늘어나는지 (예전엔 늦게 써짐, `runner.py` flush)
+- [ ] 이어서 `& $IG run <복사본> --section corridor1 --rerun diagnose --until diagnose` →
+  `diagnose.json` `revisit`: 보정한 모델이면 `warn: false`, 오차 중앙 ~1 px. **보정 전 모델(data_old 시절)로 돌리면 경고가 떠야 함** — 확인하려면
+  `project.yaml` 에 `register: {refine_revisits: false}` 로 data 를 다시 만들고 diagnose → "재방문 일관성: … 어긋난 곳 #250~299 <-> #300~349 …" 가 나오는지 (이중상을 잡는지)
+- [ ] 접힘 검사: 같은 로그의 "접힘 검사: 제약에서 X m 넘는 사진 …" 에서 X 가 1.5~3 m, **"접힌 것 같음" 이 안 뜨는지** (복도 1·2 모두. 새 판정은 register 를 다시 돌려야 나옴:
+  보정만 돌린 경우는 `register.json` `pass2_attempts` 가 예전 값 그대로). 정합을 처음부터 다시 할 기회가 있으면 "참고: 제약에서 먼 구간 #a~#b" 가 동선을 대충 그린 곳과 맞는지
+- [ ] 복도 2 (`corridor_test`)도 사본에서 보정만 → 보고서 4절 "#300~450 사이 약 21 cm 어긋남" 이 `refine.blocks_before` 에 나오고 보정 뒤 줄어드는지
+- [ ] 보정한 복도 1 로 LichtFeld 재학습(같은 942장·설정) → PSNR 이 팀원 수동 보정 결과(27.03)와 비슷한지. 3D 로 소화전·대피도가 한 겹인지 직접 볼 것
+
+## 1⅜. 합치기·정리 고침 확인 (12-01, 복도 1·2 다시 합치기) — [RESULT_5070_CORRIDOR12.md](RESULT_5070_CORRIDOR12.md) 5절 4·5·6·8
+근거·합성 결과: `experiments/real_fixes/RESULTS_merge.md`. 원본 프로젝트는 읽기만, 새 폴더에 합침. 재학습·정합 없음 (몇 분).
+- [ ] 새 코드로 다시 합치기: `python experiments\real_corridor12\3_merge_two_projects.py --out <IndoorGS_projects>\corridor_merge3`.
+  만든 `corridor_merge3\project.yaml` 의 `cleanup:` 이 `enabled: true` 로 적혀 있으면 지우거나 `enabled: auto` 로 (LichtFeld 면 정리 안 함) — 고친 뒤
+  `corridor_merge3\merged` 를 지우고 다시 (이 폴더는 방금 만든 것이라 지워도 됨). 로그에 구간마다 "바닥 수평 (기울기 …, 높이 …)", "수평 회전 …도",
+  corridor2 "이음부 벽 맞춤 이동 [x, y] m", "촬영 위치 나누기 N개 남김, M개 뺌" 이 나오는지
+  - 입력 PLY: `merged\layout.json` `sections.<구간>.ply` 가 **`splat.ply`** 인지 (예전 `fill\holes_backdrop.ply` 는 정리한 것으로 만들어 낡은 것으로 봄)
+  - 바닥: `level.tilt_deg` 가 복도 1 에서 약 0.4, `dz_m` 이 팀원 값(12 cm)과 비슷한지. 수평 회전 `seam.yaw.yaw_deg` 가 복도 1 약 ±4.9 (도면 기준)
+- [ ] 팀원 결과와 비교: `python experiments\real_fixes\compare_merge.py <IndoorGS_projects>\corridor_merge3` →
+  "남쪽 벽(y)·끝 벽(x)·바닥(z) 차이" 가 팀원처럼 1~2 cm 안인지 (팀원 4_align 의 창 그대로). 구간별 "팀원 대비" 회전 차이는 두 구간이 **같이** 돌면
+  (도면 벽 방향 기준이라) 0 이 아니어도 됨 — 두 구간의 차이가 같은지 볼 것. 남긴 수가 팀원(복도 1 294만 / 복도 2 259만)과 크게 다르면 이음부 배정 확인
+  - 이음부 이동이 "안 함 (상관 봉우리가 뚜렷하지 않음)" 이면 `seam.shift.ratio_uv` 를 적어 두기 (문턱 1.15). `near_5cm` 전·후 값도
+- [ ] 같은 시점 렌더 비교: `python experiments\real_corridor12\render_views.py corridor_merge3\merged\building.ply views_example.json new.png` 와
+  팀원 `upload_raw2\building.ply` 렌더를 나란히. 이음부 네모 구역(문·게시판·천장)이 팀원처럼 선명한지 (팀원은 손으로 복도 1 에 줌).
+  흐리면 `merge: {split_bias: {corridor1: -0.5}}` 로 다시 합쳐 비교하고 어느 쪽이 나은지 적기. 검은 구멍·초록 겹침이 없는지 3D 로도
+- [ ] GUI: 정합이 끝나지 않은 구간이 있는 프로젝트에서 만들기 ▶ → "…: 사진 위치 맞추기 처음부터 다시 (2시간~7시간)" 확인 창이 뜨고, 취소하면 아무것도 안 도는지
+- [ ] GUI 설정 > 학습 후 정리: "자동 (brush 만 켬)" 이 보이고 지금 학습기 LichtFeld 면 "정리 안 함" 으로 나오는지
 
 ## 1½. 학습된 특징점·짝짓기 (ALIKED·LightGlue) 비교 (11-30 제안, 12-01 비교 끝)
 흰 벽에서 SIFT 짝이 적거나 틀리는 문제를 학습된 특징점으로 줄일 수 있는지. **옵션 이름은 추측 금지 — 아래 `-h` 로 확인**.

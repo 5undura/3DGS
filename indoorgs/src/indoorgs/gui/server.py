@@ -12,6 +12,7 @@ API (모두 /api 아래)
                                     GET 은 + source(manual|auto), origin, auto_rooms, auto_basis, unknown
   GET  sections/{name}/video        project.yaml 의 영상 (Range 지원)
   GET  status                       구간 × 단계 (done/todo/skip/running/fail)
+  GET  run/plan?section=&until=     만들기 전 확인: 돌 단계·처음부터 다시 할 단계·대략 시간 (workspace.run_plan)
   POST run  {section?, until?}      백그라운드로 run_all (동시에 하나만)
   POST run/cancel                   실행 취소 (단계 사이 + 실행 중인 외부 프로그램 종료)
   GET  run/state
@@ -456,6 +457,16 @@ def create_app(project_root: str | Path) -> FastAPI:
             rows.append({"section": sec, "stage": stage, "state": state,
                          "log": log.name if log.exists() else None})
         return {"rows": rows, "stages": [s.name for s in all_stages()], "running": running}
+
+    @app.get("/api/run/plan")
+    def get_run_plan(section: str | None = None, until: str | None = None):
+        p = proj()
+        if section and section not in [s.name for s, _ in p.sections()]:
+            raise HTTPException(404, f"구간 없음: {section}")
+        try:
+            return workspace.run_plan(p, section or None, until or None)
+        except KeyError as e:
+            raise HTTPException(400, str(e).strip("'\""))
 
     @app.post("/api/run")
     def post_run(body: dict | None = Body(default=None)):

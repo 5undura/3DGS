@@ -5,19 +5,27 @@
 1. 공간 정합 구간 (plan.json + 구간 register.json mapper = pose_prior_mapper): 이미 도면 좌표 -> 단위 행렬.
    walls.plan_align 이고 walls/planes.json plan_align.apply 면 그 닮음 변환 (마주 보는 맞춘 면 쌍으로 동선 축척 오차·
    기울기를 줄자 도면에 맞춤, plan_align_matrix). source "floorplan+walls".
+   이어서 (12-01 실제 영상 복도 1·2 뒤, seams.py, merge.level_floor·seam_align 기본 켬) 구간 순서대로
+   바닥 수평(스플랫 바닥 평면 -> 도면 floor_z, 기울기 3도·높이 0.3 m 까지) -> 수평 회전(주된 벽 방향 -> 도면 벽 방향,
+   seam_max_yaw 까지) -> 뒤 구간은 앞 구간들과 이음부 벽 단면 상호상관으로 수평 이동(축마다 뚜렷할 때만, seam_max_shift 까지).
+   layout.json sections[].level, seam, seam_correction_4x4 에 기록. source 에 "+seam".
    plan.json 의 문 근처에서 겹치는 구간끼리 작은 강체 정렬(점-점 ICP, 회전 3도·이동 0.3m 이하,
-   나아지지 않으면 변환 안 함). 첫 구간이 기준, 뒤 구간을 앞 구간에 맞춤.
+   나아지지 않으면 변환 안 함, merge.door_icp). 결과에서 수평 회전·수평 이동만 씀 (높이·기울기는 버림, icp_dropped_z_m:
+   실제로 겹침이 적을 때 높이를 12 cm 틀어 놓았음). 첫 구간이 기준, 뒤 구간을 앞 구간에 맞춤.
 2. 아니면 사용자가 둔 merged/layout.json:
    - IndoorGS 형식 {"version":1, "sections": {"<구간>": {"matrix_4x4": [[..]]}}}
    - 또는 tools/layout_v4.json 형식 {"<키>": {"matrix_4x4": [[..]], ...}}. 키가 구간 이름과 다르면
      최상위 "section_keys": {"<구간>": "<키>"} 로 이어 줌. p_건물 = M[:3,:3] p + M[:3,3] (realign_layout.py 와 같은 수식).
      unity_fix_4x4 (Unity 좌표에서 나중에 곱하던 보정)는 적용하지 않고 layout.json notes 에 적음.
 3. 구간이 하나뿐이면 단위 행렬.
-겹치는 곳 자르기 (merge.crop_to_scope, 도면 좌표 구간이 둘 이상일 때만): 구간마다 촬영 범위 방(scope.json·project.yaml
-rooms = "manual", 없으면 카메라가 들어 있는 방 = "auto", scope.py)의 바닥 다각형 + crop_margin 밖 스플랫 중심을 뺌
-(복도 영상이 문 너머로 본 방 = 그 방 구간과 중복). 범위 방의 문 중심 수평 문 폭/2 + crop_door 안은 늘 남김 (이음매).
-높이로는 안 자름. 구간 변환(plan_align·ICP)을 곱한 도면 좌표에서 판정. 입력 PLY 는 그대로, layout.json sections[].crop 에
-kept·dropped 기록. layout.json 배치(도면 좌표 아님) 구간은 안 자름.
+나누기 (merge.split = trajectory, 기본, 구간 둘 이상): 각 스플랫은 정합 카메라 중심이 수평으로 더 가까운 구간 것만 남김.
+거리 차이 split_band(0.5 m) 안 이음부는 그 자리를 본 카메라가 많은 구간, split_bias {구간: m} 로 손 보정 (seams.split_owner).
+카메라(정합 모델)가 없는 구간은 다 남김. layout.json sections[].split 에 kept·dropped. 배치를 곱한 뒤 판정.
+예전 방식 겹치는 곳 자르기 (merge.crop_to_scope, 12-01 부터 기본 끔: 벽 색을 만들던 방 밖 스플랫까지 버려 검은 구멍,
+같은 방을 두 구간이 가지면 겹침이 남음): 구간마다 촬영 범위 방(scope.json·project.yaml
+rooms = "manual", 없으면 카메라가 들어 있는 방 = "auto", scope.py)의 바닥 다각형 + crop_margin 밖 스플랫 중심을 뺌.
+범위 방의 문 중심 수평 문 폭/2 + crop_door 안은 늘 남김. 높이로는 안 자름. layout.json sections[].crop 에
+kept·dropped 기록. 켜면 자른 뒤 나누기. layout.json 배치(도면 좌표 아님) 구간은 안 자름.
 쓰기 전에 사용자가 둔 layout.json 은 merged/layout_input_<시각>.json 으로 옮겨 보존.
 """
 from __future__ import annotations
@@ -30,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import plyio, schemas
+from .. import plyio, schemas, seams
 from ..fillcore import align
 from .base import Stage, StageContext, StageResult
 
@@ -231,6 +239,102 @@ def scale_correction(project, secs, on_plan: list[str], layout: dict, log=lambda
     return out
 
 
+class _Points:
+    """door_points 에 넘기는 가벼운 점 묶음 (PLY 전체를 읽지 않으려고)."""
+
+    def __init__(self, xyz: np.ndarray, opacity_logit: np.ndarray):
+        self.xyz, self._o = xyz, opacity_logit
+
+    def opacity(self) -> np.ndarray:
+        return seams.sigmoid(self._o)
+
+
+def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=lambda m: None) -> None:
+    """도면 좌표 구간마다 (순서대로) 바닥 수평 -> 수평 회전(도면 벽 방향) -> 앞 구간들과 이음부 수평 이동.
+    layout[n]["matrix"] 앞에 곱하고 layout[n]["level"], ["seam"] 에 기록 (seams.py 주석)."""
+    placed: list[np.ndarray] = []
+    for n in on_plan:
+        M0 = layout[n]["matrix"]
+        P = align.apply(M0, seams.read_cloud(plys[n]))
+        T = np.eye(4)
+        if mc.level_floor:
+            L, rec = seams.level_floor(P, plan)
+            layout[n]["level"] = rec
+            if rec.get("applied"):
+                T, P = L @ T, align.apply(L, P)
+                log(f"{n}: 바닥 수평 (기울기 {rec['tilt_deg']}도, 높이 {rec['dz_m']:+.3f} m, 바닥 칸 {rec['cells']})")
+            else:
+                log(f"{n}: 바닥 수평 안 함 ({rec.get('reason')})")
+        if mc.seam_align:
+            Q = seams.wall_band(P, plan)
+            ref = np.concatenate(placed) if placed else None
+            yaw, yrec = seams.yaw_to_plan(Q, plan, mc.seam_max_yaw)
+            srec: dict = {"yaw": yrec}
+            if yaw:
+                near = Q[seams._dilated_mask(Q, ref, mc.seam_max_shift + 0.5)] if ref is not None else Q[:0]
+                piv = (near if len(near) >= 500 else Q).mean(0)
+                R = seams.rot_z(yaw, piv)
+                T, P, Q = R @ T, align.apply(R, P), align.apply(R, np.c_[Q, np.zeros(len(Q))])[:, :2]
+                yrec["pivot"] = [round(float(v), 3) for v in piv]
+                log(f"{n}: 수평 회전 {yaw:+.2f}도 (벽 {yrec['wall_deg']}도 -> 도면 {yrec['plan_deg']}, 중심 {yrec['pivot']})")
+            elif yrec.get("reason"):
+                log(f"{n}: 수평 회전 안 함 ({yrec['reason']})")
+            if ref is not None and "한도" in str(yrec.get("reason", "")):
+                srec["shift"] = {"applied": False, "reason": "수평 회전이 한도를 넘어 안 돌림 -> 벽 단면 상관을 못 믿음"}
+                log(f"{n}: 이음부 이동 안 함 (수평 회전 한도 넘음)")
+            elif ref is not None:
+                axis = yrec["wall_deg"] + yaw if "wall_deg" in yrec else (seams.plan_angles(plan) or [0.0])[0]
+                d, shrec = seams.seam_shift(Q, ref, axis, mc.seam_max_shift)
+                srec["shift"] = shrec
+                if shrec.get("applied"):
+                    S = np.eye(4)
+                    S[:2, 3] = d
+                    T, Q = S @ T, Q + d
+                    log(f"{n}: 이음부 벽 맞춤 이동 {shrec['shift_m']} m (축별 뚜렷함 {shrec['ratio_uv']})")
+                else:
+                    log(f"{n}: 이음부 이동 안 함 ({shrec.get('reason')})")
+            layout[n]["seam"] = srec
+            placed.append(Q)
+        if not np.allclose(T, np.eye(4)):
+            layout[n]["matrix"] = T @ M0
+            layout[n]["source"] += "+seam"
+            layout[n]["seam_correction_4x4"] = [[round(float(v), 8) for v in row] for row in T]
+
+
+def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, masks: dict, mc, notes: list,
+                   log=lambda m: None) -> None:
+    """각 스플랫을 카메라 중심이 수평으로 더 가까운 구간 것만 남기는 masks (seams.split_owner). 카메라(정합 모델)가
+    없는 구간은 주인이 못 되고 제 스플랫은 다 남김. layout[n]["split"] 에 kept·dropped."""
+    cams = []
+    for n in names:
+        c = seams.section_cameras(secmap[n][1])
+        cams.append(None if c is None else seams.place_cameras(c, layout[n]["matrix"]))
+    have = [n for n, c in zip(names, cams) if c is not None]
+    if len(have) < 2:
+        notes.append(f"나누지 않음: 카메라(정합 모델)가 있는 구간이 둘 미만 ({have})")
+        return
+    bias = [float(mc.split_bias.get(n, 0.0)) for n in names]
+    for i, n in enumerate(names):
+        if cams[i] is None:
+            layout[n]["split"] = {"applied": False, "reason": "정합 모델 없음 (다 남김)"}
+            notes.append(f"{n}: 나누지 않음 (정합 모델 없음)")
+            continue
+        P = align.apply(layout[n]["matrix"], plyio.read_xyz(plys[n]))
+        owner, rec = seams.split_owner(P, cams, mc.split_band, bias)
+        keep = owner == i
+        if n in masks:
+            keep &= masks[n]
+        k = int(keep.sum())
+        masks[n] = keep
+        layout[n]["split"] = {"applied": True, "kept": k, "dropped": int(len(keep) - k), "cameras": int(len(cams[i][0])),
+                              "bias_m": bias[i], **rec}
+        msg = (f"{n}: 촬영 위치 기준 나누기 {k:,}개 남김, {len(keep) - k:,}개 뺌 "
+               f"(이음부 {rec['seam_points']:,}개 중 본 카메라 수로 바꾼 것 {rec['seam_by_views']:,})")
+        notes.append(msg)
+        log(msg)
+        del P
+
+
 class Merge(Stage):
     name = "merge"
     scope = "project"
@@ -276,27 +380,38 @@ class Merge(Stage):
         if lost:
             return StageResult(False, f"배치가 없는 구간 {lost}: 도면 정합(plan.json + pose_prior_mapper)이나 "
                                       "merged/layout.json 에 구간별 matrix_4x4 를 넣을 것")
-        # 문 근처 미세 정렬 (도면 좌표 구간끼리)
-        plan = schemas.load_plan(pr.plan_json) if len(on_plan) > 1 else None
-        if plan is not None:
-            if plan.doors:
-                pts = {}
-                for n in on_plan:
-                    ply = plyio.read(plys[n])
-                    M0 = layout[n]["matrix"]
-                    pts[n] = {d.id: door_points(ply, d, plan, matrix=None if np.allclose(M0, np.eye(4)) else M0)
-                              for d in plan.doors}
-                    del ply
-                for n, (T, rec) in refine_at_doors(on_plan, pts, ctx.log).items():
-                    layout[n]["matrix"] = T @ layout[n]["matrix"]
-                    layout[n].update(rec)
-                    if not np.allclose(T, np.eye(4)):
-                        layout[n]["source"] += "+icp"
-        # 겹치는 곳 자르기 (도면 좌표 구간이 둘 이상)
-        masks: dict[str, np.ndarray] = {}
         mc = pr.cfg.merge
-        if mc.crop_to_scope and plan is not None:
-            secmap = {s.name: (s, p) for s, p in secs}
+        secmap = {s.name: (s, p) for s, p in secs}
+        plan = schemas.load_plan(pr.plan_json) if on_plan else None
+        # 바닥 수평·벽 방향·이음부 이동 (도면 좌표 구간, seams.py)
+        if plan is not None and (mc.level_floor or mc.seam_align):
+            align_sections(on_plan, plys, layout, plan, mc, ctx.log)
+        # 문 근처 미세 정렬 (도면 좌표 구간끼리): 수평 회전·수평 이동만 (높이·기울기는 바닥 수평이 정함)
+        if plan is not None and len(on_plan) > 1 and plan.doors and mc.door_icp:
+            pts = {}
+            for n in on_plan:
+                f = plyio.read_fields(plys[n], ["x", "y", "z", "opacity"])
+                cloud = _Points(np.stack([f["x"], f["y"], f["z"]], 1), f["opacity"])
+                del f
+                M0 = layout[n]["matrix"]
+                pts[n] = {d.id: door_points(cloud, d, plan, matrix=None if np.allclose(M0, np.eye(4)) else M0)
+                          for d in plan.doors}
+                del cloud
+            doors = {d.id: d for d in plan.doors}
+            for n, (T, rec) in refine_at_doors(on_plan, pts, ctx.log).items():
+                if not np.allclose(T, np.eye(4)):
+                    d = doors[rec["icp_door"]]
+                    fz = min((r.floor_z for r in plan.rooms if r.id in d.rooms), default=0.0)
+                    T2 = seams.planar(T, (d.center[0], d.center[1], fz + d.height / 2))
+                    rec["icp_dropped_z_m"] = round(float(T[2, 3] - T2[2, 3]), 4)
+                    rec["icp_planar"] = True
+                    T = T2
+                    layout[n]["source"] += "+icp"
+                layout[n]["matrix"] = T @ layout[n]["matrix"]
+                layout[n].update(rec)
+        # 예전 방식: 촬영 범위 방 밖 자르기 (merge.crop_to_scope, 기본 끔)
+        masks: dict[str, np.ndarray] = {}
+        if mc.crop_to_scope and plan is not None and len(on_plan) > 1:
             for n in on_plan:
                 try:
                     rooms, src_kind, rec = scope_rooms(*secmap[n], plan, ctx.log)
@@ -310,21 +425,24 @@ class Merge(Stage):
                 P = plyio.read_xyz(plys[n])
                 if not np.allclose(M, np.eye(4)):
                     P = align.apply(M, P)
-                keep, doors = crop_mask(P, plan, rooms, mc.crop_margin, mc.crop_door)
+                keep, doors_kept = crop_mask(P, plan, rooms, mc.crop_margin, mc.crop_door)
                 k, dropped = int(keep.sum()), int(len(keep) - keep.sum())
                 masks[n] = keep
-                layout[n]["crop"] = {"applied": True, "rooms": rooms, **rec, "doors_kept": doors,
+                layout[n]["crop"] = {"applied": True, "rooms": rooms, **rec, "doors_kept": doors_kept,
                                      "margin_m": mc.crop_margin, "door_m": mc.crop_door,
                                      "kept": k, "dropped": dropped}
                 msg = (f"{n}: 범위 밖 스플랫 {dropped:,}개 뺌, {k:,}개 남김 (방 {rooms}, {src_kind}, "
-                       f"여유 {mc.crop_margin} m, 문 {doors})")
+                       f"여유 {mc.crop_margin} m, 문 {doors_kept})")
                 notes.append(msg)
                 ctx.log(msg)
                 del P
         elif mc.crop_to_scope and on_plan:
-            notes.append("자르지 않음: 도면 좌표 구간이 하나뿐 (겹칠 구간 없음)")
-        elif not mc.crop_to_scope and len(on_plan) > 1:
-            notes.append("자르지 않음: merge.crop_to_scope 꺼짐")
+            notes.append("방 자르기 안 함: 도면 좌표 구간이 하나뿐 (겹칠 구간 없음)")
+        # 촬영 위치 기준 나누기 (merge.split = trajectory, 기본)
+        if mc.split == "trajectory" and len(names) > 1:
+            split_sections(names, plys, layout, secmap, masks, mc, notes, ctx.log)
+        elif len(names) > 1:
+            notes.append("나누지 않음: merge.split off")
         # 실제 크기 (도면 축척이 추정일 때): 모든 구간에 원점 기준 같은 배율 (자르기는 도면 좌표에서 끝남)
         scale_rec = scale_correction(pr, secs, on_plan, layout, ctx.log)
         if scale_rec.get("applied"):

@@ -34,6 +34,7 @@ class Reference:
     K: np.ndarray
     dist: np.ndarray                                     # OpenCV 왜곡 계수 (k1 k2 p1 p2)
     info: dict = field(default_factory=dict)
+    group: dict[str, int] = field(default_factory=dict)  # 사진 이름 -> 1차 모델 번호 (큰 순 0, 1, ..). 보간한 자세도 그 모델
 
 
 def pair_id(i1: int, i2: int) -> int:
@@ -203,8 +204,9 @@ def load_reference(sparse_dir: Path, priors: dict, max_far_m: float = 1.5, min_m
         raise ValueError(f"{sparse_dir}: 사진 {min_model}장 이상인 모델 없음")
     models.sort(key=lambda m: -len(m.images))
     poses, far, tilt, unfit = {}, 0, [], 0
+    group: dict[str, int] = {}
     per_model = []                                      # 모델별 (도면 좌표) 자세: 보간용
-    for m in models:
+    for gi, m in enumerate(models):
         ims = list(m.images.values())
         R = np.array([im.R.T for im in ims])            # world_from_cam
         C = np.array([im.center for im in ims])
@@ -225,22 +227,24 @@ def load_reference(sparse_dir: Path, priors: dict, max_far_m: float = 1.5, min_m
             mine[im.name] = (r, c)
             if im.name not in poses:
                 poses[im.name] = (r, c)
-        per_model.append((mine, {im.name for im in ims}))
+                group[im.name] = gi
+        per_model.append((gi, mine, {im.name for im in ims}))
     n_interp, far_interp = 0, 0
     if order and interp_max_gap >= 2:
-        for mine, names_in_model in per_model:          # 큰 모델부터. 모델에 있는데 멀어서 뺀 사진은 보간 안 함
+        for gi, mine, names_in_model in per_model:      # 큰 모델부터. 모델에 있는데 멀어서 뺀 사진은 보간 안 함
             for nm, (r, c) in interpolate_gaps(mine, order, interp_max_gap,
                                                skip=set(poses) | names_in_model).items():
                 if nm in pri and np.linalg.norm(c - pri[nm]) > max_far_m:
                     far_interp += 1
                     continue
                 poses[nm] = (r, c)
+                group[nm] = gi
                 n_interp += 1
     K, dist = camera_to_cv(next(iter(models[0].cameras.values())))
     return Reference(poses, K, dist, {"models": [len(m.images) for m in models], "poses": len(poses),
                                       "far_dropped": far, "unfit_models": unfit, "leveled_deg": tilt,
                                       "focal": float(K[0, 0]), "interpolated": n_interp,
-                                      "interp_far_dropped": far_interp})
+                                      "interp_far_dropped": far_interp}, group)
 
 
 def _relative_pose(p1, p2, K, dist):
@@ -263,12 +267,13 @@ def _angle(c: float) -> float:
 
 def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg: float = 30.0,
                  dir_tol_deg: float = 45.0, min_baseline_m: float = 1.0, drop_unknown: bool = True,
-                 min_inliers: int = 15, keep_pairs: set | None = None) -> dict:
+                 min_inliers: int = 15, keep_pairs: set | None = None, ref_loose: Reference | None = None) -> dict:
     """db_path 의 two_view_geometries 에서 1차 자세와 안 맞는 짝을 지움 (DB 를 고침 -> 사본에만 쓸 것). 돌려줌: 통계.
     - 이름 순(=시간 순)으로 앞뒤 seq_keep 장 안의 짝은 그대로 둠
     - 두 사진 다 기준 자세가 있으면: inlier 로 구한 상대 회전이 기준과 rot_tol_deg 넘게 다르거나,
       기준 기선이 min_baseline_m 이상인데 이동 방향이 dir_tol_deg 넘게 다르면 삭제. 상대 자세를 못 구하면 삭제
-    - 한쪽이라도 기준 자세가 없으면 drop_unknown 일 때 삭제
+    - 한쪽이라도 기준 자세가 없으면: ref_loose (더 긴 간격까지 보간한 기준) 에 둘 다 있으면 그것으로 같은 검사
+      (kept_loose / drop_loose), 거기도 없으면 drop_unknown 일 때 삭제 (register 의 재방문 보정이 2차 모델로 다시 살림)
     - inlier 가 min_inliers 미만인 짝은 mapper 도 안 쓰므로 건드리지 않음 (pairs 에도 안 셈)
     - keep_pairs (pair_id 집합) 의 짝은 따로 검사했으므로 그대로 둠 (anchored 의 반대 방향 짝)"""
     with closing(sqlite3.connect(str(db_path))) as c:
@@ -280,6 +285,8 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
                          (min_inliers,)).fetchall()
     st = {"pairs": len(rows), "kept_sequential": 0, "kept": 0, "drop_rot": 0, "drop_dir": 0, "drop_unknown": 0,
           "drop_no_pose": 0, "ref_poses": len(ref.poses)}
+    if ref_loose is not None:
+        st.update({"kept_loose": 0, "drop_loose": 0})
     drop = []
     for pid, r, blob in rows:
         i2 = pid % MAX_ID
@@ -293,34 +300,40 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
             st["kept"] += 1
             continue
         a, b = ref.poses.get(ims[i1]), ref.poses.get(ims[i2])
+        loose = False
+        if (a is None or b is None) and ref_loose is not None:
+            la, lb = a or ref_loose.poses.get(ims[i1]), b or ref_loose.poses.get(ims[i2])
+            if la is not None and lb is not None:
+                a, b, loose = la, lb, True
         if a is None or b is None:
             if drop_unknown:
                 drop.append(pid)
                 st["drop_unknown"] += 1
             else:
                 st["kept"] += 1
+                st["kept_unknown"] = st.get("kept_unknown", 0) + 1
             continue
         m = np.frombuffer(blob, np.uint32).reshape(r, 2)
         rel = None
         if i1 in kp and i2 in kp:
             rel = _relative_pose(kp[i1][m[:, 0]], kp[i2][m[:, 1]], ref.K, ref.dist)
+        why = None
         if rel is None:
+            why = "drop_no_pose"
+        else:
+            (R1, C1), (R2, C2) = a, b
+            Rp = R2.T @ R1                               # 기준 cam2_from_cam1
+            c2 = R1.T @ (C2 - C1)                        # cam1 좌표의 cam2 중심
+            base = float(np.linalg.norm(c2))
+            if _angle((np.trace(Rp.T @ rel[0]) - 1) / 2) > rot_tol_deg:
+                why = "drop_rot"
+            elif base >= min_baseline_m and _angle(float(c2 @ rel[1]) / base) > dir_tol_deg:
+                why = "drop_dir"
+        if why:
             drop.append(pid)
-            st["drop_no_pose"] += 1
-            continue
-        (R1, C1), (R2, C2) = a, b
-        Rp = R2.T @ R1                                   # 기준 cam2_from_cam1
-        if _angle((np.trace(Rp.T @ rel[0]) - 1) / 2) > rot_tol_deg:
-            drop.append(pid)
-            st["drop_rot"] += 1
-            continue
-        c2 = R1.T @ (C2 - C1)                            # cam1 좌표의 cam2 중심
-        base = float(np.linalg.norm(c2))
-        if base >= min_baseline_m and _angle(float(c2 @ rel[1]) / base) > dir_tol_deg:
-            drop.append(pid)
-            st["drop_dir"] += 1
-            continue
-        st["kept"] += 1
+            st["drop_loose" if loose else why] += 1
+        else:
+            st["kept_loose" if loose else "kept"] += 1
     with closing(sqlite3.connect(str(db_path))) as c, c:
         c.executemany("DELETE FROM two_view_geometries WHERE pair_id=?", [(p,) for p in drop])
     st["dropped"] = len(drop)

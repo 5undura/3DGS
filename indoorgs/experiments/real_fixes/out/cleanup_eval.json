@@ -1,0 +1,18 @@
+{
+ "도면 = 실제": {
+  "removed": 0,
+  "removed_by": {},
+  "of": 360317,
+  "wall_hole_pct": 0.0
+ },
+ "도면 4.9도 어긋남": {
+  "removed": 12505,
+  "removed_by": {
+   "detached": 11,
+   "air": 12494
+  },
+  "of": 360317,
+  "wall_hole_pct": 3.03
+ },
+ "front_layer": 360317
+}

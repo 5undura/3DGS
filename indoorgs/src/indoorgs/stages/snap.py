@@ -5,7 +5,7 @@
 - 원본 splat.ply 는 그대로. fill·merge 는 splat_walls.ply 가 있으면 그것을 씀 (stages/fill.py train_ply)
 - 맞춘 면(planes.json fit source "fit")만 씀. 바닥·천장은 스플랫 밀도 봉우리로 한 번 더 확인 (walls/snap.py).
   불투명 스플랫 절반 넘게 도면 방 밖이면 도면 좌표 PLY 가 아닌 것으로 보고 건너뜀 (walls.json skipped).
-- 낡은 결과 고르지 않기: best_ply 는 설정(walls.snap/repair, cleanup.enabled)과 시각을 확인
+- 낡은 결과 고르지 않기: best_ply 는 설정(walls.snap/repair, config.cleanup_on)과 시각을 확인
   (repaired >= 그 입력, clean >= 그 입력, walls >= splat.ply. 입력 이름은 clean.json·repair.json "input" 과도 대조)
 
 정리(Cleanup, "cleanup"): snap 뒤·repair 앞. splat_walls.ply(유효할 때) 또는 splat.ply -> splat_clean.ply, clean.json,
@@ -48,7 +48,8 @@ def walls_ply_flags(project, paths) -> tuple[bool, bool]:
 def chain_flags(project, paths) -> tuple[bool, bool, bool]:
     """(snap, repair, cleanup) 결과를 써도 되나 - 지금 설정·좌표 기준. best_ply(run, *chain_flags(..)) 로 씀."""
     snap_on, rep_on = walls_ply_flags(project, paths)
-    return snap_on, rep_on, bool(project.cfg.cleanup.enabled)
+    from ..config import cleanup_on
+    return snap_on, rep_on, cleanup_on(project.cfg)
 
 
 def train_ply(ctx: StageContext) -> Path:
@@ -284,7 +285,8 @@ class Cleanup(Stage):
     invalidate_when_skipped = True
 
     def applies(self, ctx: StageContext) -> bool:
-        return bool(ctx.project.cfg.cleanup.enabled)
+        from ..config import cleanup_on
+        return cleanup_on(ctx.project.cfg)      # auto: Brush 만 (LichtFeld 는 벽 번짐, config.CleanupCfg)
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         run = latest_run(ctx)

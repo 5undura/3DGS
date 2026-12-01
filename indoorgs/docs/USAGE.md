@@ -106,16 +106,17 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   채운 방 = 고른 범위, 점선 = 자동이면 고를 방. 속성의 **찍은 방을 자동으로** 는 고른 범위를 지우고 자동으로 돌아감.
 - GUI 대신 `project.yaml` 에 적어도 됨: `- {name: corridor1, video: D:/capture/1.MP4, rooms: [corridor1]}`.
   두 곳에 다르게 적으면 오류 (한 곳만). project.yaml 에 적으면 GUI 로는 못 바꿈.
-- 쓰는 곳: 벽 단계(면을 만들 방, `walls\planes.json` `rooms_source: manual|auto`)와 합치기(아래 자르기).
+- 쓰는 곳: 벽 단계(면을 만들 방, `walls\planes.json` `rooms_source: manual|auto`)와 합치기 방 자르기(켤 때만).
   바꾼 뒤에는 `indoorgs run <프로젝트> --rerun walls` 처럼 다시 돌려야 반영 (자동으로 다시 돌지 않음).
-- **합치기 자르기** (`merge.crop_to_scope`, 기본 켬, 도면 좌표 구간이 둘 이상일 때만): 구간마다 범위 방 바닥 + `crop_margin`(0.3 m)
-  밖 스플랫을 뺌 → 복도 영상이 문 너머로 본 방이 그 방 구간과 겹쳐 두 번 들어가지 않음. 범위 방의 문 둘레
-  (문 폭/2 + `crop_door` 1.0 m)는 늘 남김. 높이로는 안 자름. 원본 PLY 는 그대로, 뺀 개수는 `merged\layout.json` `sections.<구간>.crop`.
-  범위를 모르는 구간(수동 없음 + 정합 모델 없음)과 layout.json 배치 구간은 안 자름.
+- **합치기 방 자르기** (`merge.crop_to_scope`, **12-01 부터 기본 끔**): 켜면 구간마다 범위 방 바닥 + `crop_margin`(0.3 m) 밖 스플랫을 뺌
+  (범위 방의 문 둘레 문 폭/2 + `crop_door` 1.0 m 는 남김). 실제 복도 1·2 에서 벽 색을 만들던 방 밖 스플랫까지 버려 검은 구멍,
+  같은 방을 두 구간이 가져 흐린 스플랫 겹침 → 기본은 아래 결과의 **촬영 위치 나누기**. 뺀 개수는 `merged\layout.json` `sections.<구간>.crop`.
 
 ## 7. 실행
 
 위 **만들기 ▶** (구간별·"~까지" 멈추기는 메뉴 > 고급 > 단계별 실행·기록).
+누르면 먼저 **무엇을 돌릴지와 대략 시간**을 보여 주고 확인을 받음 (예: "corridor2: 사진 위치 맞추기 처음부터 다시 (2시간~7시간)").
+정합이 중간에 멈췄던 구간은 **정합을 처음부터 다시** 함 (이어 하지 않음). 원하지 않으면 취소.
 순서: 프레임 추출 → (동선 위치) → 정합 → 진단(순간이동 사진 빼기) → (벽 면 맞추기·초기 점 심기) → 학습 → (벽에 붙이기) → 정리 → 보강(바닥·천장 구멍) → 짧은 재학습 → 합치기 → 보고서.
 - 프레임 추출은 **최대 1,100장**으로 자동으로 줄임 (`extract.max_frames`, 0 = 제한 없음). 손댈 것 없음.
   선명한 것 위주, 도는 곳(화면이 많이 바뀌는 곳)은 더 촘촘히, 사진 사이 빈틈은 약 1.5초 안. 로그에 "후보 N장이 … M장으로 줄임" 한 줄,
@@ -136,7 +137,11 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   위치는 맞는데 방향만 튄 사진(회전 튐: 앞뒤 사진보다 15° 넘게·둘레 회전 속도 5배 넘게), 3D 점 관측이 아주 적은 사진, 재투영 오차가 큰 사진도 뺌
   (`rotation_jumps`, `low_observations`, `high_reproj_error`). 관측 부족·재투영 큼이 15% 넘게 나오면 빼지 않고 경고만
   모델이 뒤집혀 있으면(카메라 위 방향이 아래) 진단이 **실패**하고 `data_clean` 을 만들지 않음 → `register: {pair_verify: true}` 로 다시 정합
-- 학습 후 정리(`cleanup`, snap 뒤·repair 앞)는 모든 구간에서 돎. 기본은 방 안 부유물 지우기(`floaters`)만 →
+- 학습 후 정리(`cleanup`, snap 뒤·repair 앞): **기본 `enabled: auto` = Brush 만 켬, LichtFeld 는 끔** (12-01: 실제 복도 1 LichtFeld 결과에서
+  정리 단계부터 벽이 번짐. 합성: 흰 벽에서 정합 모델과 도면이 4.9도 어긋나면 'air' 기준이 실제 벽 스플랫을 지워 벽 칸 3% 구멍,
+  `experiments/real_fixes/RESULTS_merge.md`). 학습기와 상관없이 켜고 끄려면 `cleanup: {enabled: true}` / `false`. GUI 설정은 자동·켬·끔.
+  정리가 꺼지면 보강(fill)·합치기는 학습 원본 `splat.ply` 를 씀 (예전에 정리한 것으로 만든 fill 은 낡은 것으로 보고 다시 만듦).
+  켜져 있으면 기본은 방 안 부유물 지우기(`floaters`)만 →
   `splat_clean.ply`, 지운 것은 `removed_clean.ply` 로 열어 확인. 다른 단계(아주 큰 스플랫 `huge`, 바늘형 쪼개기 `needles`, SH 색 튐 `sh`)는
   `project.yaml` 의 `cleanup: {steps: [floaters, huge, needles, sh]}` 처럼 넣어서 켬. 바늘 쪼개기는 스플랫 수가 늘어남 (합성 장면 바늘 11~16% 에서 +77~112%)
 - 짧은 재학습(`finetune`, 보강 뒤·합치기 앞, 기본 켬, Brush 만): 후처리한 PLY 에서 원래 반복 번호부터 1000 반복 더 학습
@@ -152,8 +157,18 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   속도: 1차는 기본 3장마다만 정합하고 사이는 보간 (`pass1_stride: 3`, 예전처럼 전부면 1). 합성 복도에서 더 빠르고 접힘도 줄었음 (`experiments/e2e_v4/SPEED.md`).
   `pass2_mapper: global` 은 2차가 4~5배 빠르지만 **실험용, 위험** (seed 에 따라 크게 접힘). 쓰면 diagnose 결과(순간이동·뺀 사진)를 꼭 확인
   2차는 기본으로 `pose_prior_mapper` (`pass2_priors: true`). `false` 면 위치 제약 없는 일반 `mapper` 뒤 수평·도면 맞춤 — 2.6~3배 빠르지만 촘촘한 영상에서 더 자주 접혀 기본은 아님 (`experiments/e2e_v4/SPEED.md` 4·5절).
-  2차 결과가 접힌 것 같으면(도면에서 1 m 넘게 떨어진 사진이 많음·순간이동 등) seed 를 바꿔 최대 2번 더 돌림 (`fold_retries: 2`, 0 이면 검사만).
-  다시 돌 때마다 2차 시간만큼 더 걸림. 로그 "2차 결과가 접힌 것 같음" 과 `register.json` `pass2_attempts` 로 확인
+  접힘 검사 (12-01 바뀜): 동선 오차에 맞춘 거리(`far_m` = 3 x 동선 오차, 대충 그린 동선이면 1.5~3 m)보다 먼 사진 비율·순간이동·회전으로 판정.
+  로그에 **"접힘 검사: …"** 한 줄과 **문제 구간 (사진 번호 범위 #a~#b, 제약까지 거리)** 이 나옴. 접힘이 아니어도 "제약에서 먼 구간" 이 나오면 그 구간 동선을 다시 볼 것.
+  다시 하기는 기본 **자동**(`fold_retries: null`): 2차가 pose_prior_mapper(기본)면 0번(검사·보고만), 일반 mapper·global 이면 1번. 다시 한 결과가 앞과 같으면 더 안 함.
+  (복도 1·2 실제: 다시 해도 수치가 같았고 회당 2~3시간.) 예전처럼 하려면 `fold_retries: 2`. `register.json` `pass2_attempts` 의 `fold.segments` 에 구간
+- **재방문 보정 (12-01, 기본 켬 `refine_revisits: true`)**: 같은 곳을 두 번 지나간 영상에서 두 방문이 어긋나 물체가 두 겹(이중상)이 되는 것을 고침.
+  2차 정합 뒤 모든 먼 짝을 2차 모델로 다시 봐서 "같은 곳"(같은 특징점의 3D 위치가 0.6 m 안)만 남기고 대피도·안내문처럼 **닮은 다른 곳은 뺀 뒤**
+  삼각측량 + BA 를 허용 오차 80 → 40 → 20 → 10 → 4 px 로 5번 (내부 파라미터 고정) → 원래 좌표에 맞춤 → `colmap\sparse_refined\0`.
+  다시 찍은 짝의 오차가 나빠지면 안 씀. 로그 "재방문 보정: … 오차 중앙 A -> B px". 복도 1 에서 손으로 했을 때 약 25분, 33 → 0.9 px
+  (`experiments/real_corridor12`). 끄려면 `refine_revisits: false`.
+  **이미 정합이 끝난 프로젝트에 보정만**: 그 구간의 `data` 폴더를 옆으로 옮기고(이름 바꾸기) `indoorgs run <프로젝트> --section <구간> --until register` → 정합은 건너뛰고 보정 + undistort 만.
+  그 뒤 diagnose·train 은 `--rerun diagnose`.
+  짝 검증에서 1차 기준 자세가 없는 사진의 짝은 이제 더 긴 간격(12장)까지 보간한 기준으로 검사하고(`verify_unknown: loose`), 그래도 없는 것만 지움 (예전 `drop` = 모두 지움)
   `candidates: strata` (선택): 후보 짝을 "가까운 순 300장" 대신 거리 띠별로 솎아 고름 (가까운 `strata_near_m` 안 모두 + 먼 띠는 `strata_every` 장에 1장). 촘촘한 영상에서 먼 짝이 빠지지 않게. `experiments/e2e_v4/SPEED.md` 5절
   `mode: anchored` (실험용): 그린 동선을 강한 자세 정보로 써서 incremental 정합 없이 자세를 먼저 정하고(짐벌 수평 가정), 동선 근처 짝만 매칭 → 자세 고정 삼각측량 → 한 번 마무리.
   합성 복도에서 정합이 크게 빨라짐 (`experiments/anchored/RESULTS.md`). 기본값은 아직 바꾸지 않음. 쓰면 diagnose 결과를 꼭 확인. 손으로 기울여 찍은 영상에는 쓰지 말 것
@@ -176,10 +191,20 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
 
 ## 8. 결과 확인
 
+- **진단의 재방문 일관성 (12-01)**: 다시 찍은 곳의 짝을 최종 자세로 재서(에피폴라 오차), 사진 번호 50장 묶음끼리 5 px 넘게 어긋난 곳을 경고
+  ("재방문 일관성: … 어긋난 곳: #250~299 <-> #300~349 33 px … 이중상일 수 있음"). PSNR 이 좋아도 뜰 수 있음 — 그 구간을 3D 로 돌려 볼 것. 사진은 안 뺌.
+  `diagnose.json` `revisit`. 끄려면 `diagnose: {revisit_check: false}`
 - **완성본 보기** = 결과 PLY 를 점으로 줄여 가운데에서 봄. 메뉴 > 고급 > 결과 자세히 = `report.html`: 구간별 프레임 수, 정합 장수, PSNR, 반투명 비율, 벽 비침 %, 뺀 사진(순간이동·회전 튐·관측 부족·재투영), 도면 기준 변환, 도면 위 카메라 위치
 - 구간 PLY: `sections\<구간>\train\<학습기>_<프리셋>\splat.ply` (벽에 붙인 것 `splat_walls.ply`, 정리한 것 `splat_clean.ply`, 메운 것 `splat_repaired.ply`), 구멍 메운 것 `sections\<구간>\fill\holes_backdrop.ply`, 재학습한 것 `...\train\<학습기>_<프리셋>\finetune\splat_ft.ply` (합치기가 쓰는 최종)
 - 바탕층(backdrop): 기본 켬. 학습이 못 덮은 바닥·천장 구멍 뒤에 깔아 뒤가 비치지 않게 함. 끄려면 `fill: {enabled: false}` (merge 도 학습 결과를 그대로 씀). 벽: 기본 `fill: {walls: fitted}` (11-30) = 벽 면 맞추기(`walls/planes.json`)가 맞춘 벽 **뒤 1.5 cm** 에, 학습 카메라가 본 칸 중 학습 스플랫이 안 덮은 곳만 사진 투영 색 원판을 깜 (문 구멍 제외). 도면 좌표가 아니거나 맞춘 면이 없으면 저절로 안 깜. 끄려면 `walls: "off"`, 예전 도면 경계 벽(합성에서 −2.4 dB)은 `walls: legacy` 또는 `holes_only: false`. 반투명 벽이 많으면 `wall_min_cover: 0.9` 비교 (정상 장면 −0.4~−0.7 dB, 근거 `experiments/wall_backdrop/RESULTS.md`)
-- 건물 하나: `merged\building.ply`
+- 건물 하나: `merged\building.ply`. 합치기 (12-01, `experiments/real_fixes/RESULTS_merge.md`):
+  - **촬영 위치 나누기** (`merge.split: trajectory`, 기본): 스플랫마다 정합 카메라가 수평으로 더 가까운 구간 것만 남김 (복도 2 가 멀리서 본 복도 1 같은
+    흐린 겹침이 빠짐). 이음부(거리 차이 `split_band` 0.5 m 안)는 그 자리를 본 시점이 많은 구간. 손으로 한쪽에 더 주려면
+    `merge: {split_bias: {corridor1: -0.5}}` (음수 = 그 구간이 더 가짐, m). 끄려면 `split: off`. 남긴/뺀 수 `layout.json sections.<구간>.split`.
+  - **이음부 맞춤** (도면 좌표 구간, 기본 켬): 바닥 수평(`level_floor`, 기울기 3도·높이 0.3 m 까지) → 벽 방향을 도면에(`seam_align`, 8도까지) →
+    둘째 구간부터 앞 구간과 이음부 벽 단면으로 수평 이동(2.5 m 까지, 모서리처럼 두 방향 벽이 같이 보일 때 두 축 다). 문 ICP 는 수평만.
+    적용한 값은 합치기 로그와 `layout.json sections.<구간>.level`, `seam` (`seam.shift.near_5cm` 이 옮긴 뒤 크게 오르지 않으면 의심).
+    이음부가 2.5 m 넘게 어긋나면 잘못 맞출 수 있음 → 동선·도면부터 확인.
 - 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity(AVT 저장소)에서
 
 ## 문제 해결

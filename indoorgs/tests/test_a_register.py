@@ -206,7 +206,10 @@ def test_register_pair_verify_flow(tmp_path, monkeypatch):
     assert seen["verify_db"].endswith("db_verified.db") and (col / "db_verified.db").exists()
     assert seen["verify_at"] == 4
     assert not any(fake.key(c) in MATCHERS for c in fake.calls[seen["verify_at"]:])
-    assert seen["verify_kw"] == {"seq_keep": 10, "rot_tol_deg": 30.0, "dir_tol_deg": 45.0}
+    kw = dict(seen["verify_kw"])
+    loose = kw.pop("ref_loose")
+    assert kw == {"seq_keep": 10, "rot_tol_deg": 30.0, "dir_tol_deg": 45.0, "drop_unknown": True}
+    assert loose is not None                                    # verify_unknown loose (기본)
     # 2차: db_verified.db -> sparse, pose_prior_mapper (pass2_priors true 기본), 첫 시도는 seed 옵션 없음
     assert arg(p2, "--database_path").endswith("db_verified.db")
     assert arg(p2, "--output_path") == str(ctx.paths.sparse)
@@ -631,8 +634,15 @@ def _patch_align_seq(monkeypatch, stats_list):
     calls = {"n": 0}
 
     def align(model, priors, level=True):
-        st = stats_list[min(calls["n"], len(stats_list) - 1)]
+        st = dict(stats_list[min(calls["n"], len(stats_list) - 1)])
         calls["n"] += 1
+        n_mv, dist = st.pop("_move", (0, 0.0))
+        if n_mv:          # 접힘 검사는 사진마다 제약까지 거리를 직접 잼 -> 앞 n_mv 장을 y 로 dist 옮긴 모델
+            ims = dict(model.images)
+            for iid in sorted(ims)[:n_mv]:
+                im = ims[iid]
+                ims[iid] = cm.Image(im.id, im.q, im.t - np.array([0.0, dist, 0.0]), im.camera_id, im.name, im.xy, im.pid)
+            model = cm.Model(model.cameras, ims, model.points, model.frames, model.rigs_bytes)
         return model, {"scale": 1.0, "yaw_deg": 0.0, "n_priors": 30, "leveled_deg": 2.0, "level": level,
                        "transform": {}, **st}
     monkeypatch.setattr(pair_verify, "align_model_to_priors", align)
@@ -640,7 +650,7 @@ def _patch_align_seq(monkeypatch, stats_list):
 
 
 GOOD = {"resid_median_m": 0.2, "far_1m": 1}
-FOLD = {"resid_median_m": 0.5, "far_1m": 12}       # 12/30 = 40% > 20%
+FOLD = {"resid_median_m": 0.5, "far_1m": 12, "_move": (12, 5.0)}   # 12/30 = 40% 가 5 m 떨어짐 > 20%
 
 
 def test_register_pass2_priors_change_reruns_pass2_only(tmp_path, monkeypatch):
@@ -740,7 +750,8 @@ def test_register_fold_retry_with_new_seed(tmp_path, monkeypatch):
     att = info["pass2_attempts"]
     assert [a["seed"] for a in att] == [None, 1] and [a["folded"] for a in att] == [True, False]
     assert att[1]["chosen"] and not att[0].get("chosen") and info["folded"] is False
-    assert att[0]["fold"]["far_frac"] == 0.4 and "1 m" in att[0]["why"][0]
+    assert att[0]["fold"]["far_frac"] == 0.4 and "3 m" in att[0]["why"][0]     # 75%가 접힌 쪽 -> far_m 상한 3 m
+    assert att[0]["fold"]["segments"][0]["range"] == "#1~#12"                          # 어디가 문제인지
     assert info["align"]["far_1m"] == 1 and info["model"] == "sparse_aligned/0" and info["aligned"] is True
     # 접힌 시도는 옆으로 (삭제 안 함), 이름이 register.json 에
     assert (col / att[0]["moved"]["sparse"]).is_dir() and att[0]["moved"]["sparse"].startswith("sparse_fold1_")
@@ -750,14 +761,16 @@ def test_register_fold_retry_with_new_seed(tmp_path, monkeypatch):
 
 
 def test_register_fold_all_attempts_keeps_lowest_residual(tmp_path, monkeypatch):
-    root = make_project(tmp_path / "p", extra_yaml="register: {pass2_priors: false}\n")
+    root = make_project(tmp_path / "p", extra_yaml="register: {pass2_priors: false, fold_retries: 2}\n")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
     fake = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake)
     _patch_verify(monkeypatch, names, fake)
-    _patch_align_seq(monkeypatch, [{"resid_median_m": 0.6, "far_1m": 10}, {"resid_median_m": 0.4, "far_1m": 10},
-                                   {"resid_median_m": 0.9, "far_1m": 10}])
+    # 16/30 장이 3·2·4 m 떨어짐 -> 잔차 중앙 3·2·4 m > 1.25 m (= 2.5 x sigma 0.5): 모두 접힘, 서로 다름
+    _patch_align_seq(monkeypatch, [{"resid_median_m": 0.6, "far_1m": 10, "_move": (16, 3.0)},
+                                   {"resid_median_m": 0.4, "far_1m": 10, "_move": (16, 2.0)},
+                                   {"resid_median_m": 0.9, "far_1m": 10, "_move": (16, 4.0)}])
     assert Register().run(ctx).ok
     assert fake.names()[4:] == ["mapper", "mapper", "mapper", "image_undistorter"]      # fold_retries 2
     assert [arg(c, "--Mapper.random_seed") for c in fake.calls[5:7]] == ["1", "2"]
@@ -816,7 +829,7 @@ def test_config_pass2_priors_and_fold_retries(tmp_path):
     from indoorgs.config import ConfigError, parse
     base = {"sections": [{"name": "a", "video": "v.mp4"}]}
     c = parse(base).register
-    assert c.pass2_priors is True and c.fold_retries == 2
+    assert c.pass2_priors is True and c.fold_retries is None
     assert parse({**base, "register": {"pass2_priors": False, "fold_retries": 0}}).register.pass2_priors is False
     for bad in ({"fold_retries": -1}, {"fold_retries": True}, {"fold_retries": 1.5}):
         with pytest.raises(ConfigError):
@@ -824,7 +837,7 @@ def test_config_pass2_priors_and_fold_retries(tmp_path):
 
 
 def test_register_fold_retry_default_prior_mapper_gets_seed(tmp_path, monkeypatch):
-    root = make_project(tmp_path / "p")                  # 기본 pass2_priors true
+    root = make_project(tmp_path / "p", extra_yaml="register: {fold_retries: 1}\n")     # 기본 pass2_priors true
     ctx, _ = ctx_of(root)
     names = _write_priors(ctx)
     fake = FakeRunner(colmap_handlers())
