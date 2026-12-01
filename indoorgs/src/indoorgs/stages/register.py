@@ -228,6 +228,7 @@ def _verify_settings(rc) -> dict:
         d["unknown"] = rc.verify_unknown
         if rc.verify_unknown == "loose":
             d["loose_gap"] = rc.verify_loose_gap
+            d["unknown_max_m"] = rc.verify_unknown_max_m
     return d
 
 
@@ -932,14 +933,16 @@ class Register(Stage):
         recs = revisit.assess(base, pd, rc.refine_max_offset_m)
         drop, same, sst = revisit.select(recs, rc.refine_epi_keep_px)
         before = revisit.summarize(recs)
-        bl0 = revisit.blocks(recs, pd.names)
+        dc = ctx.project.cfg.diagnose
+        bl0 = revisit.blocks(recs, pd.names, warn_px=dc.revisit_warn_px, warn_m=dc.revisit_warn_m)
         ctx.log(f"재방문 보정: db.db 의 먼 짝 {sst['far_pairs']}개 중 같은 곳 {sst.get('kept_same_place', 0)}, "
                 f"자세와 맞음 {sst.get('kept_epipolar', 0)} 남김 / 닮은 다른 곳 {sst.get('drop_lookalike', 0)}, "
                 f"모델에 없는 사진 {sst.get('drop_not_registered', 0)}, 확인 못 함 {sst.get('drop_unchecked', 0)} 뺌. "
                 f"같은 곳 짝 에피폴라 오차 중앙 {before.get('median_px')} px, 10 px 넘는 짝 "
-                f"{before.get('over_10px_frac', 0):.0%} ({time.time() - t0:.0f}초)")
+                f"{before.get('over_10px_frac', 0):.0%}, 3D 어긋남 중앙 {before.get('off_median_m')} ({time.time() - t0:.0f}초)")
         if bl0:
-            ctx.log("  어긋난 곳 (보정 전): " + ", ".join(f"{b['a']} <-> {b['b']} {b['median_px']} px" for b in bl0[:5]))
+            ctx.log("  어긋난 곳 (보정 전): " + ", ".join(f"{b['a']} <-> {b['b']} {b['off_median_m'] * 100:.0f} cm·"
+                                                       f"{b['median_px']} px" for b in bl0[:5]))
         dbr = col / DB_REFINE
         shutil.copy2(p.db, dbr)
         revisit.delete_pairs(dbr, drop)
@@ -973,7 +976,8 @@ class Register(Stage):
         sset = set(same)
         b0 = revisit.summarize([r for r in recs if r["pid"] in sset])
         b1 = revisit.summarize([{**r, "kind": "same"} for r in recs2])
-        bl1 = revisit.blocks([{**r, "kind": "same"} for r in recs2], pd.names)
+        bl1 = revisit.blocks([{**r, "kind": "same"} for r in recs2], pd.names, warn_px=dc.revisit_warn_px,
+                             warn_m=dc.revisit_warn_m)
         out = {"pairs": sst, "before": b0, "after": b1, "blocks_before": bl0, "blocks_after": bl1, "moved": ast,
                "images": [len(base.images), len(ali.images)], "points": [len(base.points), len(ali.points)]}
         why = []
@@ -990,6 +994,7 @@ class Register(Stage):
         tmp.rename(tgt)
         out["applied"] = True
         ctx.log(f"재방문 보정 씀: 같은 곳 짝 {b1.get('pairs', 0)}개 오차 중앙 {b0.get('median_px')} -> {b1.get('median_px')} px, "
+                f"3D 어긋남 중앙 {b0.get('off_median_m')} -> {b1.get('off_median_m')}, "
                 f"10 px 넘는 짝 {b0.get('over_10px_frac', 0):.0%} -> {b1.get('over_10px_frac', 0):.0%}, "
                 f"카메라 이동 중앙 {ast['moved_median']:.3f} 최대 {ast['moved_max']:.2f} (모델 단위)")
         return out
@@ -1320,7 +1325,10 @@ class Register(Stage):
         try:
             st = pair_verify.verify_pairs(dbv, ref, seq_keep=rc.verify_seq_keep, rot_tol_deg=rc.verify_rot_tol_deg,
                                           dir_tol_deg=rc.verify_dir_tol_deg,
-                                          drop_unknown=rc.verify_unknown != "keep", ref_loose=ref_loose)
+                                          drop_unknown=rc.verify_unknown != "keep", ref_loose=ref_loose,
+                                          prior_pos=pair_verify._prior_map(priors) if rc.verify_unknown == "loose" else None,
+                                          unknown_max_m=rc.verify_unknown_max_m,
+                                          route_yaw=pair_verify.route_headings(priors) if rc.verify_unknown == "loose" else None)
         except Exception as e:  # noqa: BLE001
             old = move_aside(dbv)
             ctx.log(f"경고: 짝 검증 실패 {e} -> 1차 결과를 그대로 씀 (사본 {old.name if old else '-'})")
@@ -1332,6 +1340,8 @@ class Register(Stage):
                 + f"), 기준 자세 {len(ref.poses)}장"
                 + (f" (보간 {ref.info['interpolated']}장)" if ref.info.get("interpolated") else "")
                 + (f", 느슨한 기준으로 남김 {st['kept_loose']}" if "kept_loose" in st else "")
+                + (f", 기준 없이 동선 {rc.verify_unknown_max_m:g} m 안·진행 방향 맞아 남김 {st['kept_prior']}"
+                   f"·멀어 삭제 {st['drop_prior_far']}·방향 달라 삭제 {st['drop_prior_yaw']}" if "kept_prior" in st else "")
                 + (f", 기준 없는 짝 {st.get('kept_unknown', 0)}개를 검사 없이 남김" if rc.verify_unknown == "keep" else ""))
         return st
 

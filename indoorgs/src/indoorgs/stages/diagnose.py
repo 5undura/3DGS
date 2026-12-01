@@ -24,7 +24,9 @@
 - revisit (diagnose.revisit_check, 도면 좌표일 때만, 사진은 안 뺌): 시간이 revisit_min_gap 장 넘게 떨어졌는데 db.db 에서
   일치점이 많은 짝(같은 곳을 다시 찍음)을 register 가 쓴 모델(register.json model)로 에피폴라 오차를 잼 (colmap/revisit.py).
   같은 특징점의 3D 어긋남이 register.refine_max_offset_m 넘는 짝은 닮은 다른 곳(대피도·안내문)으로 보고 뺌.
-  사진 번호 50장 단위로 오차 중앙이 revisit_warn_px 넘는 곳 -> 경고 (이중상 의심). 복도 1 이중상: 보정 전 25~59 px, 보정 후 0.8~0.9 px
+  같은 특징점이 두 방문에서 각각 놓인 3D 점의 거리(이어져 있으면 같은 점 = 0)도 잼. 사진 번호 50장 단위로 에피폴라 오차 중앙이
+  revisit_warn_px 넘거나 3D 어긋남 중앙이 revisit_warn_m 넘는 곳 -> 경고 (이중상 의심). 복도 1 이중상: 보정 전 25~59 px, 보정 후 0.8~0.9 px.
+  합성 재방문 장면 이중상(20 cm, 복도 방향)은 에피폴라 0.5 px 로 안 보이고 3D 어긋남 39~53 cm 로 보임
   (PSNR 은 촬영한 길 근처만 봐서 통과했음, RESULT_5070_CORRIDOR12.md 3-4)
 - register 접힘 판정(register.json folded)이면 문제 구간과 함께 경고로 옮김
 - excluded = 위 검사들의 합집합 -> data_clean/sparse/0 (원본 data/ 는 그대로)
@@ -344,21 +346,24 @@ def revisit_check(ctx: StageContext, reg: dict | None) -> dict:
     for r in recs:
         kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
     out = {"model": str(Path(mdir).relative_to(p.colmap).as_posix()) if Path(mdir).is_relative_to(p.colmap) else str(mdir),
-           "min_gap": dc.revisit_min_gap, "warn_px": dc.revisit_warn_px, "kinds": kinds,
+           "min_gap": dc.revisit_min_gap, "warn_px": dc.revisit_warn_px, "warn_m": dc.revisit_warn_m, "kinds": kinds,
            **revisit.summarize(recs, dc.revisit_warn_px)}
-    bl = revisit.blocks(recs, pd.names, warn_px=dc.revisit_warn_px)
+    bl = revisit.blocks(recs, pd.names, warn_px=dc.revisit_warn_px, warn_m=dc.revisit_warn_m)
     out["blocks"] = bl
     out["warn"] = bool(bl)
     refined = bool(((reg or {}).get("refine") or {}).get("applied"))
     if bl:
-        where = ", ".join(f"{b['a']} <-> {b['b']} {b['median_px']} px ({b['pairs']}짝)" for b in bl[:5])
-        out["message"] = (f"재방문 일관성: 같은 곳을 다시 찍은 짝 {out.get('pairs', 0)}개 중 에피폴라 오차 중앙 "
-                          f"{out.get('median_px')} px, 10 px 넘는 짝 {out.get('over_10px_frac', 0):.0%}. 어긋난 곳: {where}"
+        where = ", ".join(f"{b['a']} <-> {b['b']} {b['off_median_m'] * 100:.0f} cm·{b['median_px']} px ({b['pairs']}짝)"
+                          for b in bl[:5])
+        out["message"] = (f"재방문 일관성: 같은 곳을 다시 찍은 짝 {out.get('pairs', 0)}개, 두 방문의 같은 점 3D 어긋남 중앙 "
+                          f"{(out.get('off_median_m') or 0) * 100:.0f} cm, 에피폴라 오차 중앙 {out.get('median_px')} px. "
+                          f"어긋난 곳 (사진 번호 묶음, 3D 어긋남·에피폴라): {where}"
                           " -> 두 번 지난 곳이 어긋나 같은 물체가 두 겹(이중상)일 수 있음. 3D 로 그 구간을 확인"
                           + (" (재방문 보정 뒤에도 남음)" if refined else
                              " (register.refine_revisits 를 켜고 register 를 다시: data 폴더를 옆으로 옮기고 run)"))
     elif out.get("pairs"):
-        out["message"] = (f"재방문 일관성 통과: 같은 곳 짝 {out['pairs']}개, 오차 중앙 {out['median_px']} px, "
+        out["message"] = (f"재방문 일관성 통과: 같은 곳 짝 {out['pairs']}개, 3D 어긋남 중앙 "
+                          f"{(out.get('off_median_m') or 0) * 100:.0f} cm, 에피폴라 오차 중앙 {out['median_px']} px, "
                           f"10 px 넘는 짝 {out['over_10px_frac']:.0%} (닮은 다른 곳 {kinds.get('lookalike', 0)}개 뺌)")
     else:
         out["message"] = "재방문 일관성: 다시 찍은 짝 없음 (검사할 것 없음)"

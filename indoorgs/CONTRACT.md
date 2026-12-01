@@ -103,9 +103,9 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 [`examples/demo/project.yaml`](examples/demo/project.yaml) 참고. 필드와 기본값은 `config.py`의 데이터클래스가 기준이다.
 첫 실제 실행은 [`examples/first_run/project.yaml`](examples/first_run/project.yaml) (Brush 기준선, 학습에 영향 주는 벽 기능·정리·재학습 끔, 사다리 주석).
 `scale: {auto: true, camera_height_sigma: 0.12, min_floor_points: 150}` (11-29): 도면 크기가 추정일 때 영상(카메라 높이)으로 최종 크기 고침.
-`register` 12-01 추가 (실제 영상 복도 1·2 고침): `verify_unknown: loose`, `verify_loose_gap: 12`, `refine_revisits: true`, `refine_max_offset_m: 0.6`,
+`register` 12-01 추가 (실제 영상 복도 1·2 고침): `verify_unknown: loose`, `verify_loose_gap: 12`, `verify_unknown_max_m: 0`, `refine_revisits: true`, `refine_max_offset_m: 0.6`,
 `refine_epi_keep_px: 8`, `refine_schedule: [80, 40, 20, 10, 4]`, `fold_retries: null`(자동, 예전 2), `fold_far_sigma: 3`.
-`diagnose: {revisit_check: true, revisit_min_gap: 30, revisit_warn_px: 5}` (새 항목, `DiagnoseCfg`).
+`diagnose: {revisit_check: true, revisit_min_gap: 30, revisit_warn_px: 5, revisit_warn_m: 0.08}` (새 항목, `DiagnoseCfg`).
 
 ### frames/done.json (extract가 씀)
 
@@ -187,8 +187,10 @@ sequential(앞뒤 `seq_overlap`장, `quadratic_overlap 0`, 루프 검출 없음)
 `register.candidates: strata` 면 위치 제약으로 `strata_near_m` 안 모두 + 그 밖 `verify_max_distance` 까지 `strata_band_m` 띠마다 `strata_every` 장에 1장, 앞뒤 `seq_overlap` 장 안은 뺌
 → `colmap/strata_pairs.txt` → `matches_importer --match_type pairs`. 후보 통계 `colmap/candidates.json`, 설정은 `candidates.done` 지문에)
 → `db.db`를 `db_verified.db`로 복사해 1차 자세(수평 맞춤 + 제약에 다시 맞춤)와 상대 회전 30°·이동 방향 45° 넘게 다른 짝을 `two_view_geometries`에서 삭제
-(한쪽이라도 기준 자세가 없는 짝: `verify_unknown` `loose`(기본) = `verify_loose_gap`(12)장 간격까지 보간한 기준으로 같은 검사, 그래도 없으면 삭제 /
-`drop` = 예전, 모두 삭제 / `keep` = 검사 없이 둠. 통계 `kept_loose`·`drop_loose`·`kept_unknown`)
+(한쪽이라도 기준 자세가 없는 짝: `verify_unknown` `loose`(기본) = `verify_loose_gap`(12)장 간격까지 보간한 기준으로 같은 검사, 그것도 없으면
+동선 위치 수평 거리 `verify_unknown_max_m`(실험용, 기본 0 = 안 봄) 안이고 일치점의 상대 회전 각과 두 사진의 동선 진행 방향 차가 90° 안일 때만 남김
+(진행 방향 = 앞뒤 5장 동선 위치 차, 0.3 m 안 움직였으면 모름 = 삭제), 아니면 삭제 / `drop` = 예전, 모두 삭제 / `keep` = 검사 없이 둠.
+통계 `kept_loose`·`drop_loose`·`kept_prior`·`drop_prior_far`·`drop_prior_yaw`·`kept_unknown`)
 → `db_verified.db`로 2차 `pose_prior_mapper`(실패하면 `mapper`; `register.pass2_priors: false` 면 `mapper` 먼저, 단 `gimbal_level: false` 면 그래도 `pose_prior_mapper` 먼저)
 → 가장 큰 모델을 수평 맞추고 제약에 닮음 변환으로 맞춤 → `colmap/sparse_aligned/0` → 접힘 검사(`colmap/fold.py`) → 재방문 보정 → undistort.
 접힘(제약에서 `far_m` 넘는 사진 비율 > `fold_far_frac`, 맞춤 잔차 중앙 > max(`fold_resid_m`, 2.5 x sigma_xy), 순간이동 >= `fold_teleports`,
@@ -209,7 +211,7 @@ sequential(앞뒤 `seq_overlap`장, `quadratic_overlap 0`, 루프 검출 없음)
 보정 전 모델 (다음 실행에 보정만 다시). `mapper.done` 이 없어지면 `refine.done` 도 무효.
 `db_verified.db`에는 매처를 다시 돌리지 않는다 (지운 짝이 되살아남). 기준 자세가 사진의 절반 미만이면 1차 결과를 그대로 쓴다.
 완료 표시: `matching.done`(내용 = 방식) `pass1.done`(내용 = priors.json 지문, 바뀌면 매칭부터 다시) `candidates.done` `verify.done`(통계) `mapper.done` `refine.done`. sequential 매칭은 항상 `quadratic_overlap 0`.
-`verify.done` settings 에 `unknown`·`loose_gap` (verify_unknown 이 drop 이 아닐 때).
+`verify.done` settings 에 `unknown`·`loose_gap`·`unknown_max_m` (verify_unknown 이 drop 이 아닐 때).
 속도 옵션 (`experiments/e2e_v4/SPEED.md`): `register.pass1_stride` (기본 3) N > 1 이면 1차를 N장마다만(`--Mapper.image_list_path colmap/pass1_images.txt`)
 돌리고 빠진 사진의 기준 자세는 같은 1차 모델 안 앞뒤 이웃으로 보간(회전 slerp·중심 직선, 순서 간격 2N 이하만; `reference.interpolated`).
 `pass1.done` 내용에 `|stride=N` 이 붙고(1 이면 예전 그대로), 바뀌면 후보 짝 전이면 1차부터, 후 이면 매칭부터 다시. `verify.done` settings 에도 `pass1_stride`(1 아닐 때).
@@ -244,10 +246,12 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
   `quality_thresholds`. 둘 다 사진의 15% 넘게 걸리면 빼지 않고 `warnings` 만.
 - `far_from_prior_threshold` (priors 있을 때): `{"m", "basis"}`. `basis: "align_resid"` 이면 `register.json` `align.resid_median_m` x 5 를 1~2 m 로 자른 값
   (`resid_median_m`, `k`, `min_m`, `cap_m` 함께), 아니면 `"default"` 1 m.
-- `revisit` (도면 좌표이고 `diagnose.revisit_check`, 아니면 null; 사진은 안 뺌): `{"model", "min_gap", "warn_px", "kinds": {"same", "lookalike", "unknown", "missing"},
-  "pairs", "median_px", "p90_px", "over_10px_frac", "over_warn_frac", "blocks": [{"a": "#250~299", "b": "#300~349", "pairs", "median_px"}], "warn", "message"}` 또는 `{"skipped"}`.
-  db.db 짝 중 이름 순 `revisit_min_gap`(30)장 넘게 떨어진 것을 register.json `model` 로 잼 (3D 어긋남 ≥ `register.refine_max_offset_m` = 닮은 다른 곳은 안 셈).
-  50장 묶음끼리 오차 중앙 > `revisit_warn_px`(5)이고 3짝 이상이면 `blocks` → `warnings`.
+- `revisit` (도면 좌표이고 `diagnose.revisit_check`, 아니면 null; 사진은 안 뺌): `{"model", "min_gap", "warn_px", "warn_m", "kinds": {"same", "lookalike", "unknown", "missing"},
+  "pairs", "median_px", "p90_px", "over_10px_frac", "over_warn_frac", "off_median_m", "off_p90_m",
+  "blocks": [{"a": "#250~299", "b": "#300~349", "pairs", "median_px", "off_median_m"}], "warn", "message"}` 또는 `{"skipped"}`.
+  db.db 짝 중 이름 순 `revisit_min_gap`(30)장 넘게 떨어진 것을 register.json `model` 로 잼: 에피폴라 오차(px) + 같은 특징점이 두 사진에서 각각 가리키는 3D 점 거리(m, 이어져 있으면 0)
+  (3D 거리 ≥ `register.refine_max_offset_m` = 닮은 다른 곳은 안 셈). 50장 묶음끼리 3짝 이상이고 에피폴라 중앙 > `revisit_warn_px`(5) 또는
+  3D 거리 중앙 > `revisit_warn_m`(0.08) 이면 `blocks` → `warnings`. 복도 방향 어긋남은 에피폴라로 안 보여 3D 거리가 필요.
 - register.json `folded` 면 고른 시도의 이유·문제 구간을 `warnings` 에 옮김.
 - `orientation` (도면 좌표일 때만, 아니면 null): `{"up_z_median", "up_down_frac", "flipped", "mirrored", "tilted", "message"}`. 카메라 위 방향(-R 둘째 행)의 z 중앙값이
   -0.5 미만(`flipped`)이거나 `align` 회전 행렬식 < 0(`mirrored`)이면 `"failed": "<이유>"` 를 적고 **단계 실패**, `data_clean/` 을 만들지 않으며 남은 것은 `data_clean_failed_<시각>` 으로 옮긴다. 0.7 미만은 `warnings` 만.
@@ -356,7 +360,7 @@ false 면 그 옵션을 빼고 모든 사진으로 학습, `psnr` null (최종 �
   "blocks": [[시작 #, 끝 #, 잔차 중앙 m, 문제 비율]], "images"}, "folded", "why": [한국어 이유], "moved": {"sparse", "aligned"} (옆으로 옮긴 폴더 이름), "same_as_previous", "chosen": true}`,
   2차가 실패한 시도는 `{"seed", "failed", "seconds"}`. segments = 촬영 순서로 먼 사진·회전 다른 사진이 이어진 구간 (5장 이하 끊김은 이음, 5장 미만 뺌, 큰 순 8개).
 - `refine` (재방문 보정): `{"pairs": {"far_pairs", "kept_same_place", "kept_epipolar", "drop_lookalike", "drop_not_registered", "drop_unchecked", "dropped"},
-  "before"/"after": {"pairs", "median_px", "p90_px", "over_10px_frac", ...} (같은 곳 짝 에피폴라 오차), "blocks_before"/"blocks_after", "moved": {"scale", "common", "moved_median",
+  "before"/"after": {"pairs", "median_px", "p90_px", "over_10px_frac", "off_median_m", ...} (같은 곳 짝 에피폴라 오차·3D 거리), "blocks_before"/"blocks_after", "moved": {"scale", "common", "moved_median",
   "moved_p95", "moved_max"} (모델 단위), "images", "points", "applied", "rejected"|"failed", "input"(보정 전 model), "settings", "seconds"}`.
   `candidates`: 후보 짝 통계 (`method` spatial|strata|exhaustive, `seconds`; strata 면 `pairs`, `per_band`, `candidates_per_band`, 설정값).
 

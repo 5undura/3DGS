@@ -44,7 +44,8 @@
   - COLMAP 출력 로그(`logs\corridor1_register_colmap.log`)가 **실행 중에 줄마다** 늘어나는지 (예전엔 늦게 써짐, `runner.py` flush)
 - [ ] 이어서 `& $IG run <복사본> --section corridor1 --rerun diagnose --until diagnose` →
   `diagnose.json` `revisit`: 보정한 모델이면 `warn: false`, 오차 중앙 ~1 px. **보정 전 모델(data_old 시절)로 돌리면 경고가 떠야 함** — 확인하려면
-  `project.yaml` 에 `register: {refine_revisits: false}` 로 data 를 다시 만들고 diagnose → "재방문 일관성: … 어긋난 곳 #250~299 <-> #300~349 …" 가 나오는지 (이중상을 잡는지)
+  `project.yaml` 에 `register: {refine_revisits: false}` 로 data 를 다시 만들고 diagnose → "재방문 일관성: … 어긋난 곳 #250~299 <-> #300~349 N cm·M px …" 가 나오는지 (이중상을 잡는지).
+  3D 거리(cm)·에피폴라(px) 둘 중 어느 쪽으로 걸렸는지 적어 둘 것 (합성은 3D 거리로만 보였음). 맞은 구간이 걸리면 `diagnose.revisit_warn_m`(0.08)·`revisit_warn_px`(5) 조정
 - [ ] 접힘 검사: 같은 로그의 "접힘 검사: 제약에서 X m 넘는 사진 …" 에서 X 가 1.5~3 m, **"접힌 것 같음" 이 안 뜨는지** (복도 1·2 모두. 새 판정은 register 를 다시 돌려야 나옴:
   보정만 돌린 경우는 `register.json` `pass2_attempts` 가 예전 값 그대로). 정합을 처음부터 다시 할 기회가 있으면 "참고: 제약에서 먼 구간 #a~#b" 가 동선을 대충 그린 곳과 맞는지
 - [ ] 복도 2 (`corridor_test`)도 사본에서 보정만 → 보고서 4절 "#300~450 사이 약 21 cm 어긋남" 이 `refine.blocks_before` 에 나오고 보정 뒤 줄어드는지

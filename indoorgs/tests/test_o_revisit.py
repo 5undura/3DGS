@@ -388,10 +388,12 @@ def test_config_refine_and_diagnose_checked():
     c = parse(base)
     assert c.register.refine_revisits and c.register.refine_schedule == [80.0, 40.0, 20.0, 10.0, 4.0]
     assert c.register.verify_unknown == "loose" and c.diagnose.revisit_check and c.diagnose.revisit_warn_px == 5.0
+    assert c.diagnose.revisit_warn_m == 0.08
     for bad in ({"register": {"verify_unknown": "maybe"}}, {"register": {"refine_schedule": []}},
                 {"register": {"refine_schedule": [10, -1]}}, {"register": {"verify_loose_gap": 1}},
                 {"register": {"fold_retries": -1}}, {"diagnose": {"revisit_min_gap": 0}},
-                {"diagnose": {"revisit_warn_px": "x"}}, {"diagnose": {"nope": 1}}):
+                {"diagnose": {"revisit_warn_px": "x"}}, {"diagnose": {"revisit_warn_m": 0}}, {"diagnose": {"nope": 1}},
+                {"register": {"verify_unknown_max_m": -1}}):
         with pytest.raises(ConfigError):
             parse({**base, **bad})
 
@@ -457,3 +459,16 @@ def test_runner_log_written_while_running(tmp_path):
     th.join()
     assert seen, "실행 중에 로그에 줄이 안 써짐"
     assert "second" in log.read_text(encoding="utf-8")
+
+
+def test_revisit_offset_along_baseline_seen_by_3d_not_epipolar(tmp_path):
+    """복도 방향(기선 방향) 어긋남은 에피폴라로는 안 보임 -> 두 방문 3D 점 거리로 잡음 (합성 재방문 A1 seed 1: 20 cm, 0.5 px)."""
+    make_db(tmp_path / "db.db", lookalike=False)
+    m = make_model(shift=np.array([0.2, 0.0, 0.0]))
+    pd = revisit.read_pairs(tmp_path / "db.db", m.cameras[1], min_gap=10)
+    recs = revisit.assess(m, pd, 0.6)
+    s = revisit.summarize(recs)
+    assert s["median_px"] < 5 and abs(s["off_median_m"] - 0.2) < 0.01
+    assert not revisit.blocks(recs, pd.names, block=10, warn_px=5)                       # 에피폴라만이면 놓침
+    bl = revisit.blocks(recs, pd.names, block=10, warn_px=5, warn_m=0.08)
+    assert bl and abs(bl[0]["off_median_m"] - 0.2) < 0.01

@@ -208,6 +208,8 @@ def test_register_pair_verify_flow(tmp_path, monkeypatch):
     assert not any(fake.key(c) in MATCHERS for c in fake.calls[seen["verify_at"]:])
     kw = dict(seen["verify_kw"])
     loose = kw.pop("ref_loose")
+    assert len(kw.pop("prior_pos")) == 30 and kw.pop("unknown_max_m") == 0.0     # 동선 거리로 살리기는 기본 끔
+    assert len(kw.pop("route_yaw")) == 30                                          # + 진행 방향 검사
     assert kw == {"seq_keep": 10, "rot_tol_deg": 30.0, "dir_tol_deg": 45.0, "drop_unknown": True}
     assert loose is not None                                    # verify_unknown loose (기본)
     # 2차: db_verified.db -> sparse, pose_prior_mapper (pass2_priors true 기본), 첫 시도는 seed 옵션 없음

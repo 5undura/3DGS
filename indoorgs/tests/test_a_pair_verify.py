@@ -118,6 +118,38 @@ def test_verify_pairs_keep_unknown_and_tolerance(tmp_path):
     assert st2["drop_rot"] == 0
 
 
+def test_verify_pairs_unknown_loose_reference_and_route_distance(tmp_path):
+    """12-01: 기준 자세 없는 짝 (30번) — 느슨한 기준이 있으면 같은 검사, 없으면 동선 거리로 (가까우면 남김, 멀면 삭제)."""
+    rng = np.random.default_rng(0)
+    dbs = [tmp_path / f"{k}.db" for k in "abcd"]
+    ref = _make_db(dbs[0], rng)
+    for d in dbs[1:]:
+        shutil.copy2(dbs[0], d)
+    loose = pv.Reference({**ref.poses, name(30): (R_CW0.T, _center(30))}, K, np.zeros(4))
+    st = pv.verify_pairs(dbs[0], ref, ref_loose=loose)
+    assert (5, 30) in _pairs_left(dbs[0]) and st["kept_loose"] == 1 and st["drop_unknown"] == 0
+    bad = pv.Reference({**ref.poses, name(30): (R_CW0.T @ Rz(-60).T, _center(30))}, K, np.zeros(4))
+    st = pv.verify_pairs(dbs[1], ref, ref_loose=bad)                   # 느슨한 기준과 회전이 안 맞음
+    assert (5, 30) not in _pairs_left(dbs[1]) and st["drop_loose"] == 1
+    near = {name(i): _center(i) for i in range(1, 31)}
+    near[name(30)] = _center(5) + [2.0, 0.5, 0]                         # 동선에서 2.1 m -> 남김
+    st = pv.verify_pairs(dbs[2], ref, prior_pos=near, unknown_max_m=3.0)
+    assert (5, 30) in _pairs_left(dbs[2]) and st["kept_prior"] == 1 and st["drop_unknown"] == 0
+    st = pv.verify_pairs(dbs[3], ref, prior_pos={name(i): _center(i) for i in range(1, 31)}, unknown_max_m=3.0)
+    assert (5, 30) not in _pairs_left(dbs[3]) and st["drop_prior_far"] == 1          # 실제 동선 거리 7.5 m
+    # 진행 방향: 둘 다 +x 로 걸음 -> 남김, 30번이 반대(-x)로 걷는 중이면 (일치점은 같은 방향으로 봄) -> 삭제
+    for k, (yaw30, keep) in enumerate(((0.0, True), (np.pi, False))):
+        d = tmp_path / f"y{k}.db"
+        _make_db(d, np.random.default_rng(0))
+        yaw = {name(i): 0.0 for i in range(1, 31)}
+        yaw[name(30)] = yaw30
+        st = pv.verify_pairs(d, ref, prior_pos=near, unknown_max_m=3.0, route_yaw=yaw)
+        assert ((5, 30) in _pairs_left(d)) == keep and st["drop_prior_yaw"] == (0 if keep else 1)
+    hd = pv.route_headings({"frames": [{"image": name(i), "xyz": [0.1 * i, 0, 1.4]} for i in range(1, 21)]
+                            + [{"image": name(i), "xyz": [2.0, 0, 1.4]} for i in range(21, 40)]})
+    assert abs(hd[name(5)]) < 1e-9 and name(35) not in hd                             # 멈춘 곳은 방향 없음
+
+
 # ---------------------------------------------------------------- 모델 만들기
 def _corridor(n=40, yaw_wiggle=20.0, rng=None, x0=0.0, back=True):
     """x 축 복도를 걷는 카메라 (갔다 돌아옴), 요를 흔듦. 돌려줌: (names, R_cw 목록, 중심)."""

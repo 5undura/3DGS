@@ -267,13 +267,18 @@ def _angle(c: float) -> float:
 
 def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg: float = 30.0,
                  dir_tol_deg: float = 45.0, min_baseline_m: float = 1.0, drop_unknown: bool = True,
-                 min_inliers: int = 15, keep_pairs: set | None = None, ref_loose: Reference | None = None) -> dict:
+                 min_inliers: int = 15, keep_pairs: set | None = None, ref_loose: Reference | None = None,
+                 prior_pos: dict | None = None, unknown_max_m: float = 0.0, route_yaw: dict | None = None,
+                 unknown_yaw_tol_deg: float = 90.0) -> dict:
     """db_path 의 two_view_geometries 에서 1차 자세와 안 맞는 짝을 지움 (DB 를 고침 -> 사본에만 쓸 것). 돌려줌: 통계.
     - 이름 순(=시간 순)으로 앞뒤 seq_keep 장 안의 짝은 그대로 둠
     - 두 사진 다 기준 자세가 있으면: inlier 로 구한 상대 회전이 기준과 rot_tol_deg 넘게 다르거나,
       기준 기선이 min_baseline_m 이상인데 이동 방향이 dir_tol_deg 넘게 다르면 삭제. 상대 자세를 못 구하면 삭제
     - 한쪽이라도 기준 자세가 없으면: ref_loose (더 긴 간격까지 보간한 기준) 에 둘 다 있으면 그것으로 같은 검사
-      (kept_loose / drop_loose), 거기도 없으면 drop_unknown 일 때 삭제 (register 의 재방문 보정이 2차 모델로 다시 살림)
+      (kept_loose / drop_loose), 거기도 없으면 prior_pos(동선 위치)가 둘 다 있고 수평 거리 unknown_max_m 이하면 남김
+      (kept_prior, 넘으면 drop_prior_far). route_yaw(동선 진행 방향)를 주면 일치점으로 구한 상대 회전 각과 두 사진의 진행 방향 차가
+      unknown_yaw_tol_deg 넘게 다르거나(갈 때·올 때처럼 반대로 걸은 두 방문을 닮은 것으로 이음) 진행 방향을 모르면(멈춤) 삭제 (drop_prior_yaw).
+      그것도 아니면 drop_unknown 일 때 삭제 (register 의 재방문 보정이 2차 모델로 다시 봄)
     - inlier 가 min_inliers 미만인 짝은 mapper 도 안 쓰므로 건드리지 않음 (pairs 에도 안 셈)
     - keep_pairs (pair_id 집합) 의 짝은 따로 검사했으므로 그대로 둠 (anchored 의 반대 방향 짝)"""
     with closing(sqlite3.connect(str(db_path))) as c:
@@ -287,6 +292,8 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
           "drop_no_pose": 0, "ref_poses": len(ref.poses)}
     if ref_loose is not None:
         st.update({"kept_loose": 0, "drop_loose": 0})
+    if prior_pos and unknown_max_m > 0:
+        st.update({"kept_prior": 0, "drop_prior_far": 0, "drop_prior_yaw": 0})
     drop = []
     for pid, r, blob in rows:
         i2 = pid % MAX_ID
@@ -305,6 +312,30 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
             la, lb = a or ref_loose.poses.get(ims[i1]), b or ref_loose.poses.get(ims[i2])
             if la is not None and lb is not None:
                 a, b, loose = la, lb, True
+        if (a is None or b is None) and prior_pos and unknown_max_m > 0:
+            pa, pb = prior_pos.get(ims[i1]), prior_pos.get(ims[i2])
+            if pa is not None and pb is not None:
+                why = None
+                if float(np.hypot(pa[0] - pb[0], pa[1] - pb[1])) > unknown_max_m:
+                    why = "drop_prior_far"
+                elif route_yaw is not None:
+                    ya, yb = route_yaw.get(ims[i1]), route_yaw.get(ims[i2])
+                    rel = None
+                    if ya is not None and yb is not None and i1 in kp and i2 in kp:
+                        m = np.frombuffer(blob, np.uint32).reshape(r, 2)
+                        rel = _relative_pose(kp[i1][m[:, 0]], kp[i2][m[:, 1]], ref.K, ref.dist)
+                    if rel is None:
+                        why = "drop_prior_yaw"
+                    else:
+                        dyaw = abs((math.degrees(ya - yb) + 180.0) % 360.0 - 180.0)
+                        if abs(_angle((np.trace(rel[0]) - 1) / 2) - dyaw) > unknown_yaw_tol_deg:
+                            why = "drop_prior_yaw"
+                if why:
+                    drop.append(pid)
+                    st[why] += 1
+                else:
+                    st["kept_prior"] += 1
+                continue
         if a is None or b is None:
             if drop_unknown:
                 drop.append(pid)
@@ -338,6 +369,20 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
         c.executemany("DELETE FROM two_view_geometries WHERE pair_id=?", [(p,) for p in drop])
     st["dropped"] = len(drop)
     return st
+
+
+def route_headings(priors: dict, half: int = 5, min_move_m: float = 0.3) -> dict[str, float]:
+    """동선 위치(priors, 이름 순 = 시간 순)로 사진마다 진행 방향 요(라디안). 앞뒤 half 장 사이 수평 이동이 min_move_m 미만(멈춤·제자리
+    돌기)이면 없음."""
+    fr = sorted(priors.get("frames", []), key=lambda f: f["image"])
+    P = np.array([f["xyz"][:2] for f in fr], float)
+    out = {}
+    for k, f in enumerate(fr):
+        a, b = P[max(0, k - half)], P[min(len(P) - 1, k + half)]
+        d = b - a
+        if float(np.hypot(*d)) >= min_move_m:
+            out[f["image"]] = math.atan2(d[1], d[0])
+    return out
 
 
 def transform_model(model: cmodel.Model, s: float, A: np.ndarray, b: np.ndarray) -> cmodel.Model:

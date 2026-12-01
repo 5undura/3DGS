@@ -74,6 +74,11 @@ class RegisterCfg:
     # keep = 검사 없이 둠 (대피도처럼 닮은 다른 곳 가짜 짝이 2차에 들어갈 위험). 지운 짝은 refine_revisits 가 2차 모델로 다시 살림
     verify_unknown: str = "loose"
     verify_loose_gap: int = 12         # loose: 같은 1차 모델 안 앞뒤 이웃 순서 간격 이 이하면 보간 (엄격 기준은 2 x pass1_stride)
+    # loose (실험용): 보간 기준도 없으면 동선 위치(priors) 수평 거리가 이 안이고 일치점 상대 회전과 동선 진행 방향 차가 90° 안인 짝만 남김.
+    # 0 (기본) = 안 봄 -> 지움. 합성 재방문 장면 (experiments/real_fixes/RESULTS_register.md 1절, 1차 구멍, seed 2개):
+    # 3 m 면 seed 0 은 276/276·틀림 0 이지만 seed 1 은 91장 접힘, 거리만(방향 안 봄)·keep 은 84~87장 접힘 -> 기본은 끔.
+    # 지운 짝으로 생기는 이중상은 재방문 보정이 고침 (seed 1 예전 방식 20 cm -> 0.2 cm)
+    verify_unknown_max_m: float = 0.0
     # 재방문 보정 (pair_verify 흐름, 2차 정합 뒤. colmap/revisit.py, 팀원 experiments/real_corridor12/1_refine_poses.py).
     # db.db 의 먼 짝을 2차 모델로 다시 고름 (같은 특징점의 3D 어긋남 < refine_max_offset_m 이면 같은 곳, 넘으면 닮은 다른 곳이라 뺌)
     # -> db_refine.db -> point_triangulator + bundle_adjuster 를 허용 오차 refine_schedule px 로 반복 (내부 파라미터 고정)
@@ -130,12 +135,13 @@ class RegisterCfg:
 @dataclass
 class DiagnoseCfg:
     """진단 (stages/diagnose.py). 재방문 일관성: 시간이 revisit_min_gap 장 넘게 떨어졌는데 일치점이 많은 짝(다시 찍은 곳)을
-    최종 모델로 에피폴라 오차를 재어, 사진 번호 50장 단위로 오차 중앙이 revisit_warn_px 넘는 곳을 경고 (사진은 안 뺌).
+    최종 모델로 에피폴라 오차·같은 점의 3D 어긋남을 재어, 사진 번호 50장 단위로 revisit_warn_px·revisit_warn_m 넘는 곳을 경고 (사진은 안 뺌).
     PSNR·다른 검사가 통과해도 남는 이중상(복도 1 소화전, 보정 전 25~59 px)을 잡으려는 것. 3D 어긋남이
     register.refine_max_offset_m 넘는 짝은 닮은 다른 곳으로 보고 안 셈. 도면 좌표 모델에서만"""
     revisit_check: bool = True
     revisit_min_gap: int = 30
     revisit_warn_px: float = 5.0
+    revisit_warn_m: float = 0.08       # 50장 묶음의 두 방문 3D 어긋남 중앙이 이보다 크면 경고 (도면 좌표 m. 이어진 모델 0, 합성 이중상 0.39~0.53 m)
 
 
 @dataclass
@@ -385,9 +391,10 @@ def parse(data: dict) -> ProjectConfig:
     if not isinstance(dg.revisit_check, bool) or isinstance(dg.revisit_min_gap, bool) \
             or not isinstance(dg.revisit_min_gap, int) or dg.revisit_min_gap < 1 \
             or isinstance(dg.revisit_warn_px, bool) or not isinstance(dg.revisit_warn_px, (int, float)) \
-            or dg.revisit_warn_px <= 0:
+            or dg.revisit_warn_px <= 0 or isinstance(dg.revisit_warn_m, bool) \
+            or not isinstance(dg.revisit_warn_m, (int, float)) or dg.revisit_warn_m <= 0:
         raise ConfigError(f"diagnose: revisit_check 는 true/false, revisit_min_gap 은 1 이상 정수, "
-                          f"revisit_warn_px 는 0 보다 큰 수 ({dg})")
+                          f"revisit_warn_px·revisit_warn_m 은 0 보다 큰 수 ({dg})")
     rg = cfg.register
     if rg.verify_unknown not in ("drop", "loose", "keep"):
         raise ConfigError(f"register.verify_unknown = {rg.verify_unknown!r}: drop | loose | keep")
@@ -396,8 +403,11 @@ def parse(data: dict) -> ProjectConfig:
             or not isinstance(sch, list) or not sch or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
                                                               and v > 0 for v in sch) \
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
-                       for v in (rg.refine_max_offset_m, rg.refine_epi_keep_px, rg.fold_far_sigma)):
-        raise ConfigError("register: verify_loose_gap 는 2 이상 정수, refine_schedule 은 0 보다 큰 수 목록, "
+                       for v in (rg.refine_max_offset_m, rg.refine_epi_keep_px, rg.fold_far_sigma)) \
+            or isinstance(rg.verify_unknown_max_m, bool) or not isinstance(rg.verify_unknown_max_m, (int, float)) \
+            or rg.verify_unknown_max_m < 0:
+        raise ConfigError("register: verify_loose_gap 는 2 이상 정수, verify_unknown_max_m 은 0 이상 수, "
+                          "refine_schedule 은 0 보다 큰 수 목록, "
                           "refine_max_offset_m·refine_epi_keep_px·fold_far_sigma 는 0 보다 큰 수 "
                           f"({rg.verify_loose_gap!r}, {sch!r}, {rg.refine_max_offset_m!r}, {rg.refine_epi_keep_px!r}, "
                           f"{rg.fold_far_sigma!r})")

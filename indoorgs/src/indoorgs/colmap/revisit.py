@@ -9,6 +9,9 @@
            대피도·안내문처럼 다른 곳에 똑같이 붙은 것(닮은 다른 곳)은 1 m 넘게 떨어져 있어 빠짐 (복도 1: 9,040개 뺌).
            3D 점이 부족하면 지금 자세의 에피폴라 오차 < epi_keep_px 일 때만 남김. 두 사진 중 하나라도 모델에 없으면 뺌
   measure  남긴 "같은 곳" 짝의 에피폴라 오차 (px) — 이중상이면 크다 (복도 1 보정 전 중앙 25~59 px, 보정 후 0.8~0.9 px)
+           + 3D 어긋남 (m): 두 방문이 이어져 있으면 같은 3D 점이라 0. 두 방문이 따로 삼각측량돼 어긋나면 그 거리 = 이중상 크기.
+           어긋남이 두 사진의 기선 방향(복도를 따라 걸으며 앞을 봄)이면 에피폴라 오차로는 안 보임 (합성 재방문 장면: 20 cm 어긋났는데
+           0.5 px) -> 둘 다 봄 (experiments/real_fixes/RESULTS_register.md)
   align_back  보정한 모델을 원래 좌표에 닮음 변환으로 (크게 움직인 카메라를 빼며 6번)
 
 register 의 재방문 보정 (refine_revisits) 과 diagnose 의 재방문 일관성 검사가 같이 씀.
@@ -172,18 +175,23 @@ def select(recs: list[dict], epi_keep_px: float) -> tuple[list[int], list[int], 
 
 
 def summarize(recs: list[dict], warn_px: float = 5.0) -> dict:
-    """같은 곳 짝들의 에피폴라 오차 요약."""
+    """같은 곳 짝들의 에피폴라 오차·3D 어긋남 요약."""
     e = np.array([r["epi"] for r in recs if r["kind"] == "same" and not math.isnan(r["epi"])], float)
     if not len(e):
         return {"pairs": 0}
-    return {"pairs": int(len(e)), "median_px": round(float(np.median(e)), 2),
-            "p90_px": round(float(np.percentile(e, 90)), 2), "over_10px_frac": round(float(np.mean(e > 10)), 4),
-            "over_warn_frac": round(float(np.mean(e > warn_px)), 4), "warn_px": warn_px}
+    o = np.array([r["off"] for r in recs if r["kind"] == "same" and r.get("off") is not None], float)
+    out = {"pairs": int(len(e)), "median_px": round(float(np.median(e)), 2),
+           "p90_px": round(float(np.percentile(e, 90)), 2), "over_10px_frac": round(float(np.mean(e > 10)), 4),
+           "over_warn_frac": round(float(np.mean(e > warn_px)), 4), "warn_px": warn_px}
+    if len(o):
+        out.update({"off_median_m": round(float(np.median(o)), 4), "off_p90_m": round(float(np.percentile(o, 90)), 4)})
+    return out
 
 
 def blocks(recs: list[dict], names: dict[int, str], block: int = 50, warn_px: float = 5.0, min_pairs: int = 3,
-           top: int = 10) -> list[dict]:
-    """같은 곳 짝을 사진 번호 block 장 단위 (예: #250대 ↔ #300대) 로 묶어 오차 중앙값이 warn_px 넘는 묶음 (큰 순, 최대 top)."""
+           top: int = 10, warn_m: float | None = None) -> list[dict]:
+    """같은 곳 짝을 사진 번호 block 장 단위 (예: #250대 ↔ #300대) 로 묶어 에피폴라 오차 중앙이 warn_px 넘거나
+    3D 어긋남 중앙이 warn_m 넘는 묶음 (큰 순, 최대 top)."""
     g = defaultdict(list)
     for r in recs:
         if r["kind"] != "same" or math.isnan(r["epi"]):
@@ -192,11 +200,17 @@ def blocks(recs: list[dict], names: dict[int, str], block: int = 50, warn_px: fl
         if i is None or j is None:
             continue
         i, j = sorted((i, j))
-        g[(i // block * block, j // block * block)].append(r["epi"])
-    out = [{"a": f"#{a}~{a + block - 1}", "b": f"#{b}~{b + block - 1}", "pairs": len(v),
-            "median_px": round(float(np.median(v)), 1)}
-           for (a, b), v in g.items() if len(v) >= min_pairs and np.median(v) > warn_px]
-    out.sort(key=lambda d: -d["median_px"])
+        g[(i // block * block, j // block * block)].append((r["epi"], r.get("off") or 0.0))
+    out = []
+    for (a, b), v in g.items():
+        if len(v) < min_pairs:
+            continue
+        me = float(np.median([x for x, _ in v]))
+        mo = float(np.median([y for _, y in v]))
+        if me > warn_px or (warn_m is not None and mo > warn_m):
+            out.append({"a": f"#{a}~{a + block - 1}", "b": f"#{b}~{b + block - 1}", "pairs": len(v),
+                        "median_px": round(me, 1), "off_median_m": round(mo, 3)})
+    out.sort(key=lambda d: (-d["off_median_m"] if warn_m is not None else 0.0, -d["median_px"]))
     return out[:top]
 
 
