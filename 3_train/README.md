@@ -100,3 +100,35 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 11-27 | 1 복도 | L3 에서 스플랫 상한만 300만 → 400만 | 400만 | 66.2% | 26.54 / 0.881 (같은 133장: 26.52 → 26.54, 차이 없음), 정렬 후 27.91 | 48분 | `F:\Sample\4차\up\prev_1\1c\L5_cap4m` |
 | 11-27 | 1 복도 | L3 에서 학습 횟수만 30,000 → 50,000 | 300만 | **55.7%** | **26.70** / 0.882 (같은 133장: 26.52 → 26.70, 사진 69% 개선), 정렬 후 28.23 | 70분 | `F:\Sample\4차\up\prev_1\1c\L6_50k` |
 | 11-27 | 1 복도 | L3 에서 학습 횟수만 30,000 → 80,000 | 300만 | **49.4%** | **26.79** / 0.885 (같은 133장: 50k 26.70 → 26.79, 사진 57% 개선), 정렬 후 28.39 | 91분 | `F:\Sample\4차\up\prev_1\1c\L7_80k` |
+
+### 학습된 특징점·짝짓기 비교 (PC_CHECKLIST 1½, 2026-12-01, 4차 복도 1)
+같은 720장 (IndoorGS 추출 2,878장에서 이름 순 4장마다 1장), 도면·동선 없이 plain, `indoorgs run --until diagnose`.
+바꾼 것은 특징점·짝짓기 종류만. 나머지 같음: sequential overlap 20 + loop detection, incremental mapper, OPENCV 카메라.
+옵션은 COLMAP 4.2.1 `-h`: `--FeatureExtraction.type` (=SIFT), `--FeatureMatching.type` (=SIFT_BRUTEFORCE).
+값(`ALIKED_N16ROT`, `ALIKED_LIGHTGLUE`)은 `-h` 에 목록이 없어 실행 파일 enum 문자열 + 실제 실행으로 확인.
+
+| | SIFT (기본) | ALIKED_N16ROT + ALIKED_LIGHTGLUE |
+|---|---|---|
+| 정합된 장수 | 679 / 720 | **710 / 720** |
+| 모델 개수 | 1 | 2 (710장 + 2장짜리 조각, 710장 모델 사용) |
+| 특징점 / 장 (평균) | 7,463 | 1,534 |
+| 매칭된 짝 | 16,970 | 16,787 |
+| 3D 점 | **356,552** | 142,760 |
+| 관측 / 장, 트랙 길이 | 2,425, 4.62 | 1,061, 5.28 |
+| 재투영 오차 | **0.98 px** | 1.16 px |
+| 특징점 추출 | 1.3분 (GPU) | 21.1분 (CPU) |
+| 매칭 | 14.4분 (GPU) | 259.2분 (CPU) |
+| 정합 (mapper) | 91.2분 | **33.1분** |
+| 전체 (register + diagnose) | 108분 | 314분 (CPU) |
+| diagnose 순간이동 | 15 | 15 |
+| diagnose 회전 튐 | 14 (spike 3, jump 11) | **5 (spike 2, jump 3)** |
+| diagnose 관측 부족 / 재투영 큼 | 1 / 0 | 1 / 0 |
+| diagnose 로 뺀 사진 | 37 | 37 |
+| 결과 경로 | `F:\Sample\4차\4_실험\IndoorGS_복도1_720장_SIFT` | `F:\Sample\4차\4_실험\IndoorGS_복도1_720장_ALIKED` |
+
+- ALIKED 는 GPU 로 돌리면 바로 죽음 (코드 3221226505): COLMAP 의 onnxruntime CUDA 가 `cudnn64_9.dll`(cuDNN 9) 을 못 찾음. 이 PC 에 cuDNN 9 없음.
+  `--FeatureExtraction.use_gpu 0`, `--FeatureMatching.use_gpu 0` (CPU) 으로 돌림 → **추출·매칭 시간은 CPU 기준이라 SIFT(GPU) 와 비교 안 됨**. 결과(장수·점·diagnose)는 같은 모델이라 비교 가능
+- loop detection 은 COLMAP 이 ALIKED 용 어휘 트리(`vocab_tree_faiss_flickr100K_words64K_aliked_n16rot.bin`, 공식 배포)를 자동으로 받아 씀
+- 읽은 것: ALIKED 가 31장 더 등록하고 회전 튐이 14 → 5 로 줄어듦. mapper 도 3배 빠름 (특징점이 1/5 이라). 대신 3D 점은 40% (흰 벽 학습 시작점이 적어짐).
+  순간이동 15곳·빠진 사진 37장은 같음 → 겹침(같은 문 반복) 문제는 특징점 종류로는 안 풀림
+- 다음 후보: cuDNN 9 설치(시스템 설치, 사용자 확인) 후 GPU 로 시간 다시 재기 / 학습까지 돌려 PSNR·반투명 비교

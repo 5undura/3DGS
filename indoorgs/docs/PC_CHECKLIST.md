@@ -32,11 +32,19 @@
   가 바로 `-9` 로 돌아오고 작업 관리자에 colmap.exe 가 안 남음 (코드: `colmap/runner.py` `_kill_tree`, POSIX 는 테스트로 확인)
 - [ ] 공간+동선 있는 구간의 pose_prior_mapper 결과가 **도면 좌표**로 나오는지: `sections\<s>\colmap\sparse\0` 의 카메라 위치를 report.html 도면 위 점으로 보고 동선과 겹치는지 (기대: 어긋남 1m 이내)
 
-## 1½. 학습된 특징점·짝짓기 (ALIKED·LightGlue) 비교 (11-30 제안, 아직 코드 없음)
+## 1½. 학습된 특징점·짝짓기 (ALIKED·LightGlue) 비교 (11-30 제안, 12-01 비교 끝)
 흰 벽에서 SIFT 짝이 적거나 틀리는 문제를 학습된 특징점으로 줄일 수 있는지. **옵션 이름은 추측 금지 — 아래 `-h` 로 확인**.
-- [ ] `& $C feature_extractor -h` 에 특징점 종류를 고르는 옵션이 있는지 (ALIKED 등이 값으로 보이는지). 있으면 옵션 이름·값을 그대로 적어 두기
-- [ ] `& $C sequential_matcher -h`, `spatial_matcher -h` 에 짝짓기 종류(LightGlue 등) 옵션이 있는지. 있으면 이름·값 기록
-- [ ] 둘 다 있으면 복도 1(1,100장, 같은 프레임)으로 비교: SIFT(지금 기본) vs ALIKED+LightGlue. 한 번에 하나만 바꿈
+- [x] `& $C feature_extractor -h` 에 특징점 종류를 고르는 옵션이 있는지 (ALIKED 등이 값으로 보이는지). 있으면 옵션 이름·값을 그대로 적어 두기
+  - 12-01 확인 (COLMAP 4.2.1 bd1fcf6, CUDA): `--FeatureExtraction.type arg (=SIFT)`. `-h` 는 기본값만 보여 주고 값 목록은 없음
+    (틀린 값을 주면 "Unknown string value: XXX for enum: FeatureExtractorType" 만 나옴)
+  - 값은 COLMAP 실행 파일 안 enum 문자열 + 실제로 넣어 오류 없이 도는 것으로 확인: `SIFT`, `ALIKED_N16ROT`, `ALIKED_N32` (그 밖에 `LOMA_*`)
+  - 관련 옵션: `--AlikedExtraction.max_num_features arg (=2048)`, `--AlikedExtraction.min_score arg (=0.2)`, `--AlikedExtraction.n16rot_model_path`/`n32_model_path`
+    (기본값이 github.com/colmap/colmap/releases/download/3.13.0/*.onnx — 처음 쓸 때 `~\.cache\colmap` 에 받아 해시 확인 후 씀)
+- [x] `& $C sequential_matcher -h`, `spatial_matcher -h` 에 짝짓기 종류(LightGlue 등) 옵션이 있는지. 있으면 이름·값 기록
+  - `--FeatureMatching.type arg (=SIFT_BRUTEFORCE)` (두 matcher 같음). 값 (위와 같은 방법): `SIFT_BRUTEFORCE`, `SIFT_LIGHTGLUE`, `ALIKED_BRUTEFORCE`, `ALIKED_LIGHTGLUE` (그 밖에 `LOMA_*`)
+  - 관련: `--AlikedMatching.lightglue_min_score arg (=0.1)`, `--AlikedMatching.lightglue_model_path` (aliked-lightglue.onnx), `--SiftMatching.lightglue_model_path` (sift-lightglue.onnx)
+  - 시험에 쓴 조합: `extract_args: ["--FeatureExtraction.type", "ALIKED_N16ROT"]`, `match_args: ["--FeatureMatching.type", "ALIKED_LIGHTGLUE"]`
+- [x] 둘 다 있으면 복도 1(1,100장, 같은 프레임)으로 비교: SIFT(지금 기본) vs ALIKED+LightGlue. 한 번에 하나만 바꿈 → 12-01 720장으로 함, 결과 `3_train/README.md` "학습된 특징점·짝짓기 비교" (ALIKED 710 vs SIFT 679 등록, 회전 튐 5 vs 14, 점 14만 vs 36만, 순간이동 같음. GPU 는 cuDNN 9 없어 CPU 로)
   - 볼 것: 정합된 장수, 순간이동·접힘 수(`diagnose.json`), 매칭 시간, 정합 시간, 흰 벽 구간 3D 점 수
   - DB 는 특징점 종류가 다르면 섞이면 안 됨 → 새 프로젝트 폴더에서
   - 결과를 `3_train/README.md` 표에 기록
