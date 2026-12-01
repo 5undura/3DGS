@@ -198,6 +198,7 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
   PSNR 이 좋아도 뜰 수 있음 — 그 구간을 3D 로 돌려 볼 것. 사진은 안 뺌. `diagnose.json` `revisit`. 끄려면 `diagnose: {revisit_check: false}`
 - **완성본 보기** = 결과 PLY 를 점으로 줄여 가운데에서 봄. 메뉴 > 고급 > 결과 자세히 = `report.html`: 구간별 프레임 수, 정합 장수, PSNR, 반투명 비율, 벽 비침 %, 뺀 사진(순간이동·회전 튐·관측 부족·재투영), 도면 기준 변환, 도면 위 카메라 위치
 - 구간 PLY: `sections\<구간>\train\<학습기>_<프리셋>\splat.ply` (벽에 붙인 것 `splat_walls.ply`, 정리한 것 `splat_clean.ply`, 메운 것 `splat_repaired.ply`), 구멍 메운 것 `sections\<구간>\fill\holes_backdrop.ply`, 재학습한 것 `...\train\<학습기>_<프리셋>\finetune\splat_ft.ply` (합치기가 쓰는 최종)
+- 멀리 뜬 스플랫 빼기 (`merge.far_crop`, 기본 켬): 합칠 때 도면 모든 방 바닥 + 1 m(`far_margin`) 밖, 또는 바닥 −0.5 m ~ 천장 +0.5 m 밖 스플랫을 뺌 (도면 없으면 카메라에서 수평 8 m 밖). 벽 바로 바깥은 남김. 끄기 `merge: {far_crop: false}`
 - 바탕층(backdrop): 기본 켬. 학습이 못 덮은 바닥·천장 구멍 뒤에 깔아 뒤가 비치지 않게 함. 끄려면 `fill: {enabled: false}` (merge 도 학습 결과를 그대로 씀). 벽: 기본 `fill: {walls: fitted}` (11-30) = 벽 면 맞추기(`walls/planes.json`)가 맞춘 벽 **뒤 1.5 cm** 에, 학습 카메라가 본 칸 중 학습 스플랫이 안 덮은 곳만 사진 투영 색 원판을 깜 (문 구멍 제외). 도면 좌표가 아니거나 맞춘 면이 없으면 저절로 안 깜. 끄려면 `walls: "off"`, 예전 도면 경계 벽(합성에서 −2.4 dB)은 `walls: legacy` 또는 `holes_only: false`. 반투명 벽이 많으면 `wall_min_cover: 0.9` 비교 (정상 장면 −0.4~−0.7 dB, 근거 `experiments/wall_backdrop/RESULTS.md`)
 - 건물 하나: `merged\building.ply`. 합치기 (12-01, `experiments/real_fixes/RESULTS_merge.md`):
   - **촬영 위치 나누기** (`merge.split: trajectory`, 기본): 스플랫마다 정합 카메라가 수평으로 더 가까운 구간 것만 남김 (복도 2 가 멀리서 본 복도 1 같은

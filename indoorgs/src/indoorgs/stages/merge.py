@@ -40,6 +40,7 @@ import numpy as np
 
 from .. import plyio, schemas, seams
 from ..fillcore import align
+from ..walls import planes
 from .base import Stage, StageContext, StageResult
 
 DOOR_RADIUS = 1.5      # 문 중심에서 이 수평 거리 안 스플랫을 ICP 에 씀 (m)
@@ -335,6 +336,64 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
         del P
 
 
+def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin: float = 1.0, z_pad: float = 0.5,
+             cam_m: float = 8.0, cam_z: float = 3.0) -> tuple[np.ndarray | None, str]:
+    """촬영한 곳 바깥 멀리 떠다니는 스플랫 빼기 (True = 남김). P 는 건물(도면) 좌표.
+    도면이 있으면 모든 방 바닥 다각형 + margin 안, 높이는 가장 낮은 바닥 - z_pad ~ 가장 높은 천장 + z_pad.
+    도면이 없으면 카메라 중심에서 수평 cam_m 안, 높이는 카메라 높이 범위 ± cam_z. 둘 다 없으면 (None, 이유)."""
+    if plan is not None and plan.rooms:
+        x, y = P[:, 0], P[:, 1]
+        lo = np.array([np.min(np.asarray(r.floor)[:, :2], 0) for r in plan.rooms]).min(0) - margin
+        hi = np.array([np.max(np.asarray(r.floor)[:, :2], 0) for r in plan.rooms]).max(0) + margin
+        keep = np.zeros(len(P), bool)
+        box = (x >= lo[0]) & (x <= hi[0]) & (y >= lo[1]) & (y <= hi[1])
+        idx = np.flatnonzero(box)
+        for r in plan.rooms:                                   # 상자 밖은 계산 안 함 (멀리 뜬 것 대부분)
+            if not len(idx):
+                break
+            inside = planes.in_polygon(x[idx], y[idx], r.floor, margin)
+            keep[idx[inside]] = True
+            idx = idx[~inside]
+        fz = min(r.floor_z for r in plan.rooms)
+        cz = max((r.ceiling_z if r.ceiling_z is not None else r.floor_z + 3.0) for r in plan.rooms)
+        keep &= (P[:, 2] >= fz - z_pad) & (P[:, 2] <= cz + z_pad)
+        return keep, f"도면 방 + {margin} m, 높이 {fz - z_pad:.2f}~{cz + z_pad:.2f} m"
+    if cams is not None and len(cams):
+        from scipy.spatial import cKDTree
+        d, _ = cKDTree(cams[:, :2]).query(P[:, :2], distance_upper_bound=cam_m + 1e-6)
+        keep = np.isfinite(d) & (d <= cam_m)
+        keep &= (P[:, 2] >= cams[:, 2].min() - cam_z) & (P[:, 2] <= cams[:, 2].max() + cam_z)
+        return keep, f"카메라에서 수평 {cam_m} m, 높이 ±{cam_z} m"
+    return None, "도면·정합 모델 없음"
+
+
+def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=lambda m: None) -> None:
+    """구간마다 far_mask 를 masks 에 곱함. layout[n]["far_crop"] 에 남김·뺀 수."""
+    for n in names:
+        P = plyio.read_xyz(plys[n])
+        M = layout[n]["matrix"]
+        if not np.allclose(M, np.eye(4)):
+            P = align.apply(M, P)
+        cams = None
+        if n not in on_plan or plan is None:
+            c = seams.section_cameras(secmap[n][1])
+            cams = None if c is None else seams.place_cameras(c, M)[0]
+        keep, how = far_mask(P, plan if n in on_plan else None, cams, margin=mc.far_margin, z_pad=mc.far_z,
+                             cam_m=mc.far_cam_m, cam_z=mc.far_cam_z)
+        del P
+        if keep is None:
+            layout[n]["far_crop"] = {"applied": False, "reason": how}
+            notes.append(f"{n}: 멀리 뜬 스플랫 빼기 안 함 ({how})")
+            continue
+        before = keep if n not in masks else masks[n]
+        dropped = int((before & ~keep).sum())
+        masks[n] = keep if n not in masks else masks[n] & keep
+        layout[n]["far_crop"] = {"applied": True, "basis": how, "dropped": dropped}
+        msg = f"{n}: 촬영한 곳 바깥 멀리 뜬 스플랫 {dropped:,}개 뺌 ({how})"
+        notes.append(msg)
+        log(msg)
+
+
 class Merge(Stage):
     name = "merge"
     scope = "project"
@@ -443,6 +502,9 @@ class Merge(Stage):
             split_sections(names, plys, layout, secmap, masks, mc, notes, ctx.log)
         elif len(names) > 1:
             notes.append("나누지 않음: merge.split off")
+        # 촬영한 곳 바깥 멀리 떠다니는 스플랫 빼기 (merge.far_crop, 기본 켬, 구간 하나여도)
+        if mc.far_crop:
+            far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, ctx.log)
         # 실제 크기 (도면 축척이 추정일 때): 모든 구간에 원점 기준 같은 배율 (자르기는 도면 좌표에서 끝남)
         scale_rec = scale_correction(pr, secs, on_plan, layout, ctx.log)
         if scale_rec.get("applied"):
