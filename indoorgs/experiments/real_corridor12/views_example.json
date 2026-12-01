@@ -1,0 +1,5 @@
+[
+  {"name": "west end", "eye": [11.0, 14.9, 1.45], "yaw": 180, "pitch": -3},
+  {"name": "junction", "eye": [21.3, 14.9, 1.5], "yaw": 2},
+  {"name": "corridor2 long", "eye": [25.0, 17.7, 1.45], "yaw": 0}
+]

@@ -165,4 +165,4 @@
 | 복도 2 학습 | `corridor_test\sections\corridor2\train\lichtfeld_default` |
 | 로그 | 각 프로젝트의 `logs` |
 
-3-4 ~ 3-6 의 보정·합치기는 파이프라인 기능이 아니라 이번에 임시로 작성한 스크립트로 한 것이며, 그 스크립트는 저장소에 들어 있지 않음.
+3-4 ~ 3-6 의 보정·합치기는 파이프라인 기능이 아니라 이번에 임시로 작성한 스크립트로 한 것. 정리한 사본과 실행 순서: [experiments/real_corridor12](../experiments/real_corridor12/README.md).
