@@ -51,6 +51,25 @@
 - [ ] 복도 2 (`corridor_test`)도 사본에서 보정만 → 보고서 4절 "#300~450 사이 약 21 cm 어긋남" 이 `refine.blocks_before` 에 나오고 보정 뒤 줄어드는지
 - [ ] 보정한 복도 1 로 LichtFeld 재학습(같은 942장·설정) → PSNR 이 팀원 수동 보정 결과(27.03)와 비슷한지. 3D 로 소화전·대피도가 한 겹인지 직접 볼 것
 
+## 1⁵⁄₁₆. 학습 사진 늘리기 확인 (12-03, 복도 1 다시) — 1,100장 중 약 820장만 쓰던 것
+근거·합성 결과: `experiments/real_fixes/RESULTS_recover.md`. 새 기본: 앞뒤 프레임 재정합 `register.recover_neighbors: true`,
+동선 거리로 안 뺌 `diagnose.exclude_by_position: false`, 최종 학습 사진 전부 `train.eval_split: false`. 1¼ 의 복사본(재방문 보정한 것)에 이어서 해도 됨.
+- [ ] **재정합만 (정합 다시 안 함)**: 복사본에서 `sections\corridor1\data` 를 `data_old2` 로 이름 바꾸고 `& $IG run <복사본> --section corridor1 --until register`.
+  - 로그(`logs\corridor1_register.log`) "앞뒤 프레임 재정합: 정합 안 된 사진 N장 (예전 83), 순간이동·회전 튐 …장 중 앞뒤와 안 맞음 … -> 대상 …장 중 예측 …장"
+  - "앞뒤 프레임 재정합 씀: A -> B장 (빠진 사진 … + 틀린 자세 … 되살림 …), 못 살림 … (이유)". **B - A (되살린 수)** 와 이유별 수를 적기
+    (기대: 83장 대부분. 못 살림이 "COLMAP 이 못 붙임"이 많으면 그 구간 사진이 흰 벽뿐인지, "예측 위치와 멂" 이 많으면 `recover_pos_tol_m` 0.3 이 빡빡한지 볼 것)
+  - "원래 사진 이동 중앙 … 최대 …" 가 수 mm~cm 인지. 걸린 시간(`register.json` `recover.seconds`): image_registrator + 삼각측량 + BA 1번 (재방문 보정 한 번 정도, 수 분 예상)
+  - `register.json` `recover.rejected_where` 구간을 3D 로 봐서 구멍이 거기 있는지
+- [ ] `& $IG run <복사본> --section corridor1 --rerun diagnose --until diagnose` → `diagnose.json`:
+  `excluded` 가 예전 75장보다 크게 줄었는지, `excluded_by` (순간이동·회전 튐·관측 부족·재투영 큼) 와 `position_warnings` (동선에서 멀어 경고만, 예전에 뺐던 것).
+  경고 줄 "동선·도면에서 먼 사진 N장 (#a~#b …)" 구간을 3D 로: **사진이 정말 맞는 자리인지** (맞으면 동선을 대충 그린 것. 틀린 자리면 적어 두기 — 이번 판단의 근거)
+- [ ] 보고서 `report.html` "사진 수" 표: 추출 1,100 → 정합됨 → 되살림 → 진단이 뺌 → **학습에 씀** (기대 1,050 안팎, 예전 약 820). 평가로 뺌 = "0 (사진 전부 학습)"
+- [ ] 같은 설정(LichtFeld default, `eval_split: false`)으로 재학습 → 예전 결과(942장 − 평가 118)와 같은 시점 렌더 비교 (`render_views.py`):
+  **구멍·뜬 스플랫이 줄었는지** (특히 예전 `excluded`·정합 안 됨 구간 = 로그의 #a~#b). PSNR 은 안 나옴 (사진 전부 학습).
+  점수가 필요하면 따로 `train: {eval_split: true}` 로 학습 (그 학습을 합치기에 쓰지 말 것: 최신 폴더를 씀)
+- [ ] Brush 기준선 재현 확인: `examples\first_run\project.yaml` (`eval_split: true` 그대로) 로 Brush default 학습 명령이 예전과 같은지
+  (`train_log.txt` 첫 줄: `--max-splats 3000000 --sh-degree 2 --max-resolution 1920 --total-steps 30000 … --eval-split-every 8`)
+
 ## 1⅜. 합치기·정리 고침 확인 (12-01, 복도 1·2 다시 합치기) — [RESULT_5070_CORRIDOR12.md](RESULT_5070_CORRIDOR12.md) 5절 4·5·6·8
 근거·합성 결과: `experiments/real_fixes/RESULTS_merge.md`. 원본 프로젝트는 읽기만, 새 폴더에 합침. 재학습·정합 없음 (몇 분).
 - [ ] 새 코드로 다시 합치기: `python experiments\real_corridor12\3_merge_two_projects.py --out <IndoorGS_projects>\corridor_merge3`.

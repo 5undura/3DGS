@@ -70,7 +70,7 @@ def test_diagnose_space_and_prior(tmp_path):
     assert len(d["outside_space"]) == 9                                 # x > 2.025 인 사진 21~29
     pos = set(d["outside_space"]) | set(d["far_from_prior"])
     # 12-03 기본: 동선·도면 거리는 경고만 (사진이 틀린 증거가 아님)
-    assert not pos & set(d["excluded"]) and d["position_warnings"] == 10 and d["exclude_by_position"] is False
+    assert not pos & set(d["excluded"]) and d["position_warnings"] == 10 and d["exclude_by_position"] == "auto"
     assert any("동선·도면에서 먼 사진 10장" in w and "#6" in w for w in d["warnings"])
     clean = cm.read_model(ctx.paths.data_clean / "sparse" / "0")
     assert pos <= {i.name for i in clean.images.values()}
@@ -83,6 +83,17 @@ def test_diagnose_space_and_prior(tmp_path):
     assert Diagnose().run(ctx2).ok
     d = json.loads(ctx2.paths.diagnose.read_text(encoding="utf-8"))
     assert pos <= set(d["excluded"]) and d["excluded_by"]["outside_space"] == 9 and d["excluded_by"]["far_from_prior"] == 1
+    # auto (기본): register 가 접힘으로 판정했으면 뺌 (접힌 조각은 사진끼리 맞아 다른 검사로 안 걸림)
+    (p.root / "project.yaml").write_text((p.root / "project.yaml").read_text().replace(
+        "diagnose: {exclude_by_position: true}", "diagnose: {exclude_by_position: auto}"))
+    rj = json.loads((paths.colmap / "register.json").read_text(encoding="utf-8"))
+    (paths.colmap / "register.json").write_text(json.dumps({**rj, "folded": True}), encoding="utf-8")
+    p3 = Project(p.root)
+    ctx3 = StageContext(p3, *p3.sections()[0], lambda m: None)
+    assert Diagnose().run(ctx3).ok
+    d = json.loads(ctx3.paths.diagnose.read_text(encoding="utf-8"))
+    assert pos <= set(d["excluded"]) and d["excluded_position"] is True and d["position_warnings"] == 0
+    assert any("접힘으로 판정해 동선·도면에서 먼 사진 10장을 뺌" in w for w in d["warnings"])
 
 
 def test_diagnose_space_ignored_without_prior_mapper(tmp_path):

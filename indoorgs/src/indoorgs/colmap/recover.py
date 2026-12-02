@@ -133,10 +133,6 @@ def split_suspects(model: cmodel.Model, order: list[str], suspects, max_gap: int
     return bad, ok, unknown
 
 
-def _seq(order_idx: dict[str, int], n: str) -> int:
-    return order_idx[n]
-
-
 def restrict_db(dbr: Path, db_full: Path, order: list[str], good_C: dict[str, np.ndarray], preds: dict[str, dict],
                 window: int, near_m: float) -> dict:
     """dbr (모델 DB 사본) 을 고침: 정상 사진(good_C) 이 아닌 모든 사진의 짝을 지우고, 예측이 있는 대상(preds) 은

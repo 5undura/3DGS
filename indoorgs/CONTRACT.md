@@ -119,7 +119,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 `diagnose: {revisit_check: true, revisit_min_gap: 30, revisit_warn_px: 5, revisit_warn_m: 0.08}` (새 항목, `DiagnoseCfg`).
 12-03 (복도 1 학습 사진 약 820/1,100 고침, `experiments/real_fixes/RESULTS_recover.md`): `register.recover_neighbors: true`, `recover_max_gap: 12`,
 `recover_extrap: 3`, `recover_pos_tol_m: 0.3`, `recover_rot_tol_deg: 10`, `recover_window: 10`, `recover_near_m: 1.5`, `recover_rounds: 2`;
-`diagnose.exclude_by_position: false` (동선·도면 거리로는 안 뺌, true = 예전); **`train.eval_split` 기본 false** (예전 true. 최종 학습은 사진 전부,
+`diagnose.exclude_by_position: auto` (동선·도면 거리로는 register 가 접힘으로 판정했을 때만 뺌, true = 늘 뺌 = 예전, false = 안 뺌); **`train.eval_split` 기본 false** (예전 true. 최종 학습은 사진 전부,
 PSNR 잴 때만 true).
 
 ### frames/done.json (extract가 씀)
@@ -300,8 +300,8 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 
 `excluded`에 든 사진은 `data_clean/`에서 빠진다 (원본 `data/`는 그대로).
 12-03: `excluded` = 사진 자체가 틀린 증거가 있는 것만 (teleports, rotation_jumps, low_observations, high_reproj_error). `outside_space`·`far_from_prior` 는
-`diagnose.exclude_by_position` 이 true(예전)일 때만 빼고, 기본은 `warnings` 에 "동선·도면에서 먼 사진 N장 (#a~#b ...)" 만. 새 항목
-`exclude_by_position`, `excluded_by: {"teleports": n, "rotation_jumps": n, "low_observations": n, "high_reproj_error": n, ("outside_space", "far_from_prior")}`
+`diagnose.exclude_by_position` 이 true(예전)이거나 auto(기본)이고 register.json `folded` 일 때만 빼고 (접힌 조각은 사진끼리 맞아 다른 검사로 안 걸림),
+아니면 `warnings` 에 "동선·도면에서 먼 사진 N장 (#a~#b ...)" 만. 새 항목 `exclude_by_position`(설정값), `excluded_position`(이번에 뺐는지), `excluded_by: {"teleports": n, "rotation_jumps": n, "low_observations": n, "high_reproj_error": n, ("outside_space", "far_from_prior")}`
 (이유별 장수, 겹치면 각각 셈), `position_warnings` (빼지 않고 경고만 한 장수).
 - `rotation_jumps`: `{"spikes": [{"image", "deg_prev", "deg_next", "deg_skip"}], "jumps": [{"from", "to", "deg", "limit_deg", "frames"}]}`.
   촬영 순서 회전이 max(15°, 둘레 ±5걸음 회전 속도 중앙값 x 5 x 프레임 간격)를 넘게 튄 곳. spike(앞뒤와 둘 다 다르고 앞뒤끼리는 가까움)는 그 사진, jump 는 양쪽을 뺌.

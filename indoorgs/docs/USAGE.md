@@ -134,9 +134,14 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   `trust_plan_dims: true` (기본 끔): 줄자 도면 치수를 믿을 때만 — 점이 없어 못 맞춘 벽을 맞춘 평행 벽 + 도면 폭으로 추정
   `scale_search` (기본 켬): 마주 보는 맞춘 면 쌍으로 모델 축척/도면 축척을 재서 (2% 넘게 다르면 로그·보고서에 **축척 경고**, `walls\planes.json` `scale_check`)
   그 축척으로 먼 끝 벽을 먼저 옮긴 뒤 거리에 비례해 넓혀(최대 1.5 m) 다시 맞춤 (`source: "fit_scaled"`). 이 면에는 기본으로 초기 점을 안 심음 (`seed_scaled: true` 로 켬)
-- 진단: 직접 맞춘 정합이면 "동선에서 멂" 문턱 = 맞춤 잔차 중앙값 x 5 (1~2 m, `diagnose.json` `far_from_prior_threshold`).
-  위치는 맞는데 방향만 튄 사진(회전 튐: 앞뒤 사진보다 15° 넘게·둘레 회전 속도 5배 넘게), 3D 점 관측이 아주 적은 사진, 재투영 오차가 큰 사진도 뺌
-  (`rotation_jumps`, `low_observations`, `high_reproj_error`). 관측 부족·재투영 큼이 15% 넘게 나오면 빼지 않고 경고만
+- 진단 (12-03 바뀜): **사진 자체가 틀린 증거가 있을 때만 뺌** — 순간이동, 회전 튐(앞뒤 사진보다 15° 넘게·둘레 회전 속도 5배 넘게),
+  3D 점 관측이 아주 적은 사진, 재투영 오차가 큰 사진 (`teleports`, `rotation_jumps`, `low_observations`, `high_reproj_error`).
+  관측 부족·재투영 큼이 15% 넘게 나오면 빼지 않고 경고만.
+  **동선(대충 그린 것)이나 도면 방에서 멀다는 것만으로는 안 뺌** (복도 1: "동선에서 멂" 75장을 빼 구멍이 남). 대신 로그·보고서에
+  "동선·도면에서 먼 사진 N장 (#a~#b …)" 경고 → 그 구간을 3D 로 확인. 예외: register 가 모델을 **접힘**으로 판정했으면 뺌
+  (기본 `exclude_by_position: auto`. 접힌 조각은 사진끼리는 맞아 다른 검사로 안 걸림). 늘 빼려면 `true` (예전), 접혀도 안 빼려면 `false`.
+  문턱은 그대로 (직접 맞춘 정합이면 맞춤 잔차 중앙값 x 5, 1~2 m, `diagnose.json` `far_from_prior_threshold`).
+  `diagnose.json` `excluded_by` = 이유별 뺀 장수, `position_warnings` = 경고만 한 장수
   모델이 뒤집혀 있으면(카메라 위 방향이 아래) 진단이 **실패**하고 `data_clean` 을 만들지 않음 → `register: {pair_verify: true}` 로 다시 정합
 - 학습 후 정리(`cleanup`, snap 뒤·repair 앞): **기본 `enabled: auto` = Brush 만 켬, LichtFeld 는 끔** (12-01: 실제 복도 1 LichtFeld 결과에서
   정리 단계부터 벽이 번짐. 합성: 흰 벽에서 정합 모델과 도면이 4.9도 어긋나면 'air' 기준이 실제 벽 스플랫을 지워 벽 칸 3% 구멍,
@@ -169,6 +174,16 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   (`experiments/real_corridor12`). 끄려면 `refine_revisits: false`.
   **이미 정합이 끝난 프로젝트에 보정만**: 그 구간의 `data` 폴더를 옆으로 옮기고(이름 바꾸기) `indoorgs run <프로젝트> --section <구간> --until register` → 정합은 건너뛰고 보정 + undistort 만.
   그 뒤 diagnose·train 은 `--rerun diagnose`.
+- **앞뒤 프레임으로 다시 정합 (12-03, 기본 켬 `recover_neighbors: true`)**: 재방문 보정 뒤, 정합이 안 된 사진과
+  순간이동·회전 튐으로 자세가 틀린 사진을 버리지 않고 다시 붙임. 영상 프레임은 앞뒤가 수 cm 떨어져 있으므로 앞뒤 정상 프레임 자세를 이어
+  (회전 slerp, 위치 직선, 양쪽 간격 12장 이하 `recover_max_gap` / 한쪽만이면 3장 안 `recover_extrap`) 예측하고,
+  그 사진의 짝을 앞뒤 10장(`recover_window`) + 예측 위치 1.5 m 안(`recover_near_m`) 사진으로만 줄인 DB 사본에서 COLMAP `image_registrator`
+  → **예측에서 0.3 m(`recover_pos_tol_m`)·10°+(빨리 도는 곳은 더)(`recover_rot_tol_deg`) 안이고 관측·재투영 오차가 괜찮을 때만** 받음
+  → 삼각측량 → BA → 다시 판정 → `colmap\sparse_recovered\0`. 못 붙인 사진은 이유와 함께 로그·`register.json` `recover`·보고서 "사진 수"에.
+  로그 "앞뒤 프레임 재정합 씀: 1017 -> 1087장 (빠진 사진 … + 틀린 자세 … 되살림) …". 도면 좌표 정합(공간 + 동선)일 때만.
+  합성(`experiments/real_fixes/RESULTS_recover.md`): 빠진 사진·틀린 자세 대부분을 정답과 수 cm 로 되살림, 틀린 자세 새로 0, 수십 초.
+  긴 빈 구간(12장 넘게, 예: 1차·2차가 통째로 놓친 3번째 방문)은 예측을 못 해 못 살림. 끄려면 `recover_neighbors: false`.
+  이미 정합이 끝난 프로젝트에 **재정합만**: 재방문 보정과 같이 `data` 폴더를 옆으로 옮기고 `--until register` → 그 뒤 `--rerun diagnose`.
   짝 검증에서 1차 기준 자세가 없는 사진의 짝은 바로 지우지 않고(`verify_unknown: loose`) 더 긴 간격(12장)까지 보간한 기준으로 검사, 그래도 없으면 지움
   (지운 재방문 연결은 위 재방문 보정이 2차 모델로 다시 살림). 동선 3 m 안·걷는 방향이 맞는 짝도 살리는 `verify_unknown_max_m: 3` 은 실험용
   (합성에서 한 번은 완벽, 한 번은 접힘)
@@ -185,8 +200,11 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 - 끝난 단계는 다시 안 돌림. 중간에 꺼도 다음에 이어서 실행
 - 기록(로그)은 메뉴 > 고급 > 단계별 실행·기록, 파일은 `logs\<구간>_<단계>.log`
 - 학습 시간(3060 Ti, 복도 1): Brush default 약 36분, LichtFeld default 약 1.5시간. 추출·정합은 따로
-- 평가 나누기 `train: {eval_split: true}` (기본): 8장마다 1장을 학습에서 빼고 PSNR 을 잼 (복도 1 기록들과 같은 조건, 실험 비교용).
-  **최종 결과물(Unity 용)은 `eval_split: false`** 로 한 번 더 학습 (모든 사진 사용, PSNR 은 안 나옴. eval.json `eval_split: false`)
+- **평가 나누기 기본 끔 (12-03, `train: {eval_split: false}`)**: 합치기·Unity 로 가는 학습은 모든 사진을 씀 (복도 1: 8장마다 1장 = 118장을
+  최종에서까지 빼 구멍이 남음). 이때 PSNR 은 안 나옴 (보고서 "없음 (사진 전부 학습)", eval.json `eval_split: false`).
+  **설정을 비교하거나 PSNR 을 잴 때만 `train: {eval_split: true}`** (8장마다 1장을 빼고 잼, 복도 1 기록들과 같은 조건·같은 명령).
+  두 번(점수용 + 최종) 자동으로 학습하지 않는 이유: LichtFeld 46~90분, Brush 25~36분이 두 배가 됨. 실험 단계에서 true 로 고른 뒤 최종은 false 로 한 번.
+  `--rerun train` 은 새 번호 폴더(`_2`)에 학습하고 합치기는 최신 폴더를 쓰므로, 점수용 학습을 최신으로 두고 합치지 말 것 (보고서 "사진 수" 의 "평가로 뺌" 칸 확인)
 
 ### 첫 실제 실행: 기준선 먼저 (`examples\first_run\project.yaml`)
 처음엔 Brush 기준선(1920 / 300만 / SH2 / 30,000)만 돌리고 벽 기능(초기 점·붙이기·정리·재학습)은 끔 → `--until train` →
@@ -198,6 +216,9 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
 비교 숫자: PSNR, 반투명 비율, **벽 비침 %** (보고서 표. 학습 카메라가 보는 맞춘 벽 칸 중 덮임 0.5 미만 넓이, 낮을수록 좋음. 도면 좌표 구간만)
 
 ## 8. 결과 확인
+보고서 `report.html` **"사진 수"** 표: 추출 → 정합됨 → 앞뒤 프레임으로 되살림 → 진단이 뺌 → 최종 모델 → 평가로 뺌 → **학습에 씀**.
+아래에 못 살린 사진의 이유·구간(#a~#b), 진단이 뺀 이유별 장수, 동선에서 멀어 경고만 한 장수, 접힘 판정 구간, 재방문(두 번 지난 곳) 검사 결과.
+학습에 쓴 사진이 추출의 90% 안 되면 그 이유 줄과 구간을 3D 로 확인 (복도 1 예전: 1,100 중 약 820)
 
 - **진단의 재방문 일관성 (12-01)**: 다시 찍은 곳의 짝을 최종 자세로 재서(같은 점의 두 방문 3D 거리 + 에피폴라 오차), 사진 번호 50장 묶음끼리
   8 cm 또는 5 px 넘게 어긋난 곳을 경고 ("재방문 일관성: … 어긋난 곳: #50~99 <-> #250~299 53 cm·1.0 px … 이중상일 수 있음").

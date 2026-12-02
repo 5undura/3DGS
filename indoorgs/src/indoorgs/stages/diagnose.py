@@ -30,9 +30,10 @@
   (PSNR 은 촬영한 길 근처만 봐서 통과했음, RESULT_5070_CORRIDOR12.md 3-4)
 - register 접힘 판정(register.json folded)이면 문제 구간과 함께 경고로 옮김
 - excluded = 사진 자체가 틀린 증거가 있는 검사들의 합집합 (순간이동, 회전 튐, 관측 부족, 재투영 오차 큼) -> data_clean/sparse/0
-  (원본 data/ 는 그대로). 12-03: outside_space·far_from_prior 는 기본 경고만 (diagnose.exclude_by_position false).
-  대충 그린 동선·도면과의 거리는 사진이 틀린 증거가 아님 (복도 1: "동선에서 멂" 75장을 빼 구멍). 틀린 자세는 register 의
-  앞뒤 프레임 재정합(recover_neighbors)이 다시 붙이거나 빼고, 접힘은 register 판정 경고로. true = 예전처럼 뺌.
+  (원본 data/ 는 그대로). 12-03: outside_space·far_from_prior 는 경고만 (diagnose.exclude_by_position auto 기본: register 가
+  모델을 접힘으로 판정했을 때만 뺌 — 접힌 조각은 사진끼리 맞아 다른 검사로 안 걸림). 대충 그린 동선·도면과의 거리는 사진이 틀린
+  증거가 아님 (복도 1: "동선에서 멂" 75장을 빼 구멍). 틀린 자세는 register 의 앞뒤 프레임 재정합(recover_neighbors)이 다시 붙이거나
+  빼고, 접힘은 register 판정 경고로. true = 예전처럼 늘 뺌, false = 접혀도 안 뺌.
   diagnose.json excluded_by = {이유: 장수} (사진 하나가 여러 이유면 각각 셈), position_warnings = 경고만 한 사진 수
 
 data_clean/images 는 사진을 복사하지 않고 data/images 를 가리킴:
@@ -445,9 +446,15 @@ class Diagnose(Stage):
             outside_ex = r["outside_space"]
         dc = ctx.project.cfg.diagnose
         by: dict[str, set] = {}
-        if dc.exclude_by_position:
+        folded = bool((reg or {}).get("folded"))
+        pos_ex = dc.exclude_by_position is True or (dc.exclude_by_position == "auto" and folded)
+        if pos_ex:
             by["outside_space"] = set(outside_ex)
             by["far_from_prior"] = set(r["far_from_prior"])
+            n_pos = len(by["outside_space"] | by["far_from_prior"])
+            if folded and dc.exclude_by_position == "auto" and n_pos:
+                warn.append(f"register 가 접힘으로 판정해 동선·도면에서 먼 사진 {n_pos}장을 뺌 (접힌 조각은 사진끼리는 맞아 "
+                            "다른 검사로 안 걸림). 접힘이 아니면 diagnose.exclude_by_position: false 로 다시")
         else:
             pos_only = sorted(set(r["outside_space"]) | set(r["far_from_prior"]))
             if pos_only:
@@ -455,7 +462,7 @@ class Diagnose(Stage):
                 warn.append(f"동선·도면에서 먼 사진 {len(pos_only)}장 ({ranges(pos_only)}): 대충 그린 동선이면 정상일 수 있어 "
                             f"빼지 않음 (동선에서 {far['m']:.1f} m 넘음 {len(r['far_from_prior'])}, 방 밖 "
                             f"{len(r['outside_space'])}). 3D 로 그 구간이 맞는지 확인 (예전처럼 빼려면 "
-                            "diagnose.exclude_by_position: true)")
+                            "diagnose.exclude_by_position: true)" + (" [접힘 판정이지만 exclude_by_position false]" if folded else ""))
         excluded = set().union(*by.values()) if by else set()
         tel = set()
         for t in r["teleports"]:
@@ -483,9 +490,9 @@ class Diagnose(Stage):
                "high_reproj_error": r["high_reproj_error"], "quality_thresholds": r["quality_thresholds"],
                "far_from_prior_threshold": far if priors else None,
                "orientation": orient, "excluded": sorted(excluded), "warnings": warn,
-               "exclude_by_position": dc.exclude_by_position,
+               "exclude_by_position": dc.exclude_by_position, "excluded_position": pos_ex,
                "excluded_by": {k: len(v) for k, v in by.items() if v},
-               "position_warnings": 0 if dc.exclude_by_position else len(set(r["outside_space"]) | set(r["far_from_prior"])),
+               "position_warnings": 0 if pos_ex else len(set(r["outside_space"]) | set(r["far_from_prior"])),
                "route_timing": None if not timing else {k: timing.get(k) for k in (
                    "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")},
                "revisit": rv}
@@ -518,5 +525,6 @@ class Diagnose(Stage):
                                  f"회전 튐 {len(rj['spikes']) + len(rj['jumps'])}곳, 관측 부족 {len(r['low_observations'])}, "
                                  f"재투영 큼 {len(r['high_reproj_error'])}, "
                                  f"방 밖 {len(r['outside_space'])}, 제약에서 멂 {len(r['far_from_prior'])}"
-                                 + ("" if dc.exclude_by_position else " (이 둘은 경고만)") + f" -> {n}장 뺌",
+                                 + (" (접힘 판정이라 뺌)" if pos_ex and folded else "" if pos_ex else " (이 둘은 경고만)")
+                                 + f" -> {n}장 뺌",
                            [p.diagnose, clean / "sparse" / "0"])

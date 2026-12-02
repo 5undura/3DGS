@@ -161,10 +161,11 @@ class DiagnoseCfg:
     revisit_min_gap: int = 30
     revisit_warn_px: float = 5.0
     revisit_warn_m: float = 0.08       # 50장 묶음의 두 방문 3D 어긋남 중앙이 이보다 크면 경고 (도면 좌표 m. 이어진 모델 0, 합성 이중상 0.39~0.53 m)
-    # 12-03: 대충 그린 동선·도면과의 거리는 사진이 틀린 증거가 아님 (복도 1: "동선에서 멂" 75장을 뺌) -> 기본은 경고만.
-    # true = 예전처럼 제약(동선)에서 먼 사진(far_from_prior)·도면 방 밖 사진(outside_space)도 뺌.
-    # 사진 자체 증거(재투영 오차 큼·순간이동·회전 튐·관측 부족)로는 그대로 뺌
-    exclude_by_position: bool = False
+    # 12-03: 대충 그린 동선·도면과의 거리는 사진이 틀린 증거가 아님 (복도 1: "동선에서 멂" 75장을 뺌) -> 경고만.
+    # 동선에서 먼 사진(far_from_prior)·도면 방 밖 사진(outside_space)을: "auto" = register 가 모델을 접힘으로 판정했을 때만 뺌
+    # (접힌 조각은 사진끼리는 맞아 순간이동·재투영으로 안 걸림: 합성 A1 접힌 44장이 학습에 34장 들어갔음), true = 늘 뺌 (예전),
+    # false = 안 뺌. 사진 자체 증거(재투영 오차 큼·순간이동·회전 튐·관측 부족)로는 그대로 뺌
+    exclude_by_position: bool | str = "auto"
 
 
 @dataclass
@@ -428,8 +429,8 @@ def parse(data: dict) -> ProjectConfig:
             or not isinstance(dg.revisit_warn_m, (int, float)) or dg.revisit_warn_m <= 0:
         raise ConfigError(f"diagnose: revisit_check 는 true/false, revisit_min_gap 은 1 이상 정수, "
                           f"revisit_warn_px·revisit_warn_m 은 0 보다 큰 수 ({dg})")
-    if not isinstance(dg.exclude_by_position, bool):
-        raise ConfigError(f"diagnose.exclude_by_position = {dg.exclude_by_position!r}: true/false")
+    if not (isinstance(dg.exclude_by_position, bool) or dg.exclude_by_position == "auto"):
+        raise ConfigError(f"diagnose.exclude_by_position = {dg.exclude_by_position!r}: auto | true | false")
     rg = cfg.register
     if not isinstance(rg.recover_neighbors, bool) or any(
             isinstance(v, bool) or not isinstance(v, int) or v < lo for v, lo in (

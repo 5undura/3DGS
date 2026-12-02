@@ -4,7 +4,7 @@ run_revisit.py 로 정합을 끝낸 작업 폴더 사본에서 register 의 정�
   python run_recover.py <장면> <정합 끝난 작업> <새 작업> [--old] [--inject SEED] [--route-shift a b m]
   (pycolmap 은 작업 폴더의 colmap 래퍼가 venv 로 부름. 이 스크립트는 시스템 python 으로)
 
---old          예전 동작: recover_neighbors false + exclude_by_position true (비교 기준)
+--old          예전 동작: recover_neighbors false + exclude_by_position true (비교 기준). 아니면 새 기본 (재정합 켬, auto)
 --inject SEED  맞는 모델에 망가짐을 넣음 (register.json model 을 sparse_inj/0 로): 정합 안 된 사진 (짧은 빈 구간 6곳 1~6장 +
                긴 빈 구간 1곳 15장), 순간이동 6장 (수평 1.5~3 m), 회전 튐 4장 (요 30°). 3D 점은 그대로
 --route-shift a b m  정합 뒤 priors.json 의 순번 #a~#b 동선을 옆(y)으로 m 옮기고 diagnose 만 다시 = 대충 그린 동선이
@@ -140,7 +140,7 @@ def main():
         schemas.write_json(col / "register.json", info)
     y = json.loads((a.work / "project.yaml").read_text())
     y.setdefault("register", {})["recover_neighbors"] = not a.old
-    y.setdefault("diagnose", {})["exclude_by_position"] = bool(a.old)
+    y.setdefault("diagnose", {})["exclude_by_position"] = True if a.old else "auto"   # 새 기본 auto
     (a.work / "project.yaml").write_text(json.dumps(y, indent=1))
     g = schemas.read_json(a.scene / "gt_poses.json")
     gt = {f["image"]: (np.array(f["R_world_from_cam"]), np.array(f["center"])) for f in g["frames"]}

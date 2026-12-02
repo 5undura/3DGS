@@ -349,10 +349,10 @@ def test_config_recover_and_position_defaults_and_checks(tmp_path):
     import pytest
     from indoorgs import config
     c = config.parse({"sections": [{"name": "a", "video": "v.mp4"}]})
-    assert c.register.recover_neighbors is True and c.diagnose.exclude_by_position is False
+    assert c.register.recover_neighbors is True and c.diagnose.exclude_by_position == "auto"
     assert c.train.eval_split is False
     for bad in ({"register": {"recover_max_gap": 1}}, {"register": {"recover_pos_tol_m": 0}},
-                {"register": {"recover_neighbors": "yes"}}, {"diagnose": {"exclude_by_position": 1}}):
+                {"register": {"recover_neighbors": "yes"}}, {"diagnose": {"exclude_by_position": 1}}, {"diagnose": {"exclude_by_position": "yes"}}):
         with pytest.raises(config.ConfigError):
             config.parse({"sections": [{"name": "a", "video": "v.mp4"}], **bad})
 

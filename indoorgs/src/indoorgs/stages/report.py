@@ -344,7 +344,7 @@ def photo_counts(s: dict) -> dict:
 
 def _photos_html(secs: list[dict]) -> str:
     from ..colmap import fold
-    from ..colmap.recover import REASONS, reason_text
+    from ..colmap.recover import reason_text
     rows, notes = [], []
     for s in secs:
         c = photo_counts(s)
@@ -373,7 +373,7 @@ def _photos_html(secs: list[dict]) -> str:
                       + (f" ({_e(rv.get('rejected_where'))})" if rv.get("rejected_where") else "")
                       + " — 그 구간에 구멍이 있을 수 있음")
         if c["excluded_by"]:
-            li.append("진단이 뺀 사진 (사진 자체가 틀린 증거): " + ", ".join(
+            li.append("진단이 뺀 사진 (이유별, 겹치면 각각 셈): " + ", ".join(
                 f"{EXCL_LABEL.get(k, k)} {v}" for k, v in c["excluded_by"].items()))
         if c["position_warnings"]:
             li.append(f"동선·도면에서 멀지만 빼지 않은 사진 {c['position_warnings']}장 (대충 그린 동선이면 정상일 수 있음. 3D 로 확인)")
@@ -393,7 +393,6 @@ def _photos_html(secs: list[dict]) -> str:
             notes.append(f"<li>{_e(s['name'])}<ul>" + "".join(f"<li>{x}</li>" for x in li) + "</ul></li>")
     if not rows:
         return f"<p>{NONE}</p>"
-    _ = REASONS
     return ("<table><tr><th>구간</th><th>추출</th><th>정합됨</th><th>앞뒤 프레임으로 되살림</th><th>진단이 뺌</th>"
             "<th>최종 모델</th><th>평가로 뺌</th><th>학습에 씀</th></tr>" + "".join(rows) + "</table>"
             + ("<ul>" + "".join(notes) + "</ul>" if notes else "")
