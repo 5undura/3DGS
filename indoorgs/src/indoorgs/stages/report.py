@@ -3,6 +3,9 @@
 - 구간별 표: 프레임 수, 등록/제외 장수, PSNR, 반투명 비율(0.8 이상이면 VR 비침 경고), 학습기
 - 공간이 있으면 방 다각형 위에 priors 위치, 제외 사진은 빨간색 (인라인 SVG)
 - 자체 완결 HTML (외부 리소스 없음). 없는 파일은 "아직 없음"
+- 사진 수 (12-03): 구간별 추출 -> 정합됨 -> 앞뒤 프레임으로 되살림 (register.json recover) -> 진단이 뺀 것 (이유별)
+  -> 학습에 쓴 사진, 평가로 뺀 사진 (최신 학습 eval_split). 동선에서 멀어 경고만 한 사진, 접힘 판정 구간, 재방문 검사 결과.
+  PSNR 칸은 평가 나누기를 끈 최종 학습이면 "없음 (사진 전부 학습)"
 """
 from __future__ import annotations
 
@@ -74,7 +77,7 @@ def collect(project) -> dict:
         path = _read(sp.path_json)
         secs.append({"name": sec.name, "video": sec.video, "frames": done, "diagnose": diag,
                      "priors": pri, "path": path, "runs": _train_runs(sp, project.cfg.train),
-                     "planes": _read(sp.planes_json)})
+                     "planes": _read(sp.planes_json), "register": _read(sp.colmap / "register.json")})
     plan = None
     if project.has_space:
         try:
@@ -177,8 +180,12 @@ def build_html(project) -> str:
                 fts = (r.get("finetune_stats") or {}).get("wall_seethrough") or {}
                 sees = ("-" if see is None else f"{see:.1f}%") + (
                     f" → {fts['walls_pct']:.1f}% (재학습)" if fts.get("walls_pct") is not None else "")
+                if ev.get("psnr") is None and ev.get("eval_split") is False:
+                    psnr = '<span class="none">없음 (사진 전부 학습)</span>'
+                else:
+                    psnr = _num(ev.get("psnr"), "{:.2f}")
                 tail = [f"<td>{_e(r['name'])}{mark}</td>",
-                        f"<td>{_num(ev.get('psnr'), '{:.2f}')}</td>",
+                        f"<td>{psnr}</td>",
                         f"<td>{_num(st.get('count'))}</td>", f"<td>{trs}</td>", f"<td>{sees}</td>"]
             rows.append("<tr>" + "".join(base + tail) + "</tr>")
     table = ("<table><tr><th>구간</th><th>프레임</th><th>등록</th><th>제외</th><th>학습기_프리셋</th>"
@@ -229,6 +236,7 @@ def build_html(project) -> str:
                                  + (" (다시 나눈 동선으로 다시 정합함)" if dg["route_timing"].get("retimed") else "")
                                  if (dg.get("route_timing") or {}).get("warn") else "") + "</li>")
     diag = "<ul>" + "".join(diag_notes) + "</ul>" if diag_notes else f"<p>{NONE}</p>"
+    photos = _photos_html(secs)
 
     wall_notes = []
     for s in secs:
@@ -292,6 +300,7 @@ def build_html(project) -> str:
 <h2>구간</h2>{table}
 <p class="sub">반투명 비율 = 불투명도 0.5 미만 스플랫 비율 (개수일 뿐 비침을 재지는 않음). {TRANSLUCENT_WARN:.0%} 이상이면 VR 에서 벽이 비칠 수 있음.
 벽 비침 = 학습 카메라가 보는 맞춘 벽 칸 중 덮임 0.5 미만 넓이 비율 (광선 확인, 도면 좌표 구간만). 낮을수록 좋음.</p>
+<h2>사진 수 (학습에 몇 장 들어갔나)</h2>{photos}
 <h2>정합 검사</h2>{diag}
 <h2>벽 평탄화</h2>{walls_html}
 <h2>학습 후 정리</h2>{clean_html}
@@ -302,6 +311,94 @@ def build_html(project) -> str:
 <h2>합치기</h2><p>{merged}</p>
 </body></html>
 """
+
+
+EXCL_LABEL = {"teleports": "순간이동", "rotation_jumps": "회전 튐", "low_observations": "3D 점 관측 부족",
+              "high_reproj_error": "재투영 오차 큼", "outside_space": "방 밖", "far_from_prior": "동선에서 멂"}
+
+
+def photo_counts(s: dict) -> dict:
+    """구간 하나의 사진 수 흐름 (보고서·GUI 용). 모르는 값은 None."""
+    fr, dg, rg = s.get("frames") or {}, s.get("diagnose") or {}, s.get("register") or {}
+    rv = rg.get("recover") or {}
+    latest = next((r for r in s.get("runs") or [] if r.get("latest")), None) or ((s.get("runs") or [None])[-1])
+    ev = (latest or {}).get("eval") or {}
+    reg = dg.get("registered")
+    exc = len(dg.get("excluded") or []) if dg else None
+    used = reg - exc if reg is not None and exc is not None else None
+    es = ev.get("eval_split") if ev else None
+    if es is None and ev.get("n_eval"):
+        es = True
+    n_eval = ev.get("n_eval") if es else 0
+    if es and not n_eval and used:
+        n_eval = -(-used // int(ev.get("eval_every") or 8))       # LichtFeld 는 장수를 안 냄 -> 8장마다 1장
+    return {"frames": fr.get("count") if fr else (dg.get("total") if dg else None), "registered": reg,
+            "before_recover": rv.get("registered_before"), "recovered": rv.get("recovered") if rv.get("applied") else 0,
+            "recovered_unregistered": rv.get("recovered_unregistered"), "recovered_bad": rv.get("recovered_bad"),
+            "removed_bad": rv.get("removed_bad"), "not_recovered": rv.get("rejected") or {},
+            "recover_skipped": rv.get("skipped") or rv.get("failed") or rv.get("rejected_all"),
+            "excluded": exc, "excluded_by": dg.get("excluded_by") or {}, "position_warnings": dg.get("position_warnings"),
+            "used": used, "eval_split": es, "eval": n_eval, "train": (used - n_eval) if used is not None and n_eval is not None
+            else None, "run": (latest or {}).get("name")}
+
+
+def _photos_html(secs: list[dict]) -> str:
+    from ..colmap import fold
+    from ..colmap.recover import REASONS, reason_text
+    rows, notes = [], []
+    for s in secs:
+        c = photo_counts(s)
+        if c["registered"] is None and not c["frames"]:
+            continue
+        rec = (f"+{c['recovered']}" if c["recovered"] else "0") if c["before_recover"] is not None else NONE
+        evs = (NONE if c["eval_split"] is None else "0 (사진 전부 학습)" if not c["eval_split"]
+               else f"{_num(c['eval'])} (8장마다 1장)")
+        rows.append(f"<tr><td>{_e(s['name'])}</td><td>{_num(c['frames'])}</td><td>{_num(c['before_recover'])}</td>"
+                    f"<td>{rec}</td><td>{_num(c['excluded'])}</td><td>{_num(c['used'])}</td><td>{evs}</td>"
+                    f"<td><b>{_num(c['train'])}</b></td></tr>")
+        li = []
+        rg = s.get("register") or {}
+        rv = rg.get("recover") or {}
+        if rv.get("applied"):
+            li.append(f"앞뒤 프레임으로 다시 붙임: 정합 안 됐던 사진 {_num(rv.get('recovered_unregistered'))}장 + 자세가 틀렸던 사진 "
+                      f"{_num(rv.get('recovered_bad'))}장 되살림"
+                      + (f" ({_e(rv.get('recovered_where'))})" if rv.get("recovered_where") else "")
+                      + (f", 자세가 틀려 뺀 사진 {rv['removed_bad']}장" if rv.get("removed_bad") else ""))
+        elif rv.get("skipped"):
+            li.append(f"앞뒤 프레임 재정합: {_e(rv['skipped'])}")
+        elif rv.get("failed") or rv.get("rejected_all"):
+            li.append(f'<span class="warn">앞뒤 프레임 재정합 안 씀</span>: {_e(rv.get("failed") or rv.get("rejected_all"))}')
+        if rv.get("rejected"):
+            li.append(f"못 살린 사진 {sum(rv['rejected'].values())}장: {_e(reason_text(rv['rejected']))}"
+                      + (f" ({_e(rv.get('rejected_where'))})" if rv.get("rejected_where") else "")
+                      + " — 그 구간에 구멍이 있을 수 있음")
+        if c["excluded_by"]:
+            li.append("진단이 뺀 사진 (사진 자체가 틀린 증거): " + ", ".join(
+                f"{EXCL_LABEL.get(k, k)} {v}" for k, v in c["excluded_by"].items()))
+        if c["position_warnings"]:
+            li.append(f"동선·도면에서 멀지만 빼지 않은 사진 {c['position_warnings']}장 (대충 그린 동선이면 정상일 수 있음. 3D 로 확인)")
+        att = [a for a in (rg.get("pass2_attempts") or []) if a.get("chosen")]
+        loc = fold.where((att[0].get("fold") if att else None) or {})
+        if rg.get("folded"):
+            li.append(f'<span class="warn">접힘 판정</span>: ' + _e("; ".join(att[0].get("why") or []) if att else "")
+                      + (f" — 문제 구간 {_e(loc)}" if loc else "") + " → 그 구간을 3D 로 확인")
+        elif loc:
+            li.append(f"동선에서 먼 구간 (접힘 아님): {_e(loc)}")
+        rvc = (s.get("diagnose") or {}).get("revisit") or {}
+        if rvc.get("warn"):
+            li.append(f'<span class="warn">재방문(두 번 지난 곳) 어긋남</span>: {_e(rvc.get("message"))}')
+        elif rvc.get("message"):
+            li.append(_e(rvc["message"]))
+        if li:
+            notes.append(f"<li>{_e(s['name'])}<ul>" + "".join(f"<li>{x}</li>" for x in li) + "</ul></li>")
+    if not rows:
+        return f"<p>{NONE}</p>"
+    _ = REASONS
+    return ("<table><tr><th>구간</th><th>추출</th><th>정합됨</th><th>앞뒤 프레임으로 되살림</th><th>진단이 뺌</th>"
+            "<th>최종 모델</th><th>평가로 뺌</th><th>학습에 씀</th></tr>" + "".join(rows) + "</table>"
+            + ("<ul>" + "".join(notes) + "</ul>" if notes else "")
+            + '<p class="sub">정합됨 = 앞뒤 프레임 재정합 전. 최종 모델 = 되살림 반영, 진단이 뺀 뒤. '
+              "평가로 뺀 사진은 PSNR 을 재는 학습(train.eval_split: true)에서만 학습에 안 들어감 — 최종(합치기)용은 기본으로 사진 전부.</p>")
 
 
 def write_report(project) -> Path:

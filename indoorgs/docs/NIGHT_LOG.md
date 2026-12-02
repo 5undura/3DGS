@@ -157,3 +157,4 @@
 
 - 12-01 merge.far_crop (기본 켬): 실제 복도 1·2 에서 촬영한 곳 바깥 멀리 뜬 스플랫 → 합칠 때 도면 모든 방 + 1 m·바닥/천장 ±0.5 m 밖(도면 없으면 카메라 수평 8 m 밖)을 뺌. 방 단위 자르기(0.3 m)와 달리 벽 바로 바깥은 남김. tests/test_q_far_crop.py
 - 12-02 LingBot-Map 2.0 (CC BY-NC) 자세 시험: 출력 읽기 `colmap/external_poses.py`, 비교 `colmap/pose_compare.py` + `experiments/lingbot/compare_poses.py`, `register.mode: external` (바깥 자세 → 짝 후보 → 자세 고정 삼각측량 → BA → 동선 맞춤 → 재방문 보정). 합성으로만 확인, 실습실 5090 WSL2 에서 실행 필요 (PC_CHECKLIST 1⅞). tests/test_r_external.py
+- 12-02 사람이 고치기 GUI: 접힌 사진 구간 알림("#64~#105 → 체크포인트 하나 더") → 그 구간 보기(시간 막대 띠·길 강조) → "이 구간만 다시 맞추기"(`realign.py`, 매칭 그대로 짝 검증·2차부터), 이음부 2.5 m 넘게 어긋남 → "위치 손보기"(끌기 0.1 m·돌리기 1°, `manual_offset.json`, merge 가 자동 맞춤 앞에 곱함). tests/test_s_gui_fix.py

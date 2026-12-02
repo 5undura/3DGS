@@ -82,9 +82,15 @@ def fingerprint(project) -> dict:
     f, t = project.cfg.finetune, project.cfg.train
     fp = {"trainer": t.trainer, "preset": t.preset, "iters": int(f.iters), "lr_mean": float(f.lr_mean),
           "lr_scale": float(f.lr_scale), "refine": bool(f.refine)}
-    if not t.eval_split:          # 기본(true)일 때는 예전 기록과 같게 적지 않음
-        fp["eval_split"] = False
+    fp["eval_split"] = bool(t.eval_split)    # 12-03 부터 늘 적음 (기본 false). 예전 기록에 없으면 true 였던 것 (_same_config)
     return fp
+
+
+def _same_config(rec_cfg, project) -> bool:
+    """finetune.json config 가 지금 설정과 같은지. eval_split 이 없는 예전 기록 = 예전 기본 true."""
+    if not isinstance(rec_cfg, dict):
+        return False
+    return {"eval_split": True, **rec_cfg} == fingerprint(project)
 
 
 def finetune_valid(project, paths) -> Path | None:
@@ -100,7 +106,7 @@ def finetune_valid(project, paths) -> Path | None:
         rec = schemas.read_json(js)
     except Exception:  # noqa: BLE001
         return None
-    if rec.get("input") != _rel(src, paths.root) or rec.get("config") != fingerprint(project):
+    if rec.get("input") != _rel(src, paths.root) or not _same_config(rec.get("config"), project):
         return None
     if _mtime(out) < _mtime(src):
         return None

@@ -10,6 +10,25 @@ from ..pathing import (BEND_ANGLE, build_priors, check_duration, fit_end_to_vide
 from .base import Stage, StageContext, StageResult
 
 
+def video_duration(paths) -> float | None:
+    """frames/done.json 의 영상 길이 (초). 없으면 None."""
+    try:
+        done = schemas.read_json(paths.frames_done)
+        return float(done["total_frames"]) / float(done["fps"]) if done.get("total_frames") else None
+    except (OSError, KeyError, ValueError, TypeError, ZeroDivisionError):
+        return None
+
+
+def section_path(paths) -> tuple[schemas.CameraPath, list[str]]:
+    """path.json + 자동 끝 체크포인트를 영상 길이로 맞춤 (prior 와 같은 동선). priors.json 을 만든 동선과 같은 시간이어야 하는
+    곳(register anchored 동선 시간 검사·다시 나누기)도 이것을 씀. 돌려줌 (동선, 고친 알림)."""
+    cam = schemas.load_path(paths.path_json)
+    dur = video_duration(paths)
+    if dur is None:
+        return cam, []
+    return fit_end_to_video(cam, dur)
+
+
 class Prior(Stage):
     name = "prior"
 
@@ -32,12 +51,8 @@ class Prior(Stage):
         if not frames:
             return StageResult(False, "frames/ 에 사진 없음")
         plan = schemas.load_plan(ctx.project.plan_json)
-        cam = schemas.load_path(p.path_json)
-        done = schemas.read_json(p.frames_done)
-        duration = float(done["total_frames"]) / fps if done.get("total_frames") else None
-        fixed = []
-        if duration is not None:       # 자동 끝 체크포인트는 실제 영상 길이로 (짐작값 그대로 쓰면 위치가 다 밀림)
-            cam, fixed = fit_end_to_video(cam, duration)
+        duration = video_duration(p)
+        cam, fixed = section_path(p)   # 자동 끝 체크포인트는 실제 영상 길이로 (짐작값 그대로 쓰면 위치가 다 밀림)
         missing = missing_bend_checkpoints(cam)
         if missing:
             for b in missing:

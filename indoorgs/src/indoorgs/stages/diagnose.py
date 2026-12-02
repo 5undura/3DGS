@@ -29,7 +29,11 @@
   합성 재방문 장면 이중상(20 cm, 복도 방향)은 에피폴라 0.5 px 로 안 보이고 3D 어긋남 39~53 cm 로 보임
   (PSNR 은 촬영한 길 근처만 봐서 통과했음, RESULT_5070_CORRIDOR12.md 3-4)
 - register 접힘 판정(register.json folded)이면 문제 구간과 함께 경고로 옮김
-- excluded = 위 검사들의 합집합 -> data_clean/sparse/0 (원본 data/ 는 그대로)
+- excluded = 사진 자체가 틀린 증거가 있는 검사들의 합집합 (순간이동, 회전 튐, 관측 부족, 재투영 오차 큼) -> data_clean/sparse/0
+  (원본 data/ 는 그대로). 12-03: outside_space·far_from_prior 는 기본 경고만 (diagnose.exclude_by_position false).
+  대충 그린 동선·도면과의 거리는 사진이 틀린 증거가 아님 (복도 1: "동선에서 멂" 75장을 빼 구멍). 틀린 자세는 register 의
+  앞뒤 프레임 재정합(recover_neighbors)이 다시 붙이거나 빼고, 접힘은 register 판정 경고로. true = 예전처럼 뺌.
+  diagnose.json excluded_by = {이유: 장수} (사진 하나가 여러 이유면 각각 셈), position_warnings = 경고만 한 사진 수
 
 data_clean/images 는 사진을 복사하지 않고 data/images 를 가리킴:
   Windows: 디렉터리 정션(junction). 관리자 권한·개발자 모드가 필요 없고(심볼릭 링크는 필요), 다른 프로그램
@@ -439,18 +443,37 @@ class Diagnose(Stage):
             outside_ex = []
         else:
             outside_ex = r["outside_space"]
-        excluded = set(outside_ex) | set(r["far_from_prior"])
+        dc = ctx.project.cfg.diagnose
+        by: dict[str, set] = {}
+        if dc.exclude_by_position:
+            by["outside_space"] = set(outside_ex)
+            by["far_from_prior"] = set(r["far_from_prior"])
+        else:
+            pos_only = sorted(set(r["outside_space"]) | set(r["far_from_prior"]))
+            if pos_only:
+                from ..colmap.recover import ranges
+                warn.append(f"동선·도면에서 먼 사진 {len(pos_only)}장 ({ranges(pos_only)}): 대충 그린 동선이면 정상일 수 있어 "
+                            f"빼지 않음 (동선에서 {far['m']:.1f} m 넘음 {len(r['far_from_prior'])}, 방 밖 "
+                            f"{len(r['outside_space'])}). 3D 로 그 구간이 맞는지 확인 (예전처럼 빼려면 "
+                            "diagnose.exclude_by_position: true)")
+        excluded = set().union(*by.values()) if by else set()
+        tel = set()
         for t in r["teleports"]:
-            excluded |= {t["from"], t["to"]}
+            tel |= {t["from"], t["to"]}
+        by["teleports"] = tel
+        excluded |= tel
         rj = r["rotation_jumps"]
-        excluded |= {s_["image"] for s_ in rj["spikes"]}
+        rot = {s_["image"] for s_ in rj["spikes"]}
         for t in rj["jumps"]:
-            excluded |= {t["from"], t["to"]}
+            rot |= {t["from"], t["to"]}
+        by["rotation_jumps"] = rot
+        excluded |= rot
         for key, label in (("low_observations", "3D 점 관측 부족"), ("high_reproj_error", "재투영 오차 큰")):
             bad = r[key]
             if bad and len(bad) > QUALITY_MAX_FRAC * len(m.images):
                 warn.append(f"{label} 사진 {len(bad)}장: {QUALITY_MAX_FRAC:.0%} 넘음 -> 문턱·데이터 문제로 보고 빼지 않음")
             else:
+                by[key] = set(bad)
                 excluded |= set(bad)
         out = {"version": schemas.VERSION, "registered": len(m.images), "total": total,
                "reproj_error_px": None if m.mean_reproj_error() is None else round(m.mean_reproj_error(), 3),
@@ -460,6 +483,9 @@ class Diagnose(Stage):
                "high_reproj_error": r["high_reproj_error"], "quality_thresholds": r["quality_thresholds"],
                "far_from_prior_threshold": far if priors else None,
                "orientation": orient, "excluded": sorted(excluded), "warnings": warn,
+               "exclude_by_position": dc.exclude_by_position,
+               "excluded_by": {k: len(v) for k, v in by.items() if v},
+               "position_warnings": 0 if dc.exclude_by_position else len(set(r["outside_space"]) | set(r["far_from_prior"])),
                "route_timing": None if not timing else {k: timing.get(k) for k in (
                    "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")},
                "revisit": rv}
@@ -491,5 +517,6 @@ class Diagnose(Stage):
         return StageResult(True, f"등록 {len(m.images)}/{total}, 순간이동 {len(r['teleports'])}곳, "
                                  f"회전 튐 {len(rj['spikes']) + len(rj['jumps'])}곳, 관측 부족 {len(r['low_observations'])}, "
                                  f"재투영 큼 {len(r['high_reproj_error'])}, "
-                                 f"방 밖 {len(r['outside_space'])}, 제약에서 멂 {len(r['far_from_prior'])} -> {n}장 뺌",
+                                 f"방 밖 {len(r['outside_space'])}, 제약에서 멂 {len(r['far_from_prior'])}"
+                                 + ("" if dc.exclude_by_position else " (이 둘은 경고만)") + f" -> {n}장 뺌",
                            [p.diagnose, clean / "sparse" / "0"])

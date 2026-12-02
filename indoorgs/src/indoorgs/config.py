@@ -137,6 +137,18 @@ class RegisterCfg:
     external_scale: float | None = None  # 동선이 없을 때 바깥 자세 1 단위 = 몇 m (없으면 1, 동선이 있으면 무시하고 동선에 맞춤)
     external_min_frac: float = 0.5     # 바깥 자세가 있는 사진이 이 비율 미만이면 실패
     ba_use_gpu: bool = False           # anchored 의 BA 를 Ceres GPU 로 (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA 빌드에서만
+    # 앞뒤 프레임으로 다시 정합 (12-03, colmap/recover.py, experiments/real_fixes/RESULTS_recover.md). 2차·재방문 보정 뒤
+    # 정합 안 된 사진 + 순간이동·회전 튐으로 자세가 틀린 사진을 앞뒤 정상 프레임 자세(slerp·직선)로 예측하고, 짝을 앞뒤
+    # recover_window 장 + 예측 위치 recover_near_m 안으로 줄인 DB 사본에서 image_registrator -> 예측에서 recover_pos_tol_m·
+    # recover_rot_tol_deg 안이고 관측·재투영 오차가 괜찮을 때만 받음 -> point_triangulator -> bundle_adjuster. 도면 좌표 모델만
+    recover_neighbors: bool = True
+    recover_max_gap: int = 12          # 양쪽 정상 이웃의 순번 간격이 이 이하일 때만 보간 (verify_loose_gap 과 같은 값)
+    recover_extrap: int = 3            # 한쪽만 있으면 이 장수 안에서만 연장
+    recover_pos_tol_m: float = 0.3     # 받을 위치 차이 (도면 좌표 m). 닮은 다른 곳·순간이동은 1 m 넘게 틀림
+    recover_rot_tol_deg: float = 10.0  # 받을 회전 차이 (도)
+    recover_window: int = 10           # 대상 사진 짝: 앞뒤 이 장수 안 (verify_seq_keep 과 같은 값)
+    recover_near_m: float = 1.5        # 대상 사진 짝: 예측 위치에서 이 거리 안 정상 사진 (다시 지나간 곳)
+    recover_rounds: int = 2            # image_registrator -> point_triangulator 를 몇 번 (긴 빈 구간 가운데 사진)
 
 
 @dataclass
@@ -149,15 +161,20 @@ class DiagnoseCfg:
     revisit_min_gap: int = 30
     revisit_warn_px: float = 5.0
     revisit_warn_m: float = 0.08       # 50장 묶음의 두 방문 3D 어긋남 중앙이 이보다 크면 경고 (도면 좌표 m. 이어진 모델 0, 합성 이중상 0.39~0.53 m)
+    # 12-03: 대충 그린 동선·도면과의 거리는 사진이 틀린 증거가 아님 (복도 1: "동선에서 멂" 75장을 뺌) -> 기본은 경고만.
+    # true = 예전처럼 제약(동선)에서 먼 사진(far_from_prior)·도면 방 밖 사진(outside_space)도 뺌.
+    # 사진 자체 증거(재투영 오차 큼·순간이동·회전 튐·관측 부족)로는 그대로 뺌
+    exclude_by_position: bool = False
 
 
 @dataclass
 class TrainCfg:
     trainer: str = "brush"           # brush | lichtfeld
     preset: str = "default"
-    # 8장마다 1장을 학습에서 빼고 평가 (Brush --eval-split-every 8 / LichtFeld --eval --test-every 8). 실험 비교용 기본값
-    # (복도 1 기준선 PSNR 들이 모두 이 나누기로 잰 것). 최종 결과물(Unity 용)은 false: 모든 사진으로 학습, PSNR 은 안 나옴
-    eval_split: bool = True
+    # true = 8장마다 1장을 학습에서 빼고 평가 (Brush --eval-split-every 8 / LichtFeld --eval --test-every 8): 설정 비교·PSNR 잴 때.
+    # 12-03 기본 false (최종 = merge 로 가는 학습은 모든 사진, PSNR 없음). 복도 1 은 평가로 118장(11%)이 학습에서 빠져 구멍이 남.
+    # 두 번 학습(점수용 + 최종)은 LichtFeld 46~90분이 두 배라 기본으로 안 함. 기준선 PSNR 비교는 true 로 (명령은 예전과 같음)
+    eval_split: bool = False
 
 
 @dataclass
@@ -411,7 +428,17 @@ def parse(data: dict) -> ProjectConfig:
             or not isinstance(dg.revisit_warn_m, (int, float)) or dg.revisit_warn_m <= 0:
         raise ConfigError(f"diagnose: revisit_check 는 true/false, revisit_min_gap 은 1 이상 정수, "
                           f"revisit_warn_px·revisit_warn_m 은 0 보다 큰 수 ({dg})")
+    if not isinstance(dg.exclude_by_position, bool):
+        raise ConfigError(f"diagnose.exclude_by_position = {dg.exclude_by_position!r}: true/false")
     rg = cfg.register
+    if not isinstance(rg.recover_neighbors, bool) or any(
+            isinstance(v, bool) or not isinstance(v, int) or v < lo for v, lo in (
+                (rg.recover_max_gap, 2), (rg.recover_extrap, 0), (rg.recover_window, 1), (rg.recover_rounds, 1))) \
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in (
+                rg.recover_pos_tol_m, rg.recover_rot_tol_deg, rg.recover_near_m)):
+        raise ConfigError("register.recover_*: recover_neighbors 는 true/false, recover_max_gap 2 이상·recover_extrap 0 이상·"
+                          "recover_window·recover_rounds 1 이상 정수, recover_pos_tol_m·recover_rot_tol_deg·recover_near_m 은 "
+                          "0 보다 큰 수")
     if rg.verify_unknown not in ("drop", "loose", "keep"):
         raise ConfigError(f"register.verify_unknown = {rg.verify_unknown!r}: drop | loose | keep")
     sch = rg.refine_schedule

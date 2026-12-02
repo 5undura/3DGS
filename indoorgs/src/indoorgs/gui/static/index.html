@@ -62,6 +62,8 @@
 
     <!-- 다음에 할 일 안내 -->
     <div id="guide" class="guide"></div>
+    <!-- 사람이 고칠 곳 (접힌 사진 구간, 이음부) -->
+    <div id="fix-bar" class="fixbar hidden"></div>
     <!-- 불러온 도면 초안 확인 -->
     <div id="import-bar" class="importbar hidden"></div>
     <!-- 사진 네 모서리 (더 정확하게) -->
@@ -102,7 +104,7 @@
       <span class="grow"></span>
       <button id="tl-mark" title="영상의 지금 장면에서 내가 있던 곳을 도면에서 클릭 (M)">체크포인트</button>
     </div>
-    <div id="tl-track" class="tl-track"><div id="tl-fill" class="tl-fill"></div><div id="tl-marks"></div><div id="tl-head" class="tl-head"></div></div>
+    <div id="tl-track" class="tl-track"><div id="tl-fill" class="tl-fill"></div><div id="tl-range" class="tl-range hidden" title="고칠 사진 구간"></div><div id="tl-marks"></div><div id="tl-head" class="tl-head"></div></div>
   </div>
 </footer>
 

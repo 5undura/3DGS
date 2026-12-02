@@ -87,3 +87,35 @@ def test_report_shows_seethrough_quality_and_plan_align(tmp_path):
     assert "회전 튐 1" in html and "관측 부족 1" in html and "재투영 오차 큼 2" in html and "뺀 사진 3" in html
     assert "15% 넘음" in html
     assert "축척 1.0621" in html and "merge 에서 씀" in html
+
+
+def test_report_photo_counts_recover_fold_and_psnr_note(tmp_path):
+    """12-03: 사진 수 흐름 (되살림·진단 이유·평가), 접힘 구간, 재방문 경고, PSNR 없음 표시."""
+    root = _copy(tmp_path)
+    sec = root / "sections" / "corridor1"
+    schemas.write_json(sec / "frames" / "done.json", {"version": 1, "fps": 30.0, "count": 1100})
+    schemas.write_json(sec / "colmap" / "register.json", {
+        "version": 1, "model": "sparse_recovered/0", "aligned": True, "folded": True,
+        "pass2_attempts": [{"chosen": True, "why": ["제약에서 먼 사진 30%"],
+                            "fold": {"segments": [{"range": "#300~#349", "bad": 40, "images": 50,
+                                                   "resid_median_m": 2.4, "rot_median_deg": 3.0}]}}],
+        "recover": {"applied": True, "registered_before": 1017, "recovered": 70, "recovered_unregistered": 62,
+                    "recovered_bad": 8, "removed_bad": 2, "rejected": {"no_prediction": 13, "far": 3},
+                    "recovered_where": "#300~#349", "rejected_where": "#700~#712"}})
+    schemas.write_json(sec / "diagnose.json", {
+        "version": 1, "registered": 1085, "total": 1100, "teleports": [], "outside_space": [], "far_from_prior": [],
+        "excluded": ["a.jpg", "b.jpg"], "excluded_by": {"teleports": 2}, "position_warnings": 75, "warnings": [],
+        "revisit": {"warn": True, "message": "재방문 일관성: #250~299 <-> #300~349 20 cm"}})
+    run = sec / "train" / "lichtfeld_default"
+    schemas.write_json(run / "eval.json", {"version": 1, "psnr": None, "ssim": None, "n_eval": 0, "eval_split": False})
+    schemas.write_json(run / "stats.json", {"version": 1, "count": 3000000, "translucent_ratio": 0.45})
+    html = write_report(Project(root)).read_text(encoding="utf-8")
+    assert "사진 수" in html and "1,017" in html and "+70" in html and "1,083" in html
+    assert "0 (사진 전부 학습)" in html and "없음 (사진 전부 학습)" in html
+    assert "정합 안 됐던 사진 62장" in html and "순간이동 2" in html and "빼지 않은 사진 75장" in html
+    assert "접힘 판정" in html and "#300~#349 (40/50장" in html and "재방문(두 번 지난 곳) 어긋남" in html
+    assert "앞뒤 정상 프레임이 멀어 예측 못 함 13" in html
+    # 평가 나누기를 켠 학습이면 평가 장수와 학습 장수
+    schemas.write_json(run / "eval.json", {"version": 1, "psnr": 27.0, "n_eval": None, "eval_every": 8, "eval_split": True})
+    html = write_report(Project(root)).read_text(encoding="utf-8")
+    assert "136 (8장마다 1장)" in html and "<b>947</b>" in html and "27.00" in html

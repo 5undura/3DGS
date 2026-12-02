@@ -29,7 +29,13 @@
   7) 재방문 보정 (register.refine_revisits, colmap/revisit.py): db.db 의 먼 짝을 2차 모델로 다시 고름 (같은 특징점 3D 어긋남
      < refine_max_offset_m) -> db_refine.db -> point_triangulator + bundle_adjuster 를 refine_schedule px 로 반복 (colmap/refine/)
      -> 원래 좌표에 닮음 변환 -> colmap/sparse_refined/0. 재방문 짝 에피폴라 오차가 나빠지면 안 씀. register.json refine
-     (refine.done = 설정 JSON, 바뀌면 보정만 다시) -> image_undistorter
+     (refine.done = 설정 JSON, 바뀌면 보정만 다시)
+  8) 앞뒤 프레임으로 다시 정합 (register.recover_neighbors, colmap/recover.py, 도면 좌표 모델만): 정합 안 된 사진 + 순간이동·회전 튐
+     으로 걸리고 앞뒤 예측과 다른 사진 -> 앞뒤 정상 프레임으로 자세 예측 (slerp·직선, 양쪽 간격 recover_max_gap 장 이하, 한쪽만이면
+     recover_extrap 장 안) -> 모델 DB 사본 db_recover.db 에서 대상 짝을 앞뒤 recover_window 장 + 예측 위치 recover_near_m 안으로만
+     (db.db 원본 짝에서) -> image_registrator -> 예측에서 recover_pos_tol_m·recover_rot_tol_deg 안·관측·재투영 괜찮은 것만 받음
+     -> point_triangulator (점 유지) x recover_rounds -> bundle_adjuster -> 원래 좌표 -> 다시 판정 -> colmap/sparse_recovered/0.
+     register.json recover (되살림·뺌·이유), recover.done = 설정 + 입력 모델 지문 (바뀌면 이것만 다시) -> image_undistorter
   기준 자세가 사진의 절반 미만이거나 검증이 실패하면 1차 결과를 그대로 씀 (경고). 1차가 실패하면 db.db 로 mapper.
 속도 (experiments/e2e_v4/SPEED.md):
   register.pass1_stride N > 1 (기본 3, v4 seed 3개에서 1 보다 접힘이 적음): 2) 의 1차를 N장마다만 (--Mapper.image_list_path colmap/pass1_images.txt).
@@ -170,6 +176,7 @@ CAND_DONE = "candidates.done"
 VERIFY_DONE = "verify.done"       # 내용: 짝 검증 통계 JSON
 MAPPER_DONE = "mapper.done"
 REFINE_DONE = "refine.done"       # 내용: 재방문 보정 설정 JSON (바뀌면 보정만 다시)
+RECOVER_DONE = "recover.done"     # 내용: 앞뒤 프레임 재정합 설정 + 입력 모델 지문 JSON (바뀌면 이것만 다시)
 INFO = "register.json"      # 어떤 mapper 를 썼는지 (diagnose 가 좌표가 도면 좌표인지 판단할 때 씀)
 DB_VERIFIED = "db_verified.db"
 SPARSE_PASS1 = "sparse_pass1"
@@ -190,6 +197,9 @@ CAND_INFO = "candidates.json"          # 후보 짝 통계 (strata 띠별 짝 �
 DB_REFINE = "db_refine.db"             # 재방문 보정: db.db 사본에서 2차 모델로 다시 고른 짝만
 REFINE_DIR = "refine"                  # 재방문 보정 중간 결과 it<k>_tri, it<k>_ba
 SPARSE_REFINED = "sparse_refined"      # 재방문 보정 결과 (보정 전 모델 좌표)
+DB_RECOVER = "db_recover.db"           # 앞뒤 프레임 재정합: 모델 DB 사본, 대상 사진 짝은 앞뒤·가까운 곳만
+RECOVER_DIR = "recover"                # 앞뒤 프레임 재정합 중간 결과 in, r<k>_reg, r<k>_tri, ba
+SPARSE_RECOVERED = "sparse_recovered"  # 앞뒤 프레임 재정합 결과 (입력 모델 좌표)
 MIN_REF_FRAC = 0.5          # 기준 자세가 사진의 이 비율 미만이면 검증 안 하고 1차 결과를 씀
 
 
@@ -251,6 +261,39 @@ def _refine_settings(rc) -> dict:
     return {"max_offset_m": rc.refine_max_offset_m, "epi_keep_px": rc.refine_epi_keep_px,
             "schedule": [float(v) for v in rc.refine_schedule], "seq_keep": rc.verify_seq_keep,
             "ba_use_gpu": rc.ba_use_gpu}
+
+
+def _recover_settings(rc) -> dict:
+    """앞뒤 프레임 재정합 설정 (recover.done 내용의 일부). 바뀌면 재정합만 다시."""
+    return {k: getattr(rc, k) for k in ("recover_max_gap", "recover_extrap", "recover_pos_tol_m", "recover_rot_tol_deg",
+                                        "recover_window", "recover_near_m", "recover_rounds", "ba_use_gpu")}
+
+
+def _model_tag(d: Path) -> str:
+    """모델 폴더 지문 (images.bin 크기·시각). 재방문 보정을 다시 해 같은 경로에 새 모델이 생기면 바뀜."""
+    try:
+        f = cmodel.find_model(d)[0] / "images.bin"
+        st = f.stat()
+        return f"{st.st_size}|{st.st_mtime_ns}"
+    except (FileNotFoundError, OSError):
+        return ""
+
+
+def _unrecover(info: dict) -> tuple[dict, dict | None]:
+    """register.json 에서 앞뒤 프레임 재정합을 떼어 냄: model 을 재정합 전 모델로. 돌려줌 (새 info, 떼어 낸 recover)."""
+    rv = info.get("recover")
+    if not rv:
+        return info, None
+    out = dict(info)
+    out.pop("recover", None)
+    if rv.get("input"):
+        out["model"] = rv["input"]
+    return out, rv
+
+
+def plan_coords(info: dict) -> bool:
+    """register.json 이 도면 좌표 모델인지 (diagnose.paths_in_plan_coords 와 같은 판정)."""
+    return bool(info.get("aligned")) or info.get("mapper") == CMD_PRIOR_MAPPER
 
 
 def fold_retries(rc) -> int:
@@ -365,7 +408,7 @@ class Register(Stage):
         return [p.db, p.sparse, p.data, c / INFO, c / SPARSE_PASS1, c / DB_VERIFIED, c / SPARSE_ALIGNED,
                 c / DB_GLOBAL, c / PASS1_LIST, c / ANCH_DIR, c / ANCH_PAIRS, c / DB_ANCHORED, c / STRATA_PAIRS,
                 c / CAND_INFO, c / DB_REFINE, c / REFINE_DIR, c / SPARSE_REFINED, c / EXT_DIR, c / EXT_PAIRS,
-                c / DB_EXTERNAL]
+                c / DB_EXTERNAL, c / DB_RECOVER, c / RECOVER_DIR, c / SPARSE_RECOVERED]
 
     def verify_mode(self, ctx: StageContext) -> bool:
         rc, p = ctx.project.cfg.register, ctx.paths
@@ -418,7 +461,8 @@ class Register(Stage):
             ctx.log(f"COLMAP {args[0]}")
             return runner.run([exe, *args], log_file=tool_log)
 
-        mk = {n: col / n for n in (MATCH_DONE, PASS1_DONE, CAND_DONE, VERIFY_DONE, MAPPER_DONE, REFINE_DONE)}
+        mk = {n: col / n for n in (MATCH_DONE, PASS1_DONE, CAND_DONE, VERIFY_DONE, MAPPER_DONE, REFINE_DONE,
+                                   RECOVER_DONE)}
         match_done, mapper_done = mk[MATCH_DONE], mk[MAPPER_DONE]
         pass1_dir, dbv, aligned_dir = col / SPARSE_PASS1, col / DB_VERIFIED, col / SPARSE_ALIGNED
         # --rerun 으로 다시 돌리는 중이면 이어서 하지 않음 (앞 단계가 다시 돌아 사진·제약이 바뀌었을 수 있음.
@@ -500,6 +544,7 @@ class Register(Stage):
             mapper_done.unlink()
         if not mapper_done.exists():
             mk[REFINE_DONE].unlink(missing_ok=True)
+            mk[RECOVER_DONE].unlink(missing_ok=True)
         # 표시 파일 없이 남은 결과 = 끊긴 실행 -> 옆으로 치움 (삭제 안 함)
         if db.exists() and not match_done.exists():
             ctx.log(f"끝나지 않은 db.db -> {move_aside(db).name}")
@@ -523,6 +568,9 @@ class Register(Stage):
             ctx.log(f"끝나지 않은 {SPARSE_FLOOR} -> {move_aside(col / SPARSE_FLOOR).name}")
         for nm in (REFINE_DIR, DB_REFINE, SPARSE_REFINED):
             if (col / nm).exists() and not mk[REFINE_DONE].exists():
+                ctx.log(f"끝나지 않은 {nm} -> {move_aside(col / nm).name}")
+        for nm in (RECOVER_DIR, DB_RECOVER, SPARSE_RECOVERED):
+            if (col / nm).exists() and not mk[RECOVER_DONE].exists():
                 ctx.log(f"끝나지 않은 {nm} -> {move_aside(col / nm).name}")
         if data.exists():
             ctx.log(f"끝나지 않은 data -> {move_aside(data).name}")
@@ -591,7 +639,10 @@ class Register(Stage):
                     "mode": mode}
             mapper_done.touch()
             schemas.write_json(col / INFO, info)
+        # 앞뒤 프레임 재정합은 재방문 보정 뒤 모델에서: 보정 판단 전에 재정합 전 모델로 되돌려 두고, 보정 뒤 다시 판단
+        info, rec_old = _unrecover(info)
         info = self._refine_step(ctx, colmap, info, mk, verify or ext)
+        info = self._recover_step(ctx, colmap, info, mk, rec_old)
         used = info.get("mapper")
 
         # 3) 사용할 모델 -> undistort
@@ -625,6 +676,9 @@ class Register(Stage):
         if rf.get("applied"):
             extra += (f", 재방문 보정 {rf['before'].get('median_px')} -> {rf['after'].get('median_px')} px"
                       if rf.get("before", {}).get("pairs") else ", 재방문 보정")
+        rv = info.get("recover") or {}
+        if rv.get("applied"):
+            extra += f", 앞뒤 프레임으로 {rv.get('recovered', 0)}장 되살림"
         return StageResult(True, f"{n}/{len(frames)} 장 등록 ({used}{extra})", [p.data_model])
 
     # ---------------------------------------------------------------- 두 번 정합 + 짝 검증
@@ -1068,6 +1122,230 @@ class Register(Stage):
                 f"카메라 이동 중앙 {ast['moved_median']:.3f} 최대 {ast['moved_max']:.2f} (모델 단위)")
         return out
 
+    # ---------------------------------------------------------------- 앞뒤 프레임 재정합 (8))
+    @staticmethod
+    def _model_db(paths, info: dict) -> Path:
+        """지금 모델을 만든 짝이 든 DB (점 다시 만들기·다시 붙이기에 씀). 닮은 다른 곳 짝이 빠진 사본을 고름."""
+        col = paths.colmap
+        mode = str(info.get("mode", "plain")).split("|")[0]
+        cand = []
+        if (info.get("refine") or {}).get("applied"):
+            cand.append(col / DB_REFINE)
+        cand += {"pair_verify": [col / DB_VERIFIED], "anchored": [col / DB_ANCHORED],
+                 "external": [col / DB_EXTERNAL]}.get(mode, [])
+        return next((d for d in cand if d.exists()), paths.db)
+
+    def _recover_step(self, ctx, colmap, info: dict, mk: dict, old: dict | None) -> dict:
+        """재방문 보정 뒤: 앞뒤 프레임 재정합을 (다시) 할지 정하고 돌림. register.json 의 model·recover 를 고쳐 돌려줌.
+        recover.done = {설정, 입력 모델, 입력 지문}. 같으면 앞 결과를 그대로, 다르면 다시, 끄면 입력 모델 그대로."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        col = p.colmap
+        done = mk[RECOVER_DONE]
+        base = info.get("model")
+        want = bool(rc.recover_neighbors and base and plan_coords(info) and (col / base).exists())
+        tag = {"settings": _recover_settings(rc), "input": base, "input_tag": _model_tag(col / base) if base else ""}
+        if want and old and done.exists():
+            try:
+                prev = json.loads(done.read_text(encoding="utf-8"))
+            except ValueError:
+                prev = None
+            out_ok = not old.get("applied") or (col / str(old.get("output", ""))).exists()
+            if prev == tag and old.get("input") == base and out_ok:
+                info = {**info, "recover": old}
+                if old.get("applied"):
+                    info["model"] = old["output"]
+                schemas.write_json(col / INFO, info)
+                return info
+            ctx.log("앞뒤 프레임 재정합: 설정이나 입력 모델이 바뀜 -> 재정합만 다시")
+        done.unlink(missing_ok=True)
+        if not want:
+            if old:
+                ctx.log(f"앞뒤 프레임 재정합 안 함 -> 재정합 전 모델 {base}")
+            elif rc.recover_neighbors and not plan_coords(info):
+                ctx.log("앞뒤 프레임 재정합 건너뜀: 모델이 도면 좌표(m)가 아님 (허용 거리를 m 로 못 잼)")
+            schemas.write_json(col / INFO, info)
+            return info
+        for nm in (RECOVER_DIR, DB_RECOVER, SPARSE_RECOVERED):
+            if (col / nm).exists():
+                ctx.log(f"이전 {nm} -> {move_aside(col / nm).name}")
+        t0 = time.time()
+        try:
+            res = self._recover(ctx, colmap, info)
+        except Exception as e:  # noqa: BLE001
+            res = {"failed": f"{type(e).__name__}: {e}", "applied": False}
+        res.update({"input": base, "settings": tag["settings"], "seconds": round(time.time() - t0, 1)})
+        info = dict(info)
+        if res.get("applied"):
+            res["output"] = f"{SPARSE_RECOVERED}/0"
+            info["model"] = res["output"]
+        info["recover"] = res
+        schemas.write_json(col / INFO, info)
+        if "failed" in res:
+            old_dir = move_aside(col / RECOVER_DIR, "failed") if (col / RECOVER_DIR).exists() else None
+            ctx.log(f"경고: 앞뒤 프레임 재정합 실패 ({res['failed']}) -> 재정합 전 모델 {base} 를 씀. 다시 실행하면 재정합만 다시"
+                    + (f" (중간 결과 {old_dir.name})" if old_dir else ""))
+            return info
+        done.write_text(json.dumps(tag), encoding="utf-8")
+        return info
+
+    def _recover(self, ctx, colmap, info: dict) -> dict:
+        """빠진 사진·틀린 자세 사진을 앞뒤 정상 프레임 예측 근처에서만 다시 붙임 (머리말 8)). 돌려줌 register.json recover."""
+        from ..colmap import recover as rcv
+        from .diagnose import find_rotation_jumps, find_teleports, image_quality, quality_flags
+        p, rc = ctx.paths, ctx.project.cfg.register
+        col = p.colmap
+        base = cmodel.read_model(col / info["model"])
+        order = sorted(f.name for f in p.frames.glob("f_*.jpg"))
+        regd = {im.name for im in base.images.values()}
+        unreg = [n for n in order if n not in regd]
+
+        def suspects_of(m: cmodel.Model) -> set[str]:
+            ims = list(m.images.values())
+            nm = [im.name for im in ims]
+            C = np.array([im.center for im in ims]) if ims else np.zeros((0, 3))
+            out = set()
+            for t in find_teleports(nm, C):
+                out |= {t["from"], t["to"]}
+            rj = find_rotation_jumps(nm, [im.R for im in ims])
+            out |= {x["image"] for x in rj["spikes"]}
+            for t in rj["jumps"]:
+                out |= {t["from"], t["to"]}
+            return out
+
+        sus = suspects_of(base)
+        bad, ok_s, unk_s = rcv.split_suspects(base, order, sus, rc.recover_max_gap, rc.recover_extrap,
+                                              rc.recover_pos_tol_m, rc.recover_rot_tol_deg)
+        good_m, _ = cmodel.remove_images(base, bad)
+        good = rcv.poses_of(good_m)
+        targets = unreg + sorted(bad)
+        preds = rcv.predict(order, good, targets, rc.recover_max_gap, rc.recover_extrap)
+        out: dict = {"registered_before": len(base.images), "frames": len(order), "unregistered": len(unreg),
+                     "suspects": len(sus), "bad_pose": len(bad), "suspect_ok": len(ok_s), "suspect_unknown": len(unk_s),
+                     "targets": len(targets), "predicted": len(preds), "recovered": 0, "recovered_unregistered": 0,
+                     "recovered_bad": 0, "rejected": {}, "removed_bad": 0, "applied": False}
+        no_pred = {t: "no_prediction" for t in targets if t not in preds}
+        ctx.log(f"앞뒤 프레임 재정합: 정합 안 된 사진 {len(unreg)}장, 순간이동·회전 튐 {len(sus)}장 중 앞뒤와 안 맞음 {len(bad)}"
+                f" (맞음 {len(ok_s)}, 판단 못 함 {len(unk_s)}) -> 대상 {len(targets)}장 중 예측 {len(preds)}장"
+                + (f" ({rcv.ranges(no_pred)} 는 앞뒤 정상 프레임이 멀어 못 함)" if no_pred else ""))
+        if not preds:
+            out["rejected"] = rcv.count_reasons(no_pred)
+            out["skipped"] = "대상 없음" if not targets else "예측할 수 있는 대상 없음"
+            out["removed_bad"] = 0
+            ctx.log(f"앞뒤 프레임 재정합: {out['skipped']} -> 모델 그대로")
+            return out
+        dbm = self._model_db(p, info)
+        dbr = col / DB_RECOVER
+        shutil.copy2(dbm, dbr)
+        good_C = {n: c for n, (_, c) in good.items()}
+        pst = rcv.restrict_db(dbr, p.db, order, good_C, preds, rc.recover_window, rc.recover_near_m)
+        out["pairs"] = {**pst, "model_db": dbm.name}
+        work = col / RECOVER_DIR
+        work.mkdir(parents=True)
+        cmodel.write_model(good_m, work / "in")
+        cur = work / "in"
+        gpu_m = [OPT_MAPPER_GPU, "1"] if rc.ba_use_gpu else []
+        gpu_b = [OPT_BA_GPU, "1"] if rc.ba_use_gpu else []
+        accepted: list[str] = []
+        rejected: dict[str, str] = {}
+        rounds = []
+        for k in range(rc.recover_rounds):
+            reg = work / f"r{k}_reg"
+            reg.mkdir()
+            r = colmap(CMD_REGISTRATOR, "--database_path", dbr, "--input_path", cur, "--output_path", reg)
+            if not (r.ok and (reg / "images.bin").exists()):
+                raise RuntimeError(f"{CMD_REGISTRATOR} 실패 ({k + 1}번째, 코드 {r.code})")
+            m = cmodel.read_model(reg)
+            have = {im.name for im in cmodel.read_model(cur).images.values()}
+            new = sorted(im.name for im in m.images.values() if im.name not in have)
+            stray = [n for n in new if n not in preds]
+            q = quality_flags(image_quality(m))
+            acc, rej = rcv.judge(m, [n for n in new if n in preds], preds, rc.recover_pos_tol_m,
+                                 rc.recover_rot_tol_deg, q)
+            m, _ = cmodel.remove_images(m, set(rej) | set(stray))
+            rejected.update(rej)
+            rcv.drop_pairs_of(dbr, set(rej))
+            accepted += acc
+            rounds.append({"registered": len(new), "accepted": len(acc), "rejected": rcv.count_reasons(rej),
+                           "stray": len(stray)})
+            ctx.log(f"앞뒤 프레임 재정합 {k + 1}/{rc.recover_rounds}: COLMAP 이 {len(new)}장 붙임, 받음 {len(acc)}"
+                    + (f", 뺌 {len(rej)} ({rcv.reason_text(rcv.count_reasons(rej))})" if rej else ""))
+            if not acc:
+                break
+            cmodel.write_model(m, work / f"r{k}_acc")
+            tri = work / f"r{k}_tri"
+            tri.mkdir()
+            r = colmap(CMD_TRIANGULATOR, "--database_path", dbr, "--image_path", p.frames, "--input_path",
+                       work / f"r{k}_acc", "--output_path", tri, OPT_TRI_CLEAR, "0", OPT_TRI_REFINE_INTR, "0",
+                       OPT_MAPPER_REFINE_F, "0", OPT_MAPPER_REFINE_EXTRA, "0", *gpu_m)
+            if not (r.ok and (tri / "images.bin").exists()):
+                raise RuntimeError(f"{CMD_TRIANGULATOR} 실패 ({k + 1}번째, 코드 {r.code})")
+            cur = tri
+            if all(t in accepted or t in rejected for t in preds):
+                break
+        out["rounds"] = rounds
+        for t in preds:
+            if t not in accepted and t not in rejected:
+                rejected[t] = "not_registered"
+        if not accepted:
+            rejected.update(no_pred)
+            out["rejected"] = rcv.count_reasons(rejected)
+            out["removed_bad"] = len(bad)
+            ctx.log(f"앞뒤 프레임 재정합: 되살린 사진 없음 ({rcv.reason_text(out['rejected'])})"
+                    + (f" -> 틀린 자세 {len(bad)}장만 뺀 모델" if bad else " -> 모델 그대로"))
+            if bad:                                 # 틀린 자세 사진은 빼고 (진단이 빼던 것과 같음)
+                tgt, tmp = col / SPARSE_RECOVERED / "0", col / SPARSE_RECOVERED / "0_tmp"
+                cmodel.write_model(good_m, tmp)
+                tmp.rename(tgt)
+                out.update(applied=True, images=[len(base.images), len(good_m.images)])
+            return out
+        ba = work / "ba"
+        ba.mkdir()
+        r = colmap(CMD_BA, "--input_path", cur, "--output_path", ba, OPT_BA_REFINE_F, "0", OPT_BA_REFINE_EXTRA, "0",
+                   OPT_BA_REFINE_PP, "0", OPT_BA_ITERS, "100", OPT_BA_SPARSE_MAX, "2000", *gpu_b)
+        if not (r.ok and (ba / "images.bin").exists()):
+            raise RuntimeError(f"{CMD_BA} 실패 (코드 {r.code})")
+        ali, ast = revisit.align_back(cmodel.read_model(ba), good_m)
+        out["moved"] = ast
+        # 다듬기 뒤 다시: 예측에서 벗어났거나 순간이동·회전 튐에 걸린 되살린 사진은 뺌
+        acc2, rej2 = rcv.judge(ali, accepted, preds, rc.recover_pos_tol_m, rc.recover_rot_tol_deg)
+        sus2 = suspects_of(ali) - sus
+        late = {n: "after_ba" for n in acc2 if n in sus2}
+        late.update({n: "after_ba" for n in rej2})
+        accepted = [n for n in acc2 if n not in late]
+        rejected.update(late)
+        rejected.update(no_pred)
+        good_names = set(good_C)
+        moved_good = None
+        try:
+            bc = {im.name: im.center for im in good_m.images.values()}
+            d = [float(np.linalg.norm(im.center - bc[im.name])) for im in ali.images.values() if im.name in good_names]
+            moved_good = {"median": round(float(np.median(d)), 4), "p95": round(float(np.percentile(d, 95)), 4),
+                          "max": round(float(np.max(d)), 4)} if d else None
+        except Exception:  # noqa: BLE001
+            pass
+        out["moved_good"] = moved_good
+        if moved_good and moved_good["median"] > 0.25 * rc.recover_pos_tol_m:
+            out["rejected"] = rcv.count_reasons(rejected)
+            out["rejected_all"] = (f"다듬기가 원래 사진을 많이 옮김 (중앙 {moved_good['median']:.3f}, 허용 "
+                                   f"{0.25 * rc.recover_pos_tol_m:.3f}) -> 안 씀")
+            ctx.log(f"경고: 앞뒤 프레임 재정합 결과를 안 씀 ({out['rejected_all']})")
+            out["removed_bad"] = 0
+            return out
+        final, _ = cmodel.remove_images(ali, set(late))
+        tgt, tmp = col / SPARSE_RECOVERED / "0", col / SPARSE_RECOVERED / "0_tmp"
+        cmodel.write_model(final, tmp)
+        tmp.rename(tgt)
+        acc_set = set(accepted)
+        out.update(applied=True, recovered=len(accepted), recovered_unregistered=len(acc_set & set(unreg)),
+                   recovered_bad=len(acc_set & bad), removed_bad=len(bad - acc_set),
+                   rejected=rcv.count_reasons(rejected), images=[len(base.images), len(final.images)],
+                   recovered_where=rcv.ranges(accepted), rejected_where=rcv.ranges(rejected))
+        ctx.log(f"앞뒤 프레임 재정합 씀: {len(base.images)} -> {len(final.images)}장 (빠진 사진 {out['recovered_unregistered']}"
+                f" + 틀린 자세 {out['recovered_bad']} 되살림, 틀린 자세 {out['removed_bad']} 뺌)"
+                + (f", 못 살림 {len(rejected)} ({rcv.reason_text(out['rejected'])})" if rejected else "")
+                + (f", 원래 사진 이동 중앙 {moved_good['median']:.3f} 최대 {moved_good['max']:.2f}" if moved_good else ""))
+        return out
+
     # ---------------------------------------------------------------- 동선 고정 정합 (실험용)
     def _map_anchored(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:
         """register.mode anchored 의 2)~5) + 수평·제약 맞춤. 돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
@@ -1406,7 +1684,8 @@ class Register(Stage):
             return {"skipped": "path.json 없음 (고정점 시간을 모름)"}, []
         try:
             from ..pathing import PathModel
-            pm = PathModel(schemas.load_path(p.path_json))
+            from .prior import section_path
+            pm = PathModel(section_path(p)[0])      # priors.json 과 같은 동선 (자동 끝 = 영상 길이)
             if knots_s is not None:
                 pm.ss = [float(x) for x in knots_s]
             m = cmodel.read_model(model_dir)
@@ -1450,7 +1729,8 @@ class Register(Stage):
         from ..pathing import build_priors
         from ..schemas import Anchor, CameraPath
         t0 = time.time()
-        path = schemas.load_path(p.path_json)
+        from .prior import section_path
+        path = section_path(p)[0]                   # priors.json 과 같은 동선 (자동 끝 = 영상 길이)
         anc = sorted(path.anchors, key=lambda a: a.t)
         new = CameraPath([Anchor(a.t, a.point, s) for a, s in zip(anc, tc["retime_s"])], path.stroke,
                          path.camera_height, path.sigma_xy, path.sigma_z)

@@ -259,6 +259,146 @@ def notices(project) -> list[dict]:
                     out.append({"level": "warn", "section": s.name, "text": f"{s.name}: {w}"})
             except Exception:  # noqa: BLE001
                 pass
+    out += fix_notices(project)
+    return out
+
+
+# ---------- 사람이 고칠 곳 (12-02): 접힌 구간 -> 체크포인트 더, 이음부 못 맞춤 -> 위치 손보기 ----------
+RANGE = re.compile(r"#?(\d+)\s*~\s*#?(\d+)")
+
+
+def _fps(sp) -> float | None:
+    try:
+        return float(schemas.read_json(sp.frames_done)["fps"]) or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def frame_time(sp, name: str | None = None, seq: int | None = None) -> float | None:
+    """프레임 -> 영상 시간(초). 이름 f_<순번 5자리>_<원본 프레임 번호 6자리>.jpg (stages/extract.py), 시간 = 원본 번호 / fps.
+    이름이 없으면 순번(#)으로 frames/ 에서 찾음."""
+    fps = _fps(sp)
+    if not fps:
+        return None
+    if not name and seq is not None and sp.frames.is_dir():
+        hit = sorted(sp.frames.glob(f"f_{int(seq):05d}_*.jpg"))
+        name = hit[0].name if hit else None
+    if not name:
+        return None
+    a = Path(str(name)).stem.split("_")
+    try:
+        return round(int(a[2]) / fps, 2)
+    except (IndexError, ValueError):
+        return None
+
+
+def _chosen_fold(rj: dict) -> tuple[dict | None, bool | None]:
+    """register.json 에서 고른 2차 시도의 접힘 기록 (+ 접힘 판정). 최상위 fold 가 있으면 그것."""
+    if isinstance(rj.get("fold"), dict):
+        return rj["fold"], rj.get("folded", True)
+    atts = [a for a in (rj.get("pass2_attempts") or []) if isinstance(a, dict) and "failed" not in a]
+    att = next((a for a in atts if a.get("chosen")), atts[-1] if atts else None)
+    if not att:
+        return None, None
+    return att.get("fold"), att.get("folded")
+
+
+def _seg_fix(sp, sec: str, kind: str, rng: str, name0=None, name1=None, **extra) -> dict | None:
+    m = RANGE.search(str(rng or ""))
+    a, b = (int(m.group(1)), int(m.group(2))) if m else (None, None)
+    t0 = frame_time(sp, name0, a)
+    t1 = frame_time(sp, name1, b)
+    path_changed = bool(sp.path_json.exists() and (sp.colmap / "register.json").exists()
+                        and sp.path_json.stat().st_mtime > (sp.colmap / "register.json").stat().st_mtime)
+    return {"kind": kind, "section": sec, "range": f"#{a}~#{b}" if m else str(rng), "first": a, "last": b,
+            "t0": t0, "t1": t1, "path_changed": path_changed, **extra}
+
+
+def fix_items(project) -> list[dict]:
+    """사람이 고칠 곳: 접힌 구간(register.json 고른 시도 fold.segments, 접힘 판정일 때),
+    재방문 어긋남(diagnose.json revisit.blocks, warn 일 때, 뒤 묶음), 이음부를 못 맞춘 구간(layout.json seam.shift)."""
+    out = []
+    for s, sp in project.sections():
+        rjf = sp.colmap / "register.json"
+        if rjf.exists():
+            try:
+                fm, folded = _chosen_fold(schemas.read_json(rjf))
+            except Exception:  # noqa: BLE001
+                fm, folded = None, None
+            if folded and fm:
+                for g in (fm.get("segments") or [])[:3]:
+                    it = _seg_fix(sp, s.name, "fold", g.get("range"), g.get("from"), g.get("to"),
+                                  resid_m=g.get("resid_median_m"), images=g.get("images"))
+                    if it:
+                        out.append(it)
+        if sp.diagnose.exists():
+            try:
+                rv = schemas.read_json(sp.diagnose).get("revisit") or {}
+            except Exception:  # noqa: BLE001
+                rv = {}
+            if rv.get("warn"):
+                for b in (rv.get("blocks") or [])[:2]:
+                    it = _seg_fix(sp, s.name, "revisit", b.get("b"), other=b.get("a"), off_m=b.get("off_median_m"))
+                    if it:
+                        out.append(it)
+    if project.layout_json.exists():
+        try:
+            lay = schemas.read_json(project.layout_json).get("sections") or {}
+        except Exception:  # noqa: BLE001
+            lay = {}
+        t_lay = project.layout_json.stat().st_mtime
+        for n, e in lay.items():
+            sh = ((e or {}).get("seam") or {}).get("shift") or {}
+            mo = project.root / "sections" / n / OFFSET_FILE
+            if mo.exists() and mo.stat().st_mtime > t_lay:      # 손 위치를 저장함 -> 합치기를 다시 할 때까지 안 알림
+                continue
+            if sh and not sh.get("applied") and "2 cm" not in str(sh.get("reason", "")):
+                out.append({"kind": "seam", "section": n, "reason": sh.get("reason")})
+    return out
+
+
+def fix_notices(project) -> list[dict]:
+    out = []
+    for f in fix_items(project):
+        n = f["section"]
+        if f["kind"] == "fold":
+            t = f"{n}: 사진 {f['range']} 구간 위치가 이상해요 → 그 구간에 체크포인트 하나 더 찍어 주세요"
+        elif f["kind"] == "revisit":
+            t = f"{n}: 사진 {f['range']} 가 {f.get('other')} 와 같은 곳인데 어긋나요 → {f['range']} 구간에 체크포인트 하나 더 찍어 주세요"
+        else:
+            t = f"{n}: 합칠 때 앞 구간과 이음부를 자동으로 못 맞췄어요 → 어긋나 보이면 \"위치 손보기\"로 옮겨 주세요"
+        out.append({"level": "warn", "section": n, "text": t, "fix": f})
+    return out
+
+
+# ---------- 손 위치 (sections/<구간>/manual_offset.json, merge 가 자동 맞춤 앞에 곱함) ----------
+OFFSET_FILE = "manual_offset.json"
+OFFSET_MAX_M = 50.0
+
+
+def read_offset(sp) -> dict:
+    f = sp.root / OFFSET_FILE
+    d = schemas.read_json(f) if f.exists() else {}
+    return {"dx": float(d.get("dx", 0.0)), "dy": float(d.get("dy", 0.0)), "yaw_deg": float(d.get("yaw_deg", 0.0)),
+            "pivot": [float(v) for v in (d.get("pivot") or [0.0, 0.0])[:2]], "exists": f.exists()}
+
+
+def write_offset(sp, data: dict) -> dict:
+    """0.1 m · 1° 로 반올림해 씀. 잘못되면 WorkspaceError."""
+    try:
+        dx, dy, yaw = (float(data.get(k, 0.0)) for k in ("dx", "dy", "yaw_deg"))
+        piv = [float(v) for v in (data.get("pivot") or [0.0, 0.0])]
+    except (TypeError, ValueError, AttributeError):
+        raise WorkspaceError("dx, dy, yaw_deg, pivot 는 숫자여야 함")
+    if len(piv) != 2 or not all(np.isfinite([dx, dy, yaw, *piv])):
+        raise WorkspaceError("pivot 은 [x, y], 값은 유한한 숫자")
+    if abs(dx) > OFFSET_MAX_M or abs(dy) > OFFSET_MAX_M:
+        raise WorkspaceError(f"이동은 {OFFSET_MAX_M:g} m 까지")
+    yaw = ((yaw + 180.0) % 360.0) - 180.0
+    out = {"version": schemas.VERSION, "dx": round(dx, 1) + 0.0, "dy": round(dy, 1) + 0.0, "yaw_deg": round(yaw) + 0.0,
+           "pivot": [round(v, 3) for v in piv]}
+    sp.root.mkdir(parents=True, exist_ok=True)
+    schemas.write_json(sp.root / OFFSET_FILE, out)
     return out
 
 

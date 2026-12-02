@@ -186,6 +186,8 @@ def _patch(monkeypatch, names):
     monkeypatch.setattr(pair_verify, "align_model_to_priors",
                         lambda model, priors, level=True: (model, {"scale": 1.0, "resid_median_m": 0.1, "n_priors": 40,
                                                                     "leveled_deg": 0.0, "far_1m": 0, "transform": {}}))
+    # 이 장면은 2번째 방문이 x 0 으로 순간 이동함 (실제 영상엔 없는 끊김) -> 앞뒤 프레임 재정합은 test_t_recover.py 에서
+    monkeypatch.setattr(Register, "_recover_step", lambda self, ctx, colmap, info, mk, old: info)
 
 
 def test_register_refine_revisits_flow_and_rerun(tmp_path, monkeypatch):

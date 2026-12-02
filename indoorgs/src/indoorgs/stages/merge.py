@@ -27,6 +27,10 @@ rooms = "manual", 없으면 카메라가 들어 있는 방 = "auto", scope.py)�
 범위 방의 문 중심 수평 문 폭/2 + crop_door 안은 늘 남김. 높이로는 안 자름. layout.json sections[].crop 에
 kept·dropped 기록. 켜면 자른 뒤 나누기. layout.json 배치(도면 좌표 아님) 구간은 안 자름.
 쓰기 전에 사용자가 둔 layout.json 은 merged/layout_input_<시각>.json 으로 옮겨 보존.
+손 위치 (12-02, GUI "위치 손보기"): sections/<구간>/manual_offset.json {"dx", "dy", "yaw_deg", "pivot": [x, y]} 이 있으면
+구간 변환(plan_align 등) 뒤·바닥 수평·이음부 맞춤 앞에 곱함 (도면 좌표 x' = R(yaw)(x - pivot) + pivot + (dx, dy)).
+자동 이음부 맞춤은 거기서 다듬음 (2.5 m 넘게 어긋난 것을 사람이 대충 옮기면 됨). layout.json sections[].manual, source "+manual".
+manual_offset.json 이 building.ply 보다 새것이면 merge 는 안 끝난 것으로 봄. 다시 돌 때 이전 building.ply 는 _prev_ 로.
 """
 from __future__ import annotations
 
@@ -240,6 +244,26 @@ def scale_correction(project, secs, on_plan: list[str], layout: dict, log=lambda
     return out
 
 
+MANUAL_OFFSET = "manual_offset.json"
+
+
+def manual_matrix(paths) -> tuple[np.ndarray | None, dict]:
+    """sections/<구간>/manual_offset.json -> (도면 좌표 4x4, 기록). 없거나 모두 0 이면 (None, 기록)."""
+    f = paths.root / MANUAL_OFFSET
+    if not f.exists():
+        return None, {}
+    d = schemas.read_json(f)
+    dx, dy, yaw = float(d.get("dx", 0.0)), float(d.get("dy", 0.0)), float(d.get("yaw_deg", 0.0))
+    piv = [float(v) for v in (d.get("pivot") or [0.0, 0.0])[:2]]
+    rec = {"dx": dx, "dy": dy, "yaw_deg": yaw, "pivot": piv}
+    if abs(dx) < 1e-9 and abs(dy) < 1e-9 and abs(yaw) < 1e-9:
+        return None, rec
+    M = seams.rot_z(yaw, (piv[0], piv[1], 0.0))
+    M[0, 3] += dx
+    M[1, 3] += dy
+    return M, rec
+
+
 class _Points:
     """door_points 에 넘기는 가벼운 점 묶음 (PLY 전체를 읽지 않으려고)."""
 
@@ -401,6 +425,13 @@ class Merge(Stage):
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.project.building_ply, ctx.project.layout_json]
 
+    def is_done(self, ctx: StageContext) -> bool:
+        if not super().is_done(ctx):
+            return False
+        t = ctx.project.building_ply.stat().st_mtime      # 손 위치를 바꿨으면 다시
+        return not any((p.root / MANUAL_OFFSET).exists() and (p.root / MANUAL_OFFSET).stat().st_mtime > t
+                       for _, p in ctx.project.sections())
+
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         # layout.json 은 다음 merge 의 입력이기도 함 -> 그대로 두고 run 이 layout_input_<시각>.json 으로 보존
         return [ctx.project.building_ply]
@@ -408,6 +439,10 @@ class Merge(Stage):
     def run(self, ctx: StageContext) -> StageResult:
         pr = ctx.project
         secs = pr.sections()
+        if pr.building_ply.exists():                      # 손 위치를 바꿔 다시 도는 경우 (덮어쓰지 않음)
+            from ..colmap.runner import move_aside
+            old = move_aside(pr.building_ply, "prev")
+            ctx.log(f"이전 결과 {pr.building_ply.name} -> {old.name}")
         names = [s.name for s, _ in secs]
         plys = {s.name: section_ply(pr, s, p) for s, p in secs}
         missing = [f"{n} ({p})" for n, p in plys.items() if not p.exists()]
@@ -439,6 +474,17 @@ class Merge(Stage):
         if lost:
             return StageResult(False, f"배치가 없는 구간 {lost}: 도면 정합(plan.json + pose_prior_mapper)이나 "
                                       "merged/layout.json 에 구간별 matrix_4x4 를 넣을 것")
+        # 손 위치 (GUI "위치 손보기"): 자동 맞춤 앞에 곱함
+        for s, p in secs:
+            try:
+                Mm, mrec = manual_matrix(p)
+            except (ValueError, TypeError, KeyError) as e:
+                return StageResult(False, f"{s.name}: {MANUAL_OFFSET} 읽기 실패: {e}")
+            if Mm is not None:
+                layout[s.name]["matrix"] = Mm @ layout[s.name]["matrix"]
+                layout[s.name]["source"] += "+manual"
+                layout[s.name]["manual"] = mrec
+                ctx.log(f"{s.name}: 손 위치 적용 (이동 {mrec['dx']:+.2f}, {mrec['dy']:+.2f} m, 회전 {mrec['yaw_deg']:+.1f}도)")
         mc = pr.cfg.merge
         secmap = {s.name: (s, p) for s, p in secs}
         plan = schemas.load_plan(pr.plan_json) if on_plan else None

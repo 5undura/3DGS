@@ -68,7 +68,21 @@ def test_diagnose_space_and_prior(tmp_path):
     d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
     assert d["far_from_prior"] == ["f_00006_000050.jpg"]
     assert len(d["outside_space"]) == 9                                 # x > 2.025 인 사진 21~29
-    assert set(d["outside_space"]) | set(d["far_from_prior"]) <= set(d["excluded"])
+    pos = set(d["outside_space"]) | set(d["far_from_prior"])
+    # 12-03 기본: 동선·도면 거리는 경고만 (사진이 틀린 증거가 아님)
+    assert not pos & set(d["excluded"]) and d["position_warnings"] == 10 and d["exclude_by_position"] is False
+    assert any("동선·도면에서 먼 사진 10장" in w and "#6" in w for w in d["warnings"])
+    clean = cm.read_model(ctx.paths.data_clean / "sparse" / "0")
+    assert pos <= {i.name for i in clean.images.values()}
+    # 예전 동작 (exclude_by_position: true) -> 뺌
+    (p.root / "project.yaml").write_text((p.root / "project.yaml").read_text() + "diagnose: {exclude_by_position: true}\n")
+    from indoorgs.project import Project
+    p2 = Project(p.root)
+    sec, paths = p2.sections()[0]
+    ctx2 = StageContext(p2, sec, paths, lambda m: None)
+    assert Diagnose().run(ctx2).ok
+    d = json.loads(ctx2.paths.diagnose.read_text(encoding="utf-8"))
+    assert pos <= set(d["excluded"]) and d["excluded_by"]["outside_space"] == 9 and d["excluded_by"]["far_from_prior"] == 1
 
 
 def test_diagnose_space_ignored_without_prior_mapper(tmp_path):

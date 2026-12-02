@@ -95,6 +95,7 @@ export function createEditor(app) {
         await api(`/api/sections/${encodeURIComponent(name)}/path`, { method: 'PUT', body: out });
         E.dirtyPath.delete(name); E.pathExists[name] = true;
         const s = app.project.sections.find(x => x.name === name); if (s) s.has_path = true;
+        app.pathSaved?.(name);
       } catch (e) { msgs.push(`${name}: ${e.message}`); }
     }
     app.saveState(msgs.length ? '저장 못 함: ' + msgs.join(' · ') : '저장됨', !!msgs.length);
@@ -210,8 +211,9 @@ export function createEditor(app) {
       if (name !== E.sec) drawRoute(g, d, secColor(name), 0.35);
     }
     if (E.sec && E.vis.secs[E.sec] !== false && P()) {
-      drawCams(g, E.cams[E.sec], secColor(E.sec));
+      if (E.overlay?.kind !== 'nudge') drawCams(g, E.cams[E.sec], secColor(E.sec));   // 손보기 중에는 옮긴 것만
       drawRoute(g, P(), secColor(E.sec), 1);
+      drawFocus(g, P());
       drawBends(g, P());
       drawMarks(g, P());
       const cur = posAt(P(), app.timeline.time());
@@ -650,6 +652,7 @@ export function createEditor(app) {
       return;
     }
     E.editing = s?.obj ?? s?.i ?? 'none';
+    if (E.overlay?.kind === 'nudge') return nudgeProps(el);
     if (s?.type === 'room') return roomProps(el, s.obj);
     if (s?.type === 'door') return doorProps(el, s.obj);
     if (s?.type === 'mark') return markProps(el, s.i);
@@ -734,6 +737,7 @@ export function createEditor(app) {
       <p class="small">체크포인트 ${marks.length}개${pl ? (() => { const nb = missingBends(d).length; return nb ? ` · <span class="warn">꺾인 곳 ${nb}군데 시간 필요</span>` : ' · 꺾인 곳 시간 다 있음'; })() : ''}</p>
       ${marks.length ? `<ul class="marks">${marks.map((m, k) => `<li data-i="${m.i}" class="${E.sel?.type === 'mark' && E.sel.i === m.i ? 'sel' : ''}">
         <span class="t">${k + 1}. ${fmt(m.t)}${m.auto ? ' <span class="muted">(자동)</span>' : ''}</span><button data-del="${m.i}" title="지우기">×</button></li>`).join('')}</ul>` : ''}
+      ${app.project.has_space ? '<button id="sec-nudge" class="big" title="합친 결과에서 이 구간이 어긋나 있으면 손으로 옮기고 돌림">위치 손보기</button>' : ''}
       <p class="small">찍은 방: ${scopeTxt}</p>
       ${sc?.rooms.length ? '<button id="sc-auto" class="big">찍은 방을 자동으로</button>' : ''}
       ${sc?.yaml_rooms?.length ? '<p class="small muted">project.yaml 에 찍은 방이 적혀 있어 여기서 못 바꿔요.</p>' : ''}
@@ -750,6 +754,7 @@ export function createEditor(app) {
       checkpoint(); d[i.dataset.k] = v; pathChanged();
     });
     const sa = $('#sc-auto'); if (sa) sa.onclick = E.scopeAuto;
+    const nb = $('#sec-nudge'); if (nb) nb.onclick = () => E.startNudge(E.sec);
     $('#sec-clear').onclick = () => { checkpoint(); d.stroke = null; d.anchors = []; E.autoA[E.sec]?.clear(); pathChanged(); props(); };
   }
   function setProp(o, k, v, input, kind) {
@@ -884,6 +889,146 @@ export function createEditor(app) {
   };
   E.setOverlay = o => { E.overlay = o; if (!o) schedSave(); view.redraw(); };
   E.SKIP = SKIP;
+
+  // ---------- 고칠 구간 보기 (접힌 사진 구간: 알림 -> 길 위 그 부분 강조) ----------
+  // E.focus = {section, t0, t1, range}
+  function drawFocus(g, d) {
+    const f = E.focus; if (!f || f.section !== E.sec || f.t0 == null) return;
+    const t1 = f.t1 ?? f.t0, n = 48, pts = [];
+    for (let k = 0; k <= n; k++) { const q = posAt(d, f.t0 + (t1 - f.t0) * k / n); if (q) pts.push(q); }
+    if (!pts.length) return;
+    g.save(); g.lineJoin = g.lineCap = 'round';
+    for (const [w, c, a] of [[14, T.warn || '#f2b84b', 0.35], [6, T.warn || '#f2b84b', 1]]) {
+      g.globalAlpha = a; g.strokeStyle = c; g.lineWidth = w; g.beginPath();
+      pts.forEach(([x, y], i) => i ? g.lineTo(view.sx(x), view.sy(y)) : g.moveTo(view.sx(x), view.sy(y)));
+      if (pts.length === 1) g.lineTo(view.sx(pts[0][0]) + 0.1, view.sy(pts[0][1]));
+      g.stroke();
+    }
+    g.globalAlpha = 1; g.fillStyle = T.warn || '#f2b84b'; g.font = '600 12px system-ui'; g.textAlign = 'center';
+    const m = pts[Math.floor(pts.length / 2)];
+    view.label(`사진 ${f.range || ''} · 여기에 체크포인트 하나 더`, view.sx(m[0]), view.sy(m[1]) - 18);
+    g.restore();
+  }
+  E.setFocus = f => {
+    E.focus = f || null;
+    if (f && f.section === E.sec && f.t0 != null && P()) {        // 그 부분이 보이게
+      const pts = [];
+      for (let k = 0; k <= 10; k++) { const q = posAt(P(), f.t0 + ((f.t1 ?? f.t0) - f.t0) * k / 10); if (q) pts.push(q); }
+      if (pts.length) {
+        const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), pad = 4;
+        view.fit([[Math.min(...xs) - pad, Math.min(...ys) - pad], [Math.max(...xs) + pad, Math.max(...ys) + pad]]);
+      }
+    }
+    view.redraw();
+  };
+
+  // ---------- 위치 손보기 (합칠 때 2.5 m 넘게 어긋난 구간): 끌어서 옮기기 0.1 m, 손잡이로 돌리기 1° ----------
+  // sections/<구간>/manual_offset.json {dx, dy, yaw_deg, pivot}. merge 가 자동 이음부 맞춤 앞에 곱함
+  const nudgeXf = (o, [x, y]) => {
+    const a = o.yaw * RAD, c = Math.cos(a), s = Math.sin(a), px = x - o.pivot[0], py = y - o.pivot[1];
+    return [c * px - s * py + o.pivot[0] + o.dx, s * px + c * py + o.pivot[1] + o.dy];
+  };
+  function nudgeHandle(o) {
+    const L = Math.max(1.5, 70 / view.scale), a = o.yaw * RAD;
+    const c = [o.pivot[0] + o.dx, o.pivot[1] + o.dy];
+    return { c, h: [c[0] - Math.sin(a) * L, c[1] + Math.cos(a) * L] };
+  }
+  async function loadNudgePoints(o) {
+    try {
+      const ply = (await api('/api/results/plys')).plys.find(p => p.id.startsWith(o.section + ':'));
+      if (!ply) { o.msg = '이 구간 3D 결과가 아직 없어 카메라 위치만 보여요'; return; }
+      const buf = await (await fetch(`/api/results/points?path=${encodeURIComponent(ply.path)}&n=60000`)).arrayBuffer();
+      const n = new DataView(buf).getUint32(0, true), xyz = new Float32Array(buf, 4, n * 3), out = [];
+      for (let i = 0; i < n; i++) { const z = xyz[3 * i + 2]; if (z > 0.3 && z < 2.0) out.push([xyz[3 * i], xyz[3 * i + 1]]); }
+      const step = Math.max(1, Math.floor(out.length / 15000));
+      o.pts = out.filter((_, i) => i % step === 0);
+    } catch (e) { o.msg = `3D 점을 못 불러옴: ${e.message}`; }
+    if (E.overlay === o) { view.redraw(); props(); }
+  }
+  E.startNudge = async name => {
+    if (!name) return;
+    if (E.overlay && E.overlay.kind !== 'nudge') { toast('도면 초안 확인을 먼저 끝내 주세요', true); return; }
+    if (E.hasUnsaved()) await E.saveNow();
+    if (name !== E.sec) await app.selectSection(name);
+    let off = { dx: 0, dy: 0, yaw_deg: 0, pivot: [0, 0], exists: false };
+    try { off = await api(`/api/sections/${encodeURIComponent(name)}/offset`); } catch (e) { toast(e.message, true); return; }
+    if (!E.cams[name]) { try { E.cams[name] = (await api(`/api/sections/${encodeURIComponent(name)}/cameras`)).xy; } catch { E.cams[name] = []; } }
+    const cams = E.cams[name] || [];
+    const o = { kind: 'nudge', section: name, dx: off.dx, dy: off.dy, yaw: off.yaw_deg, pivot: off.pivot, cams, pts: [], saved: true, msg: '' };
+    if (!off.exists) {
+      const src = cams.length ? cams : (E.paths[name]?.stroke || []);
+      if (src.length) o.pivot = [r3(src.reduce((a, p) => a + p[0], 0) / src.length), r3(src.reduce((a, p) => a + p[1], 0) / src.length)];
+    }
+    o.saved0 = JSON.stringify([o.dx, o.dy, o.yaw]);
+    o.draw = g => {
+      const col = secColor(name);
+      g.save(); g.globalAlpha = 0.55; g.fillStyle = col;
+      for (const p of o.pts) { const [x, y] = nudgeXf(o, p); g.fillRect(view.sx(x) - 1, view.sy(y) - 1, 2, 2); }
+      g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
+      o.cams.forEach((p, i) => { const [x, y] = nudgeXf(o, p); i ? g.lineTo(view.sx(x), view.sy(y)) : g.moveTo(view.sx(x), view.sy(y)); });
+      g.stroke();
+      const { c, h } = nudgeHandle(o);
+      g.strokeStyle = T.handle; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.beginPath();
+      g.moveTo(view.sx(c[0]), view.sy(c[1])); g.lineTo(view.sx(h[0]), view.sy(h[1])); g.stroke(); g.setLineDash([]);
+      g.fillStyle = T.bg; g.beginPath(); g.arc(view.sx(h[0]), view.sy(h[1]), 9, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = T.handle; g.font = '13px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('↻', view.sx(h[0]), view.sy(h[1]) + 1);
+      g.textBaseline = 'alphabetic';
+      g.beginPath(); g.arc(view.sx(c[0]), view.sy(c[1]), 4, 0, 7); g.fill();
+      g.font = '600 12px system-ui'; g.fillStyle = T.label;
+      view.label(`옮김 ${o.dx.toFixed(1)}, ${o.dy.toFixed(1)} m · 돌림 ${o.yaw.toFixed(0)}°`, view.sx(c[0]), view.sy(c[1]) + 22);
+      g.restore();
+    };
+    o.hover = w => { const { h } = nudgeHandle(o); view.c.style.cursor = near(w, h, 12) ? 'grab' : 'move'; };
+    o.down = (w0, ev) => {
+      const { c, h } = nudgeHandle(o);
+      if (near(w0, h, 12)) {
+        const y0 = o.yaw, a0 = Math.atan2(w0[1] - c[1], w0[0] - c[0]);
+        return { move(w) { o.yaw = Math.round(y0 + (Math.atan2(w[1] - c[1], w[0] - c[0]) - a0) / RAD); o.yaw = ((o.yaw + 540) % 360) - 180; nudgeChanged(); } };
+      }
+      const d0 = [o.dx, o.dy];
+      return { move(w) { o.dx = Math.round((d0[0] + w[0] - w0[0]) * 10) / 10; o.dy = Math.round((d0[1] + w[1] - w0[1]) * 10) / 10; nudgeChanged(); } };
+    };
+    E.setOverlay(o); E.sel = null;
+    $('#hint').textContent = '끌어서 옮기기 (0.1 m) · 동그라미 ↻ 손잡이로 돌리기 (1°) · 다 되면 오른쪽 "저장"';
+    const pts = [...cams, ...(E.paths[name]?.stroke || [])];
+    if (pts.length) view.fit(pts.map(p => nudgeXf(o, p)));
+    props(); view.redraw();
+    loadNudgePoints(o);
+  };
+  function nudgeChanged() { const o = E.overlay; o.saved = JSON.stringify([o.dx, o.dy, o.yaw]) === o.saved0; view.redraw(); props(); }
+  E.saveNudge = async () => {
+    const o = E.overlay; if (o?.kind !== 'nudge') return;
+    try {
+      const r = await api(`/api/sections/${encodeURIComponent(o.section)}/offset`, { method: 'PUT', body: { dx: o.dx, dy: o.dy, yaw_deg: o.yaw, pivot: o.pivot } });
+      o.dx = r.dx; o.dy = r.dy; o.yaw = r.yaw_deg; o.saved0 = JSON.stringify([o.dx, o.dy, o.yaw]); o.saved = true;
+      toast('위치를 저장했어요. 위의 "만들기 ▶" 를 누르면 합치기만 다시 해요');
+      app.offsetSaved?.(o.section);
+    } catch (e) { toast(e.message, true); }
+    props(); view.redraw();
+  };
+  E.stopNudge = (force = false) => {
+    const o = E.overlay; if (o?.kind !== 'nudge') return;
+    if (!force && !o.saved && !confirm('저장하지 않은 위치가 있어요. 그만할까요?')) return;
+    E.setOverlay(null); $('#hint').textContent = HINTS[E.tool]; view.c.style.cursor = view.cursor || '';
+    props(); view.redraw();
+  };
+  function nudgeProps(el) {
+    const o = E.overlay;
+    el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(o.section)}"></span> ${esc(o.section)} 위치 손보기</h4>
+      <p class="small">합친 결과에서 이 구간이 도면·옆 구간과 어긋나 있으면, 도면 위에서 <b>끌어서 옮기고</b> <b>↻ 손잡이로 돌리세요</b>. 대충 맞추면 나머지는 자동으로 맞춰요.</p>
+      <div class="form"><label>옆으로 (m)</label><input type="number" step="0.1" id="nd-dx" value="${o.dx.toFixed(1)}">
+        <label>위아래로 (m)</label><input type="number" step="0.1" id="nd-dy" value="${o.dy.toFixed(1)}">
+        <label>돌림 (°)</label><input type="number" step="1" id="nd-yaw" value="${o.yaw.toFixed(0)}"></div>
+      ${o.msg ? `<p class="small muted">${esc(o.msg)}</p>` : ''}
+      <p class="small ${o.saved ? 'muted' : 'warn'}">${o.saved ? '저장됨' : '아직 저장 안 함'}</p>
+      <div class="btnrow"><button id="nd-save" class="primary">저장</button><button id="nd-zero">처음대로</button><button id="nd-stop">그만</button></div>`;
+    for (const [id, k, f] of [['nd-dx', 'dx', 10], ['nd-dy', 'dy', 10], ['nd-yaw', 'yaw', 1]]) {
+      $('#' + id).onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { o[k] = Math.round(v * f) / f; nudgeChanged(); } };
+    }
+    $('#nd-save').onclick = E.saveNudge;
+    $('#nd-zero').onclick = () => { o.dx = 0; o.dy = 0; o.yaw = 0; nudgeChanged(); };
+    $('#nd-stop').onclick = () => E.stopNudge();
+  }
 
   // 도구 막대
   const ICON = {

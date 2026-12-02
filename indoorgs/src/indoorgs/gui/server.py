@@ -13,6 +13,9 @@ API (모두 /api 아래)
   GET  sections/{name}/video        project.yaml 의 영상 (Range 지원)
   GET  status                       구간 × 단계 (done/todo/skip/running/fail)
   GET  run/plan?section=&until=     만들기 전 확인: 돌 단계·처음부터 다시 할 단계·대략 시간 (workspace.run_plan)
+       run/plan?section=&realign=1  "이 구간만 다시 맞추기" 확인 (realign.plan: + ok, reason)
+  POST run/realign {section}        그 구간만 prior + 짝 검증·2차 정합부터 다시 (매칭 그대로, realign.py), 뒤 단계도 다시
+  GET  sections/{name}/offset / PUT  손 위치 sections/<name>/manual_offset.json {dx, dy, yaw_deg, pivot} (merge 가 자동 맞춤 앞에 곱함)
   POST run  {section?, until?}      백그라운드로 run_all (동시에 하나만)
   POST run/cancel                   실행 취소 (단계 사이 + 실행 중인 외부 프로그램 종료)
   GET  run/state
@@ -89,27 +92,42 @@ class Runner:
         return self.thread is not None and self.thread.is_alive()
 
     def start(self, section: str | None, until: str | None) -> dict:
+        project = Project(self.root)            # 설정을 새로 읽음
+        if section:
+            project.section(section)            # 없으면 KeyError
+        names = [s.name for s in all_stages()]
+        if until and until not in names:
+            raise HTTPException(400, f"모르는 단계 {until} (가능: {names})")
+        return self._launch({"section": section, "until": until},
+                            lambda: run_all(project, only_section=section, until=until, echo=self.lines.append,
+                                            cancel=self.cancel_ev))
+
+    def start_realign(self, section: str) -> dict:
+        """이 구간만 다시 맞추기 (realign.run). 못 하면 400 + 이유."""
+        from .. import realign
+        project = Project(self.root)
+        project.section(section)
+        c = realign.check(project, section)
+        if not c["ok"]:
+            raise HTTPException(400, c["reason"])
+        return self._launch({"section": section, "until": None, "realign": True},
+                            lambda: realign.run(project, section, echo=self.lines.append, cancel=self.cancel_ev))
+
+    def _launch(self, state: dict, job) -> dict:
         with self.lock:
             if self.busy():
                 raise HTTPException(409, "이미 실행 중")
-            project = Project(self.root)        # 설정을 새로 읽음
-            if section:
-                project.section(section)        # 없으면 KeyError
-            names = [s.name for s in all_stages()]
-            if until and until not in names:
-                raise HTTPException(400, f"모르는 단계 {until} (가능: {names})")
             self.lines.clear()
-            self.state = {"running": True, "section": section, "until": until,
-                          "started": dt.datetime.now().isoformat(timespec="seconds"),
+            self.state = {"running": True, **state, "started": dt.datetime.now().isoformat(timespec="seconds"),
                           "finished": None, "ok": None, "error": None}
             self.cancel_ev = threading.Event()
-            self.thread = threading.Thread(target=self._work, args=(project, section, until), daemon=True)
+            self.thread = threading.Thread(target=self._work, args=(job,), daemon=True)
             self.thread.start()
             return dict(self.state)
 
-    def _work(self, project, section, until):
+    def _work(self, job):
         try:
-            ok = run_all(project, only_section=section, until=until, echo=self.lines.append, cancel=self.cancel_ev)
+            ok = job()
             self.state["ok"] = ok
         except Exception as e:                  # 단계 밖 오류도 화면에 보이게
             self.state["ok"] = False
@@ -292,6 +310,21 @@ def create_app(project_root: str | Path) -> FastAPI:
         sp = section_paths(p, name)
         return {"section": name, "plan_coords": p.has_space, "xy": workspace.cameras_xy(sp) if p.has_space else []}
 
+    @app.get("/api/sections/{name}/offset")
+    def get_offset(name: str):
+        sp = section_paths(proj(), name)
+        return {"section": name} | workspace.read_offset(sp)
+
+    @app.put("/api/sections/{name}/offset")
+    def put_offset(name: str, data: dict = Body(...)):
+        if runner.busy():
+            raise HTTPException(409, "실행 중에는 위치를 바꿀 수 없음")
+        sp = section_paths(proj(), name)
+        try:
+            return {"ok": True, "section": name} | workspace.write_offset(sp, data)
+        except workspace.WorkspaceError as e:
+            raise HTTPException(400, str(e))
+
     # ---------- 공간 ----------
     @app.get("/api/plan")
     def get_plan():
@@ -459,10 +492,15 @@ def create_app(project_root: str | Path) -> FastAPI:
         return {"rows": rows, "stages": [s.name for s in all_stages()], "running": running}
 
     @app.get("/api/run/plan")
-    def get_run_plan(section: str | None = None, until: str | None = None):
+    def get_run_plan(section: str | None = None, until: str | None = None, realign: int = 0):
         p = proj()
         if section and section not in [s.name for s, _ in p.sections()]:
             raise HTTPException(404, f"구간 없음: {section}")
+        if realign:
+            if not section:
+                raise HTTPException(400, "다시 맞추기는 구간 하나만")
+            from .. import realign as rl
+            return rl.plan(p, section)
         try:
             return workspace.run_plan(p, section or None, until or None)
         except KeyError as e:
@@ -473,6 +511,16 @@ def create_app(project_root: str | Path) -> FastAPI:
         body = body or {}
         try:
             return runner.start(body.get("section") or None, body.get("until") or None)
+        except KeyError as e:
+            raise HTTPException(404, str(e).strip("'\""))
+
+    @app.post("/api/run/realign")
+    def post_run_realign(body: dict = Body(...)):
+        sec = str((body or {}).get("section") or "")
+        if not sec:
+            raise HTTPException(400, "section 이 필요함")
+        try:
+            return runner.start_realign(sec)
         except KeyError as e:
             raise HTTPException(404, str(e).strip("'\""))
 

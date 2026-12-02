@@ -3,14 +3,17 @@ import { $, esc } from './util.js';
 
 export function createTimeline(app) {
   const video = $('#video'), track = $('#tl-track');
-  let sec = null, dur = 0;
+  let sec = null, dur = 0, range = null;      // range: 고칠 사진 구간 [t0, t1] (알림 "그 구간 보기")
 
   const fmt = t => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`; };
   const len = () => (dur > 0 ? dur : Math.max(60, ...(app.editor?.sortedMarks() || []).map(m => m.t + 5)));
   function paint() {
-    const t = video.currentTime || 0, L = len();
+    const t = time(), L = len();          // 영상이 없으면 시간 막대로 고른 시간
     $('#tl-head').style.left = `${Math.min(100, t / L * 100)}%`;
     $('#tl-fill').style.width = `${Math.min(100, t / L * 100)}%`;
+    const rg = $('#tl-range');
+    rg.classList.toggle('hidden', !range);
+    if (range) { rg.style.left = `${Math.min(100, range[0] / L * 100)}%`; rg.style.width = `${Math.max(0.6, Math.min(100, (range[1] - range[0]) / L * 100))}%`; }
     $('#tl-time').textContent = `${fmt(t)} / ${dur > 0 ? fmt(dur) : '?'}`;
     $('#tl-play').textContent = video.paused ? '▶' : '❚❚';
   }
@@ -60,13 +63,14 @@ export function createTimeline(app) {
     setMarks();
   });
 
+  function setRange(r) { range = r && r[0] != null ? [r[0], r[1] ?? r[0]] : null; paint(); }
   function load(name) {
-    sec = name; dur = 0; fake = 0;
+    sec = name; dur = 0; fake = 0; range = null;
     $('#tl-sec').innerHTML = name ? `<span style="color:${app.editor.secColor(name)}">■</span> ${esc(name)}` : '<span class="muted">영상 없음 — 오른쪽 "＋ 영상 추가"</span>';
     $('#video-msg').textContent = name ? '불러오는 중…' : '';
     if (name) video.src = `/api/sections/${encodeURIComponent(name)}/video`;
     else { video.removeAttribute('src'); video.load(); }
     setMarks();
   }
-  return { load, time, duration: () => dur, seek, setMarks, togglePlay, fmt };
+  return { load, time, duration: () => dur, seek, setMarks, togglePlay, fmt, setRange };
 }

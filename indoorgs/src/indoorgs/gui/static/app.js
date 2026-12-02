@@ -58,6 +58,8 @@ async function main() {
 
 // ---------- 구간 ----------
 app.selectSection = async name => {
+  const nd = app.editor.overlay;
+  if (nd?.kind === 'nudge' && nd.section !== name) { app.editor.stopNudge(); if (app.editor.overlay) return; }
   await app.editor.loadSection(name);
   app.timeline.load(name);
   app.renderLayers();
@@ -163,6 +165,55 @@ app.renderNotices = () => {
   $('#notes').classList.toggle('empty', !list.length);
   $('#notes-btn').className = `notesbtn ${list.some(x => x.level === 'error') ? 'err' : n ? 'has' : ''}`;
   $('#notes-list').innerHTML = list.length ? list.map(x => `<p class="${x.level}">${esc(x.text)}</p>`).join('') : '<p class="info">알릴 것 없음</p>';
+  renderFixBar();
+};
+
+// ---------- 사람이 고칠 곳: 접힌 사진 구간 -> 체크포인트 하나 더 -> 이 구간만 다시 맞추기, 이음부 -> 위치 손보기 ----------
+function renderFixBar() {
+  const fx = app.notices.filter(x => x.fix && !app.fixHidden?.has(x.text)).slice(0, 3), bar = $('#fix-bar');
+  bar.classList.toggle('hidden', !fx.length || app.view !== 'plan');
+  const busy = !!app.runState?.running;
+  bar.innerHTML = fx.map((x, i) => {
+    const f = x.fix, seg = f.kind !== 'seam';
+    const btns = seg ? `<button data-fx="${i}" data-a="show">그 구간 보기</button>${f.path_changed ? `<button class="primary" data-fx="${i}" data-a="realign" ${busy ? 'disabled' : ''}>이 구간만 다시 맞추기</button>` : ''}`
+      : `<button data-fx="${i}" data-a="nudge">위치 손보기</button>`;
+    return `<div class="fx"><span>${esc(x.text)}</span>${btns}<button data-fx="${i}" data-a="hide" title="숨기기">×</button></div>`;
+  }).join('');
+  bar.querySelectorAll('[data-fx]').forEach(b => b.onclick = () => {
+    const x = fx[+b.dataset.fx], f = x.fix;
+    if (b.dataset.a === 'show') app.showFix(f);
+    else if (b.dataset.a === 'realign') app.realign(f.section);
+    else if (b.dataset.a === 'nudge') app.editor.startNudge(f.section);
+    else { (app.fixHidden ||= new Set()).add(x.text); renderFixBar(); }
+  });
+}
+app.showFix = async f => {
+  const E = app.editor;
+  if (E.overlay?.kind === 'nudge') E.stopNudge();
+  if (E.sec !== f.section) await app.selectSection(f.section);
+  E.vis.secs[f.section] = true;
+  app.timeline.setRange(f.t0 != null ? [f.t0, f.t1 ?? f.t0] : null);
+  if (f.t0 != null) app.timeline.seek(f.t0);
+  E.setTool('mark');
+  E.setFocus({ section: f.section, t0: f.t0, t1: f.t1, range: f.range });
+  toast(f.t0 != null ? `사진 ${f.range} = 영상 ${app.timeline.fmt(f.t0)}~${app.timeline.fmt(f.t1 ?? f.t0)}. 영상을 보면서 그때 있던 곳을 길 위에서 누르세요`
+    : '이 구간 사진의 영상 시간을 못 찾았어요 (frames/done.json 확인)', f.t0 == null);
+};
+app.pathSaved = name => { if (app.notices.some(x => x.fix?.section === name)) loadNotices(); };
+app.offsetSaved = () => { loadNotices(); pollStatus(); };
+app.realign = async section => {
+  const E = app.editor;
+  if (E.hasUnsaved()) await E.saveNow();
+  let plan;
+  try { plan = await api(`/api/run/plan?section=${encodeURIComponent(section)}&realign=1`); } catch (e) { toast(e.message, true); return; }
+  if (!plan.ok) { toast(plan.reason, true); return; }
+  if (!confirm(`이 구간만 다시 맞춰요 (영상 특징점·짝 찾기는 그대로 써서 처음보다 빨라요):\n\n${plan.text}\n\n시작할까요?`)) return;
+  try {
+    await api('/api/run/realign', { method: 'POST', body: { section } });
+    toast('다시 맞추기 시작! 창을 닫지 마세요');
+    E.setFocus(null); app.timeline.setRange(null);
+    pollStatus();
+  } catch (e) { toast(e.message, true); }
 };
 
 // ---------- 밑그림 (도면 사진) ----------
@@ -226,6 +277,7 @@ async function setView(v) {
   $('#view3d-bar').classList.toggle('hidden', v !== 'result');
   $('#hint').classList.toggle('hidden', v !== 'plan');
   $('#guide').classList.toggle('hidden', v !== 'plan');
+  renderFixBar();
   if (v === 'plan') return;
   const t = await ensure3d(); if (!t) return;
   if (v === '3d') { t.showPoints(null); t.update(app.editor.model); $('#view3d-msg').textContent = app.editor.model.rooms.length ? '' : '방이 없어요'; }
@@ -485,7 +537,7 @@ function bindUi() {
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); E.del(); return; }
-    if (e.key === 'Escape') { if (app.importer.active()) app.importer.cancel(); E.select(null); E.setTool('select'); return; }
+    if (e.key === 'Escape') { if (E.overlay?.kind === 'nudge') { E.stopNudge(); return; } if (app.importer.active()) app.importer.cancel(); E.select(null); E.setTool('select'); return; }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { app.timeline.seek(app.timeline.time() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 0.5)); return; }
     if (k === 'k') { app.timeline.togglePlay(); return; }
     if (keyTool[k]) E.setTool(keyTool[k]);

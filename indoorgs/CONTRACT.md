@@ -14,6 +14,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     schemas.py                 plan.json · path.json · priors.json · diagnose.json 형식  (공통)
     pathing.py                 동선 → 프레임별 위치 (구현됨)    (B)
     scope.py                   구간 촬영 범위 (scope.json · project.yaml rooms, 자동 = 카메라 방)  (공통)
+    realign.py                 이 구간만 다시 맞추기 (register 완료 표시로 짝 검증·2차부터, GUI 12-02)  (D)
     stages/base.py             Stage 규격, 실행 순서            (공통)
     stages/extract.py          (A)    stages/register.py    (A)    stages/diagnose.py   (A)
     stages/prior.py            (B)    stages/train.py       (A)
@@ -38,6 +39,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   floorplan/plan.png           도면 이미지 (선택)
   sections/<name>/
     path.json                  동선 (선택)
+    manual_offset.json         손 위치 (선택, GUI "위치 손보기", merge 가 자동 맞춤 앞에 곱함)
     scope.json                 촬영 범위 (선택, GUI 가 씀): 이 영상이 찍은 방
     frames/  frames/done.json  extract
     colmap/priors.json         prior
@@ -45,6 +47,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/sparse_pass1/ db_verified.db sparse_aligned/0   register (위치 제약 + pair_verify 일 때: 1차, 짝 지운 DB 사본, 제약에 맞춘 모델)
     colmap/sparse_floor/0      register (도면 크기가 추정일 때: 맞춘 모델의 바닥을 z = 0 으로)
     colmap/db_refine.db refine/ sparse_refined/0   register (재방문 보정: 다시 고른 짝 DB 사본, 반복 중간 결과, 보정 모델)
+    colmap/db_recover.db recover/ sparse_recovered/0   register (앞뒤 프레임 재정합: 대상 짝만 앞뒤·가까운 곳으로 줄인 DB 사본, in·r<k>_reg·r<k>_acc·r<k>_tri·ba, 결과 모델)
     colmap/external_pairs.txt db_external.db external/   register (mode external: 바깥 자세 짝 후보, 짝 정리한 DB 사본, init·tri·kept·ba*·external.json)
     external/                  (선택, 사용자) mode external 의 바깥 자세 기본 위치 (LingBot-Map 2.0 출력 폴더 또는 poses.json)
     data/images  data/sparse/0         register (왜곡 보정 사진, 학습 입력)
@@ -67,6 +70,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     다른 단계는 이전 결과(`Stage.prev_targets`)를 `<이름>_prev_<시각>`으로 옮긴 뒤 다시.
   - fill·finetune·merge·report 는 `SectionPaths.latest_train_run(trainer, preset)` = splat.ply 가 있는 가장 큰 번호 폴더를 쓴다.
   - 취소: `run_all(cancel=threading.Event)` 단계 사이에서 멈추고 `runner.run` 중인 외부 프로그램을 끝냄 (GUI `POST /api/run/cancel`).
+  - 이 구간만 다시 맞추기·손 위치 (12-02): 4절 "사람이 고치기", 3절 "merge 손 위치".
   - 만들기 전 확인 (12-01): GUI `GET /api/run/plan?section=&until=` = `gui.workspace.run_plan` -> `{"sections": [{"section", "stages": [{"stage", "label",
     "again", "minutes": [lo, hi]}], "minutes", "text"}], "minutes", "long", "text"}`. 단계 = `stages.base.status` 의 todo, `again` = 그 단계 기록
     (`logs/<구간>_<단계>.log`)이 있는데 안 끝남 = 처음부터 다시 (정합은 이어 하지 않음). 시간은 `STAGE_MINUTES` 대략값. 만들기 버튼은 이 글로 confirm 뒤 시작.
@@ -84,6 +88,10 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   `layout.json sections.<구간>`: `level` `{"applied", "cells", "tilt_deg", "dz_m", "rms_m", "one_line", "reason"}`, `seam` `{"yaw": {"applied", "wall_deg",
   "plan_deg", "yaw_deg", "pivot", "reason"}, "shift": {"applied", "shift_m", "shift_uv", "ratio_uv", "used_uv", "at_limit_uv", "near_5cm", "reason"}}`,
   `seam_correction_4x4`, ICP 면 `icp_planar`, `icp_dropped_z_m`. source 에 `+seam`·`+icp`.
+- merge 손 위치 (12-02, GUI "위치 손보기"): `sections/<구간>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
+  (도면 좌표, GUI 가 0.1 m·1° 로 반올림해 씀) 이 있으면 구간 변환(plan_align·layout.json) **뒤**, 바닥 수평·이음부 맞춤 **앞**에
+  x' = R(yaw)(x - pivot) + pivot + (dx, dy) 를 곱함 (`merge.manual_matrix`). 모두 0 이면 안 곱함. `layout.json sections.<구간>.manual`, source 에 `+manual`.
+  manual_offset.json 이 building.ply 보다 새것이면 merge 가 안 끝난 것(`Merge.is_done`), 다시 돌 때 이전 building.ply 는 `building_prev_<시각>.ply`.
 - merge 나누기 (`merge.split` = `trajectory` 기본 | `off`, 구간 둘 이상, 12-01): 배치를 곱한 뒤 스플랫마다 정합 카메라 중심(data_clean, 없으면 data)이
   수평으로 가장 가까운 구간 것만 남김. 가장 가까운 구간과 거리 차이 `split_band`(0.5 m) 안이면 그 자리를 본 시점(수평 4 m, 시야 ±45도, 25 cm x 45도 칸마다
   하나) 수가 많은 구간, 같으면 가까운 쪽. `split_bias` `{구간: m}` 을 그 구간 거리에 더함. 정합 모델 없는 구간은 다 남기고 주인이 안 됨.
@@ -109,6 +117,10 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 `register` 12-01 추가 (실제 영상 복도 1·2 고침): `verify_unknown: loose`, `verify_loose_gap: 12`, `verify_unknown_max_m: 0`, `refine_revisits: true`, `refine_max_offset_m: 0.6`,
 `refine_epi_keep_px: 8`, `refine_schedule: [80, 40, 20, 10, 4]`, `fold_retries: null`(자동, 예전 2), `fold_far_sigma: 3`.
 `diagnose: {revisit_check: true, revisit_min_gap: 30, revisit_warn_px: 5, revisit_warn_m: 0.08}` (새 항목, `DiagnoseCfg`).
+12-03 (복도 1 학습 사진 약 820/1,100 고침, `experiments/real_fixes/RESULTS_recover.md`): `register.recover_neighbors: true`, `recover_max_gap: 12`,
+`recover_extrap: 3`, `recover_pos_tol_m: 0.3`, `recover_rot_tol_deg: 10`, `recover_window: 10`, `recover_near_m: 1.5`, `recover_rounds: 2`;
+`diagnose.exclude_by_position: false` (동선·도면 거리로는 안 뺌, true = 예전); **`train.eval_split` 기본 false** (예전 true. 최종 학습은 사진 전부,
+PSNR 잴 때만 true).
 
 ### frames/done.json (extract가 씀)
 
@@ -169,6 +181,19 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 - 도면에 없는 id 는 경고하고 뺌, 하나도 안 남으면 오류. 읽기·판정은 `indoorgs.scope` (`manual_rooms`, `resolve`).
 - GUI `GET/PUT /api/sections/{name}/scope`. 쓰는 곳: walls(면 만들 방), merge(방 자르기, `merge.crop_to_scope` 켤 때만).
 
+### 사람이 고치기 (12-02, GUI, `gui/workspace.fix_items`·`realign.py`)
+
+- `GET /api/notices` 항목에 `fix` 가 붙으면 화면 아래 막대: `{"kind": "fold"|"revisit", "section", "range": "#a~#b", "first", "last", "t0", "t1",
+  "path_changed"}` (접힘 = register.json 고른 2차 시도 `fold.segments` 앞 3개, 고른 시도가 접힘일 때 / 최상위 `fold` 가 있으면 그것.
+  재방문 = diagnose.json `revisit.warn` 이면 `blocks[].b` 앞 2개, `other` = a). 시간 t = 프레임 이름의 원본 번호 / done.json fps
+  (`from`·`to` 이름, 없으면 번호로 frames/ 에서 찾음). `path_changed` = path.json 이 register.json 보다 새것.
+  `{"kind": "seam", "section", "reason"}` = layout.json `seam.shift` 를 못 함 (2 cm 안 제외, 그 뒤 manual_offset.json 을 저장했으면 안 냄).
+- 이 구간만 다시 맞추기 (`realign.run`, `POST /api/run/realign {section}`, 확인 `GET /api/run/plan?section=&realign=1` = run_plan 모양 + `ok`, `reason`, `realign`):
+  register.json mode pair_verify(검증 안 건너뜀), `matching/pass1/candidates.done`·`db.db`·`sparse_pass1` 있음, prior 적용, path.json 이 priors.json 보다 새것일 때만.
+  run_all(구간, until=prior, rerun=prior) → 새 priors 를 db.db `pose_priors` 에 씀 → `pass1.done` = 새 priors 지문 (1차 결과·후보 짝은 예전 동선 것 그대로)
+  → `verify/mapper/refine/recover.done` 지움, `data` → `data_prev_<시각>` → run_all(구간, rerun=diagnose) (register 는 짝 검증·2차부터, 뒤 단계 다시)
+  → 다른 구간이 모두 끝났으면 run_all(rerun=merge). register.py 는 안 고침 (완료 표시만 씀). 대략 시간 `realign.REGISTER_MINUTES` 60~240분.
+
 ### colmap/priors_warnings.json (prior가 씀, GUI·report가 읽음)
 
 ```json
@@ -212,8 +237,26 @@ sequential(앞뒤 `seq_overlap`장, `quadratic_overlap 0`, 루프 검출 없음)
 → 보정 전 모델 좌표로 닮음 변환(크게 움직인 카메라를 빼며 6번) → 같은 곳 짝 에피폴라 오차 중앙이 1.05배 + 0.1 px 넘게 늘거나 사진이 줄면 안 씀,
 아니면 `colmap/sparse_refined/0` 이 `model`. 완료 표시 `refine.done`(내용 = 설정 JSON). 설정이 바뀌면(또는 끄면) 보정 전 모델로 되돌리고 보정만 다시(또는 안 함), 실패하면 표시 없이
 보정 전 모델 (다음 실행에 보정만 다시). `mapper.done` 이 없어지면 `refine.done` 도 무효.
+
+앞뒤 프레임 재정합(`register.recover_neighbors`, 기본 켬, 12-03, `colmap/recover.py`): 재방문 보정 뒤 모델(register.json `model`)이 도면 좌표(`aligned` 또는
+`pose_prior_mapper`)일 때만 (아니면 건너뜀, 허용 거리가 m). 모든 흐름(pair_verify·anchored·external·한 번 정합)에서.
+1) 대상 = frames/ 중 모델에 없는 사진 + 순간이동·회전 튐(diagnose 의 `find_teleports`·`find_rotation_jumps`)에 걸린 사진 중 앞뒤 정상 사진 예측에서
+`recover_pos_tol_m` 또는 `recover_rot_tol_deg` 넘게 다른 것 (예측과 맞으면 그대로 둠, 예측 못 하면 그대로 둠 → diagnose 가 판단).
+2) 예측: 이름 순(= 시간 순) 앞뒤 가장 가까운 정상 사진 둘의 순번 간격이 `recover_max_gap` 이하면 회전 slerp·위치 직선 (비율은 원본 프레임 번호),
+아니면 한쪽 `recover_extrap` 장 안에서 그쪽 정상 사진 둘로 연장. 예측 못 한 대상은 `no_prediction`.
+3) 모델 DB(재방문 보정을 썼으면 `db_refine.db`, 아니면 흐름별 `db_verified.db`·`db_anchored.db`·`db_external.db`, 없으면 `db.db`) → `db_recover.db` 사본:
+정상 사진이 아닌 모든 사진의 짝(two_view_geometries)을 지우고, 예측 있는 대상의 짝만 `db.db` 원본에서 다시 넣음 — 이름 순 `recover_window` 장 안이거나
+예측 위치 `recover_near_m` 안의 정상 사진·다른 대상.
+4) `image_registrator`(입력 = 틀린 자세 사진을 뺀 모델 `recover/in`) → 새로 붙은 사진마다 예측과 위치·회전 차이, `quality_flags`(관측 부족·재투영 오차 큼) 로 판정
+(`far`·`rotation`·`few_points`·`reprojection`, 떨어진 사진은 `db_recover.db` 짝을 지움) → 받은 것이 있으면 `point_triangulator`(`--clear_points 0 --refine_intrinsics 0`,
+`Mapper.ba_refine_focal_length/extra_params 0`) → 남은 대상이 있으면 다시 (`recover_rounds`, 기본 2) → `bundle_adjuster`(재방문 보정과 같은 옵션) →
+틀린 자세를 뺀 모델 좌표로 닮음 변환 → 되살린 사진을 다시 판정 + 새로 생긴 순간이동·회전 튐에 걸리면 뺌(`after_ba`) → 원래 사진 이동 중앙이 `0.25 x recover_pos_tol_m`
+넘으면 전체를 안 씀 → `colmap/sparse_recovered/0` 이 `model`. 되살린 사진이 없어도 틀린 자세 사진이 있으면 그것만 뺀 모델을 씀.
+완료 표시 `recover.done` = `{"settings", "input"(재정합 전 model), "input_tag"(images.bin 크기·시각)}`: 같고 결과가 있으면 그대로, 다르면(재방문 보정을 다시 해 같은 경로에
+새 모델이 생긴 경우 포함) 재정합만 다시, 끄면 입력 모델. 실패하면 표시 없이 입력 모델 (중간 결과 `recover_failed_<시각>`), 다음 실행에 재정합만 다시.
+register.json 을 읽을 때 `recover` 가 있으면 재방문 보정 판단 전에 `model` 을 `recover.input` 으로 되돌림 (보정 → 재정합 순서 유지).
 `db_verified.db`에는 매처를 다시 돌리지 않는다 (지운 짝이 되살아남). 기준 자세가 사진의 절반 미만이면 1차 결과를 그대로 쓴다.
-완료 표시: `matching.done`(내용 = 방식) `pass1.done`(내용 = priors.json 지문, 바뀌면 매칭부터 다시) `candidates.done` `verify.done`(통계) `mapper.done` `refine.done`. sequential 매칭은 항상 `quadratic_overlap 0`.
+완료 표시: `matching.done`(내용 = 방식) `pass1.done`(내용 = priors.json 지문, 바뀌면 매칭부터 다시) `candidates.done` `verify.done`(통계) `mapper.done` `refine.done` `recover.done`. sequential 매칭은 항상 `quadratic_overlap 0`.
 `verify.done` settings 에 `unknown`·`loose_gap`·`unknown_max_m` (verify_unknown 이 drop 이 아닐 때).
 속도 옵션 (`experiments/e2e_v4/SPEED.md`): `register.pass1_stride` (기본 3) N > 1 이면 1차를 N장마다만(`--Mapper.image_list_path colmap/pass1_images.txt`)
 돌리고 빠진 사진의 기준 자세는 같은 1차 모델 안 앞뒤 이웃으로 보간(회전 slerp·중심 직선, 순서 간격 2N 이하만; `reference.interpolated`).
@@ -256,6 +299,10 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 ```
 
 `excluded`에 든 사진은 `data_clean/`에서 빠진다 (원본 `data/`는 그대로).
+12-03: `excluded` = 사진 자체가 틀린 증거가 있는 것만 (teleports, rotation_jumps, low_observations, high_reproj_error). `outside_space`·`far_from_prior` 는
+`diagnose.exclude_by_position` 이 true(예전)일 때만 빼고, 기본은 `warnings` 에 "동선·도면에서 먼 사진 N장 (#a~#b ...)" 만. 새 항목
+`exclude_by_position`, `excluded_by: {"teleports": n, "rotation_jumps": n, "low_observations": n, "high_reproj_error": n, ("outside_space", "far_from_prior")}`
+(이유별 장수, 겹치면 각각 셈), `position_warnings` (빼지 않고 경고만 한 장수).
 - `rotation_jumps`: `{"spikes": [{"image", "deg_prev", "deg_next", "deg_skip"}], "jumps": [{"from", "to", "deg", "limit_deg", "frames"}]}`.
   촬영 순서 회전이 max(15°, 둘레 ±5걸음 회전 속도 중앙값 x 5 x 프레임 간격)를 넘게 튄 곳. spike(앞뒤와 둘 다 다르고 앞뒤끼리는 가까움)는 그 사진, jump 는 양쪽을 뺌.
 - `low_observations` (3D 점 관측 < min(30, 중앙값 x 0.1)), `high_reproj_error` (사진별 평균 재투영 오차 > max(2 px, 중앙값 x 3), OPENCV 계열까지 계산),
@@ -324,7 +371,7 @@ fill 뒤·merge 앞, `finetune.enabled`(기본 켬)이고 학습기가 지원할
 맨 위 항목을 링크(심볼릭 링크 > 정션 > 파일 하드 링크·복사)하고 입력을 `init.ply` 로 둔 보기 폴더를 만들어 Brush 에 줌 (원본 폴더는 안 건드림, 끝나면 폴더 링크만 지움).
 원래 반복 번호 N(`export_<N>.ply`)에서 `finetune.iters` 반복, 위치·크기 학습률 시작 = 끝 (`finetune.lr_mean`·`lr_scale`), 늘리기 없음,
 `finetune.refine` 이 false 면 지우고 다시 뽑기도 없음. `finetune.json`: `input`(구간 폴더 기준 경로), `input_mtime`, `input_size`, `config`
-(trainer, preset, iters, lr_mean, lr_scale, refine), `data`, `data_view`, `start_iter`, `end_iter`, `count_before`, `translucent_before`, `psnr_train`, `command`.
+(trainer, preset, iters, lr_mean, lr_scale, refine, eval_split — 12-03 부터 늘 적음, 없는 예전 기록은 true 로 봄), `data`, `data_view`, `start_iter`, `end_iter`, `count_before`, `translucent_before`, `psnr_train`, `command`.
 merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mtime`/`input_size`/`config` 가 지금과 같음·입력보다 새것일 때만 쓰고
 (`stages/finetune.finetune_valid`), 아니면 그 입력을 쓴다. 다시 돌리면 이전 `finetune/` 은 `finetune_prev_<시각>`, 실패하면 `finetune_failed_<시각>`.
 
@@ -344,8 +391,9 @@ merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mti
  "wall_seethrough": {"walls_pct": 4.2, "all_pct": 3.1, "cell": 0.1, "min_cover": 0.5, "faces": {"<면 id>": {"kind", "seen_m2", "seethrough_m2", "pct"}}}}
 ```
 
-`eval_split` = `train.eval_split` (기본 true: Brush `--eval-split-every 8 --eval-every <N> --eval-save-to-disk`, LichtFeld `--eval --test-every=8`).
-false 면 그 옵션을 빼고 모든 사진으로 학습, `psnr` null (최종 결과물용). finetune 도 같은 값을 따름.
+`eval_split` = `train.eval_split` (**12-03 기본 false**: 그 옵션을 빼고 모든 사진으로 학습, `psnr` null = 최종 결과물용. true: Brush
+`--eval-split-every 8 --eval-every <N> --eval-save-to-disk`, LichtFeld `--eval --test-every=8` = 설정 비교·PSNR 잴 때, 예전 기본). finetune 도 같은 값을 따름.
+report 는 `eval_split: false` 이고 psnr 이 없으면 "없음 (사진 전부 학습)".
 `wall_seethrough` (도면 좌표 구간이고 planes.json 이 지금 모델에서 나왔을 때만): `walls/repair.wall_seethrough` — 맞춘 면마다 학습 카메라가 볼 수 있는 면 안 10 cm 칸 중
 덮임 < 0.5 (면 띠 6 cm 래스터 → ±0.3 m → 학습 카메라 광선, repair 의 구멍 판정과 같음) 인 넓이 비율 %. `walls_pct` 는 벽만, `all_pct` 는 바닥·천장 포함. finetune/stats.json 에도.
 
@@ -379,6 +427,11 @@ false 면 그 옵션을 빼고 모든 사진으로 학습, `psnr` null (최종 �
   "before"/"after": {"pairs", "median_px", "p90_px", "over_10px_frac", "off_median_m", ...} (같은 곳 짝 에피폴라 오차·3D 거리), "blocks_before"/"blocks_after", "moved": {"scale", "common", "moved_median",
   "moved_p95", "moved_max"} (모델 단위), "images", "points", "applied", "rejected"|"failed", "input"(보정 전 model), "settings", "seconds"}`.
   `candidates`: 후보 짝 통계 (`method` spatial|strata|exhaustive, `seconds`; strata 면 `pairs`, `per_band`, `candidates_per_band`, 설정값).
+- `recover` (앞뒤 프레임 재정합, 12-03): `{"registered_before", "frames", "unregistered", "suspects", "bad_pose", "suspect_ok", "suspect_unknown", "targets",
+  "predicted", "recovered", "recovered_unregistered", "recovered_bad", "removed_bad", "rejected": {이유: 장수} (no_prediction, not_registered, far, rotation,
+  reprojection, few_points, after_ba), "pairs": {"deleted", "restored", "restored_temporal", "restored_spatial", "targets_without_pairs", "model_db"},
+  "rounds": [{"registered", "accepted", "rejected", "stray"}], "moved": (align_back 통계), "moved_good": {"median", "p95", "max"}, "images": [전, 후],
+  "recovered_where", "rejected_where" (순번 묶음 글), "applied", "output"(쓴 model), "skipped"|"failed"|"rejected_all", "input", "settings", "seconds"}`.
 
 ### fill/fill.json (fill이 씀)
 

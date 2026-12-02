@@ -15,8 +15,9 @@ from a_fixtures import FakeRunner, arg, make_model, make_project, write_brush_pl
 BRUSH_HELP = " ".join(REGISTRY["brush"].required_options) + " brush 0.3.0"
 
 
-def setup(tmp_path, preset="fast"):
-    root = make_project(tmp_path / "p", extra_yaml=f"train: {{trainer: brush, preset: {preset}}}\n")
+def setup(tmp_path, preset="fast", eval_split=True):
+    root = make_project(tmp_path / "p", extra_yaml=f"train: {{trainer: brush, preset: {preset}, "
+                                                   f"eval_split: {str(eval_split).lower()}}}\n")
     p = Project(root)
     sec, paths = p.sections()[0]
     cm.write_model(make_model(10), paths.data_clean / "sparse" / "0")
@@ -164,6 +165,34 @@ def test_train_without_eval_split(tmp_path, monkeypatch):
     ev = json.loads((paths.train_run("brush", "fast") / "eval.json").read_text())
     assert ev["eval_split"] is False and ev["psnr"] is None
     assert any("모든 사진" in m for m in logs)
+
+
+def test_eval_split_default_off_trains_all_photos(tmp_path, monkeypatch):
+    """12-03 기본: 최종 학습은 모든 사진 (평가 나누기 옵션 없음, eval.json psnr null·eval_split false)."""
+    from indoorgs import config
+    assert config.TrainCfg().eval_split is False
+    root = make_project(tmp_path / "p", extra_yaml="train: {trainer: brush, preset: fast}\n")
+    p = Project(root)
+    sec, paths = p.sections()[0]
+    assert p.cfg.train.eval_split is False
+    cm.write_model(make_model(10), paths.data_clean / "sparse" / "0")
+    seen = []
+
+    def brush(cmd):
+        if "--help" in cmd:
+            return ToolResult(0, [BRUSH_HELP])
+        seen.append(cmd)
+        write_brush_ply(Path(arg(cmd, "--export-path")) / "export_5000.ply", 5)
+        return 0
+
+    fake = FakeRunner()
+    fake.key = lambda cmd: "brush"
+    fake.handlers = {"brush": brush}
+    monkeypatch.setattr(runner, "run", fake)
+    assert Train().run(StageContext(p, sec, paths, lambda m: None)).ok
+    assert seen and "--eval-split-every" not in seen[0]
+    ev = json.loads((paths.train_run("brush", "fast") / "eval.json").read_text())
+    assert ev["eval_split"] is False and ev["psnr"] is None
 
 
 def test_first_run_example_is_baseline():
