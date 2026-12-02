@@ -598,9 +598,15 @@ def create_app(project_root: str | Path) -> FastAPI:
     # ---------- 화면 ----------
     @app.get("/", include_in_schema=False)
     def index():
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    class _NoCache(StaticFiles):      # 코드를 고친 뒤 새로 고침하면 바로 반영 (브라우저가 옛 JS 를 쓰지 않게)
+        def file_response(self, *a, **kw):
+            r = super().file_response(*a, **kw)
+            r.headers["Cache-Control"] = "no-cache"
+            return r
+
+    app.mount("/static", _NoCache(directory=STATIC), name="static")
     return app
 
 

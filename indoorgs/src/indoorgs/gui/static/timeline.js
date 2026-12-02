@@ -53,7 +53,7 @@ export function createTimeline(app) {
   video.addEventListener('timeupdate', () => { paint(); app.editor?.view.redraw(); });
   video.addEventListener('seeked', () => { paint(); app.editor?.view.redraw(); });
   video.addEventListener('play', paint); video.addEventListener('pause', paint);
-  video.addEventListener('loadedmetadata', () => { dur = video.duration || 0; $('#video-msg').textContent = ''; setMarks(); });
+  video.addEventListener('loadedmetadata', () => { dur = video.duration || 0; $('#video-msg').textContent = ''; app.editor?.onDuration?.(); setMarks(); });
   video.addEventListener('error', () => {
     if (!sec) return;
     dur = 0;

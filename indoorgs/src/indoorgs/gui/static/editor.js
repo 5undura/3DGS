@@ -826,6 +826,13 @@ export function createEditor(app) {
     catch (e) { if (e.status !== 404) toast(e.message, true); E.model = { rooms: [], doors: [], source: { kind: 'boxes' } }; E.planExists = false; }
     E.sel = null; E.dirtyPlan = false; check(); sched3d();
   };
+  // 영상 길이를 알게 되면 자동 끝 체크포인트를 영상 끝으로 (예전에 걷는 속도로 짐작해 저장한 값 고침). timeline 이 부름
+  E.onDuration = () => {
+    const name = E.sec, d0 = name && E.paths[name], dur = app.timeline.duration();
+    if (!d0?.stroke || !(dur > 0)) return;
+    const before = JSON.stringify(d0.anchors); autoAnchors(d0);
+    if (JSON.stringify(d0.anchors) !== before) { E.dirtyPath.add(name); schedSave(); afterChange(); }
+  };
   // path.json 의 auto: true -> 자동 체크포인트 묶음 (한 번만)
   function takeAuto(name) {
     const set = E.autoA[name] || (E.autoA[name] = new Set());
@@ -841,12 +848,7 @@ export function createEditor(app) {
       catch (e) { if (e.status !== 404) toast(e.message, true); E.paths[name] = emptyPath(); E.pathExists[name] = false; }
     }
     takeAuto(name);
-    // 영상 길이를 알면 자동 끝 체크포인트를 영상 끝으로 (예전에 걷는 속도로 짐작해 저장한 값 고침)
-    const d0 = E.paths[name];
-    if (d0?.stroke && app.timeline.duration() > 0 && d0.anchors.some(a => E.autoA[name].has(a) && a.t !== app.timeline.duration())) {
-      const before = JSON.stringify(d0.anchors); autoAnchors(d0);
-      if (JSON.stringify(d0.anchors) !== before) { E.dirtyPath.add(name); schedSave(); }
-    }
+    E.onDuration();
     loadScope(name);
     if (!E.cams[name] && app.project.has_space) api(`/api/sections/${encodeURIComponent(name)}/cameras`).then(j => { E.cams[name] = j.xy; view.redraw(); }).catch(() => {});
     if (E.sel?.type === 'mark') E.sel = null;

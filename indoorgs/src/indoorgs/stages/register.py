@@ -260,7 +260,22 @@ def _refine_settings(rc) -> dict:
     """재방문 보정 설정 (refine.done 내용). 바뀌면 보정만 다시."""
     return {"max_offset_m": rc.refine_max_offset_m, "epi_keep_px": rc.refine_epi_keep_px,
             "schedule": [float(v) for v in rc.refine_schedule], "seq_keep": rc.verify_seq_keep,
-            "ba_use_gpu": rc.ba_use_gpu}
+            "ba_use_gpu": rc.ba_use_gpu, "auto_start": rc.refine_auto_start, "start_max_px": rc.refine_start_max_px}
+
+
+def refine_schedule_for(schedule: list[float], worst_px: float | None, auto: bool = True,
+                        start_max: float = 640.0, margin: float = 1.25) -> list[float]:
+    """재방문 보정 허용 오차 목록. auto 이고 가장 크게 어긋난 묶음(px) x margin 이 첫 값보다 크면 그 값(최대 start_max)부터
+    반씩 줄여 첫 값 직전까지 앞에 더함. 예: [80, 40, ...] + 411 px -> [514, 257, 128, 80, 40, ...]."""
+    sch = [float(v) for v in schedule]
+    if not auto or not worst_px or not sch or worst_px * margin <= sch[0]:
+        return sch
+    e = min(float(worst_px) * margin, float(start_max))
+    pre = []
+    while e > sch[0] * 1.2:
+        pre.append(round(e))
+        e /= 2
+    return pre + sch
 
 
 def _recover_settings(rc) -> dict:
@@ -1074,7 +1089,12 @@ class Register(Stage):
         gpu_m = [OPT_MAPPER_GPU, "1"] if rc.ba_use_gpu else []
         gpu_b = [OPT_BA_GPU, "1"] if rc.ba_use_gpu else []
         cur = base_dir
-        for k, e in enumerate(rc.refine_schedule, 1):
+        worst = max((b["median_px"] for b in bl0), default=None)
+        schedule = refine_schedule_for(rc.refine_schedule, worst, rc.refine_auto_start, rc.refine_start_max_px)
+        if len(schedule) > len(rc.refine_schedule):
+            ctx.log(f"재방문 보정 시작 허용을 넓힘: 가장 크게 어긋난 곳 {worst} px -> "
+                    f"{' -> '.join(f'{v:g}' for v in schedule)} px (허용보다 크게 어긋나면 한 점으로 못 묶음)")
+        for k, e in enumerate(schedule, 1):
             tri, ba = work / f"it{k}_tri", work / f"it{k}_ba"
             tri.mkdir()
             ba.mkdir()
@@ -1092,7 +1112,7 @@ class Register(Stage):
             if not (r.ok and (ba / "images.bin").exists()):
                 raise RuntimeError(f"{CMD_BA} 실패 ({k}번째, 코드 {r.code})")
             cur = ba
-            ctx.log(f"재방문 보정 {k}/{len(rc.refine_schedule)} (허용 {ev} px) 끝")
+            ctx.log(f"재방문 보정 {k}/{len(schedule)} (허용 {ev} px) 끝")
         new = cmodel.read_model(cur)
         ali, ast = revisit.align_back(new, base)
         recs2 = revisit.assess(ali, pd, rc.refine_max_offset_m, pids=same)

@@ -87,6 +87,11 @@ class RegisterCfg:
     refine_max_offset_m: float = 0.6   # 도면 좌표 m. 복도 1 의 닮은 다른 곳(대피도·안내문)은 1 m 넘게 떨어져 있었음
     refine_epi_keep_px: float = 8.0    # 3D 점이 부족한 먼 짝은 지금 자세의 에피폴라 오차가 이 아래일 때만 남김
     refine_schedule: list[float] = field(default_factory=lambda: [80.0, 40.0, 20.0, 10.0, 4.0])   # 반복마다 허용 오차 (px)
+    # 시작 허용 오차 자동: 같은 곳 묶음 중 가장 크게 어긋난 곳(에피폴라 중앙 px) x 1.25 가 schedule 첫 값보다 크면
+    # 그 값부터 반으로 줄여 가며 단계를 앞에 더함 (최대 refine_start_max_px). 허용보다 크게 어긋난 두 방문은 삼각측량이
+    # 한 점으로 못 묶어 BA 가 당기지 못함 -> 실습실 5090 복도 2: 411 px·88 px 묶음이 80 px 시작으로는 그대로 남음 (12-03)
+    refine_auto_start: bool = True
+    refine_start_max_px: float = 640.0
     gimbal_level: bool = True          # 화면 수평 유지(짐벌) 가정으로 모델을 수평 맞춤. 손으로 기울여 찍은 영상이면 끔
     # 속도 (experiments/e2e_v4/SPEED.md). 1차는 짝 검증용 기준 자세만 있으면 되므로 N장마다만 정합하고 사이는 보간 가능
     pass1_stride: int = 3              # 1차 pose_prior_mapper 를 N장마다 (1 = 모두, 예전). 사이 사진은 같은 모델 안 앞뒤로 보간(간격 2N 이하만)
