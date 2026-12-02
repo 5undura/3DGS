@@ -173,6 +173,9 @@ def test_settings_roundtrip(client, proj):
     ({"cleanup": {"steps": ["zzz"]}}, "cleanup.steps"),
     ({"cleanup": {"steps": ["sh", "sh"]}}, "cleanup.steps"),
     ({"tools": {}}, "모르는"),
+    ({"extract": {"max_frames": 10}}, "max_frames"),       # 0 또는 50 이상 (config 검사)
+    ({"extract": {"max_frames": 1100.5}}, "정수"),
+    ({"extract": {"sharp_ratio": 5}}, "sharp_ratio"),
 ])
 def test_settings_bad_is_400(client, proj, bad, msg):
     yml = proj / "project.yaml"
@@ -207,6 +210,18 @@ def test_settings_block_style_keeps_comments(tmp_path):
     assert raw["walls"] == {"enabled": True, "band": 0.05, "seed_spacing": 0.1, "repair": False}
     assert raw["cleanup"] == {"steps": ["huge"], "enabled": False}
     config.parse(raw)
+
+
+def test_settings_extract_editable(tmp_path):
+    yml = tmp_path / "project.yaml"
+    yml.write_text("sections:\n  - {name: a, video: a.mp4}\n"
+                   "extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # 최대 장수\n", encoding="utf-8")
+    s = post.save_post_settings(yml, {"extract": {"max_frames": 0, "min_diff": 3}})
+    cfg = config.load(yml)
+    assert (cfg.extract.max_frames, cfg.extract.min_diff, cfg.extract.sharp_ratio) == (0, 3.0, 0.8)
+    assert s["extract"]["max_frames"] == 0 and "# 최대 장수" in yml.read_text(encoding="utf-8")
+    post.save_post_settings(yml, {"extract": {"max_frames": 2500}})
+    assert config.load(yml).extract.max_frames == 2500
 
 
 def test_settings_missing_block_appended(tmp_path):

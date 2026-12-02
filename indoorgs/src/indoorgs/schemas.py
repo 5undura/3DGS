@@ -153,6 +153,7 @@ class Anchor:
     t: float
     point: tuple[float, float] | None = None
     s: float | None = None
+    auto: bool = False     # GUI 가 자동으로 넣은 시작·끝 체크포인트 (끝은 prior 가 영상 길이로 맞춤)
 
 
 @dataclass
@@ -178,7 +179,7 @@ def parse_path(d: dict) -> CameraPath:
             has_s = False
         anchors.append(Anchor(float(a["t"]),
                               _xy(a["point"], where + ".point") if has_p else None,
-                              float(a["s"]) if has_s else None))
+                              float(a["s"]) if has_s else None, bool(a.get("auto", False))))
     if len(anchors) < 2:
         raise SchemaError("path.json: 고정점(anchors)은 최소 2개 (시작·끝)")
     stroke = d.get("stroke")

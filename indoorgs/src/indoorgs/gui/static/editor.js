@@ -1,4 +1,4 @@
-// 한 화면 편집기: 도면(방·문) + 구간별 걸어간 길·"여기 있었음" 표시 + 찍은 방(범위)을 큰 캔버스 하나에서.
+// 한 화면 편집기: 도면(방·문) + 구간별 걸어간 길·체크포인트 + 찍은 방(범위)을 큰 캔버스 하나에서.
 // 형식은 CONTRACT.md 4절 (plan.json · path.json · scope.json). 바꾸면 잠시 뒤 자동 저장, Ctrl+Z 되돌리기.
 import { api, toast, $, esc, T } from './util.js';
 import { fromJson, toJson, roomPoly, boxFloor, snap, r3, pointInPoly, nearestWall, Polyline } from './model.js';
@@ -17,7 +17,7 @@ export const TOOLS = [          // more: 처음엔 접어 둠 (⋯ 로 펼침, �
   { id: 'door', key: 'D', name: '문 넣기', tip: '문 넣기 (D)\n방 벽을 누르면 문' },
   'sep',
   { id: 'path', key: 'P', name: '걸어간 길', tip: '걸어간 길 그리기 (P)\n영상 찍으며 걸은 길을 끌어서 그림' },
-  { id: 'mark', key: 'M', name: '여기 있었음', tip: '여기 있었음 표시 (M)\n아래 영상을 그 장면에 두고\n길 위 그 자리를 누름' },
+  { id: 'mark', key: 'M', name: '체크포인트', tip: '체크포인트 (M)\n아래 영상을 그 장면에 두고\n길 위 그 자리를 누름' },
   'sep',
   { id: 'hand', key: 'H', name: '화면 이동', tip: '화면 이동 (H, 또는 Space 누른 채 끌기)' },
   { id: 'wand', key: 'W', name: '자동 방 찾기', more: true, tip: '자동 방 찾기 (W)\n대피도 사진의 빈 방 안쪽을 누르면\n그 방을 알아서 그림' },
@@ -87,9 +87,10 @@ export function createEditor(app) {
       const d = E.paths[name];
       if (!d) { E.dirtyPath.delete(name); continue; }
       if (!d.stroke || d.stroke.length < 2) { if (d.anchors.length === 0 && !E.pathExists[name]) E.dirtyPath.delete(name); else msgs.push(`${name}: 길이 아직 없어 저장 안 함`); continue; }
-      if (d.anchors.length < 2) { msgs.push(`${name}: 표시가 2개 이상 있어야 저장`); continue; }
+      if (d.anchors.length < 2) { msgs.push(`${name}: 체크포인트가 2개 이상 있어야 저장`); continue; }
       const out = { version: 1, camera_height: d.camera_height, sigma_xy: d.sigma_xy, sigma_z: d.sigma_z, stroke: d.stroke,
-        anchors: [...d.anchors].sort((a, b) => a.t - b.t).map(a => a.point ? { t: a.t, point: a.point } : { t: a.t, s: a.s }) };
+        anchors: [...d.anchors].sort((a, b) => a.t - b.t).map(a => ({ ...(a.point ? { t: a.t, point: a.point } : { t: a.t, s: a.s }),
+          ...(E.autoA[name]?.has(a) ? { auto: true } : {}) })) };
       try {
         await api(`/api/sections/${encodeURIComponent(name)}/path`, { method: 'PUT', body: out });
         E.dirtyPath.delete(name); E.pathExists[name] = true;
@@ -146,6 +147,54 @@ export function createEditor(app) {
   }
   E.posNow = () => { const d = P(); return d ? posAt(d, app.timeline.time()) : null; };
 
+  // ---------- 꺾임점 (pathing.required_bends 와 같은 규칙) ----------
+  // 선을 BEND_EPS 로 단순화(RDP)한 꼭짓점 중 BEND_ANGLE° 이상 꺾인 곳은 체크포인트 시간 필수. BEND_TOL m 안 꺾임은 하나로
+  const BEND_ANGLE = 45, BEND_EPS = 0.5, BEND_TOL = 1.0;
+  function rdpIdx(pts, eps) {
+    const keep = pts.map(() => false); keep[0] = keep[pts.length - 1] = true;
+    const st = [[0, pts.length - 1]];
+    while (st.length) {
+      const [i, j] = st.pop(), [x1, y1] = pts[i], [x2, y2] = pts[j], dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy);
+      let best = -1, k = -1;
+      for (let m = i + 1; m < j; m++) {
+        const [px, py] = pts[m], dd = L === 0 ? Math.hypot(px - x1, py - y1) : Math.abs(dy * px - dx * py + x2 * y1 - y2 * x1) / L;
+        if (dd > best) { best = dd; k = m; }
+      }
+      if (k >= 0 && best > eps) { keep[k] = true; st.push([i, k], [k, j]); }
+    }
+    return keep.map((f, i) => (f ? i : -1)).filter(i => i >= 0);
+  }
+  function bendsOf(d) {
+    const raw = (d?.stroke || []).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1e-6);
+    if (raw.length < 3) return [];
+    const pl = new Polyline(raw), idx = rdpIdx(raw, BEND_EPS), out = [];
+    for (let k = 1; k < idx.length - 1; k++) {
+      const [x0, y0] = raw[idx[k - 1]], [x1, y1] = raw[idx[k]], [x2, y2] = raw[idx[k + 1]];
+      let turn = Math.atan2(y2 - y1, x2 - x1) - Math.atan2(y1 - y0, x1 - x0);
+      turn = Math.abs(((turn + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) / RAD;
+      if (turn < BEND_ANGLE) continue;
+      const s = pl.cum[idx[k]], last = out[out.length - 1];
+      if (last && s - last.s1 <= BEND_TOL) { last.s1 = s; last.angle += turn; } else out.push({ s0: s, s1: s, angle: turn });
+    }
+    return out.map(b => ({ ...b, s: (b.s0 + b.s1) / 2, q: pl.at((b.s0 + b.s1) / 2), angle: Math.min(180, b.angle) }));
+  }
+  function missingBends(d) {
+    const pl = lineOf(d); if (!pl) return [];
+    const ss = d.anchors.map(a => anchorPos(a, pl)?.s).filter(s => s != null);
+    return bendsOf(d).filter(b => !ss.some(s => s >= b.s0 - BEND_TOL && s <= b.s1 + BEND_TOL));
+  }
+  E.missingBends = name => (E.paths[name] ? missingBends(E.paths[name]) : []);
+  function drawBends(g, d) {
+    const miss = new Set(missingBends(d).map(b => b.s));
+    for (const b of bendsOf(d)) {
+      const X = view.sx(b.q[0]), Y = view.sy(b.q[1]), need = miss.has(b.s);
+      g.save(); g.lineWidth = 2; g.strokeStyle = need ? T.err || '#ef5350' : T.ok || '#7bd389'; g.setLineDash(need ? [4, 3] : []);
+      g.beginPath(); g.arc(X, Y, 13, 0, 7); g.stroke(); g.setLineDash([]);
+      if (need) { g.fillStyle = T.err || '#ef5350'; g.font = '600 11px system-ui'; g.textAlign = 'center'; view.label('시간 필요', X, Y + 26); }
+      g.restore();
+    }
+  }
+
   // ---------- 그리기 ----------
   view.draw = g => {
     const m = E.model;
@@ -163,6 +212,7 @@ export function createEditor(app) {
     if (E.sec && E.vis.secs[E.sec] !== false && P()) {
       drawCams(g, E.cams[E.sec], secColor(E.sec));
       drawRoute(g, P(), secColor(E.sec), 1);
+      drawBends(g, P());
       drawMarks(g, P());
       const cur = posAt(P(), app.timeline.time());
       if (cur) { g.fillStyle = T.cursor; g.strokeStyle = T.bg; g.lineWidth = 2; g.beginPath(); g.arc(view.sx(cur[0]), view.sy(cur[1]), 6, 0, 7); g.fill(); g.stroke(); }
@@ -439,8 +489,9 @@ export function createEditor(app) {
         d.anchors = keepManual;
         autoAnchors(d, true);
         pathChanged();
-        if (keepManual.length) toast(`표시 ${keepManual.length}개를 새 길 위로 옮겼어요. 자리를 확인하세요`);
-        else toast('길을 그렸어요. 영상과 맞추려면 모퉁이에서 "여기 있었음" 표시를 하면 더 정확해요');
+        const nb = missingBends(d).length;
+        if (keepManual.length) toast(`체크포인트 ${keepManual.length}개를 새 길 위로 옮겼어요. 자리를 확인하세요`);
+        else toast(nb ? `길을 그렸어요. 꺾인 곳 ${nb}군데(빨간 "시간 필요")에 체크포인트(M)를 찍어야 만들 수 있어요` : '길을 그렸어요');
       },
     };
   }
@@ -459,7 +510,7 @@ export function createEditor(app) {
     d.anchors.push(a);
     pathChanged();
     E.sel = { type: 'mark', i: d.anchors.indexOf(a) }; props(); afterChange();
-    toast(`${fmt(t)} 에 여기 있었음 표시`);
+    toast(`${fmt(t)} 에 체크포인트`);
   }
   function markAct(i) {
     const d = P(); E.sel = { type: 'mark', i }; props(); afterChange();
@@ -639,7 +690,7 @@ export function createEditor(app) {
     const d = P(), a = d?.anchors[i];
     if (!a) { E.sel = null; return sectionProps(el); }
     const k = sortedIdx(d).indexOf(i) + 1, auto = E.autoA[E.sec]?.has(a);
-    el.innerHTML = `<h4>여기 있었음 표시 ${k}</h4>
+    el.innerHTML = `<h4>체크포인트 ${k}</h4>
       <p class="small">${auto ? '자동으로 넣은 표시 (길의 처음·끝). 끌어서 옮기거나 시간을 고치면 내 표시가 돼요.' : '영상의 이 시간에 이 자리에 있었다는 뜻이에요.'}</p>
       <div class="form"><label>영상 시간 (초)</label><input type="number" step="0.1" min="0" id="m-t" value="${a.t}"></div>
       <div class="btnrow"><button id="m-now" title="아래 영상의 지금 시간으로">지금 시간으로</button><button id="m-seek">이 장면 보기</button></div>
@@ -680,7 +731,7 @@ export function createEditor(app) {
     el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(E.sec)}"></span> ${esc(E.sec)}</h4>
       <p class="small ${sec.video_exists ? 'muted' : 'warn'}" title="${esc(sec.video || '')}">${sec.video_exists ? '영상: ' : '영상을 찾을 수 없음: '}${esc(String(sec.video || '').split(/[\\/]/).pop())}</p>
       <p class="small">걸어간 길: ${pl ? `<b>${pl.length.toFixed(1)} m</b>` : '<span class="warn">아직 없음</span> → 왼쪽 <b>걸어간 길</b> 도구'}</p>
-      <p class="small">여기 있었음 표시 ${marks.length}개</p>
+      <p class="small">체크포인트 ${marks.length}개${pl ? (() => { const nb = missingBends(d).length; return nb ? ` · <span class="warn">꺾인 곳 ${nb}군데 시간 필요</span>` : ' · 꺾인 곳 시간 다 있음'; })() : ''}</p>
       ${marks.length ? `<ul class="marks">${marks.map((m, k) => `<li data-i="${m.i}" class="${E.sel?.type === 'mark' && E.sel.i === m.i ? 'sel' : ''}">
         <span class="t">${k + 1}. ${fmt(m.t)}${m.auto ? ' <span class="muted">(자동)</span>' : ''}</span><button data-del="${m.i}" title="지우기">×</button></li>`).join('')}</ul>` : ''}
       <p class="small">찍은 방: ${scopeTxt}</p>
@@ -770,6 +821,11 @@ export function createEditor(app) {
     catch (e) { if (e.status !== 404) toast(e.message, true); E.model = { rooms: [], doors: [], source: { kind: 'boxes' } }; E.planExists = false; }
     E.sel = null; E.dirtyPlan = false; check(); sched3d();
   };
+  // path.json 의 auto: true -> 자동 체크포인트 묶음 (한 번만)
+  function takeAuto(name) {
+    const set = E.autoA[name] || (E.autoA[name] = new Set());
+    for (const a of E.paths[name]?.anchors || []) if (a.auto) { set.add(a); delete a.auto; }
+  }
   E.loadSection = async name => {
     if (!name) { E.sec = null; props(); afterChange(); return; }
     E.sec = name;
@@ -779,7 +835,13 @@ export function createEditor(app) {
       try { E.paths[name] = Object.assign(emptyPath(), await api(`/api/sections/${encodeURIComponent(name)}/path`)); E.pathExists[name] = true; }
       catch (e) { if (e.status !== 404) toast(e.message, true); E.paths[name] = emptyPath(); E.pathExists[name] = false; }
     }
-    if (!E.autoA[name]) E.autoA[name] = new Set();
+    takeAuto(name);
+    // 영상 길이를 알면 자동 끝 체크포인트를 영상 끝으로 (예전에 걷는 속도로 짐작해 저장한 값 고침)
+    const d0 = E.paths[name];
+    if (d0?.stroke && app.timeline.duration() > 0 && d0.anchors.some(a => E.autoA[name].has(a) && a.t !== app.timeline.duration())) {
+      const before = JSON.stringify(d0.anchors); autoAnchors(d0);
+      if (JSON.stringify(d0.anchors) !== before) { E.dirtyPath.add(name); schedSave(); }
+    }
     loadScope(name);
     if (!E.cams[name] && app.project.has_space) api(`/api/sections/${encodeURIComponent(name)}/cameras`).then(j => { E.cams[name] = j.xy; view.redraw(); }).catch(() => {});
     if (E.sel?.type === 'mark') E.sel = null;
@@ -791,6 +853,7 @@ export function createEditor(app) {
       if (!app.project.sections.find(s => s.name === n)?.has_path) { E.paths[n] = emptyPath(); E.pathExists[n] = false; return; }
       try { E.paths[n] = Object.assign(emptyPath(), await api(`/api/sections/${encodeURIComponent(n)}/path`)); E.pathExists[n] = true; }
       catch { E.paths[n] = emptyPath(); E.pathExists[n] = false; }
+      takeAuto(n);
     }));
     view.redraw();
   };

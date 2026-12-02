@@ -228,6 +228,7 @@ def move_anchor(path: CameraPath, index: int, t: float | None = None, point: tup
         new_point, new_s = (float(point[0]), float(point[1])), None
     elif s is not None:
         new_point, new_s = None, float(s)
+    # 손으로 옮기면 자동 표시는 뗌 (사용자가 정한 값)
     anchors[index] = Anchor(old.t if t is None else float(t), new_point, new_s)
     return _copy(path, anchors)
 
@@ -250,6 +251,8 @@ def path_to_json(path: CameraPath) -> dict:
             e["point"] = [round(a.point[0], 4), round(a.point[1], 4)]
         else:
             e["s"] = round(a.s, 4)
+        if a.auto:
+            e["auto"] = True
         anchors.append(e)
     d["anchors"] = anchors
     return d
@@ -298,6 +301,76 @@ def outside_segments(path: CameraPath, plan, step: float = 0.1, tol: float = 0.0
             res.append({"s0": round(s0, 3), "s1": round(s1, 3), "start": [round(a[0], 3), round(a[1], 3)],
                         "end": [round(b[0], 3), round(b[1], 3)], "length": round(s1 - s0, 3)})
     return res
+
+
+BEND_ANGLE = 45.0      # 도. 이만큼 이상 꺾이면 체크포인트 시간 필수
+BEND_EPS = 0.5         # m. 손떨림을 없애려 이만큼 단순화(RDP)한 뒤 꺾임을 셈
+BEND_TOL = 1.0         # m. 꺾임점에서 이 거리(선 따라) 안에 체크포인트가 있으면 됨
+
+
+def required_bends(path: CameraPath, angle_deg: float = BEND_ANGLE, eps: float = BEND_EPS,
+                   merge: float = BEND_TOL) -> list[dict]:
+    """체크포인트 시간이 꼭 있어야 하는 꺾임점. [{"s", "point": [x,y], "angle"}] (s 순).
+    선을 eps 로 단순화한 꼭짓점 중 방향이 angle_deg 이상 바뀌는 곳. merge(m) 안에 붙은 꺾임은 하나로 (유턴 등)."""
+    if path.stroke is None:
+        return []
+    raw = dedupe(path.stroke)
+    if len(raw) < 3:
+        return []
+    line = Polyline(raw)
+    simp = simplify_rdp(raw, eps)
+    # simplify_rdp 는 원래 점의 부분집합 -> 원래 선 위 s 를 순서대로 찾음
+    idx, j = [], 0
+    for p in simp:
+        while raw[j] != p:
+            j += 1
+        idx.append(j)
+    bends = []
+    for k in range(1, len(simp) - 1):
+        (x0, y0), (x1, y1), (x2, y2) = simp[k - 1], simp[k], simp[k + 1]
+        a1, a2 = math.atan2(y1 - y0, x1 - x0), math.atan2(y2 - y1, x2 - x1)
+        turn = abs(math.degrees((a2 - a1 + math.pi) % (2 * math.pi) - math.pi))
+        if turn >= angle_deg:
+            bends.append({"s": line.cum[idx[k]], "point": [x1, y1], "angle": turn})
+    merged: list[dict] = []
+    for b in bends:
+        if merged and b["s"] - merged[-1]["s_last"] <= merge:
+            m = merged[-1]
+            m["s_last"] = b["s"]
+            m["angle"] += b["angle"]
+        else:
+            merged.append(dict(b, s_first=b["s"], s_last=b["s"]))
+    out = []
+    for m in merged:
+        s = (m["s_first"] + m["s_last"]) / 2
+        x, y = line.at(s)
+        out.append({"s": round(s, 3), "point": [round(x, 3), round(y, 3)], "angle": round(min(m["angle"], 180.0), 1),
+                    "s0": round(m["s_first"], 3), "s1": round(m["s_last"], 3)})
+    return out
+
+
+def missing_bend_checkpoints(path: CameraPath, tol: float = BEND_TOL, **kw) -> list[dict]:
+    """시간을 안 찍은 꺾임점 (required_bends 중 근처 tol(m) 안에 체크포인트가 없는 것)."""
+    bends = required_bends(path, **kw)
+    if not bends:
+        return []
+    ss = PathModel(path).ss
+    return [b for b in bends if not any(b["s0"] - tol <= s <= b["s1"] + tol for s in ss)]
+
+
+def fit_end_to_video(path: CameraPath, video_duration: float) -> tuple[CameraPath, list[str]]:
+    """자동으로 넣은 끝 체크포인트(auto) 시간을 실제 영상 길이로 맞춤. (새 CameraPath, 알림)"""
+    from .schemas import Anchor
+    anchors = sorted(path.anchors, key=lambda a: a.t)
+    last = anchors[-1]
+    if not last.auto or abs(last.t - video_duration) < 1e-3:
+        return path, []
+    if len(anchors) >= 2 and video_duration <= anchors[-2].t:
+        return path, [f"자동 끝 체크포인트를 영상 길이 {video_duration:.2f}초로 못 맞춤 (앞 체크포인트 t={anchors[-2].t} 보다 이름)"]
+    anchors[-1] = Anchor(round(video_duration, 3), last.point, last.s, True)
+    new = _copy(path, anchors)
+    new.notes = list(path.notes)
+    return new, [f"자동 끝 체크포인트 t={last.t} -> 영상 길이 {video_duration:.2f}초로 맞춤"]
 
 
 def check_duration(path: CameraPath, video_duration: float, tol: float = 2.0) -> list[str]:

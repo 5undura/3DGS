@@ -120,13 +120,16 @@ app.refreshGuide = () => {
   const secs = app.project.sections.filter(s => !s.placeholder);
   const hasPlan = E.model.rooms.length > 0, hasVideo = secs.length > 0;
   const routes = secs.filter(s => E.paths[s.name]?.stroke).length;
+  const needBends = secs.reduce((n, s) => n + E.missingBends(s.name).length, 0);
   const st = app.status?.rows || [];
   const made = app.project.has_building || (st.length && st.filter(r => r.section !== '*').every(r => r.state === 'done' || r.state === 'skip'));
   const running = !!app.runState?.running;
   const steps = [
     { done: hasPlan, t: '대피도 사진을 끌어다 놓기', sub: app.importer?.active() ? '초안이 맞으면 위의 "이대로 쓰기"' : '사진을 화면 가운데로. 방은 알아서 찾아요', btn: ['사진 고르기', () => $('#file-plan').click()] },
     { done: hasVideo, t: '찍은 영상 넣기', sub: '영상 파일을 끌어다 놓으면 구간이 생겨요', btn: ['영상 고르기', () => $('#file-video').click()] },
-    { done: hasVideo && routes === secs.length, t: '걸어간 길 그리기', sub: hasVideo ? `구간마다 하나 (${routes}/${secs.length}). 왼쪽 "걸어간 길"(P)` : '', btn: hasVideo ? ['길 그리기', () => E.setTool('path')] : null, opt: true },
+    { done: hasVideo && routes === secs.length && !needBends, t: '걸어간 길 그리기 + 꺾인 곳 체크포인트', sub: !hasVideo ? '' : routes < secs.length ? `구간마다 하나 (${routes}/${secs.length}). 왼쪽 "걸어간 길"(P)`
+      : `45° 넘게 꺾인 곳 ${needBends}군데에 시간이 없어요. 영상을 그 장면에 두고 빨간 "시간 필요" 자리를 체크포인트(M)로 누르세요`,
+      btn: !hasVideo ? null : routes < secs.length ? ['길 그리기', () => E.setTool('path')] : ['체크포인트 찍기', () => E.setTool('mark')], opt: true },
     { done: made, t: '만들기 ▶ 누르기', sub: running ? '만드는 중… 기다리면 돼요' : '오래 걸려요 (구간당 30분~1시간)', btn: !running && hasVideo ? ['만들기', () => startMake()] : null },
   ];
   const now = steps.findIndex(s => !s.done);
@@ -288,6 +291,13 @@ async function startMake(section = null, until = null) {
   if (!app.sectionNames().length) { toast('먼저 영상을 넣어 주세요', true); return; }
   if (E.hasUnsaved()) await E.saveNow();
   const noRoute = app.project.sections.filter(s => !s.placeholder && !E.paths[s.name]?.stroke).map(s => s.name);
+  const needT = app.project.sections.filter(s => !s.placeholder && (!section || s.name === section))
+    .map(s => [s.name, E.missingBends(s.name).length]).filter(x => x[1] > 0);
+  if (needT.length) {
+    toast(`꺾인 곳 체크포인트 시간이 없어요: ${needT.map(([n, k]) => `${n} ${k}곳`).join(', ')}. 도면의 빨간 "시간 필요" 자리에 체크포인트(M)를 찍으세요`, true);
+    if (needT.some(x => x[0] === E.sec) || !E.sec) E.setTool('mark'); else app.selectSection(needT[0][0]);
+    return;
+  }
   if (noRoute.length && E.model.rooms.length && !confirm(`걸어간 길이 없는 구간이 있어요: ${noRoute.join(', ')}\n길을 그리면 결과가 더 좋아요. 그래도 만들까요?`)) return;
   // 시작 전 확인: 돌 단계와 대략 시간 (정합이 중단된 구간은 몇 시간짜리 정합이 처음부터 다시 돎)
   let plan = null;
@@ -390,7 +400,7 @@ function renderSummary() {
   const rows = [
     ['폴더', esc(p.root)], ['GPU', esc(p.gpu_profile)], ['학습', `${esc(p.train.trainer)} · ${esc(p.train.preset)}`],
     ['정합', `${esc(p.register.matcher)} · ${esc(p.register.mapper)} · 공간 위치 제약 ${p.register.use_floorplan_prior ? '사용' : '안 씀'}`],
-    ['추출', `min_diff ${p.extract.min_diff} · sharp_ratio ${p.extract.sharp_ratio}`],
+    ['추출', `최대 ${p.extract.max_frames > 0 ? p.extract.max_frames + '장' : '제한 없음'} · min_diff ${p.extract.min_diff} · sharp_ratio ${p.extract.sharp_ratio}`],
     ['COLMAP', tool(p.tools.colmap)], ['Brush', tool(p.tools.brush)], ['LichtFeld', tool(p.tools.lichtfeld)],
     ['구간', p.sections.filter(s => !s.placeholder).map(s => `${esc(s.name)} <span class="${s.video_exists ? 'muted' : 'warn'}">${esc(s.video)}${s.video_exists ? '' : ' (없음)'}</span>`).join('<br>') || '-'],
   ];

@@ -29,6 +29,9 @@ RUN_NAME = re.compile(r"^[A-Za-z0-9_\-]+$")
 WALLS_EDIT = {"enabled": bool, "seed": bool, "snap": bool, "repair": bool, "texture": bool,
               "band": (0.0, 0.5), "color_tol": (0.0, 1.0)}
 CLEANUP_EDIT = {"enabled": "auto_bool", "steps": list}     # enabled: "auto" | true | false
+# 사진 뽑기 (stages/extract.py pick_best). max_frames: 0 = 제한 없음, 아니면 50 이상 (config.py 검사)
+EXTRACT_EDIT = {"max_frames": ("int", 0, 100000), "min_diff": (0.5, 40.0), "sharp_ratio": (0.1, 1.5)}
+EDIT = {"walls": WALLS_EDIT, "cleanup": CLEANUP_EDIT, "extract": EXTRACT_EDIT}
 
 
 class SettingsError(ValueError):
@@ -145,18 +148,19 @@ def post_settings(cfg) -> dict:
     return {"walls": {k: getattr(w, k) for k in WALLS_EDIT},
             "cleanup": {"enabled": c.enabled, "steps": list(c.steps), "effective": config_mod.cleanup_on(cfg),
                         "trainer": cfg.train.trainer, "auto_trainers": list(config_mod.CLEANUP_AUTO_TRAINERS)},
-            "cleanup_steps": list(config_mod.CLEANUP_STEPS)}
+            "cleanup_steps": list(config_mod.CLEANUP_STEPS),
+            "extract": {k: getattr(cfg.extract, k) for k in EXTRACT_EDIT}}
 
 
 def _check(body: dict) -> dict:
     """GUI 가 보낸 {walls: {...}, cleanup: {...}} -> 고칠 값만 (형·범위 검사)."""
     if not isinstance(body, dict):
         raise SettingsError("JSON 객체여야 함")
-    extra = set(body) - {"walls", "cleanup"}
+    extra = set(body) - set(EDIT)
     if extra:
-        raise SettingsError(f"모르는 항목 {sorted(extra)} (walls, cleanup 만)")
+        raise SettingsError(f"모르는 항목 {sorted(extra)} ({', '.join(EDIT)} 만)")
     out = {}
-    for sec, spec in (("walls", WALLS_EDIT), ("cleanup", CLEANUP_EDIT)):
+    for sec, spec in EDIT.items():
         vals = body.get(sec)
         if vals is None:
             continue
@@ -174,6 +178,11 @@ def _check(body: dict) -> dict:
             elif t is bool:
                 if not isinstance(v, bool):
                     raise SettingsError(f"{sec}.{k}: 켬/끔(true/false)이어야 함")
+            elif isinstance(t, tuple) and t[0] == "int":
+                _, lo, hi = t
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not lo <= v <= hi:
+                    raise SettingsError(f"{sec}.{k} = {v!r}: {lo}..{hi} 사이 정수")
+                v = int(v)
             elif t is list:
                 if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
                     raise SettingsError(f"{sec}.{k}: 글자 목록이어야 함")
@@ -246,7 +255,7 @@ def _edit_text(text: str, key: str, updates: dict, merged: dict) -> str:
 
 
 def save_post_settings(path: Path, body: dict) -> dict:
-    """project.yaml 의 walls·cleanup 항목 저장. 검사 실패면 SettingsError (파일 안 바뀜). 돌려줌 post_settings."""
+    """project.yaml 의 walls·cleanup·extract 항목 저장. 검사 실패면 SettingsError (파일 안 바뀜). 돌려줌 post_settings."""
     updates = _check(body)
     text = path.read_text(encoding="utf-8")
     raw = yaml.safe_load(text) or {}

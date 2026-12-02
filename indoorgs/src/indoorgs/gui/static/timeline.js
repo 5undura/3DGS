@@ -1,4 +1,4 @@
-// 아래 시간 막대: 고른 구간의 영상 훑기, "여기 있었음" 표시를 시간 위 점으로
+// 아래 시간 막대: 고른 구간의 영상 훑기, 체크포인트를 시간 위 점으로
 import { $, esc } from './util.js';
 
 export function createTimeline(app) {
