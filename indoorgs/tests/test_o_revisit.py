@@ -197,6 +197,10 @@ def test_register_refine_revisits_flow_and_rerun(tmp_path, monkeypatch):
     fake = FakeRunner(_handlers(lambda: make_model(shift=np.zeros(3))))
     monkeypatch.setattr(runner, "run", fake)
     _patch(monkeypatch, names)
+    # 이 합성 장면은 보정 전 어긋남이 커서 시작 허용 자동(refine_auto_start)이면 단계가 앞에 붙음 -> 고정 목록 흐름만 봄
+    # (자동 단계 자체는 test_refine_schedule.py)
+    import indoorgs.stages.register as reg_mod
+    monkeypatch.setattr(reg_mod, "refine_schedule_for", lambda s, *a, **k: [float(v) for v in s])
     res = Register().run(ctx)
     assert res.ok, res.message
     n = fake.names()

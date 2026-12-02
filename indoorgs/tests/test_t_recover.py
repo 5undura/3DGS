@@ -2,6 +2,7 @@
 import json
 import shutil
 import sqlite3
+from contextlib import closing
 import struct
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def _project(C, X):
 
 def make_db(path: Path):
     P = _wall()
-    with sqlite3.connect(str(path)) as c:
+    with closing(sqlite3.connect(str(path))) as c, c:
         c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY, name TEXT, camera_id INTEGER)")
         c.execute("CREATE TABLE keypoints (image_id INTEGER, rows INTEGER, cols INTEGER, data BLOB)")
         c.execute("CREATE TABLE two_view_geometries (pair_id INTEGER PRIMARY KEY, rows INTEGER, cols INTEGER, data BLOB)")
@@ -124,7 +125,7 @@ def test_split_suspects_keeps_consistent_and_flags_teleport():
 def test_restrict_db_keeps_neighbours_and_near_only(tmp_path):
     make_db(tmp_path / "db.db")
     shutil.copy2(tmp_path / "db.db", tmp_path / "dbr.db")
-    with sqlite3.connect(str(tmp_path / "dbr.db")) as c:           # 모델 DB 사본: 짝 검증이 10 의 짝을 지웠다고 봄
+    with closing(sqlite3.connect(str(tmp_path / "dbr.db"))) as c, c:           # 모델 DB 사본: 짝 검증이 10 의 짝을 지웠다고 봄
         c.execute("DELETE FROM two_view_geometries WHERE pair_id IN (?, ?)",
                   (pair_verify.pair_id(9, 10), pair_verify.pair_id(10, 13)))
     order = [_name(i) for i in range(1, N + 1)]
@@ -132,7 +133,7 @@ def test_restrict_db_keeps_neighbours_and_near_only(tmp_path):
     good_C = {n: c for n, (_, c) in rcv.poses_of(m).items()}
     preds = rcv.predict(order, rcv.poses_of(m), [_name(10)], 12, 3)
     st = rcv.restrict_db(tmp_path / "dbr.db", tmp_path / "db.db", order, good_C, preds, window=2, near_m=0.6)
-    with sqlite3.connect(str(tmp_path / "dbr.db")) as c:
+    with closing(sqlite3.connect(str(tmp_path / "dbr.db"))) as c, c:
         left = {r[0] for r in c.execute("SELECT pair_id FROM two_view_geometries")}
     pid = pair_verify.pair_id
     assert pid(9, 10) in left and pid(8, 10) in left             # 앞뒤 2장 (db.db 에서 되살림)
@@ -181,7 +182,7 @@ def _setup(tmp_path, monkeypatch, yaml="register: {refine_revisits: false}\n", w
 
     def registrator(cmd):
         dbr = Path(arg(cmd, "--database_path"))
-        with sqlite3.connect(str(dbr)) as c:
+        with closing(sqlite3.connect(str(dbr))) as c, c:
             seen["pairs"] = {r[0] for r in c.execute("SELECT pair_id FROM two_view_geometries")}
         have = {im.id for im in cm.read_model(Path(arg(cmd, "--input_path"))).images.values()}
         # 짝이 남은 사진만 붙음 (예측 못 한 40 은 짝이 없어 못 붙음)
