@@ -73,6 +73,41 @@
 - [ ] 1⅜ 다시 합치기 결과에서 `merged\layout.json` `sections.<구간>.far_crop.dropped` 수와, SuperSplat 으로 복도 바깥 멀리 뜬 것이 없어졌는지
 - [ ] 벽 바로 바깥(1 m 안) 스플랫은 남아야 함: 벽에 검은 구멍이 새로 생겼으면 `merge: {far_margin: 1.5}` 로 다시 합치고 비교
 
+## 1⅞. LingBot-Map 2.0 시험 (실습실 RTX 5090, 12-02 실험용) — [experiments/lingbot/README.md](../experiments/lingbot/README.md)
+COLMAP incremental 대신 LingBot-Map 2.0 영상 자세를 쓸 수 있는지. **CC BY-NC 4.0 (비상업)**: 연구·시험용만. `flashinfer-python` 이 Linux 전용이라 **WSL2 Ubuntu** 에서.
+**시스템 설치(WSL·드라이버·CUDA·conda·apt)는 모두 먼저 물어보고.** 원본 프로젝트는 읽기만, 사본에서.
+- [ ] (물어보고) WSL2 + Ubuntu: PowerShell `wsl -l -v` 에 Ubuntu `VERSION 2` 가 있는지. 없으면 `wsl --install -d Ubuntu`
+- [ ] WSL 안에서 `nvidia-smi` → RTX 5090 과 드라이버가 보이는지 (Windows NVIDIA 드라이버가 WSL 에 GPU 를 넘김, **WSL 안에 리눅스 드라이버 설치 금지**)
+- [ ] (물어보고) 파이썬 환경: conda 면 `conda create -n lingbot-map2 python=3.11 -y && conda activate lingbot-map2`,
+  아니면 `python3 -m venv ~/venv/lingbot && source ~/venv/lingbot/bin/activate` (전역 pip 금지)
+- [ ] (물어보고) `pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu128` →
+  `python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"` 가 `True ... 5090`
+- [ ] (물어보고) `git clone https://github.com/Robbyant/lingbot-map-v2 ~/lingbot-map-v2 && cd ~/lingbot-map-v2 && pip install -e .`
+  (`flashinfer-python` 같이 깔림. 미러에 없으면 `pip install --index-url https://pypi.org/simple flashinfer-python` 먼저)
+- [ ] (물어보고) 가중치: `pip install -U huggingface_hub` → `python download_model.py --source hf --output checkpoints/base-streaming`
+  (인자는 `--source {hf,modelscope}`, `--output` 둘뿐. 끝에 SHA-256 확인 → "Verified: …" 가 나와야 함). 다운로드 크기·시간 적기
+- [ ] `python infer.py -h` 로 옵션 확인 (클론 기준: `--checkpoint --config --images|--image-list --output --device --width --height
+  --keyframe-interval --max-frames --depth/--no-depth --compile/--no-compile`)
+- [ ] 복도 1 프레임 사본: `mkdir -p ~/lb/corridor1 && cp /mnt/<드라이브>/<프로젝트>/sections/corridor1/frames/f_*.jpg ~/lb/corridor1/`
+  (WSL 리눅스 폴더로 복사해야 읽기가 빠름. `done.json` 은 안 넣어도 됨: jpg/png 만 읽음). 이름 `f_<순번 5자리>_<원본 번호>.jpg` 라 자연 순서 = 시간 순서
+- [ ] 실행 + 시간: `cd ~/lingbot-map-v2 && /usr/bin/time -v python infer.py --checkpoint checkpoints/base-streaming/model_weights.pt
+  --config checkpoints/base-streaming/config.json --images ~/lb/corridor1 --output ~/lb/out_corridor1 --no-depth 2>&1 | tee ~/lb/corridor1.log`
+  - 걸린 시간(`Elapsed`), 최대 메모리, GPU 메모리(`nvidia-smi` 다른 창), `manifest.json` `status: complete` 적기
+  - `--no-depth`: 깊이를 안 저장 (1,100장 x 512x288 float = 약 650 MB 줄임, 지금 비교·정합에는 안 씀). 깊이도 보려면 빼고 한 번 더
+  - `torch.compile`·flashinfer 컴파일 오류(gcc·nvcc 없음 등)면 먼저 `--no-compile` 로. 그래도 nvcc 가 필요하다고 하면 (물어보고) CUDA toolkit
+- [ ] 결과를 Windows 프로젝트 **사본**으로: `cp -r ~/lb/out_corridor1 /mnt/<드라이브>/<프로젝트 사본>/lingbot/corridor1`
+- [ ] 비교 (Windows, IndoorGS venv, 설치 없음): `python experiments\lingbot\compare_poses.py --lingbot <사본>\lingbot\corridor1 --project <사본> --section corridor1 --out <사본>\lingbot\compare_corridor1`
+  - `summary.txt`: COLMAP 대비 위치 차, 순간이동 (LingBot / COLMAP), **재방문 에피폴라 2 px 이하 비율** (LingBot / COLMAP), 동선 잔차, 100장마다 축척 차
+  - `trajectories.svg` (matplotlib 없으면) 를 브라우저로 열어 궤적이 겹치는지, 순간이동(빨강) 자리
+  - 비교 기준 모델: 재방문 보정한 `sparse_refined/0` (1¼) 이 있으면 그것 (`--colmap` 으로 직접 줘도 됨)
+  - 복도 2 도 같은 순서. 결과(판단 줄 포함)를 `3_train/README.md` 표·`experiments/lingbot/README.md` 에 기록
+- [ ] (선택, 판단이 "LingBot 이 나아 보임" 일 때) 정합에 써 보기: 프로젝트 사본의 `project.yaml` 에
+  `register: {mode: external, external_poses: "lingbot/{section}"}` → 사본의 `sections\corridor1\data` 와 `colmap` 안 결과(`db.db`, `sparse*`, `*.done`, `register.json`)를
+  `*_old` 로 옮기고 (`priors.json` 은 둠) `& $IG run <사본> --section corridor1 --until register`
+  - 로그: "바깥 자세 lingbot: N/N장", "바깥 자세 -> 동선 맞춤: 축척 …", "바깥 자세 짝 후보 …", "짝 정리 (바깥 자세 회전) …", "재방문 보정 씀 …"
+  - 시간 (특징점·매칭 + 삼각측량·BA) 을 기존 2차 정합(2~3시간)과 비교. `register.json` `external`
+  - 그 뒤 `--until diagnose` → 순간이동·회전 튐·재방문 경고, 그리고 학습 → 3D 로 소화전·대피도가 한 겹인지
+
 ## 1½. 학습된 특징점·짝짓기 (ALIKED·LightGlue) 비교 (11-30 제안, 12-01 비교 끝)
 흰 벽에서 SIFT 짝이 적거나 틀리는 문제를 학습된 특징점으로 줄일 수 있는지. **옵션 이름은 추측 금지 — 아래 `-h` 로 확인**.
 - [x] `& $C feature_extractor -h` 에 특징점 종류를 고르는 옵션이 있는지 (ALIKED 등이 값으로 보이는지). 있으면 옵션 이름·값을 그대로 적어 두기

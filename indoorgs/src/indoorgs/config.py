@@ -109,7 +109,7 @@ class RegisterCfg:
     # 동선 고정 정합 (실험용, experiments/anchored/RESULTS.md, colmap/anchored.py). 위치 제약이 있을 때만.
     # two_pass = 위 흐름 그대로 (기본). anchored = 동선 위치 + 동선 방향(요) + 짐벌 수평으로 자세를 먼저 정하고
     # 동선 근처 짝만 매칭 -> 자세 고정 삼각측량 -> 마무리(anchored_finish). incremental SfM 을 안 씀
-    mode: str = "two_pass"             # two_pass | anchored
+    mode: str = "two_pass"             # two_pass | anchored | external (바깥 자세, 아래)
     anchored_max_dist_m: float = 6.0   # 짝 후보: 동선 위치 수평 거리 이 안 (앞뒤 seq_overlap 장은 sequential 로 이미 매칭)
     anchored_max_yaw_deg: float = 60.0  # 짝 후보: 요(보는 방향) 차이 이 안
     anchored_pairs_per_image: int = 30  # 짝 후보: 사진마다 가까운 순 최대
@@ -129,6 +129,13 @@ class RegisterCfg:
     anchored_cross_per_image: int = 30  # 반대 방향 짝 후보: 사진마다 가까운 순 최대
     anchored_timing_warn: float = 0.08  # 고정점 구간 축척(k)이 서로 이 비율 넘게 다르면 동선 시간 경고 (0 = 검사 안 함)
     anchored_retime: bool = True       # 경고가 나면 고정점의 선 위 거리를 다시 나눈 동선으로 그래프부터 한 번 더 (반대 방향 짝 넣고)
+    # 바깥 자세 정합 (실험용, mode: external. colmap/external_poses.py, experiments/lingbot/README.md).
+    # LingBot-Map 2.0 같은 바깥 자세를 초기 자세로: 짝 후보(anchored_max_dist_m·anchored_max_yaw_deg·anchored_pairs_per_image)
+    # -> 짝 정리(anchored_verify_rot_deg) -> 자세 고정 삼각측량(anchored_min_obs) -> 마무리 external_finish -> 동선에 맞춤 -> 재방문 보정
+    external_poses: str | None = None  # LingBot 출력 폴더 또는 poses.json. {section} = 구간 이름. 상대 경로는 프로젝트 폴더 기준. 없으면 sections/<s>/external
+    external_finish: str = "ba"        # ba (bundle_adjuster <-> point_triangulator, anchored_ba_rounds 번) | prior_mapper (동선 제약 BA, 동선 있을 때만) | none
+    external_scale: float | None = None  # 동선이 없을 때 바깥 자세 1 단위 = 몇 m (없으면 1, 동선이 있으면 무시하고 동선에 맞춤)
+    external_min_frac: float = 0.5     # 바깥 자세가 있는 사진이 이 비율 미만이면 실패
     ba_use_gpu: bool = False           # anchored 의 BA 를 Ceres GPU 로 (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA 빌드에서만
 
 
@@ -303,7 +310,8 @@ _ENUMS = {
     ("register", "mapper"): {"incremental", "global"},
     ("register", "pass2_mapper"): {"incremental", "global"},
     ("register", "candidates"): {"spatial", "strata"},
-    ("register", "mode"): {"two_pass", "anchored"},
+    ("register", "mode"): {"two_pass", "anchored", "external"},
+    ("register", "external_finish"): {"ba", "prior_mapper", "none"},
     ("register", "anchored_finish"): {"prior_mapper", "ba", "windowed", "none"},
     ("train", "trainer"): {"brush", "lichtfeld"},
     ("fill", "walls"): {None, *FILL_WALLS},
@@ -419,6 +427,12 @@ def parse(data: dict) -> ProjectConfig:
                           "refine_max_offset_m·refine_epi_keep_px·fold_far_sigma 는 0 보다 큰 수 "
                           f"({rg.verify_loose_gap!r}, {sch!r}, {rg.refine_max_offset_m!r}, {rg.refine_epi_keep_px!r}, "
                           f"{rg.fold_far_sigma!r})")
+    es, ef = rg.external_scale, rg.external_min_frac
+    if (es is not None and (isinstance(es, bool) or not isinstance(es, (int, float)) or es <= 0)) \
+            or isinstance(ef, bool) or not isinstance(ef, (int, float)) or not 0 < ef <= 1 \
+            or (rg.external_poses is not None and not isinstance(rg.external_poses, str)):
+        raise ConfigError(f"register: external_scale 는 0 보다 큰 수 또는 null, external_min_frac 은 0~1, "
+                          f"external_poses 는 경로 글자 ({es!r}, {ef!r}, {rg.external_poses!r})")
     ev = cfg.register.strata_every
     if isinstance(ev, bool) or not isinstance(ev, int) or ev < 1 or not (
             cfg.register.strata_band_m > 0 and cfg.register.strata_near_m >= 0):

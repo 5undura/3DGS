@@ -65,6 +65,21 @@ class ExternalPoses:
         f = [0.5 * (k[0, 0] + k[1, 1]) for k in self.K.values()]
         return float(np.median(f))
 
+    def scale_K_to(self, wh: tuple[int, int]) -> None:
+        """K 를 원래 사진 크기 wh 기준으로 (register 가 DB 카메라 크기로 부름). 처리 크기 K 면 덮기·자르기를 되돌리고,
+        다른 크기 기준이면 비율로. 기준 크기를 모르는 일반 JSON K 는 그대로 두고 wh 만 적음."""
+        wh = (int(wh[0]), int(wh[1]))
+        if self.K and self.image_wh != wh:
+            in_wh = self.info.get("input_wh")
+            if self.info.get("K_scaled") is False and in_wh and in_wh[0] > 0:
+                self.K = {n: rescale_K(k, wh, tuple(in_wh)) for n, k in self.K.items()}
+            elif self.image_wh:
+                S = np.diag([wh[0] / self.image_wh[0], wh[1] / self.image_wh[1], 1.0])
+                self.K = {n: S @ k for n, k in self.K.items()}
+            self.info["K_scaled"] = True
+        self.image_wh = wh
+        self.info["image_wh"] = list(wh)
+
     def fingerprint(self) -> str:
         """자세 내용 지문 (register 의 완료 표시용: 바깥 자세가 바뀌면 짝 후보부터 다시)."""
         h = hashlib.sha1(self.source.encode())

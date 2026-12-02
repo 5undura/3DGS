@@ -18,6 +18,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     stages/extract.py          (A)    stages/register.py    (A)    stages/diagnose.py   (A)
     stages/prior.py            (B)    stages/train.py       (A)
     stages/fill.py             (C)    stages/merge.py       (C)    stages/report.py     (D)
+    colmap/external_poses.py   바깥 자세 읽기 (LingBot-Map 2.0 출력, poses.json)   colmap/pose_compare.py  자세 출처 비교 (A, 12-02 실험용)
     trainers/base.py, brush.py, lichtfeld.py                 (A)
     space/                     박스 편집·도면 불러오기          (B, 새로 만듦)
     gui/                       로컬 웹 UI                      (D, 새로 만듦)
@@ -44,6 +45,8 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/sparse_pass1/ db_verified.db sparse_aligned/0   register (위치 제약 + pair_verify 일 때: 1차, 짝 지운 DB 사본, 제약에 맞춘 모델)
     colmap/sparse_floor/0      register (도면 크기가 추정일 때: 맞춘 모델의 바닥을 z = 0 으로)
     colmap/db_refine.db refine/ sparse_refined/0   register (재방문 보정: 다시 고른 짝 DB 사본, 반복 중간 결과, 보정 모델)
+    colmap/external_pairs.txt db_external.db external/   register (mode external: 바깥 자세 짝 후보, 짝 정리한 DB 사본, init·tri·kept·ba*·external.json)
+    external/                  (선택, 사용자) mode external 의 바깥 자세 기본 위치 (LingBot-Map 2.0 출력 폴더 또는 poses.json)
     data/images  data/sparse/0         register (왜곡 보정 사진, 학습 입력)
     diagnose.json  data_clean/         diagnose
     walls/planes.json  data_seed/      walls (도면 좌표일 때만: 면 다시 맞추기 + 초기 점 심기)
@@ -230,6 +233,19 @@ register.json: `mode: anchored`, `mapper`(`pose_prior_mapper` 또는 `anchored`)
 → k 차이가 `anchored_timing_warn`(8%) 넘으면 경고 + `anchored_retime` 이면 고정점의 선 위 거리를 다시 나눈 `colmap/priors_retimed.json` 으로 그래프부터 한 번 더 (반대 방향 짝 넣음, 1차는 `colmap/anchored/pass1_*`).
 register.json `anchored_timing`: `intervals`(구간 `t0 t1 k`), `segments`, `links`, `spread`, `warn`, `message`(한국어), `anchor_shift_s`(고정점별 추정 시간 오차), `retime_s`, `retimed`, `priors`, `after`.
 diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed` 면 `far_from_prior` 를 `priors_retimed.json` 과 비교. report 진단 줄에 표시.
+
+`register.mode: external`(실험용 12-02, `experiments/lingbot/README.md`, `colmap/external_poses.py`·`colmap/pose_compare.py`)면 바깥 자세를 초기 자세로 (위치 제약 없어도 됨):
+`register.external_poses`(LingBot-Map 2.0 `infer.py --output` 폴더 = `manifest.json` + `<시작>_<끝>.npz`, 또는 일반 `poses.json`
+`{"frames": [{"image", "c2w" 4x4, "K"?}], "image_wh"?}`; `{section}` 치환, 상대 경로는 프로젝트 기준, 없으면 `sections/<s>/external`)를 특징점 **전에** 읽어
+못 읽거나 사진의 `external_min_frac`(0.5) 미만이면 실패 → feature_extractor → sequential(위와 같음) → 바깥 자세를 동선에 맞춤(`pose_compare.align_to_priors` =
+짐벌 수평 + 요·축척·이동; 동선 없으면 수평만 x `external_scale`(없으면 1)) → 그 위치·요로 `anchored.select_pairs`(anchored 짝 설정 그대로) → `colmap/external_pairs.txt`
+→ `matches_importer --match_type pairs` → `db_external.db` 사본에서 바깥 자세 회전과 `anchored_verify_rot_deg` 넘게 다른 짝 삭제 → `colmap/external/init`
+(DB image_id·카메라, 초점 = 바깥 K 를 DB 카메라 크기로 되돌린 중앙값 또는 `anchored_focal`, 왜곡 0) → anchored 와 같은 삼각측량·마무리(`external_finish`:
+`ba`(기본) | `prior_mapper`(동선 sigma x `anchored_prior_sigma_scale`, 동선 없으면 ba) | `none`) → `colmap/sparse/0` → 동선이 있으면 수평·제약 맞춤 `sparse_aligned/0`
+→ 바닥(scale_cue) → 재방문 보정(맞춤이 없어도 함, 문턱은 모델 단위). 완료 표시 `matching.done`(= `external`) `candidates.done`(짝 설정 + 바깥 자세 지문, 바뀌면 매칭부터)
+`mapper.done`. register.json: `mode: external`, `mapper: external`, `external`(`source`, `path`, `poses`, `frames`, `input`, `teleports_in`, `rot_jumps_in`,
+`to_plan`(`how`: priors|level_only, 맞춤 통계), `transform`, `pairs`, `focal`, `pair_check`, `weak_removed`, `finish`, `python_seconds`), `external_finish`(실제 쓴 것),
+`external_settings`(바뀌면 초기 모델부터 다시). 도면 좌표 판정은 `aligned` 로만. LingBot-Map 2.0 은 CC BY-NC 4.0 (비상업).
 
 ### diagnose.json (diagnose가 씀)
 

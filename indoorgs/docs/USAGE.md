@@ -176,6 +176,11 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   합성 복도에서 정합이 크게 빨라짐 (`experiments/anchored/RESULTS.md`). 기본값은 아직 바꾸지 않음. 쓰면 diagnose 결과를 꼭 확인. 손으로 기울여 찍은 영상에는 쓰지 말 것
   고정점 시간을 틀리게 찍으면 모델 일부 축척이 틀릴 수 있어, 반대 방향으로 같은 벽을 본 사진으로 검사함. 로그·report 에 **"동선 시간이 틀렸을 수 있음 … 의심: N번 고정점(t=… -> 약 …초)"** 이 뜨면
   그 고정점 시각을 영상에서 다시 확인해 path.json 을 고칠 것 (register 는 자동으로 동선을 다시 나눠 한 번 더 정합함: `anchored_retime: false` 로 끔, 검사 자체는 `anchored_timing_warn: 0`)
+  `mode: external` (실험용, 12-02): 다른 프로그램이 낸 카메라 자세(지금은 **LingBot-Map 2.0** 출력 폴더, 또는 `poses.json`)를 초기 자세로 씀.
+  `register: {mode: external, external_poses: "lingbot/{section}"}` (프로젝트 폴더 기준, `{section}` = 구간 이름, 없으면 `sections\<구간>\external`).
+  자세를 동선에 맞춘 뒤(동선 없으면 수평만, 크기는 `external_scale`) 그 근처 짝만 매칭 → 자세 고정 삼각측량 → BA → 동선 맞춤 → 재방문 보정.
+  LingBot-Map 2.0 은 **CC BY-NC 4.0 (비상업)**, WSL2 에서 따로 돌려야 함. 먼저 `experiments\lingbot\compare_poses.py` 로 COLMAP 과 비교하고 쓸 것
+  (`experiments/lingbot/README.md`, `docs/PC_CHECKLIST.md` 1⅞)
 - 끝난 단계는 다시 안 돌림. 중간에 꺼도 다음에 이어서 실행
 - 기록(로그)은 메뉴 > 고급 > 단계별 실행·기록, 파일은 `logs\<구간>_<단계>.log`
 - 학습 시간(3060 Ti, 복도 1): Brush default 약 36분, LichtFeld default 약 1.5시간. 추출·정합은 따로

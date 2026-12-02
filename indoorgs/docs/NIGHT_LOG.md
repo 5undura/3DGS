@@ -156,3 +156,4 @@
 - ~~**후처리 뒤 짧은 재학습 단계(finetune)**~~ **구현됨 (11-28, `stages/finetune.py`)**: snap(납작)·floaters 뒤 Brush `init.ply` + `--start-iter 30000 --total-steps 31000`, 학습률 끝값 고정으로 1000 반복. mini3dgs 에선 raw+재학습보다 +0.2~0.9 dB, 스침 +0.9~2.2 dB (RESULTS2 E). 옵션 이름은 PC 에서 `brush --help` 로 확인 필요. LichtFeld 는 밀도 조절 끄는 옵션 미확인. 넣으면 snap·flatten 기본값을 다시 켤 수 있음.
 
 - 12-01 merge.far_crop (기본 켬): 실제 복도 1·2 에서 촬영한 곳 바깥 멀리 뜬 스플랫 → 합칠 때 도면 모든 방 + 1 m·바닥/천장 ±0.5 m 밖(도면 없으면 카메라 수평 8 m 밖)을 뺌. 방 단위 자르기(0.3 m)와 달리 벽 바로 바깥은 남김. tests/test_q_far_crop.py
+- 12-02 LingBot-Map 2.0 (CC BY-NC) 자세 시험: 출력 읽기 `colmap/external_poses.py`, 비교 `colmap/pose_compare.py` + `experiments/lingbot/compare_poses.py`, `register.mode: external` (바깥 자세 → 짝 후보 → 자세 고정 삼각측량 → BA → 동선 맞춤 → 재방문 보정). 합성으로만 확인, 실습실 5090 WSL2 에서 실행 필요 (PC_CHECKLIST 1⅞). tests/test_r_external.py
