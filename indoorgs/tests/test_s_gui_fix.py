@@ -206,7 +206,7 @@ def test_manual_matrix(tmp_path):
 
 def test_merge_applies_manual_offset_before_seams(tmp_path):
     """b 가 3 m 옆·20도 더 틀어짐 (자동 한도 2.5 m·8도 밖). 손으로 대충 되돌리면 자동 이음부 맞춤이 나머지를 맞춤."""
-    pr, E = seam_project(tmp_path)
+    pr, E = seam_project(tmp_path, "merge: {seam_max_shift: 2.5}\n")       # 예전 한도 (기본은 12-03 부터 0.5)
     piv = (21.0, 1.0, 0.0)
     X = np.eye(4)
     X[0, 3] = 3.0

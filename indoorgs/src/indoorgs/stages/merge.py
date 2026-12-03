@@ -458,6 +458,16 @@ class Merge(Stage):
                 return StageResult(False, f"merged/layout.json 읽기 실패: {e}")
         layout: dict[str, dict] = {}
         pal_by = {s.name: plan_align_matrix(pr, p) for s, p in secs if s.name in on_plan}
+        # 도면이 거칠면(대피도 사진 등) 벽 맞춤 축척이 1 에서 크게 벗어남 -> 한 구간이라도 그러면 모든 구간에서 안 씀
+        # (일부만 쓰면 구간끼리 축척·위치가 달라짐. 동선 제약으로 이미 도면 좌표라 안 써도 놓임)
+        far_scale = {n: round(float(np.cbrt(np.linalg.det(M[:3, :3]))), 4) for n, (M, _) in pal_by.items()
+                     if M is not None and abs(np.cbrt(np.linalg.det(M[:3, :3])) - 1) > pr.cfg.merge.plan_align_max_scale}
+        if far_scale:
+            why = (f"도면 벽 기준 변환 안 씀: 축척이 1 ± {pr.cfg.merge.plan_align_max_scale} 밖인 구간 {far_scale} "
+                   "(도면 복도 폭·치수가 실제와 다름, 동선 제약 좌표 그대로)")
+            ctx.log(why)
+            notes.append(why)
+            pal_by = {n: (None, why) for n in pal_by}
         for n in names:
             if n in on_plan:
                 M, why = pal_by[n]

@@ -282,7 +282,12 @@ class MergeCfg:
     level_floor: bool = True         # 도면 좌표 구간: 스플랫 바닥 평면을 도면 floor_z 수평면으로 (기울기 3도·높이 0.3 m 까지)
     seam_align: bool = True          # 도면 좌표 구간: 주된 벽 방향을 도면 벽 방향에 (수평 회전), 뒤 구간은 앞 구간과 이음부 벽 단면으로 수평 이동
     seam_max_yaw: float = 8.0        # 수평 회전 한도 (도). 넘으면 안 돌림
-    seam_max_shift: float = 2.5      # 이음부 수평 이동 한도 (m). 실제 복도 1 은 약 1.8 m 어긋났음
+    # 이음부 수평 이동 한도 (m). 12-01(체크포인트 전) 복도 1 은 약 1.8 m 어긋나 2.5 였음. 12-03 5차(꺾임 체크포인트 필수):
+    # 동선만으로 구간 위치 오차 약 0.2 m, 2.5 m 한도에서는 복도 폭만큼 옆 벽에 잘못 붙음(1.98 m) -> 0.5
+    seam_max_shift: float = 0.5
+    # 도면 벽 기준 변환(walls/planes.json plan_align)의 축척이 1 에서 이만큼 넘게 다른 구간이 하나라도 있으면 모든 구간에서 안 씀
+    # (도면이 대피도 사진처럼 거칠면 복도 폭이 실제와 달라 구간을 늘이고 옮김. 12-03 5차: 복도 2 x1.119 -> 이음부 2 m 어긋남)
+    plan_align_max_scale: float = 0.08     # 5차: 복도 1 1.021 (씀), 복도 2 1.119 (안 씀). 합성 시험 1.05
     # 멀리 떠다니는 스플랫 빼기 (12-01 실제 복도 1·2: 촬영한 곳 바깥 멀리 뜬 것). 구간 하나여도 함.
     # 도면 좌표 구간: 도면 모든 방 바닥 다각형 + far_margin(m) 밖, 또는 바닥 - far_z ~ 천장 + far_z 밖이면 뺌.
     # 도면 없는 구간: 카메라에서 수평 far_cam_m 넘게, 또는 카메라 높이 범위 ± far_cam_z 밖이면 뺌.
@@ -480,7 +485,8 @@ def parse(data: dict) -> ProjectConfig:
         mg.split = "off"
     if not all(isinstance(getattr(mg, k), bool) for k in ("crop_to_scope", "level_floor", "seam_align", "door_icp")) \
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
-                       for v in (mg.crop_margin, mg.crop_door, mg.split_band, mg.seam_max_yaw, mg.seam_max_shift)):
+                       for v in (mg.crop_margin, mg.crop_door, mg.split_band, mg.seam_max_yaw, mg.seam_max_shift,
+                                 mg.plan_align_max_scale)):
         raise ConfigError(f"merge: crop_to_scope·level_floor·seam_align·door_icp 는 true/false, 거리·각도는 0 이상 수 ({mg})")
     if mg.split not in MERGE_SPLITS:
         raise ConfigError(f"merge.split = {mg.split!r}: {list(MERGE_SPLITS)} 중 하나")

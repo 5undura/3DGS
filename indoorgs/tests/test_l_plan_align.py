@@ -154,6 +154,15 @@ def test_merge_applies_plan_align(tmp_path):
     assert float(np.exp(out.data["scale_0"][0])) == pytest.approx(0.01 / 0.952, rel=1e-3)
 
 
+def test_merge_skips_plan_align_when_scale_far(tmp_path):
+    # 도면이 거칠어 축척이 1 에서 많이 벗어나면 안 씀 (12-03 5차 복도 2: x1.119 -> 이음부 2 m 어긋남)
+    pr, _ = merge_project(tmp_path, extra="merge: {plan_align_max_scale: 0.03}\n")
+    res = Merge().run(StageContext(pr, None, None, lambda m: None))
+    assert res.ok, res.message
+    lay = schemas.read_json(pr.layout_json)
+    assert lay["sections"]["a"]["source"] == "floorplan" and "안 씀" in lay["sections"]["a"]["plan_align"]
+
+
 def test_merge_skips_plan_align_when_off_or_stale(tmp_path):
     pr, _ = merge_project(tmp_path, extra="walls: {plan_align: false}\n")
     M, why = plan_align_matrix(pr, pr.section("a"))

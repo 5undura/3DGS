@@ -343,9 +343,13 @@ def seam_shift(A: np.ndarray, B: np.ndarray, axis_deg: float, max_shift: float =
                used_uv=[bool(ok_u), bool(ok_v)], gain=round(peak / max(zero, 1e-12), 3), res_m=round(res, 4))
     if not (ok_u or ok_v):
         return np.zeros(2), {**rec, "applied": False, "reason": "상관 봉우리가 뚜렷하지 않음"}
-    rec["near_5cm"] = [near_frac(Az, Bz), near_frac(Az + d, Bz)]     # 사람 확인용 (합성: 맞으면 0.89, 벽 하나만 겹친 잘못 맞춤 0.75)
+    rec["near_5cm"] = [near_frac(Az, Bz), near_frac(Az + d, Bz)]     # (합성: 맞으면 0.89, 벽 하나만 겹친 잘못 맞춤 0.75)
     if np.hypot(*d) < 0.02:
         return np.zeros(2), {**rec, "applied": False, "reason": "2 cm 안 (그대로)"}
+    # 옮긴 뒤 5 cm 안에서 겹치는 벽 점이 늘지 않으면 잘못 맞춘 것 (12-03 5차 복도 2: 1.98 m 옮겨 0.169 -> 0.096)
+    if rec["near_5cm"][1] <= rec["near_5cm"][0]:
+        return np.zeros(2), {**rec, "applied": False,
+                             "reason": f"옮기면 5 cm 안 겹침이 줄어듦 ({rec['near_5cm'][0]} -> {rec['near_5cm'][1]})"}
     return d, {**rec, "applied": True, "shift_m": [round(float(d[0]), 3), round(float(d[1]), 3)]}
 
 
