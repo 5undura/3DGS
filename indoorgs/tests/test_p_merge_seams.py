@@ -215,7 +215,7 @@ def test_merge_aligns_and_splits(tmp_path):
     from indoorgs.stages.base import StageContext
     from indoorgs.stages.merge import Merge
     # 1.2 m 어긋남 = 체크포인트 전(12-01) 크기 -> 예전 한도 2.5 m 로 (기본 0.5 는 12-03 5차 기준)
-    pr, E = seam_project(tmp_path, "merge: {seam_max_shift: 2.5}\n")
+    pr, E = seam_project(tmp_path, "merge: {seam_max_shift: 2.5, seam_max_yaw: 8.0}\n")
     logs = []
     res = Merge().run(StageContext(pr, None, None, logs.append))
     assert res.ok, res.message
