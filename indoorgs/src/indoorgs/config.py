@@ -291,13 +291,15 @@ class MergeCfg:
     # (도면이 대피도 사진처럼 거칠면 복도 폭이 실제와 달라 구간을 늘이고 옮김. 12-03 5차: 복도 2 x1.119 -> 이음부 2 m 어긋남)
     plan_align_max_scale: float = 0.08     # 5차: 복도 1 1.021 (씀), 복도 2 1.119 (안 씀). 합성 시험 1.05
     # 멀리 떠다니는 스플랫 빼기 (12-01 실제 복도 1·2: 촬영한 곳 바깥 멀리 뜬 것). 구간 하나여도 함.
-    # 도면 좌표 구간: 도면 모든 방 바닥 다각형 + far_margin(m) 밖, 또는 바닥 - far_z ~ 천장 + far_z 밖이면 뺌.
+    # 도면 좌표 구간: 찍은 방(구간 촬영 범위의 합, 모르면 도면 모든 방) 바닥 + far_margin(m) 밖, 또는 바닥 - far_z ~ 천장 + far_z 밖,
+    # 또는 모든 구간 카메라에서 수평 far_cam_m 넘게 먼 스플랫을 뺌 (안 찍은 방 자리에 뜬 것도).
     # 도면 없는 구간: 카메라에서 수평 far_cam_m 넘게, 또는 카메라 높이 범위 ± far_cam_z 밖이면 뺌.
     far_crop: bool = True
     far_margin: float = 1.0
     far_z: float = 0.5
     far_cam_m: float = 8.0
     far_cam_z: float = 3.0
+    write_parts: bool = True         # 구간별 결과도 merged/parts/<구간>.ply 로 (같은 자르기·건물 좌표, 디스크 약 2배)
     door_icp: bool = True            # 문 근처 ICP 미세 정렬. 결과에서 수평 회전·수평 이동만 씀 (겹침 적을 때 높이를 12 cm 틀어 놓은 일)
 
 

@@ -30,3 +30,24 @@ def test_far_mask_cameras_without_plan():
     assert keep.tolist() == [True, False, False]
     keep2, why = far_mask(P, None, None)
     assert keep2 is None
+
+
+def test_far_crop_uses_captured_rooms_and_camera_distance(monkeypatch):
+    """안 찍은 방(r1) 자리에 뜬 것과 카메라에서 8 m 넘게 먼 것을 뺌, 찍은 복도 벽 바로 밖은 남김."""
+    from types import SimpleNamespace
+    from indoorgs.config import MergeCfg
+    from indoorgs.stages import merge
+    P = np.array([[10, 1, 1.4],    # 찍은 복도 안
+                  [10, 2.9, 1.0],  # 복도 벽 0.4 m 밖 -> 남김
+                  [7, 6, 1.0],     # 안 찍은 방 r1 안 -> 뺌
+                  [19.5, 1, 1.0]]) # 복도 안이지만 카메라에서 9.5 m -> 뺌
+    monkeypatch.setattr(merge.plyio, "read_xyz", lambda p: P.copy())
+    monkeypatch.setattr(merge, "scope_rooms", lambda sec, paths, plan, log=None: (["c1"], "auto", {}))
+    cams = (np.array([[2, 1, 1.4], [10, 1, 1.4]]), np.array([[1, 0, 0], [1, 0, 0]]))
+    monkeypatch.setattr(merge.seams, "section_cameras", lambda paths: cams)
+    layout = {"c": {"matrix": np.eye(4)}}
+    masks, notes = {}, []
+    merge.far_crop(["c"], {"c": "x.ply"}, layout, {"c": (SimpleNamespace(), SimpleNamespace())}, masks,
+                   _plan(), ["c"], MergeCfg(), notes)
+    assert masks["c"].tolist() == [True, True, False, False]
+    assert layout["c"]["far_crop"]["dropped"] == 2 and "찍은 방" in layout["c"]["far_crop"]["basis"]

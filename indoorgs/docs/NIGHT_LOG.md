@@ -164,3 +164,5 @@
   ② 진단은 동선·도면 거리로 안 뺌 (`diagnose.exclude_by_position: auto` = 접힘 판정일 때만 뺌). ③ `train.eval_split` 기본 false (최종 사진 전부, PSNR 은 true 로 따로).
   ④ report "사진 수" 표 (추출 → 정합 → 되살림 → 진단 → 학습). 5c5893e 고침: register anchored 동선 시간 검사·다시 나누기가 자동 끝 체크포인트를 영상 길이로 안 맞추던 것
   (`stages/prior.section_path`). 합성 결과 `experiments/real_fixes/RESULTS_recover.md`, 실제 확인 PC_CHECKLIST 1⁵⁄₁₆. tests/test_t_recover.py
+
+- 12-04 far_crop 고침: 기준을 도면 모든 방(대피도 23개) → 찍은 방 + 모든 카메라 8 m 로 (안 찍은 방 자리 부유물), 뺀 개수가 늘 0 으로 기록되던 버그, 구간별 결과 merged/parts/<구간>.ply. tests/test_q_far_crop.py

@@ -143,7 +143,7 @@ def merge_project(tmp_path, extra=""):
 
 
 def test_merge_applies_plan_align(tmp_path):
-    pr, Minv = merge_project(tmp_path)
+    pr, Minv = merge_project(tmp_path, extra="merge: {far_crop: false}\n")  # 가짜 카메라가 x=10 점과 8 m 넘게 떨어짐
     res = Merge().run(StageContext(pr, None, None, lambda m: None))
     assert res.ok, res.message
     lay = schemas.read_json(pr.layout_json)["sections"]["a"]

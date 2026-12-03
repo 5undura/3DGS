@@ -392,24 +392,45 @@ def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin
 
 
 def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=lambda m: None) -> None:
-    """구간마다 far_mask 를 masks 에 곱함. layout[n]["far_crop"] 에 남김·뺀 수."""
+    """구간마다 far_mask 를 masks 에 곱함. layout[n]["far_crop"] 에 남김·뺀 수.
+    도면 기준은 **찍은 방**(모든 도면 구간 촬영 범위의 합, scope_rooms)만 씀 — 대피도의 안 찍은 방 자리에 뜬 것도 뺌.
+    찍은 방을 모르면 도면 모든 방. 그리고 모든 구간 카메라에서 수평 far_cam_m 넘게 먼 것도 뺌 (도면이 넓게 틀린 경우)."""
+    sub, room_note = plan, "도면 모든 방"
+    if plan is not None and on_plan:
+        ids: set[str] = set()
+        for n in on_plan:
+            try:
+                rooms, _, _ = scope_rooms(*secmap[n], plan)
+            except Exception:  # noqa: BLE001
+                rooms = []
+            ids |= set(rooms)
+        if ids:
+            sub = schemas.Plan(rooms=[r for r in plan.rooms if r.id in ids], doors=list(plan.doors))
+            room_note = f"찍은 방 {sorted(ids)}"
+    allcams = []
+    for n in names:
+        c = seams.section_cameras(secmap[n][1])
+        if c is not None:
+            allcams.append(seams.place_cameras(c, layout[n]["matrix"])[0])
+    allcams = np.concatenate(allcams) if allcams else None
     for n in names:
         P = plyio.read_xyz(plys[n])
         M = layout[n]["matrix"]
         if not np.allclose(M, np.eye(4)):
             P = align.apply(M, P)
-        cams = None
-        if n not in on_plan or plan is None:
-            c = seams.section_cameras(secmap[n][1])
-            cams = None if c is None else seams.place_cameras(c, M)[0]
-        keep, how = far_mask(P, plan if n in on_plan else None, cams, margin=mc.far_margin, z_pad=mc.far_z,
-                             cam_m=mc.far_cam_m, cam_z=mc.far_cam_z)
+        use_plan = sub if (n in on_plan and sub is not None) else None
+        keep, how = far_mask(P, use_plan, None if use_plan is not None else allcams, margin=mc.far_margin,
+                             z_pad=mc.far_z, cam_m=mc.far_cam_m, cam_z=mc.far_cam_z)
+        if keep is not None and use_plan is not None and allcams is not None:
+            k2, how2 = far_mask(P, None, allcams, cam_m=mc.far_cam_m, cam_z=mc.far_cam_z)
+            keep &= k2
+            how = f"{how} ({room_note}) + {how2}"
         del P
         if keep is None:
             layout[n]["far_crop"] = {"applied": False, "reason": how}
             notes.append(f"{n}: 멀리 뜬 스플랫 빼기 안 함 ({how})")
             continue
-        before = keep if n not in masks else masks[n]
+        before = np.ones(len(keep), bool) if n not in masks else masks[n]
         dropped = int((before & ~keep).sum())
         masks[n] = keep if n not in masks else masks[n] & keep
         layout[n]["far_crop"] = {"applied": True, "basis": how, "dropped": dropped}
@@ -577,6 +598,17 @@ class Merge(Stage):
             res = plyio.merge_files(pr.building_ply, items,
                                     comments=["comment IndoorGS merged building", "comment Vertical axis: see layout.json"],
                                     masks=[masks.get(n) for n in names])
+        if mc.write_parts:     # 구간별로도 (같은 변환·자르기, 건물 좌표) -> merged/parts/<구간>.ply
+            parts = pr.merged / "parts"
+            parts.mkdir(parents=True, exist_ok=True)
+            for n, it in zip(names, items):
+                outp = parts / f"{n}.ply"
+                if outp.exists():
+                    from ..colmap.runner import move_aside
+                    move_aside(outp, "prev")
+                plyio.merge_files(outp, [it], comments=[f"comment IndoorGS section {n} (building coords)"],
+                                  warn_sh=False, masks=[masks.get(n)])
+            notes.append(f"구간별 PLY: merged/parts/<구간>.ply ({len(names)}개)")
         for w in {str(w.message) for w in caught}:
             ctx.log("경고: " + w)
             notes.append(w)
