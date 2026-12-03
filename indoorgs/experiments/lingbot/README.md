@@ -58,7 +58,42 @@ register:
 → `point_triangulator`(자세 고정) → `bundle_adjuster` ↔ `point_triangulator` → 나머지 등록 → 동선 맞춤 → 바닥 → **재방문 보정** → undistort.
 COLMAP 명령·옵션은 anchored·재방문 보정에서 이미 쓰는 것만. 기본값(`two_pass`)은 그대로.
 
+## 3. 실습실 RTX 5090 결과 (12-03, Windows 에서 바로)
+
+WSL2 는 설치 뒤 재부팅이 필요한데 원격이라 못 함 → **Windows 에서 직접** 돌림.
+`flashinfer` 는 `layers/flashinfer_cache.py` 의 `BatchPrefillWithPagedKVCacheWrapper` (질의 1묶음, causal 아님, RoPE 없음) 하나만 씀 →
+같은 계산을 페이지 모아 붙이기 + `F.scaled_dot_product_attention` 으로 하는 대체 모듈 [`flashinfer_shim/`](flashinfer_shim/flashinfer/__init__.py) 을
+`PYTHONPATH` 앞에 둠. LingBot 원본 코드는 안 고침.
+
+```powershell
+py -3.12 -m venv C:\3DGS\lingbot\.venv      # 전역 pip 아님
+.venv\Scripts\python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+.venv\Scripts\python -m pip install numpy Pillow opencv-python einops "huggingface_hub>=0.25" "safetensors>=0.4.3"
+.venv\Scripts\python -m pip install --no-deps -e <클론>               # flashinfer 빼고
+.venv\Scripts\python download_model.py --source hf --output C:\3DGS\lingbot\checkpoints\base-streaming   # model_weights.pt 4.4 GB
+$env:PYTHONPATH = "<저장소>\indoorgs\experiments\lingbot\flashinfer_shim"
+.venv\Scripts\python infer.py --checkpoint ...\model_weights.pt --config ...\config.json --images <frames> --output <새 폴더> --no-depth --no-compile
+```
+
+| | 복도 1 (1,100장) | 복도 2 (1,100장) |
+|---|---|---|
+| 시간 (LichtFeld 학습과 동시) | **4.8분** (COLMAP 정합 3시간 7분) | **3.7분** (COLMAP 3시간 59분) |
+| GPU 메모리 (학습 포함 전체) | 약 22 GB | - |
+| `manifest.json` | complete, 1100/1100 | complete, 1100/1100 |
+| COLMAP 과 맞춘 뒤 위치 차 중앙 / 90% | 0.12 / 0.27 m | 0.07 / **1.89 m** (#162~166 부근 3 m) |
+| 회전 차 중앙 / 90% | 1.1° / 2.2° | 1.2° / **89°** |
+| 순간이동 / 회전 튐 (LingBot vs COLMAP) | 1·153 vs 3·134 | 5·85 vs 7·78 |
+| 재방문 에피폴라 중앙, 2 px 이하 (LingBot vs COLMAP) | 41.5 px, 1% vs 1.16 px, 69% | 19.2 px, 2% vs 1.07 px, 75% |
+| 동선 잔차 중앙 (LingBot vs COLMAP) | 0.73 vs 0.71 m | 0.67 vs 0.84 m |
+| 도구 판단 | COLMAP 이 나아 보임 | COLMAP 이 나아 보임 |
+
+- 큰 그림(경로 모양·동선)은 COLMAP 과 비슷하고 **40배 빠름**. 재방문 정밀도는 COLMAP 보다 크게 떨어짐 (512x288 처리 + 루프 보정 없는 공개 가중치).
+  에피폴라는 4K 기준 px 라 LingBot 처리 크기로는 약 1/7.5.
+- 복도 2 는 일부 구간(약 10%)이 COLMAP 과 90° 가까이 다름 → 어느 쪽이 틀렸는지는 3D 로 확인 필요.
+- 결론: 최종 자세로는 안 씀. **`register.mode: external` 초기값**(짝 후보 + 자세 고정 삼각측량 → BA → 재방문 보정)으로 정합 시간을 줄이는 시험은 가치 있음 (다음).
+- 결과 위치: `C:\3DGS\lingbot\out_corridor{1,2}`, 비교 `C:\3DGS\lingbot\compare_corridor{1,2}` (`summary.txt`, `trajectories.svg`)
+
 ## 남은 것
-- 실제 영상에서 아직 안 돌림 (이 PC 는 GPU 없음). 실습실 RTX 5090 에서 시간·결과 확인 필요
+- `register.mode: external` 로 복도 1·2 정합 (프로젝트 사본) → 시간·진단·학습 PSNR 을 COLMAP 2차 정합과 비교
 - LingBot 초점(내부 파라미터)이 맞는지: 정합 뒤 `bundle_adjuster` 가 초점을 고치는지 (기본 옵션) 확인
 - LingBot depth 로 바닥 높이 → 축척 단서는 아직 안 씀 (지금은 동선 맞춤 + scale_cue)
