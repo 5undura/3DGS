@@ -227,7 +227,7 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
 2. `walls: {seed: true}` — 흰 벽 면에 초기 점
 3. + `walls: {snap: true, flatten: true}`, `finetune: {enabled: true}` — 붙이고 납작하게 + 1000 반복 재학습 (Brush 만)
 4. `train: {trainer: lichtfeld}` + `walls: {seed: true}` (snap·finetune 끔) — LichtFeld MRNF (복도 1 최고 26.79 / 49.4%)
-비교 숫자: PSNR, 반투명 비율, **벽 비침 %** (보고서 표. 학습 카메라가 보는 맞춘 벽 칸 중 덮임 0.5 미만 넓이, 낮을수록 좋음. 도면 좌표 구간만)
+비교 숫자: PSNR, 반투명 비율, **새 시점 비침 % (벽 / 바닥)** (보고서 표. 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 시점에서 본 맞춘 면 중 덮임 0.5 미만 넓이, 괄호 = 0.9 미만. 낮을수록 좋음. 도면 좌표 구간만). '벽 비침 (학습 시점)' 은 예전 값 — 겹친 반투명 스플랫이 학습 시점에서는 불투명해 보여 실제보다 낮게 나옴 (복도 1·2: 0.0% 인데 뷰어에서 비침). 이미 있는 PLY 는 `python experiments\seethrough\measure.py <ply> <planes.json> <data_clean>` (CPU, 그림 포함)
 
 ## 8. 결과 확인
 보고서 `report.html` **"사진 수"** 표: 추출 → 정합됨 → 앞뒤 프레임으로 되살림 → 진단이 뺌 → 최종 모델 → 평가로 뺌 → **학습에 씀**.
@@ -240,7 +240,7 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
 - **완성본 보기** = 결과 PLY 를 점으로 줄여 가운데에서 봄. 메뉴 > 고급 > 결과 자세히 = `report.html`: 구간별 프레임 수, 정합 장수, PSNR, 반투명 비율, 벽 비침 %, 뺀 사진(순간이동·회전 튐·관측 부족·재투영), 도면 기준 변환, 도면 위 카메라 위치
 - 구간 PLY: `sections\<구간>\train\<학습기>_<프리셋>\splat.ply` (벽에 붙인 것 `splat_walls.ply`, 정리한 것 `splat_clean.ply`, 메운 것 `splat_repaired.ply`), 구멍 메운 것 `sections\<구간>\fill\holes_backdrop.ply`, 재학습한 것 `...\train\<학습기>_<프리셋>\finetune\splat_ft.ply` (합치기가 쓰는 최종)
 - 멀리 뜬 스플랫 빼기 (`merge.far_crop`, 기본 켬): 합칠 때 **찍은 방**(구간 촬영 범위의 합, 모르면 도면 모든 방) 바닥 + 1 m(`far_margin`) 밖, 바닥 −0.5 m ~ 천장 +0.5 m 밖, 또는 모든 구간 카메라에서 수평 8 m(`far_cam_m`) 넘게 먼 스플랫을 뺌. 대피도의 안 찍은 방 자리에 뜬 것도 빠짐. 벽 바로 바깥은 남김. 구간별 결과도 같은 자르기로 `merged\parts\<구간>.ply` (`merge.write_parts`). 끄기 `merge: {far_crop: false}`
-- 바탕층(backdrop): 기본 켬. 학습이 못 덮은 바닥·천장 구멍 뒤에 깔아 뒤가 비치지 않게 함. 끄려면 `fill: {enabled: false}` (merge 도 학습 결과를 그대로 씀). 벽: 기본 `fill: {walls: fitted}` (11-30) = 벽 면 맞추기(`walls/planes.json`)가 맞춘 벽 **뒤 1.5 cm** 에, 학습 카메라가 본 칸 중 학습 스플랫이 안 덮은 곳만 사진 투영 색 원판을 깜 (문 구멍 제외). 도면 좌표가 아니거나 맞춘 면이 없으면 저절로 안 깜. 끄려면 `walls: "off"`, 예전 도면 경계 벽(합성에서 −2.4 dB)은 `walls: legacy` 또는 `holes_only: false`. 반투명 벽이 많으면 `wall_min_cover: 0.9` 비교 (정상 장면 −0.4~−0.7 dB, 근거 `experiments/wall_backdrop/RESULTS.md`)
+- 바탕층(backdrop): 기본 켬. 학습이 못 덮은 바닥·천장 구멍 뒤에 깔아 뒤가 비치지 않게 함. 끄려면 `fill: {enabled: false}` (merge 도 학습 결과를 그대로 씀). 벽: 기본 `fill: {walls: fitted}` (11-30) = 벽 면 맞추기(`walls/planes.json`)가 맞춘 벽 **뒤 1.5 cm** 에, 학습 카메라가 본 칸 중 학습 스플랫이 안 덮은 곳만 사진 투영 색 원판을 깜 (문 구멍 제외). 도면 좌표가 아니거나 맞춘 면이 없으면 저절로 안 깜. 끄려면 `walls: "off"`, 예전 도면 경계 벽(합성에서 −2.4 dB)은 `walls: legacy` 또는 `holes_only: false`. 반투명 벽이 많으면 `wall_min_cover: 0.9` 비교 (정상 장면 −0.4~−0.7 dB, 근거 `experiments/wall_backdrop/RESULTS.md`). 12-04: 원판을 깔 곳을 학습 시점만이 아니라 **새 시점**(동선 옆·위아래, 돌린 시점) 광선으로도 판정 (`fill: {wall_judge: novel}` 기본, 예전은 `train`), 맞춘 바닥·천장에도 같은 원판 (`wall_floor_ceiling: true` 기본). 근거 `experiments/seethrough/RESULTS.md`
 - 건물 하나: `merged\building.ply`. 합치기 (12-01, `experiments/real_fixes/RESULTS_merge.md`):
   - **촬영 위치 나누기** (`merge.split: trajectory`, 기본): 스플랫마다 정합 카메라가 수평으로 더 가까운 구간 것만 남김 (복도 2 가 멀리서 본 복도 1 같은
     흐린 겹침이 빠짐). 이음부(거리 차이 `split_band` 0.5 m 안)는 그 자리를 본 시점이 많은 구간. 손으로 한쪽에 더 주려면

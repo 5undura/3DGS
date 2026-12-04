@@ -6,6 +6,11 @@
 - MRNF 는 기본 --exposure-correction 과 함께 씀 (--ppisp 와는 같이 못 씀)
 - mip 필터, --gut 는 끔 (Unity 셰이더와 어긋남)
 복도 1 최고(L7): MRNF + --pose-opt + 80,000회 -> PSNR 26.79, 반투명 49.4%, 91분 (3060 Ti).
+비침 관련 (12-04, v0.5.4.3 소스로 확인, 아직 안 씀 - experiments/seethrough/RESULTS.md 3절, PC_CHECKLIST 1⁹⁄₁₆):
+- --bg-mode 값: solidcolor | modulation | image | random. modulation(지금)은 배경색 무게가 학습 25% 부터 줄어 75% 에서 0
+  (trainer.cpp inv_weight_piecewise) -> 마지막 25% 는 검은 배경. random 은 픽셀마다 무작위 색을 끝까지 (get_random_background_for_camera).
+- MRNF 는 refine 마다 불투명도를 opacity_decay(0.004) x (1 - 진행률) 만큼 뺌 (mrnf_kernels.cu, opacity_decay_rendered_only 기본 true).
+  CLI 옵션 없음, --config <json> 의 "opacity_decay" 로만 (json 에 없는 키는 전략 기본값). opacity_reg 는 MRNF 기본 0 (L1, 올리면 더 투명).
 """
 from __future__ import annotations
 

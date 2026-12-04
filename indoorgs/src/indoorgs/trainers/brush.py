@@ -3,6 +3,8 @@
 옵션 이름은 brush_app.exe 0.3.0 --help 로 확인 (2026-11-27, 3_train/brush_eval.ps1).
 main 버전은 --total-steps 가 --total-train-iters 로 바뀜 -> detect 에서 걸러짐.
 자세 보정 없음. 복도 1: PSNR 25.75, 반투명 86.9% (VR 에서 비침 경고 대상).
+비침 관련 (12-04, v0.3.0 소스로 확인): 배경은 검정 고정 (crates/brush-train/src/train.rs "random background ... results seem worse"),
+배경 옵션 없음. TrainConfig.opac_loss_weight (기본 1e-9) = raw 불투명도 합 벌점 (올리면 더 투명). 비침을 줄이는 학습 옵션은 없음.
 """
 from __future__ import annotations
 

@@ -103,6 +103,35 @@
   `merged\layout.json` 에 layout_v4 형식으로 넣고(도면 좌표가 아닌 구간만 씀) 다시 합침 → 사진 맞춤이 그 위에서 다듬음
 - [ ] 걸린 시간 (`seam_image_align.seconds`) 적기
 
+## 1⁹⁄₁₆. 새 시점 비침 재기·학습 쪽 비침 옵션 (12-04) — [experiments/seethrough/RESULTS.md](../experiments/seethrough/RESULTS.md)
+
+보고서 '벽 비침 0.0%' 는 학습 카메라 광선으로만 잰 값 (겹친 반투명 스플랫이 학습 시점에서는 불투명). 새 시점(옆 ±0.5 m·위아래 ±0.3 m·
+좌우 ±30도·아래로) 비침을 실제 PLY 로 재 보기. CPU 만, GPU·학습기 필요 없음 (PLY 300만 개 기준 재기 2~4분 + 그림 4장 5~8분).
+
+- [ ] 드라이브 2차 결과에 `measure.py` (원본은 읽기만 함, 결과는 `--out` 폴더에). 구간 PLY 는 그 구간 planes.json·모델 그대로:
+  ```
+  cd indoorgs\experiments\seethrough
+  python measure.py <2차>\sections\corridor1\train\lichtfeld_default\splat.ply <2차>\sections\corridor1\walls\planes.json <2차>\sections\corridor1\data_clean --out F:\Sample\4차\up\seethrough\c1
+  python measure.py <2차>\...\corridor2\...\splat.ply <corridor2 planes.json> <corridor2 data_clean> --out ...\c2
+  python measure.py <2차>\merged\1-2_merged.ply <corridor1 planes.json> <corridor1 data_clean> --layout <2차>\merged\layout.json --section corridor1 --out ...\m12_c1
+  ```
+  (파일 이름 1.ply / 2.ply / 1-2_merged.ply 로 받았으면 그 경로로. 합친 PLY 는 `--layout --section` 으로 구간 4x4 를 면·카메라에 곱함.
+  "면 근처 스플랫 15% 미만" 경고가 나오면 좌표가 안 맞은 것 -> 구간 PLY 숫자만 믿기. corridor2 로도 한 번 더.)
+- [ ] 기록: 학습 시점 % / 새 시점 % (벽·바닥, 덮임<0.5 와 <0.9) / 반투명 비율, `*_crops.png` 3열(학습 카메라 | 새 시점 | 새 시점 면 층만) 이
+  뷰어에서 본 비침과 맞는지. 1.ply·2.ply·합친 것 사이 차이 (합친 쪽이 다르면 겹침·나누기 영향).
+- [ ] 같은 구간으로 fill 다시 (`fill.wall_judge: novel`, `wall_floor_ceiling: true` 가 새 기본): fill.json `wall_backdrop.seethrough_train_m2`
+  (예전 판정) 대 `seethrough_m2` (새 판정), 원판 수 (예전 1.1만/1.8만), `holes_backdrop.ply` 를 measure.py 로 다시 재서 새 시점 % 가 줄었는지,
+  VR/뷰어에서 벽·바닥이 덜 비치고 뭉개지지 않는지. 나쁘면 `fill: {wall_judge: train, wall_floor_ceiling: false}` 로 예전처럼.
+- [ ] LichtFeld 비침 옵션 (v0.5.4.3 소스로는 확인, PC 에서 `LichtFeld-Studio.exe --help` 로 다시 확인):
+  `--bg-mode` 값에 `random` 이 있는지 (지금 쓰는 `modulation` 은 학습 75% 뒤 검은 배경으로 돌아감). `--config` 가 있는지.
+  해 볼 것 (한 번에 하나, 기준선 L7 = `--bg-mode=modulation` 결과 남기고, 3_train/README.md 표에):
+  1. `--bg-mode=random` (나머지 그대로) -> 반투명 비율, PSNR, measure.py 새 시점 %.
+  2. `--config opacity.json` (내용 `{"strategy": "mrnf", "opacity_decay": 0.0}`): MRNF 가 refine 마다 불투명도를 빼는 것을 끔. 
+     --config 를 주면 json 이 최적화 설정을 통째로 정함(빠진 키는 전략 기본값) -> 나머지 CLI 옵션(--iter, --max-cap 등)이 그대로 먹는지 로그로 확인.
+  `opacity_reg` 는 MRNF 기본 0 (올리면 더 투명해지는 L1) -> 건드리지 않음.
+- [ ] Brush: `brush_app.exe --help` 에 background/opac 관련 옵션 확인. 0.3.0 소스로는 배경이 검정 고정이고 옵션 없음,
+  `--opac-loss-weight` (기본 1e-9) 는 불투명도를 낮추는 쪽이라 비침엔 도움 안 됨 -> Brush 는 바탕층(fill)으로만.
+
 ## 1⅝. 멀리 뜬 스플랫 빼기 (12-01, `merge.far_crop` 기본 켬)
 - [ ] 1⅜ 다시 합치기 결과에서 `merged\layout.json` `sections.<구간>.far_crop.dropped` 수와, SuperSplat 으로 복도 바깥 멀리 뜬 것이 없어졌는지
 - [ ] 벽 바로 바깥(1 m 안) 스플랫은 남아야 함: 벽에 검은 구멍이 새로 생겼으면 `merge: {far_margin: 1.5}` 로 다시 합치고 비교
