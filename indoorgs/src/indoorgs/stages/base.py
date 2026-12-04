@@ -81,8 +81,8 @@ def file_logger(path: Path, echo: Callable[[str], None] | None = print) -> Calla
 
 
 def all_stages() -> list[Stage]:
-    from . import extract, prior, register, diagnose, walls, train, snap, fill, finetune, merge, report
-    return [extract.Extract(), prior.Prior(), register.Register(), diagnose.Diagnose(), walls.Walls(),
+    from . import extract, prior, poses, register, diagnose, walls, train, snap, fill, finetune, merge, report
+    return [extract.Extract(), prior.Prior(), poses.Poses(), register.Register(), diagnose.Diagnose(), walls.Walls(),
             train.Train(), snap.Snap(), snap.Cleanup(), snap.Repair(), fill.Fill(), finetune.Finetune(),
             merge.Merge(), report.Report()]
 

@@ -18,6 +18,12 @@ class Tools:
     brush: str | None = None        # brush_app.exe (기본 학습기)
     lichtfeld: str | None = None    # LichtFeld-Studio.exe (있으면 고화질 옵션)
     python: str = "python"
+    # LingBot-Map 2.0 (CC BY-NC 4.0 비상업, register.mode external 의 poses 단계. src/indoorgs/lingbot.py).
+    # python·repo·checkpoint 가 있으면 바깥 자세를 자동으로 만듦. indoorgs init 이 C:/3DGS/lingbot 등에서 찾아 채움
+    lingbot_python: str | None = None      # LingBot 전용 venv 의 python (예: C:/3DGS/lingbot/.venv/Scripts/python.exe)
+    lingbot_repo: str | None = None        # lingbot-map-v2 클론 (infer.py 가 있는 폴더)
+    lingbot_checkpoint: str | None = None  # 가중치 폴더 (model_weights.pt + config.json) 또는 model_weights.pt
+    lingbot_config: str | None = None      # config.json (없으면 가중치 옆 config.json)
 
 
 @dataclass
@@ -145,6 +151,10 @@ class RegisterCfg:
     # 들어가고 나오는 튐이 서로 되돌리는 구간 -> 12장 이하는 앞뒤로 보간, 더 긴 것(사진 30% 까지)은 uncertain (초기 모델에서 빼고 나중에 등록)
     external_clean: bool = True
     external_clean_db: bool = True     # 앞뒤 짝(순번 3 안) 일치점 상대 회전과 바깥 자세 상대 회전이 10° 넘게 다른 걸음도 회전 튐으로
+    # poses 단계 (LingBot 자동 실행, register.mode external + 직접 준 바깥 자세 없을 때. stages/poses.py)
+    lingbot_compile: bool | None = None  # torch.compile. null = 자동 (Windows 끔 -> --no-compile, 12-03 실습실 PC 와 같음)
+    lingbot_args: list[str] = field(default_factory=list)  # infer.py 에 그대로 덧붙임 (이름은 --help 로 확인한 것만)
+    lingbot_timeout_min: float = 180.0   # 이보다 오래 걸리면 멈춤 (5090 1,100장 3~5분)
     ba_use_gpu: bool = False           # anchored 의 BA 를 Ceres GPU 로 (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA 빌드에서만
     # 앞뒤 프레임으로 다시 정합 (12-03, colmap/recover.py, experiments/real_fixes/RESULTS_recover.md). 2차·재방문 보정 뒤
     # 정합 안 된 사진 + 순간이동·회전 튐으로 자세가 틀린 사진을 앞뒤 정상 프레임 자세(slerp·직선)로 예측하고, 짝을 앞뒤
@@ -199,6 +209,10 @@ class FillCfg:
     wall_behind: float = 0.015       # fitted: 면 뒤(방 밖)로 미는 거리 (m)
     wall_spacing: float = 0.025      # fitted: 원판 간격 (m) = 텍스처 해상도
     wall_min_cover: float = 0.5      # fitted: 덮임이 이보다 낮은 칸에만 (벽 비침 % 와 같은 기준)
+    # 12-04 experiments/seethrough: 학습 시점 광선만으로는 겹친 반투명 스플랫이 불투명해 보여 (복도 1·2 '벽 비침 0.0%') 원판이 적었음
+    wall_judge: str = "novel"        # fitted 바탕층 판정: novel (학습 시점 + 학습 카메라를 옆·위아래로 옮기고 돌린 새 시점 광선) | train (학습 시점만, 예전)
+    wall_novel_frac: float = 0.34    # novel: 그 칸을 본 새 시점 광선 중 이 비율 이상이 덮임 < wall_min_cover 면 깜
+    wall_floor_ceiling: bool = True  # fitted: 맞춘 바닥·천장 면에도 같은 원판 (바닥·천장 구멍 바탕층(도면 높이)은 그대로 둠)
 
 
 FILL_WALLS = ("off", "fitted", "legacy")
@@ -351,6 +365,7 @@ _ENUMS = {
     ("register", "anchored_finish"): {"prior_mapper", "ba", "windowed", "none"},
     ("train", "trainer"): {"brush", "lichtfeld"},
     ("fill", "walls"): {None, *FILL_WALLS},
+    ("fill", "wall_judge"): {"novel", "train"},
 }
 
 
@@ -430,6 +445,13 @@ def parse(data: dict) -> ProjectConfig:
         v = getattr(cfg.register, k)
         if not isinstance(v, list) or not all(isinstance(a, (str, int, float)) for a in v):
             raise ConfigError(f"register.{k}: 옵션과 값을 차례로 적은 목록 (예: [\"--옵션\", \"값\"])")
+    lb = cfg.register
+    if not isinstance(lb.lingbot_args, list) or not all(isinstance(a, (str, int, float)) for a in lb.lingbot_args) \
+            or not (lb.lingbot_compile is None or isinstance(lb.lingbot_compile, bool)) \
+            or isinstance(lb.lingbot_timeout_min, bool) or not isinstance(lb.lingbot_timeout_min, (int, float)) \
+            or lb.lingbot_timeout_min <= 0:
+        raise ConfigError("register.lingbot_*: lingbot_args 는 목록, lingbot_compile 은 true/false/null(자동), "
+                          "lingbot_timeout_min 은 0 보다 큰 수")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0(제한 없음) 또는 50 이상 정수")

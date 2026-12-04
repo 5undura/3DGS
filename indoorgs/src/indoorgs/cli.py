@@ -56,6 +56,11 @@ def cmd_init(a) -> int:
         if found[name]:
             text = text.replace(line, f"  {name}: {td.yaml_path(found[name])}", 1)
         print(f"{name:9}: {'찾음 ' + found[name] if found[name] else '못 찾음 (project.yaml 에 직접 적기)'}")
+    from . import lingbot as lb       # LingBot-Map 2.0 (선택, 비상업): C:/3DGS/lingbot 등 + --search 폴더
+    lbf = lb.discover(getattr(a, "search", None) or [])
+    text = lb.add_to_yaml(text, lbf)
+    if any(lbf.values()):
+        print(f"LingBot  : 찾음 {', '.join(f'{k}={v}' for k, v in lbf.items() if v)} ({lb.LICENSE}, register.mode: external 일 때만)")
     cfg.write_text(text, encoding="utf-8")
     print(f"만듦: {cfg}  -> 도구 경로와 sections 를 고친 뒤 `indoorgs check {root}`")
     return 0
@@ -93,6 +98,7 @@ def cmd_check(a) -> int:
         bad += not ok
         print(f"영상 {sec.name:12}: {'있음' if ok else '없음'}  {sec.video}")
     print(f"공간(plan.json): {'있음' if p.has_space else '없음 (공간 기능 꺼짐)'}")
+    bad += check_lingbot(p)
     from . import tools_detect as td
     conf = {n: getattr(t, n) for n in td.TOOL_FILES}
     roots = (getattr(a, "search", None) or []) + td.roots_from_config(conf.values())
@@ -100,6 +106,31 @@ def cmd_check(a) -> int:
         for o in others:
             print(f"자동으로 찾은 다른 후보 {n:9}: {o}")
     return 1 if bad else 0
+
+
+def check_lingbot(p: Project, out=print) -> int:
+    """LingBot-Map 2.0 점검 줄. 문제 수 (register.mode external 이고 poses 단계가 LingBot 을 돌려야 할 때만 셈)."""
+    from . import lingbot as lb
+    from .stages.base import StageContext
+    from .stages.poses import Poses
+    needed = p.cfg.register.mode == "external" and any(
+        Poses().applies(StageContext(p, s, sp, lambda m: None)) for s, sp in p.sections())
+    c = lb.check(p.cfg.tools, run_probe=True)
+    if not c["configured"] and not needed:
+        out(f"LingBot  : 설정 안 됨 (선택: 빠른 정합 register.mode external, {lb.LICENSE})")
+        return 0
+    out(f"LingBot  : {c['summary']}  [{lb.LICENSE}: 연구·시험용, 결과 상업 사용 금지]")
+    for k, v in c["paths"].items():
+        if v:
+            out(f"  {k:8}: {v}")
+    for w in c["warnings"]:
+        out(f"  경고: {w}")
+    if needed and not c["ok"]:
+        out("  register.mode external 인데 LingBot 을 못 씀 -> poses 단계 실패 (직접 돌린 결과는 register.external_poses)")
+        return 1
+    if p.cfg.register.mode != "external" and c["ok"]:
+        out("  쓰려면 project.yaml register.mode: external (GUI 후처리 설정의 '빠른 정합')")
+    return 0
 
 
 def cmd_status(a) -> int:

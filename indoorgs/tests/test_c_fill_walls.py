@@ -147,7 +147,14 @@ def test_fill_stage_fitted_skips_unfitted_and_stale_planes(tmp_path):
     res, paths, logs = run_fill(pr)
     assert res.ok
     info = json.loads((paths.fill / "fill.json").read_text(encoding="utf-8"))
-    assert "r:w3" not in info["wall_backdrop"]["planes_used"] and info["wall_backdrop"]["added"] == 0
+    wbk = info["wall_backdrop"]
+    assert "r:w3" not in wbk["planes_used"]
+    assert all(f["samples"] == 0 for f in wbk["faces"].values() if f["kind"] == "wall")
+    assert wbk["faces"]["r:floor"]["samples"] > 0                       # fill.wall_floor_ceiling: 바닥 구멍(맞춘 바닥)엔 원판
+    pr.cfg.fill.wall_floor_ceiling = False
+    res, paths, logs = run_fill(pr)
+    info = json.loads((paths.fill / "fill.json").read_text(encoding="utf-8"))
+    assert info["wall_backdrop"]["added"] == 0 and "r:floor" not in info["wall_backdrop"]["planes_used"]
     write_planes(paths, {}, identity=False)                              # 다른 모델에서 나온 planes.json
     res, paths, logs = run_fill(pr)
     assert res.ok and any("모델과 다름" in m for m in logs)

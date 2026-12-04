@@ -595,6 +595,33 @@ def create_app(project_root: str | Path) -> FastAPI:
         except post.SettingsError as e:
             raise HTTPException(400, str(e))
 
+    # ---------- 빠른 정합 (LingBot-Map 2.0, 비상업) ----------
+    lingbot_cache: dict = {}            # (python, repo, checkpoint) -> lingbot.check 결과 (torch 점검이 몇 초라 서버 동안 보관)
+
+    def lingbot_check(p: Project, refresh: bool) -> dict:
+        from .. import lingbot as lb
+        t = p.cfg.tools
+        key = (t.lingbot_python, t.lingbot_repo, t.lingbot_checkpoint, t.lingbot_config)
+        if refresh or key not in lingbot_cache:
+            lingbot_cache[key] = lb.check(t, run_probe=True)
+        return lingbot_cache[key]
+
+    @app.get("/api/settings/lingbot")
+    def get_lingbot(refresh: int = 0):
+        p = proj()
+        return post.lingbot_settings(p.cfg, lingbot_check(p, bool(refresh)))
+
+    @app.put("/api/settings/lingbot")
+    def put_lingbot(data: dict = Body(...)):
+        if runner.busy():
+            raise HTTPException(409, "실행 중에는 설정을 바꿀 수 없음")
+        try:
+            post.save_lingbot(proj().config_path, (data or {}).get("enabled"))
+        except post.SettingsError as e:
+            raise HTTPException(400, str(e))
+        p = proj()
+        return post.lingbot_settings(p.cfg, lingbot_check(p, False))
+
     # ---------- 화면 ----------
     @app.get("/", include_in_schema=False)
     def index():

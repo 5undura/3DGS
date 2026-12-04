@@ -31,7 +31,9 @@ WALLS_EDIT = {"enabled": bool, "seed": bool, "snap": bool, "repair": bool, "text
 CLEANUP_EDIT = {"enabled": "auto_bool", "steps": list}     # enabled: "auto" | true | false
 # 사진 뽑기 (stages/extract.py pick_best). max_frames: 0 = 제한 없음, 아니면 50 이상 (config.py 검사)
 EXTRACT_EDIT = {"max_frames": ("int", 0, 100000), "min_diff": (0.5, 40.0), "sharp_ratio": (0.1, 1.5)}
-EDIT = {"walls": WALLS_EDIT, "cleanup": CLEANUP_EDIT, "extract": EXTRACT_EDIT}
+# 정합 방식 (빠른 정합 = external: LingBot-Map 2.0, 비상업). 끄면 기본 two_pass
+REGISTER_EDIT = {"mode": ("choice", "two_pass", "anchored", "external")}
+EDIT = {"walls": WALLS_EDIT, "cleanup": CLEANUP_EDIT, "extract": EXTRACT_EDIT, "register": REGISTER_EDIT}
 
 
 class SettingsError(ValueError):
@@ -149,7 +151,26 @@ def post_settings(cfg) -> dict:
             "cleanup": {"enabled": c.enabled, "steps": list(c.steps), "effective": config_mod.cleanup_on(cfg),
                         "trainer": cfg.train.trainer, "auto_trainers": list(config_mod.CLEANUP_AUTO_TRAINERS)},
             "cleanup_steps": list(config_mod.CLEANUP_STEPS),
-            "extract": {k: getattr(cfg.extract, k) for k in EXTRACT_EDIT}}
+            "extract": {k: getattr(cfg.extract, k) for k in EXTRACT_EDIT},
+            "register": {k: getattr(cfg.register, k) for k in REGISTER_EDIT}}
+
+
+def lingbot_settings(cfg, chk: dict | None) -> dict:
+    """GUI '빠른 정합 (LingBot, 비상업용)': 켜짐 = register.mode external. chk = lingbot.check 결과 (없으면 모름)."""
+    from .. import lingbot as lb
+    return {"enabled": cfg.register.mode == "external", "mode": cfg.register.mode, "license": lb.LICENSE,
+            "user_poses": cfg.register.external_poses,
+            "available": None if chk is None else bool(chk["ok"]),
+            "configured": None if chk is None else bool(chk["configured"]),
+            "summary": None if chk is None else chk["summary"],
+            "warnings": [] if chk is None else list(chk["warnings"])}
+
+
+def save_lingbot(path: Path, enabled: bool) -> dict:
+    """빠른 정합 켬/끔 -> project.yaml register.mode (external / two_pass). 다른 줄은 그대로."""
+    if not isinstance(enabled, bool):
+        raise SettingsError("enabled: 켬/끔(true/false)이어야 함")
+    return save_post_settings(path, {"register": {"mode": "external" if enabled else "two_pass"}})
 
 
 def _check(body: dict) -> dict:
@@ -178,6 +199,9 @@ def _check(body: dict) -> dict:
             elif t is bool:
                 if not isinstance(v, bool):
                     raise SettingsError(f"{sec}.{k}: 켬/끔(true/false)이어야 함")
+            elif isinstance(t, tuple) and t[0] == "choice":
+                if v not in t[1:]:
+                    raise SettingsError(f"{sec}.{k} = {v!r}: {', '.join(t[1:])} 중 하나")
             elif isinstance(t, tuple) and t[0] == "int":
                 _, lo, hi = t
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not lo <= v <= hi:
@@ -255,7 +279,7 @@ def _edit_text(text: str, key: str, updates: dict, merged: dict) -> str:
 
 
 def save_post_settings(path: Path, body: dict) -> dict:
-    """project.yaml 의 walls·cleanup·extract 항목 저장. 검사 실패면 SettingsError (파일 안 바뀜). 돌려줌 post_settings."""
+    """project.yaml 의 walls·cleanup·extract·register.mode 항목 저장. 검사 실패면 SettingsError (파일 안 바뀜). 돌려줌 post_settings."""
     updates = _check(body)
     text = path.read_text(encoding="utf-8")
     raw = yaml.safe_load(text) or {}

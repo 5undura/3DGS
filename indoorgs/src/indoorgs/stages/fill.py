@@ -9,7 +9,8 @@ tools/fill/fill_section.py(바탕층) + merge_holes.py(바탕층 중 학습 스�
 - cfg.fill.holes_only = True(기본): 벽 바탕층은 빼고 바닥·천장 구멍만. False 면 벽도 구멍이면 넣음.
 - cfg.fill.walls (off | fitted | legacy, 비면 holes_only 에 따름: True -> fitted (기본), False -> legacy): fitted 면 예전 벽 바탕층 대신 walls/planes.json 의
   맞춘 벽 면 뒤에 원판 바탕층 (fillcore/wall_backdrop.py). 도면 좌표 구간이고 planes.json 이 지금 모델에서 나왔을 때만,
-  아니면 로그를 남기고 off 처럼. 바닥·천장은 그대로.
+  아니면 로그를 남기고 off 처럼. 판정 fill.wall_judge (novel 기본 = 학습 시점 + 새 시점 광선, 12-04 experiments/seethrough).
+  fill.wall_floor_ceiling 이면 맞춘 바닥·천장 면에도 같은 원판 (바닥·천장 구멍 바탕층은 그대로).
 - 결과 = 학습 스플랫 전부 + 고른 바탕층 (학습 PLY 의 속성 순서·주석 그대로).
 - 시작점 보강 sparse(fill_section 6단계, 재학습용)는 이 단계에서 안 만듦.
 """
@@ -104,8 +105,9 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
         from ..colmap import model as cmodel
         from ..fillcore import wall_backdrop as wb
         m = cmodel.read_model(model)
-        wback, winfo = wb.wall_backdrop(train, wall_planes, wall_ids if wall_ids is not None else
-                                        [p.id for p in wall_planes], m, image_dir, log=log, **(wall_opts or {}))
+        opts = dict(wall_opts or {})
+        ids = wall_ids if wall_ids is not None else [p.id for p in wall_planes if p.kind in opts.get("kinds", ("wall",))]
+        wback, winfo = wb.wall_backdrop(train, wall_planes, ids, m, image_dir, log=log, **opts)
         parts.append(wback.data)
         info["wall_backdrop"] = winfo
         info["added"] += int(wback.n)
@@ -114,9 +116,10 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
 
 
 def fitted_wall_planes(ctx: StageContext, model: Path) -> tuple[list | None, list[str] | None, str]:
-    """fill.walls = fitted 에 쓸 (모든 면, 바탕층 깔 벽 id, 이유). 못 쓰면 (None, None, 이유).
+    """fill.walls = fitted 에 쓸 (모든 면, 바탕층 깔 면 id, 이유). 못 쓰면 (None, None, 이유).
     조건: 벽 기능이 이 구간에 적용(도면 좌표·walls.enabled), planes.json 이 fill 이 쓰는 모델에서 나옴,
-    맞춘 벽(fit source 가 seed 와 같은 기준: fit·infer, walls.seed_scaled 면 fit_scaled)이 하나 이상."""
+    맞춘 벽(fit source 가 seed 와 같은 기준: fit·infer, walls.seed_scaled 면 fit_scaled)이 하나 이상.
+    fill.wall_floor_ceiling 이면 같은 기준으로 맞춘 바닥·천장 id 도 (벽 뒤에 이어 붙임)."""
     from .snap import load_planes
     from .walls import model_identity, seed_sources, walls_apply
     p = ctx.paths
@@ -134,6 +137,8 @@ def fitted_wall_planes(ctx: StageContext, model: Path) -> tuple[list | None, lis
     ids = [q.id for q in planes if q.kind == "wall" and (fit.get(q.id) or {}).get("source") in ok]
     if not ids:
         return None, None, f"맞춘 벽 없음 (source {list(ok)})"
+    if getattr(ctx.project.cfg.fill, "wall_floor_ceiling", False):
+        ids += [q.id for q in planes if q.kind in ("floor", "ceiling") and (fit.get(q.id) or {}).get("source") in ok]
     return planes, ids, "ok"
 
 
@@ -181,13 +186,16 @@ class Fill(Stage):
             if wall_planes is None:
                 ctx.log(f"벽 바탕층 안 깜 (fill.walls = fitted): {why}")
             else:
-                ctx.log(f"벽 바탕층: 맞춘 벽 {len(wall_ids)}개 {wall_ids}")
+                ctx.log(f"바탕층 원판: 맞춘 면 {len(wall_ids)}개 {wall_ids} (판정 {fc.wall_judge})")
         try:
             train = plyio.read(src)
             out, info = make_fill(train, model, image_dir, plan, fc.holes_only or mode != "legacy", ctx.log,
                                   wall_planes=wall_planes, wall_ids=wall_ids,
                                   wall_opts=dict(behind=fc.wall_behind, spacing=fc.wall_spacing,
-                                                 min_cover=fc.wall_min_cover))
+                                                 min_cover=fc.wall_min_cover, judge=fc.wall_judge,
+                                                 novel_frac=fc.wall_novel_frac,
+                                                 kinds=("wall", "floor", "ceiling") if fc.wall_floor_ceiling
+                                                 else ("wall",)))
         except (ValueError, plyio.PlyError) as e:
             return StageResult(False, f"보강 실패: {e}")
         plyio.write(ctx.paths.fill_ply, out)

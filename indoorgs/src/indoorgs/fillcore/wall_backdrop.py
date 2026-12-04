@@ -6,7 +6,11 @@
 - 면: walls 단계가 정합 점으로 맞춘 면 (fit source 가 seed 와 같은 기준, stages/walls.seed_sources). 모델 좌표 그대로
   (walls 단계가 scale_cue.plan_for_section 으로 만든 면이라 도면 크기 추정 배율도 이미 들어 있음).
 - 어디에: 면을 cell 칸으로 나눠 repair.seethrough_cells 로 '학습 카메라가 본 칸' 중 '학습 스플랫이 안 덮은 칸'
-  (면 띠 래스터 -> ±0.3 m -> 학습 카메라 광선, wall_seethrough 와 같은 판정) 만. 둘레로 dilate 칸 넓힘 (본 칸 안에서만).
+  (면 띠 래스터 -> ±0.3 m -> 학습 카메라 광선, wall_seethrough 와 같은 판정). judge = "novel" (12-04 기본) 이면 더해서
+  repair.novel_bad_cells 로 '새 시점'(학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 곳, repair.novel_views)
+  광선의 novel_frac 이상이 덮임 < min_cover 인 judge_cell 칸도 (새 시점만 본 칸 포함). 학습 시점만으로는 겹친 반투명 스플랫이
+  불투명해 보여 복도 1·2 에서 원판이 1~2만 개뿐이었음. 둘레로 dilate 칸 넓힘 (본 칸 안에서만).
+- 면 종류: kinds (기본 벽만). fill.wall_floor_ceiling 이면 맞춘 바닥·천장 면에도 같은 원판 (stages/fill.py 가 정함).
   문 구멍(Plane.holes)과 그 가장자리 spacing/2 안, 면 범위 밖에는 안 둠.
 - 위치: 면에서 behind 만큼 바깥(방 밖 쪽, -n). 실제 벽 스플랫 앞에 서지 않게.
 - 색: walls.facetex 사진 투영 텍스처 (노출 이득 보정 + 상위 보기 중앙값, 텍셀 = spacing, 피라미드로 앨리어싱 방지).
@@ -14,7 +18,8 @@
 - 모양: 면에 붙은 납작한 원판 (축 U, V, n), 불투명 0.99, 지름 방향 σ = 0.6 x spacing, 두께 σ 0.2 mm, f_rest 0.
 
 공개 API
-  wall_backdrop(train, planes, use_ids, model, image_dir, *, cameras=None, ...) -> (GaussianPly, info)
+  wall_backdrop(train, planes, use_ids, model, image_dir, *, cameras=None, judge="novel", views=None, kinds=("wall",), ...)
+      -> (GaussianPly, info)
 """
 from __future__ import annotations
 
@@ -31,6 +36,16 @@ SPACING = 0.025      # 원판 간격 (m)
 CELL = 0.05          # 덮임 판정 칸 (m)
 MIN_COVER = 0.5      # 덮임이 이보다 낮은 칸 (wall_seethrough 와 같음)
 DILATE = 1           # 구멍 칸 둘레로 넓히는 칸 수
+JUDGES = ("novel", "train")
+NOVEL_FRAC = 1 / 3   # 새 시점 광선 중 이 비율 이상이 덮임 < min_cover 면 바탕층
+JUDGE_CELL = 0.10    # 새 시점 판정 칸 (m). 광선 수 = 칸 수 x 3 이라 cell 보다 크게
+
+
+def _to_grid(a: np.ndarray, nv: int, nu: int, cell: float, judge_cell: float) -> np.ndarray:
+    """judge_cell 격자 bool (nv', nu') -> cell 격자 (nv, nu): 칸 중심이 든 큰 칸 값."""
+    iv = np.clip(((np.arange(nv) + 0.5) * cell / judge_cell).astype(int), 0, a.shape[0] - 1)
+    iu = np.clip(((np.arange(nu) + 0.5) * cell / judge_cell).astype(int), 0, a.shape[1] - 1)
+    return a[np.ix_(iv, iu)]
 
 
 def _sub_samples(bad: np.ndarray, cell: float, spacing: float) -> np.ndarray:
@@ -101,33 +116,56 @@ def to_disc_splats(P: np.ndarray, planes_n: np.ndarray, U: np.ndarray, V: np.nda
 def wall_backdrop(train: plyio.GaussianPly, planes: list[Plane], use_ids, model, image_dir, *, cameras=None,
                   behind: float = BEHIND, spacing: float = SPACING, cell: float = CELL, min_cover: float = MIN_COVER,
                   dilate: int = DILATE, max_view_dist: float = 12.0, tex_max_cameras: int = 300,
-                  names: list[str] | None = None, textures: dict | None = None,
-                  log: Callable = lambda m: None) -> tuple[plyio.GaussianPly, dict]:
-    """planes: 모든 면 (가림 판정용, 모델 좌표). use_ids: 바탕층을 깔 벽 id (맞춘 면). model: colmap.model.Model.
+                  names: list[str] | None = None, textures: dict | None = None, judge: str = "novel",
+                  views: dict | None = None, novel_frac: float = NOVEL_FRAC, judge_cell: float = JUDGE_CELL,
+                  kinds=(WALL,), log: Callable = lambda m: None) -> tuple[plyio.GaussianPly, dict]:
+    """planes: 모든 면 (가림 판정용, 모델 좌표). use_ids: 바탕층을 깔 면 id (맞춘 면, kinds 종류만). model: colmap.model.Model.
     cameras: 카메라 중심 (M,3), None 이면 model 의 사진 중심. textures: {id: FaceTexture} 를 주면 사진 투영을 건너뜀 (시험용).
+    judge: "novel" (학습 시점 + 새 시점) | "train" (학습 시점만, 12-03 까지). views: repair.novel_views 결과, None 이면
+    model 사진 (중심·방향, cameras 를 줬으면 그 중심 + 동선 방향) 으로 만듦.
     돌려줌 (바탕층 PLY (names 순서), info)."""
     from ..walls import facetex, repair
 
+    if judge not in JUDGES:
+        raise ValueError(f"judge 는 {JUDGES}")
     names = names or train.names
+    rots = None
     if cameras is None:
-        cameras = np.array([im.center for im in model.images.values()]) if model.images else np.zeros((0, 3))
+        ims = list(model.images.values()) if model.images else []
+        cameras = np.array([im.center for im in ims]) if ims else np.zeros((0, 3))
+        rots = np.array([im.R for im in ims]) if ims else None
     cams = np.asarray(cameras, float).reshape(-1, 3)
     use = set(use_ids)
-    todo = [(j, p) for j, p in enumerate(planes) if p.kind == WALL and p.id in use]
+    todo = [(j, p) for j, p in enumerate(planes) if p.kind in kinds and p.id in use]
+    if judge == "novel" and views is None and len(cams):
+        views = repair.novel_views(cams, rots, planes)
     info: dict = {"mode": "fitted", "behind_m": behind, "spacing_m": spacing, "cell_m": cell, "min_cover": min_cover,
-                  "dilate": dilate, "planes_used": [p.id for _, p in todo], "faces": {}}
+                  "dilate": dilate, "judge": judge, "planes_used": [p.id for _, p in todo], "faces": {}}
+    if judge == "novel":
+        info.update(novel_frac=round(novel_frac, 3), judge_cell_m=judge_cell,
+                    novel_views=int(len((views or {}).get("pos", []))))
     per: list[tuple[Plane, np.ndarray]] = []
     for j, pl in todo:
         r = repair.seethrough_cells(train, planes, j, cams if len(cams) else None, cell=cell, min_cover=min_cover,
                                     max_view_dist=max_view_dist)
         bad = r["bad"] & r["seen"]
-        grown = _dilate(bad, r["seen"], dilate)
+        seen = r["seen"]
+        n_train = int(bad.sum())
+        if judge == "novel" and views is not None and len(views.get("pos", [])):
+            nb, ns = repair.novel_bad_cells(train, planes, j, views, cell=judge_cell, min_cover=min_cover,
+                                            frac=novel_frac, max_view_dist=min(max_view_dist, 8.0))
+            ns_f = _to_grid(ns, r["nv"], r["nu"], cell, judge_cell) & r["inside"]
+            nb_f = _to_grid(nb, r["nv"], r["nu"], cell, judge_cell) & ns_f
+            seen = seen | ns_f
+            bad = bad | nb_f
+        grown = _dilate(bad, seen, dilate)
         uv = _sub_samples(grown, cell, spacing)
         if len(uv):
             uv = uv[_away_from_holes(pl, uv, 0.5 * spacing)]
         a = cell * cell
-        info["faces"][pl.id] = {"seen_m2": round(float(r["seen"].sum()) * a, 3),
+        info["faces"][pl.id] = {"kind": pl.kind, "seen_m2": round(float(seen.sum()) * a, 3),
                                 "seethrough_m2": round(float(bad.sum()) * a, 3),
+                                "seethrough_train_m2": round(n_train * a, 3),
                                 "backdrop_m2": round(float(grown.sum()) * a, 3), "samples": int(len(uv))}
         if len(uv):
             per.append((pl, uv))
@@ -156,7 +194,10 @@ def wall_backdrop(train: plyio.GaussianPly, planes: list[Plane], use_ids, model,
         out = plyio.make(0, names, ["comment IndoorGS wall backdrop (fitted planes)"])
     info["added"] = int(out.n)
     info["seethrough_m2"] = round(sum(f["seethrough_m2"] for f in info["faces"].values()), 3)
+    info["seethrough_train_m2"] = round(sum(f["seethrough_train_m2"] for f in info["faces"].values()), 3)
     info["seen_m2"] = round(sum(f["seen_m2"] for f in info["faces"].values()), 3)
-    log(f"벽 바탕층(맞춘 면 {len(todo)}개): 본 넓이 {info['seen_m2']:.2f} m² 중 안 덮인 곳 {info['seethrough_m2']:.2f} m² "
+    jt = (f" (학습 시점만으로는 {info['seethrough_train_m2']:.2f} m², 새 시점 {info.get('novel_views', 0)}개 판정 더함)"
+          if judge == "novel" else " (학습 시점 판정)")
+    log(f"바탕층 원판(맞춘 면 {len(todo)}개): 본 넓이 {info['seen_m2']:.2f} m² 중 비치는 곳 {info['seethrough_m2']:.2f} m²{jt} "
         f"-> 원판 {info['added']:,}개 (면 뒤 {behind * 100:.1f} cm, 간격 {spacing * 100:.1f} cm)")
     return out, info

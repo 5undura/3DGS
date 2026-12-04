@@ -197,6 +197,8 @@ def new_project(folder: Path) -> Path:
                            ("brush", "  brush: C:/tools/brush/brush_app.exe"), ("lichtfeld", "  lichtfeld: null")):
             if found.get(name):
                 text = text.replace(line, f"  {name}: {td.yaml_path(found[name])}", 1)
+        from .. import lingbot as lb
+        text = lb.add_to_yaml(text, lb.discover())
     except Exception:  # noqa: BLE001  (못 찾으면 기본값)
         pass
     cfg.write_text(text, encoding="utf-8")
@@ -204,7 +206,7 @@ def new_project(folder: Path) -> Path:
 
 
 # ---------- 알림 모음 ----------
-STAGE_KO = {"extract": "사진 뽑기", "prior": "길 계산", "register": "사진 위치 맞추기", "diagnose": "잘못 맞은 사진 빼기",
+STAGE_KO = {"extract": "사진 뽑기", "prior": "길 계산", "poses": "빠른 위치 추정 (LingBot)", "register": "사진 위치 맞추기", "diagnose": "잘못 맞은 사진 빼기",
             "walls": "벽 맞추기", "train": "3D 만들기", "snap": "벽에 붙이기", "cleanup": "정리", "repair": "구멍 메우기",
             "fill": "빈 곳 채우기", "finetune": "마무리", "merge": "합치기", "report": "보고서"}
 
@@ -470,10 +472,20 @@ def cameras_xy(sp, n: int = 400) -> list[list[float]]:
 # ---------- 만들기 전 확인 (12-01: 정합이 중단된 구간에서 만들기를 누르면 몇 시간짜리 정합이 말없이 다시 시작) ----------
 # 단계별 대략 시간 (분, 최소~최대). RTX 5070 실제 영상 1100장 기준 (docs/RESULT_5070_CORRIDOR12.md): 추출 17분,
 # 정합 2.5~6.6시간 (2차 정합 한 번 약 3시간 + 접힘 재시도), 학습 Brush 21~24분 / LichtFeld 46~52분.
-STAGE_MINUTES = {"extract": (10, 30), "prior": (0, 1), "register": (120, 420), "diagnose": (1, 10), "walls": (1, 10),
+STAGE_MINUTES = {"extract": (10, 30), "prior": (0, 1), "poses": (3, 15), "register": (120, 420), "diagnose": (1, 10), "walls": (1, 10),
                  "train": (20, 60), "snap": (1, 5), "cleanup": (1, 5), "repair": (1, 10), "fill": (2, 15),
                  "finetune": (5, 20), "merge": (1, 10), "report": (0, 2)}
 LONG_STAGES = ("register", "train")
+# register.mode external (빠른 정합): LingBot 5090 1,100장 3~5분 (poses) + 정합·진단 40분 (12-04 복도 1, experiments/lingbot/README.md 4절).
+# 느린 GPU·재방문 보정이 길면 늘어남
+REGISTER_MINUTES_EXTERNAL = (30, 90)
+
+
+def stage_minutes(project, stage: str) -> tuple[float, float]:
+    """단계 대략 시간 (분). register 는 정합 방식 따라."""
+    if stage == "register" and project.cfg.register.mode == "external":
+        return REGISTER_MINUTES_EXTERNAL
+    return STAGE_MINUTES.get(stage, (1, 10))
 
 
 def _fmt_minutes(lo: float, hi: float) -> str:
@@ -501,7 +513,7 @@ def run_plan(project, section: str | None = None, until: str | None = None) -> d
             continue                              # 구간 하나만 돌리면 합치기·보고서는 안 돎 (run_all)
         log = project.logs / f"{'project' if sec == '*' else sec}_{stage}.log"
         again = log.is_file() and log.stat().st_size > 0
-        lo, hi = STAGE_MINUTES.get(stage, (1, 10))
+        lo, hi = stage_minutes(project, stage)
         by.setdefault(sec, []).append({"stage": stage, "label": STAGE_KO.get(stage, stage), "again": again,
                                        "minutes": [lo, hi]})
     out, tlo, thi, long_ = [], 0, 0, False

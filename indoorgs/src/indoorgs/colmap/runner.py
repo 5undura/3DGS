@@ -100,11 +100,13 @@ def _watch(p: subprocess.Popen, ev: threading.Event | None, deadline: float | No
 
 
 def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None] | None = None,
-        timeout: float | None = None, keep: int = 400) -> ToolResult:
+        timeout: float | None = None, keep: int = 400, env: dict | None = None,
+        cwd: Path | None = None) -> ToolResult:
     """명령 실행. 출력(stdout+stderr)은 log_file 에 이어 쓰고 마지막 keep 줄을 돌려줌.
     실행 파일이 없으면 code=127. COLMAP 은 결과를 stderr(glog)로 쓰므로 합쳐서 받음.
     cancel_scope 의 Event 가 켜지면 프로세스(자식까지)를 끝내고 cancelled=True.
-    timeout(초)이 지나면 출력이 계속 나와도 프로세스(자식까지)를 끝내고 code=-9 ("시간 초과로 멈춤")."""
+    timeout(초)이 지나면 출력이 계속 나와도 프로세스(자식까지)를 끝내고 code=-9 ("시간 초과로 멈춤").
+    env·cwd: 주면 그대로 Popen 에 (LingBot: PYTHONPATH 에 flashinfer 대체 모듈, 저장소 폴더에서)."""
     cmd = [str(c) for c in cmd]
     ev = _cancel
     if ev is not None and ev.is_set():
@@ -121,7 +123,8 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
         f.flush()
     try:
         try:
-            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **_popen_kw())
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                                 cwd=str(cwd) if cwd else None, **_popen_kw())
         except (FileNotFoundError, PermissionError, OSError) as e:
             msg = f"실행 못 함: {cmd[0]} ({e})"
             if f:

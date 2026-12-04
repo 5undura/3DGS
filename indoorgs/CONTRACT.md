@@ -21,6 +21,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     stages/fill.py             (C)    stages/merge.py       (C)    stages/report.py     (D)
     colmap/external_poses.py   바깥 자세 읽기 (LingBot-Map 2.0 출력, poses.json)   colmap/pose_compare.py  자세 출처 비교 (A, 12-02 실험용)
     colmap/excursion.py        갔다가 돌아오는 자세 구간 찾기·바깥 자세 고치기 (A, 12-04, register external·recover·diagnose)
+    lingbot.py                 LingBot-Map 2.0 찾기·점검·실행 명령 (A, 12-04, poses 단계·check·init·GUI)   stages/poses.py  (A)
     trainers/base.py, brush.py, lichtfeld.py                 (A)
     space/                     박스 편집·도면 불러오기          (B, 새로 만듦)
     gui/                       로컬 웹 UI                      (D, 새로 만듦)
@@ -50,7 +51,8 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/db_refine.db refine/ sparse_refined/0   register (재방문 보정: 다시 고른 짝 DB 사본, 반복 중간 결과, 보정 모델)
     colmap/db_recover.db recover/ sparse_recovered/0   register (앞뒤 프레임 재정합: 대상 짝만 앞뒤·가까운 곳으로 줄인 DB 사본, in·r<k>_reg·r<k>_acc·r<k>_tri·ba, 결과 모델)
     colmap/external_pairs.txt db_external.db external/   register (mode external: 바깥 자세 짝 후보, 짝 정리한 DB 사본, init·tri·kept·ba*·external.json)
-    external/                  (선택, 사용자) mode external 의 바깥 자세 기본 위치 (LingBot-Map 2.0 출력 폴더 또는 poses.json)
+    external/                  (선택, 사용자) mode external 의 바깥 자세 기본 위치 (LingBot-Map 2.0 출력 폴더 또는 poses.json). 있으면 poses 단계 안 돎
+    external/lingbot/          poses (mode external + 위 둘 다 없을 때 LingBot 자동 실행 출력, 완료 표시 indoorgs_poses.json. 다시 돌리면 lingbot_prev_<시각>, 끊긴 것 lingbot_failed_<시각>)
     data/images  data/sparse/0         register (왜곡 보정 사진, 학습 입력)
     diagnose.json  data_clean/         diagnose
     walls/planes.json  data_seed/      walls (도면 좌표일 때만: 면 다시 맞추기 + 초기 점 심기)
@@ -122,6 +124,18 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 `recover_extrap: 3`, `recover_pos_tol_m: 0.3`, `recover_rot_tol_deg: 10`, `recover_window: 10`, `recover_near_m: 1.5`, `recover_rounds: 2`;
 `diagnose.exclude_by_position: auto` (동선·도면 거리로는 register 가 접힘으로 판정했을 때만 뺌, true = 늘 뺌 = 예전, false = 안 뺌); **`train.eval_split` 기본 false** (예전 true. 최종 학습은 사진 전부,
 PSNR 잴 때만 true).
+12-04 LingBot 자동 실행 (`stages/poses.py`, `lingbot.py`): `tools.lingbot_python`·`lingbot_repo`·`lingbot_checkpoint`(가중치 폴더 또는 model_weights.pt)·`lingbot_config`(없으면 가중치 옆 config.json),
+`register.lingbot_compile: null`(자동: Windows 끔 = `--no-compile`), `lingbot_args: []`, `lingbot_timeout_min: 180`. **기본 `register.mode` 는 그대로 `two_pass`** (CC BY-NC·검증 남음).
+
+### poses: sections/<s>/external/lingbot/ (poses가 씀, register가 읽음)
+`register.mode: external` 이고 `register.external_poses` 가 비었고 `sections/<s>/external/` 에 `manifest.json`·`poses.json` 이 없을 때만 돈다.
+`<lingbot_python> <repo>/infer.py --checkpoint <가중치> --config <config.json> --images frames/ --output external/lingbot --no-depth [--no-compile] [lingbot_args]`
+(cwd = repo, runner.run: `lingbot_timeout_min`, `logs/<s>_poses_lingbot.log`, 취소 때 자식까지 끝냄). Windows 또는 그 python 에서 진짜 flashinfer 가 안 읽히면
+`PYTHONPATH` 앞에 `experiments/lingbot/flashinfer_shim`. 추론은 내려받기를 안 함 (truststore 는 설치·가중치 받을 때만).
+출력은 LingBot 형식 그대로(`manifest.json` + npz, `colmap/external_poses.py`). 끝나면 읽어 보고 입력 순서 = 사진 이름 순서(f_<순번>_… 자연 순서)인지 확인한 뒤 완료 표시
+`indoorgs_poses.json`: `{version, source: "lingbot", frames, frames_fp (이름:크기 sha1), settings {weights, config, compile, args, no_depth}, poses, input_wh, seconds, license, adopted?}`.
+끝났으면 건너뜀, 사진·설정이 바뀌었으면 알림만 (`--rerun poses`). 완료 표시 없이 남은 폴더는 complete + 이름 맞으면 그대로 받음(adopted), 아니면 `_failed_` 로.
+register 의 바깥 자세 기본 경로 = `sections/<s>/external`(직접 둔 것) 없으면 이 폴더.
 
 ### frames/done.json (extract가 씀)
 
@@ -280,7 +294,7 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 
 `register.mode: external`(실험용 12-02, `experiments/lingbot/README.md`, `colmap/external_poses.py`·`colmap/pose_compare.py`)면 바깥 자세를 초기 자세로 (위치 제약 없어도 됨):
 `register.external_poses`(LingBot-Map 2.0 `infer.py --output` 폴더 = `manifest.json` + `<시작>_<끝>.npz`, 또는 일반 `poses.json`
-`{"frames": [{"image", "c2w" 4x4, "K"?}], "image_wh"?}`; `{section}` 치환, 상대 경로는 프로젝트 기준, 없으면 `sections/<s>/external`)를 특징점 **전에** 읽어
+`{"frames": [{"image", "c2w" 4x4, "K"?}], "image_wh"?}`; `{section}` 치환, 상대 경로는 프로젝트 기준, 없으면 `sections/<s>/external`(manifest.json·poses.json 이 있을 때) 또는 poses 단계 출력 `sections/<s>/external/lingbot`)를 특징점 **전에** 읽어
 못 읽거나 사진의 `external_min_frac`(0.5) 미만이면 실패 → feature_extractor → sequential(위와 같음)
 → **바깥 자세 고치기**(`register.external_clean`, 기본 켬, 12-04, `colmap/excursion.py`): 순번 이웃 걸음이 둘레 중앙 걸음 x 6(위치) 또는 max(20°, 둘레 회전 속도 x 5)(회전)
 넘게 튀어 들어갔다가 되돌려 나오는 구간(위치 e + l ≈ 0 또는 회전 Q_l Q_e ≈ I, 짧은 짝부터). `external_clean_db`(기본 켬)면 db.db 앞뒤 짝(순번 3 안, inlier 30 이상) 일치점 상대 회전과
@@ -475,8 +489,8 @@ class TrainerAdapter:
     def find_result(self, out_dir) -> Path | None  # 최종 PLY
 ```
 
-`ctx`는 `StageContext(project, section, cfg, log)`. 단계 순서: extract → prior → register → diagnose → walls → train → snap → cleanup → repair → fill → finetune → (모든 구간 후) merge → report. `walls`·`snap`·`repair`는 도면 좌표 구간에서만, `cleanup`은 모든 구간에서 돈다 (`config.cleanup_on`: 기본 Brush 만).
-`finetune`은 `finetune.enabled` 이고 학습기가 지원할 때 (`TrainerAdapter.finetune_unsupported == ""`, `finetune_options`·`finetune_command`). `prior`는 `plan.json`과 `path.json`이 둘 다 있을 때만 돈다.
+`ctx`는 `StageContext(project, section, cfg, log)`. 단계 순서: extract → prior → poses → register → diagnose → walls → train → snap → cleanup → repair → fill → finetune → (모든 구간 후) merge → report. `walls`·`snap`·`repair`는 도면 좌표 구간에서만, `cleanup`은 모든 구간에서 돈다 (`config.cleanup_on`: 기본 Brush 만).
+`finetune`은 `finetune.enabled` 이고 학습기가 지원할 때 (`TrainerAdapter.finetune_unsupported == ""`, `finetune_options`·`finetune_command`). `prior`는 `plan.json`과 `path.json`이 둘 다 있을 때만 돈다. `poses`는 `register.mode: external` 이고 직접 준 바깥 자세가 없을 때만.
 
 ## 6. 작업 규칙
 

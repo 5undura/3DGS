@@ -55,9 +55,36 @@ export function initSettings() {
         <p class="small muted">지금 학습기 ${esc(c.trainer)}: 정리 ${c.effective ? '함' : '안 함'}. LichtFeld 결과는 정리하면 벽이 번져 자동이면 끔.</p>
         <div style="margin-top:6px">${order.map(s => `<label class="chk"><input type="checkbox" data-step="${s}" ${c.steps.includes(s) ? 'checked' : ''}> ${STEP_TXT[s] || s}</label>`).join('')}</div>
         <p class="small muted">바늘 쪼개기는 스플랫 수를 늘림 (기록만).</p></div>`;
+    box.insertAdjacentHTML('afterbegin', `
+      <div class="card" id="lb-card"><h4>빠른 정합 <span class="muted small">LingBot-Map 2.0 · 비상업용 (CC BY-NC 4.0) · 시험 중</span></h4>
+        <label class="chk" title="register.mode: external. LingBot 으로 먼저 자세를 잡고 COLMAP 으로 다듬음 (1,100장: 약 5분 + 40분, RTX 5090)"><input type="checkbox" id="lb-on" ${lb && lb.enabled ? 'checked' : ''}> 빠른 정합 (LingBot, 비상업용)</label>
+        <p class="small muted" id="lb-state">${lbText()}</p>
+        <p class="small muted">켜면 정합이 몇 시간 -> 1시간 안쪽. 결과(PLY)를 상업적으로 쓰지 마세요. 바꾸면 다음 정합부터 (이미 끝난 구간은 단계별 실행에서 다시).</p></div>`);
+    $('#lb-on').onchange = e => toggleLingbot(e.target);
     $('#px-cap').onchange = e => { $('#px-max').disabled = !e.target.checked; };
     $('#ps-dirty').textContent = '';
     box.querySelectorAll('input, select').forEach(i => i.oninput = () => { $('#ps-dirty').textContent = '저장 안 됨'; });
+  }
+
+  let lb = null;
+  function lbText() {
+    if (!lb) return 'LingBot 확인 중…';
+    const mode = lb.enabled ? '켜짐 (register.mode external)' : `꺼짐 (register.mode ${lb.mode})`;
+    let av = lb.available ? `쓸 수 있음: ${lb.summary}` : `LingBot 못 씀: ${lb.summary} (project.yaml tools.lingbot_*, indoorgs check)`;
+    if (lb.user_poses) av = `직접 준 바깥 자세 씀: ${lb.user_poses}`;
+    return esc(`${mode} · ${av}`) + (lb.warnings.length ? `<br>${esc(lb.warnings.join(' / '))}` : '');
+  }
+  function showLb() { const e = $('#lb-state'); if (e) e.innerHTML = lbText(); const c = $('#lb-on'); if (c && lb) c.checked = lb.enabled; }
+  async function loadLingbot() {
+    try { lb = await api('/api/settings/lingbot'); } catch (e) { lb = null; const x = $('#lb-state'); if (x) x.textContent = `확인 못 함: ${e.message}`; return; }
+    showLb();
+  }
+  async function toggleLingbot(el) {
+    try {
+      lb = await api('/api/settings/lingbot', { method: 'PUT', body: { enabled: el.checked } });
+      showLb();
+      toast(lb.enabled ? (lb.available || lb.user_poses ? '빠른 정합 켬 (다음 정합부터)' : '빠른 정합 켬 — 그런데 LingBot 을 못 씀 (정합 때 실패)') : '빠른 정합 끔 (기본 정합)', lb.enabled && !lb.available && !lb.user_poses);
+    } catch (e) { el.checked = !el.checked; toast(e.message, true); }
   }
 
   async function save() {
@@ -79,4 +106,5 @@ export function initSettings() {
   $('#ps-reset').onclick = () => cur && render();
   $('#ps-save').onclick = save;
   load();
+  loadLingbot();
 }

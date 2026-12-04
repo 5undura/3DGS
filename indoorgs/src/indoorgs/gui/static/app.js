@@ -10,7 +10,7 @@ import { roomPoly } from './model.js';
 
 const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'avi', 'mkv', 'mts', 'm2ts', 'webm'];
 const STAGE_TXT = {
-  extract: '영상에서 사진 뽑는 중', prior: '걸어간 길 계산 중', register: '사진 위치 맞추는 중', diagnose: '잘못 맞은 사진 빼는 중',
+  extract: '영상에서 사진 뽑는 중', prior: '걸어간 길 계산 중', poses: 'LingBot 으로 빠르게 위치 추정 중', register: '사진 위치 맞추는 중', diagnose: '잘못 맞은 사진 빼는 중',
   walls: '벽 맞추는 중', train: '3D 만드는 중 (오래 걸려요)', snap: '벽에 붙이는 중', cleanup: '지저분한 점 정리 중',
   repair: '구멍 메우는 중', fill: '빈 곳 채우는 중', finetune: '마무리 다듬는 중', merge: '구간 합치는 중', report: '보고서 만드는 중',
 };

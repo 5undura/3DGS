@@ -379,10 +379,12 @@ def _ext_settings(rc) -> dict:
 
 
 def external_path(ctx) -> Path:
-    """register.external_poses -> 경로. {section} 은 구간 이름, 상대 경로는 프로젝트 폴더 기준, 없으면 sections/<s>/external."""
+    """register.external_poses -> 경로. {section} 은 구간 이름, 상대 경로는 프로젝트 폴더 기준. 없으면 sections/<s>/external
+    (manifest.json·poses.json 이 있을 때, 직접 둔 것), 아니면 poses 단계가 만든 sections/<s>/external/lingbot."""
     v = ctx.project.cfg.register.external_poses
     if not v:
-        return ctx.paths.root / "external"
+        from .poses import out_dir, user_external
+        return user_external(ctx) or out_dir(ctx.paths)
     q = Path(str(v).replace("{section}", ctx.section.name))
     return q if q.is_absolute() else ctx.project.root / q
 

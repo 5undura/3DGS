@@ -167,3 +167,4 @@
 
 - 12-04 far_crop 고침: 기준을 도면 모든 방(대피도 23개) → 찍은 방 + 모든 카메라 8 m 로 (안 찍은 방 자리 부유물), 뺀 개수가 늘 0 으로 기록되던 버그, 구간별 결과 merged/parts/<구간>.ply. tests/test_q_far_crop.py
 - 12-04 LingBot 초기값 정합 #612~618 오류 고침: `register.external_clean` (바깥 자세의 갔다 온 구간 → 12장 이하 보간, 긴 것 uncertain + BA 전 먼저 등록, db 앞뒤 짝 회전 검사), 진단·재정합에 "갔다 온 구간" (둘레 중앙 걸음 기준). 합성 최종 틀림 81 → 0. `colmap/excursion.py`, `experiments/lingbot/RESULTS_fix.md`, tests/test_u_excursion.py
+- 12-04 LingBot 자동 실행: 새 단계 `poses` (prior 와 register 사이, `register.mode: external` + 직접 준 바깥 자세 없을 때) 가 `tools.lingbot_*` 로 infer.py 를 돌려 `sections/<s>/external/lingbot` (Windows: --no-compile + flashinfer_shim). check·init·GUI '빠른 정합 (LingBot, 비상업용)' 토글·시간 추정. 기본 two_pass 그대로. `lingbot.py`, `stages/poses.py`, tests/test_v_lingbot.py

@@ -28,6 +28,9 @@
   coverage_map(ply, plane, cell=.., band=..)      -> (덮임 0..1 (nv,nu), 면 안 셀 bool (nv,nu))
   wall_seethrough(ply, planes, cameras, ...)      -> '벽 비침 %' (보이는 면 칸 중 덮임 < min_cover 넓이 비율, 광선 확인)
   seethrough_cells(ply, planes, j, cameras, ...)  -> 면 하나의 칸별 비침·본 칸 (fill 벽 바탕층이 씀)
+  novel_views(centers, rotations, planes, ...)    -> 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 새 시점
+  novel_seethrough(ply, planes, views, ...)       -> '새 시점 비침 %' (새 시점 광선 덮임 < min_cover 비율, 면 종류별)
+  novel_bad_cells(ply, planes, j, views, ...)     -> 면 하나의 새 시점 비침 칸 (fill 바탕층 판정, fill.wall_judge = novel)
   repair_faces(ply, planes, *, cell=0.05, min_cover=0.5, max_hole_m2=4.0, cameras=None, rng=0, texture=None, ...)
                                                    -> (새 GaussianPly, info)
   repair_file(in_ply, out_ply, planes, **opts)    -> info   (in == out 이면 거부)
@@ -259,6 +262,248 @@ def wall_seethrough(ply: GaussianPly, planes: list[Plane], cameras=None, *, cell
             "seconds": round(time.time() - t0, 2)}
 
 
+# ---------------- 새 시점 비침 (12-04) ----------------
+# 학습 카메라 광선으로만 재면 (wall_seethrough) 겹겹이 쌓인 반투명 스플랫이 학습 시점에서는 불투명해 보여 '0%' 가 나옴
+# (복도 1·2 LichtFeld 기본, 반투명 46~50%: 보고서 0.0% 인데 뷰어에서는 벽·바닥이 비침). VR 은 동선 밖에서 봄 ->
+# 학습 카메라를 옆·위아래로 옮기고 돌린 '새 시점' 에서 같은 광선 덮임(_ray_cov_rays)을 잼.
+NOVEL_LATERAL = 0.5          # 옆으로 최대 (m)
+NOVEL_HEIGHT = 0.3           # 위아래 최대 (m)
+NOVEL_YAW = 30.0             # 좌우 회전 최대 (도)
+NOVEL_PITCH = (-35.0, 15.0)  # 아래(-)~위(+) (도). 바닥·벽 아래쪽을 더 봄
+NOVEL_HFOV = 80.0            # 새 시점 화각 (도, 가로)
+NOVEL_VFOV = 50.0
+STRICT_COVER = 0.9           # '거의 불투명' 기준 (0.5 는 뒤가 절반 비쳐도 통과)
+
+
+def _up_vector(planes: list[Plane], rotations) -> np.ndarray:
+    """위쪽: 바닥 면 법선(방 안쪽 = 위) > 천장 법선 반대 > 카메라 아래축 평균 반대 > +z."""
+    for p in planes:
+        if p.kind == "floor":
+            return np.asarray(p.n, float)
+    for p in planes:
+        if p.kind == "ceiling":
+            return -np.asarray(p.n, float)
+    if rotations is not None and len(rotations):
+        u = -np.asarray(rotations, float)[:, 1, :].mean(0)       # COLMAP 카메라 y 축 = 아래
+        if np.linalg.norm(u) > 1e-6:
+            return u / np.linalg.norm(u)
+    return np.array([0.0, 0.0, 1.0])
+
+
+def _blocked(planes: list[Plane], A: np.ndarray, B: np.ndarray, margin: float) -> np.ndarray:
+    """A -> B 선분이 면(문 구멍 제외)을 지나거나 B 가 면에서 margin 안이면 True."""
+    bad = np.zeros(len(B), bool)
+    for p in planes:
+        sa, sb = p.signed_dist(A), p.signed_dist(B)
+        cross = (sa * sb < 0)
+        if cross.any():
+            t = sa[cross] / (sa[cross] - sb[cross])
+            X = A[cross] + t[:, None] * (B[cross] - A[cross])
+            hit = np.zeros(len(B), bool)
+            hit[np.flatnonzero(cross)] = p.contains_uv(p.uv(X))
+            bad |= hit
+        near = np.abs(sb) < margin
+        if near.any():
+            hit = np.zeros(len(B), bool)
+            hit[np.flatnonzero(near)] = p.contains_uv(p.uv(B[near]))
+            bad |= hit
+    return bad
+
+
+def novel_views(centers, rotations=None, planes: list[Plane] = (), *, n_base: int = 48, per_cam: int = 4,
+                lateral: float = NOVEL_LATERAL, height: float = NOVEL_HEIGHT, yaw_deg: float = NOVEL_YAW,
+                pitch_deg: tuple[float, float] = NOVEL_PITCH, margin: float = 0.15, rng=0) -> dict:
+    """학습 카메라에서 옮긴 새 시점. centers (M,3), rotations (M,3,3) COLMAP R (cam_from_world, 없으면 동선 방향을 앞으로).
+    학습 카메라 n_base 개(고르게)마다 per_cam 개: 옆 ±(0.4~1)·lateral, 위아래 ±height, 좌우 ±yaw_deg, 위아래 pitch_deg (균등 난수).
+    옮긴 길이 면(문 구멍 제외)을 지나거나 면에서 margin 안이면 절반으로 줄여 두 번 다시, 그래도 막히면 버림.
+    돌려줌 {"pos" (K,3), "fwd", "right", "up" (K,3) 단위, "base" (K,) 학습 카메라 번호}."""
+    rng = _rng(rng)
+    C = np.asarray(centers, float).reshape(-1, 3)
+    M = len(C)
+    out = {k: np.zeros((0, 3)) for k in ("pos", "fwd", "right", "up")}
+    out["base"] = np.zeros(0, np.int64)
+    if M == 0:
+        return out
+    Rs = None if rotations is None else np.asarray(rotations, float).reshape(-1, 3, 3)
+    up = _up_vector(list(planes), Rs)
+    if Rs is not None:
+        F = Rs[:, 2, :].copy()                                    # COLMAP 카메라 z 축 = 앞
+    else:
+        F = np.gradient(C, axis=0) if M > 1 else np.array([[1.0, 0.0, 0.0]])
+    F = F - (F @ up)[:, None] * up                                # 수평 앞
+    nf = np.linalg.norm(F, axis=1)
+    alt = np.cross(up, [1.0, 0.0, 0.0]) if abs(up[0]) < 0.9 else np.cross(up, [0.0, 1.0, 0.0])
+    F[nf < 1e-6] = alt / np.linalg.norm(alt)
+    F /= np.linalg.norm(F, axis=1, keepdims=True)
+    idx = np.unique(np.linspace(0, M - 1, min(n_base, M)).round().astype(int))
+    b = np.repeat(idx, per_cam)
+    K = len(b)
+    f0 = F[b]
+    r0 = np.cross(f0, up)
+    side = rng.choice([-1.0, 1.0], K) * rng.uniform(0.4, 1.0, K) * lateral
+    dz = rng.uniform(-1.0, 1.0, K) * height
+    yaw = np.radians(rng.uniform(-yaw_deg, yaw_deg, K))
+    pit = np.radians(rng.uniform(pitch_deg[0], pitch_deg[1], K))
+    off = side[:, None] * r0 + dz[:, None] * up
+    pos = C[b] + off
+    keep = np.ones(K, bool)
+    if len(planes):
+        bad = _blocked(list(planes), C[b], pos, margin)
+        for _ in range(2):
+            if not bad.any():
+                break
+            off[bad] *= 0.5
+            pos[bad] = C[b][bad] + off[bad]
+            bad[bad] = _blocked(list(planes), C[b][bad], pos[bad], margin)
+        keep = ~bad
+    fh = np.cos(yaw)[:, None] * f0 + np.sin(yaw)[:, None] * r0 * -1.0   # 위에서 볼 때 반시계 = 왼쪽 (yaw +)
+    fwd = np.cos(pit)[:, None] * fh + np.sin(pit)[:, None] * up
+    right = np.cross(fwd, up)
+    right /= np.maximum(np.linalg.norm(right, axis=1, keepdims=True), 1e-12)
+    upv = np.cross(right, fwd)
+    return {"pos": pos[keep], "fwd": fwd[keep], "right": right[keep], "up": upv[keep], "base": b[keep]}
+
+
+def _in_fov(views: dict, k: np.ndarray, T: np.ndarray, hfov: float, vfov: float) -> np.ndarray:
+    """(점 T (N,3), 시점 k (K',)) 마다 화면 안인지 (N, K')."""
+    D = T[:, None, :] - views["pos"][k][None]
+    z = np.einsum("nkc,kc->nk", D, views["fwd"][k])
+    x = np.einsum("nkc,kc->nk", D, views["right"][k])
+    y = np.einsum("nkc,kc->nk", D, views["up"][k])
+    th, tv = np.tan(np.radians(hfov / 2)), np.tan(np.radians(vfov / 2))
+    return (z > 0.05) & (np.abs(x) < th * z) & (np.abs(y) < tv * z)
+
+
+def novel_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views: dict, *, cell: float = 0.2,
+                           max_cells: int | None = 600, rays_per_cell: int = 3, max_view_dist: float = 8.0,
+                           max_view_deg: float = 80.0, ray_behind: float = 0.5, ray_front: float = 0.06,
+                           hfov: float = NOVEL_HFOV, vfov: float = NOVEL_VFOV, rng=0) -> dict:
+    """면 planes[j] 를 cell 칸으로 나눠, 새 시점(views)이 화면 안에서 가리지 않고 보는 칸마다 최대 rays_per_cell 개 시점에서
+    칸 중심으로 광선 덮임 (_ray_cov_rays: 면 앞 ray_front ~ 뒤 ray_behind 가우시안, 학습 시점 판정과 같은 식).
+    본 칸이 max_cells 보다 많으면 무작위로 골라 잼 (None = 전부).
+    돌려줌 {"seen" (nv,nu) 본 칸, "iv", "iu" 잰 칸 번호, "cov" (잰 칸, rays_per_cell) 덮임 (nan = 그 칸을 본 시점이 더 없음),
+            "view" (같은 모양) 그 광선의 시점 번호 (-1 = 없음), "nu", "nv", "cell", "n_seen"}."""
+    rng = _rng(rng)
+    pl = planes[j]
+    gr = _Grid(pl, cell)
+    nu, nv, inside = gr.nu, gr.nv, gr.inside
+    res = {"seen": np.zeros((nv, nu), bool), "iv": np.zeros(0, np.int64), "iu": np.zeros(0, np.int64),
+           "cov": np.zeros((0, rays_per_cell)), "view": np.zeros((0, rays_per_cell), np.int64),
+           "nu": nu, "nv": nv, "cell": cell, "n_seen": 0}
+    pos = np.asarray(views.get("pos", np.zeros((0, 3))), float).reshape(-1, 3)
+    if not inside.any() or len(pos) == 0:
+        return res
+    cv_, cu_ = np.nonzero(inside)
+    T = pl.point((cu_ + 0.5) * cell, (cv_ + 0.5) * cell)
+    front = np.flatnonzero(pos @ pl.n - pl.d > 0.05)              # _seen 이 고르는 시점과 같은 순서
+    if len(front) == 0:
+        return res
+    vis, vmat, vcams = _seen(pl, j, planes, T, pos, max_dist=max_view_dist, max_deg=max_view_deg, cell=cell,
+                             max_cams=len(pos) + 1, return_matrix=True)
+    vmat &= _in_fov(views, front, T, hfov, vfov)
+    vis = vmat.any(1)
+    res["seen"][cv_[vis], cu_[vis]] = True
+    res["n_seen"] = int(vis.sum())
+    sel = np.flatnonzero(vis)
+    if max_cells is not None and len(sel) > max_cells:
+        sel = np.sort(rng.choice(sel, max_cells, replace=False))
+    if len(sel) == 0:
+        return res
+    # 칸마다 본 시점 중 무작위 rays_per_cell 개 (고르게 섞음)
+    vm = vmat[sel]
+    pick = np.zeros_like(vm)
+    for i in range(len(sel)):
+        ks = np.flatnonzero(vm[i])
+        if len(ks) > rays_per_cell:
+            ks = rng.choice(ks, rays_per_cell, replace=False)
+        pick[i, ks] = True
+    xyz = ply.xyz
+    sd_all = xyz @ pl.n - pl.d
+    g = np.flatnonzero((sd_all > -(ray_behind + 0.3)) & (sd_all < ray_front + 0.3)
+                       & pl.contains_uv(pl.uv(xyz), 3.0 * ray_behind))
+    rt, rc, cov = _ray_cov_rays(ply.data, g, pl, T[sel], pick, vcams, behind=ray_behind, front=ray_front,
+                                n_cams=rays_per_cell)
+    C = np.full((len(sel), rays_per_cell), np.nan)
+    W = np.full((len(sel), rays_per_cell), -1, np.int64)
+    if len(rt):
+        order = np.argsort(rt, kind="stable")
+        rts = rt[order]
+        first = np.searchsorted(rts, rts, side="left")
+        slot = np.arange(len(rts)) - first
+        C[rts, slot] = cov[order]
+        W[rts, slot] = front[rc[order]]
+    res.update(iv=cv_[sel], iu=cu_[sel], cov=C, view=W)
+    return res
+
+
+def novel_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell: float = 0.2,
+                     min_cover: float = 0.5, strict_cover: float = STRICT_COVER, max_cells: int | None = 600,
+                     rays_per_cell: int = 3, max_view_dist: float = 8.0, max_view_deg: float = 80.0,
+                     ray_behind: float = 0.5, ray_front: float = 0.06, hfov: float = NOVEL_HFOV,
+                     vfov: float = NOVEL_VFOV, rng=0, per_view: bool = False) -> dict:
+    """'새 시점 비침 %': 면마다 새 시점이 보는 칸에서 쏜 광선 중 덮임 < min_cover 인 비율 (칸 넓이로 가중 = 보이는 넓이 중
+    비치는 넓이의 시점 평균). pct_strict 는 덮임 < strict_cover (0.9: 뒤가 10% 넘게 비침).
+    돌려줌 {"faces": {id: {"kind", "seen_m2", "seethrough_m2", "pct", "pct_strict", "rays"}}, "walls_pct", "floor_pct",
+            "ceiling_pct", "all_pct", "walls_pct_strict", ..., "views", "cell", "min_cover", "strict_cover", "seconds"}.
+    per_view=True 면 "per_view": {"rays": [시점별 광선 수], "bad": [덮임 < min_cover 광선 수]} (비침 큰 시점 고르기용)."""
+    t0 = time.time()
+    rng = _rng(rng)
+    faces: dict = {}
+    K = int(len(views.get("pos", [])))
+    v_rays, v_bad = np.zeros(K, np.int64), np.zeros(K, np.int64)
+    a = cell * cell
+    for j, pl in enumerate(planes):
+        r = novel_seethrough_cells(ply, planes, j, views, cell=cell, max_cells=max_cells, rays_per_cell=rays_per_cell,
+                                   max_view_dist=max_view_dist, max_view_deg=max_view_deg, ray_behind=ray_behind,
+                                   ray_front=ray_front, hfov=hfov, vfov=vfov, rng=rng)
+        cov = r["cov"]
+        ok = np.isfinite(cov)
+        if K and ok.any():
+            np.add.at(v_rays, r["view"][ok], 1)
+            np.add.at(v_bad, r["view"][ok & (np.nan_to_num(cov, nan=1.0) < min_cover)], 1)
+        n_meas = int((ok.sum(1) > 0).sum())
+        seen_m2 = r["n_seen"] * a
+        f = {"kind": pl.kind, "seen_m2": round(seen_m2, 3), "seethrough_m2": 0.0, "pct": None, "pct_strict": None,
+             "rays": int(ok.sum())}
+        if n_meas:
+            m = ok.sum(1) > 0
+            fr = np.nansum(cov < min_cover, 1)[m] / ok.sum(1)[m]       # 칸마다 비치는 광선 비율
+            fs = np.nansum(cov < strict_cover, 1)[m] / ok.sum(1)[m]
+            f["pct"] = round(100.0 * float(fr.mean()), 2)
+            f["pct_strict"] = round(100.0 * float(fs.mean()), 2)
+            f["seethrough_m2"] = round(seen_m2 * float(fr.mean()), 3)
+        faces[pl.id] = f
+
+    def pct(kind, key):
+        fs = [f for f in faces.values() if (kind is None or f["kind"] == kind) and f[key] is not None]
+        sm = sum(f["seen_m2"] for f in fs)
+        return round(sum(f["seen_m2"] * f[key] for f in fs) / sm, 2) if sm > 0 else None
+    out = {"faces": faces, "views": int(len(views.get("pos", []))), "cell": cell, "min_cover": min_cover,
+           "strict_cover": strict_cover, "rays_per_cell": rays_per_cell, "max_cells": max_cells}
+    for name, kind in (("walls", "wall"), ("floor", "floor"), ("ceiling", "ceiling"), ("all", None)):
+        out[f"{name}_pct"] = pct(kind, "pct")
+        out[f"{name}_pct_strict"] = pct(kind, "pct_strict")
+    if per_view:
+        out["per_view"] = {"rays": v_rays.tolist(), "bad": v_bad.tolist()}
+    out["seconds"] = round(time.time() - t0, 2)
+    return out
+
+
+def novel_bad_cells(ply: GaussianPly, planes: list[Plane], j: int, views: dict, *, cell: float, min_cover: float,
+                    frac: float = 1 / 3, **kw) -> tuple[np.ndarray, np.ndarray]:
+    """바탕층 판정용: 면 planes[j] 의 cell 칸 (전부 잼) 중 새 시점 광선의 frac 이상이 덮임 < min_cover 인 칸, 새 시점이 본 칸.
+    돌려줌 (bad (nv,nu), seen (nv,nu))."""
+    r = novel_seethrough_cells(ply, planes, j, views, cell=cell, max_cells=None, **kw)
+    bad = np.zeros((r["nv"], r["nu"]), bool)
+    cov = r["cov"]
+    if len(cov):
+        ok = np.isfinite(cov)
+        n = ok.sum(1)
+        b = (n > 0) & (np.nansum(cov < min_cover, 1) >= np.ceil(frac * np.maximum(n, 1) - 1e-9))
+        bad[r["iv"][b], r["iu"][b]] = True
+    return bad, r["seen"]
+
+
 # ---------------- 카메라 가시성 ----------------
 def _seen(pl: Plane, j: int, planes: list[Plane], targets: np.ndarray, cams: np.ndarray, *, max_dist: float,
           max_deg: float, cell: float, max_cams: int, return_matrix: bool = False):
@@ -303,19 +548,37 @@ def _seen(pl: Plane, j: int, planes: list[Plane], targets: np.ndarray, cams: np.
 
 def _ray_coverage(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, vis: np.ndarray, cams: np.ndarray,
                   *, behind: float, front: float, n_cams: int, max_search: float = 0.3) -> np.ndarray:
+    """광선마다 덮임(_ray_cov_rays)의 점별 중앙값. 보는 카메라가 없는 점은 nan."""
+    out = np.full(len(targets), np.nan)
+    rt, _, cov = _ray_cov_rays(d, g, pl, targets, vis, cams, behind=behind, front=front, n_cams=n_cams,
+                               max_search=max_search)
+    if len(rt) == 0:
+        return out
+    order = np.argsort(rt, kind="stable")
+    ks_, starts = np.unique(rt[order], return_index=True)
+    ends = np.append(starts[1:], len(order))
+    for m, a0, b0 in zip(ks_, starts, ends):
+        out[m] = float(np.median(cov[order[a0:b0]]))
+    return out
+
+
+def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, vis: np.ndarray, cams: np.ndarray,
+                  *, behind: float, front: float, n_cams: int, max_search: float = 0.3
+                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """학습 카메라 광선으로 본 덮임 (11-28 wall_ab 버그 5). targets (M,3) 면 위 점마다 그 점을 보는 카메라(vis 행렬)
     중 최대 n_cams 개(고르게)에서 점까지 쏜 광선이 면 앞 front ~ 면 뒤 behind (법선 방향 부호 거리) 구간에서 지나는
     가우시안들의 불투명도를 합침: α_i = min(0.99, o_i · max_t exp(-½ (x(t)-μ)ᵀ Σ⁻¹ (x(t)-μ))) (광선 위 최댓값, t 는 구간
     안으로 자름), 덮임 = 1 - Π(1 - α_i). 시점마다 덮임을 구해 중앙값. 학습된 3DGS 는 무늬 없는 흰 벽을 면에서 수십 cm
     뒤 가우시안이나 법선 방향으로 길쭉한 가우시안으로도 그리는데, 면에 수직으로 잰 덮임(coverage_map)은 비스듬한
     학습 시점에서 실제로 불투명한 칸을 구멍으로 봄 (wall_ab A: ±30 cm 로 재도 '구멍' 인 칸의 렌더 alpha 중앙값 1.0).
-    g: 후보 가우시안 번호 (면 근처로 미리 거른 것). 보는 카메라가 없는 점은 nan."""
+    g: 후보 가우시안 번호 (면 근처로 미리 거른 것). 돌려줌 (광선의 점 번호, 카메라 번호, 덮임) 각 (R,).
+    후보 가우시안이 없으면 덮임 0 (비어 있음)."""
     from scipy.spatial import cKDTree
 
     M = len(targets)
-    out = np.full(M, np.nan)
-    if M == 0 or len(g) == 0 or len(cams) == 0:
-        return out
+    empty = (np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0))
+    if M == 0 or len(cams) == 0:
+        return empty
     mu = np.stack([d["x"][g], d["y"][g], d["z"][g]], 1).astype(np.float64)
     q = np.stack([d[f"rot_{i}"][g] for i in range(4)], 1).astype(np.float64)
     qn = np.linalg.norm(q, axis=1)
@@ -339,9 +602,12 @@ def _ray_coverage(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
         rays_t.extend([m] * len(ks))
         rays_c.extend(ks.tolist())
     if not rays_t:
-        return out
+        return empty
     rt = np.array(rays_t)
-    C = cams[np.array(rays_c)]
+    rcam = np.array(rays_c)
+    if len(g) == 0:
+        return rt, rcam, np.zeros(len(rt))
+    C = cams[rcam]
     T = targets[rt]
     D = T - C
     L = np.linalg.norm(D, axis=1)
@@ -384,13 +650,7 @@ def _ray_coverage(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
             al = np.minimum(op[g_] * np.exp(-0.5 * qf), ALPHA_MAX)
             keep = al > 1e-4
             tau += np.bincount(r_[keep], weights=-np.log1p(-al[keep]), minlength=len(rt))
-    cov = 1.0 - np.exp(-tau)
-    order = np.argsort(rt, kind="stable")
-    ks_, starts = np.unique(rt[order], return_index=True)
-    ends = np.append(starts[1:], len(order))
-    for m, a0, b0 in zip(ks_, starts, ends):
-        out[m] = float(np.median(cov[order[a0:b0]]))
-    return out
+    return rt, rcam, 1.0 - np.exp(-tau)
 
 
 # ---------------- 채우기 도움 (splat-repair 에서 고쳐 옮김) ----------------

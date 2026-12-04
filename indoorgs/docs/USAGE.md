@@ -195,8 +195,22 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   `mode: external` (실험용, 12-02): 다른 프로그램이 낸 카메라 자세(지금은 **LingBot-Map 2.0** 출력 폴더, 또는 `poses.json`)를 초기 자세로 씀.
   `register: {mode: external, external_poses: "lingbot/{section}"}` (프로젝트 폴더 기준, `{section}` = 구간 이름, 없으면 `sections\<구간>\external`).
   자세를 동선에 맞춘 뒤(동선 없으면 수평만, 크기는 `external_scale`) 그 근처 짝만 매칭 → 자세 고정 삼각측량 → BA → 동선 맞춤 → 재방문 보정.
-  LingBot-Map 2.0 은 **CC BY-NC 4.0 (비상업)**, WSL2 에서 따로 돌려야 함. 먼저 `experiments\lingbot\compare_poses.py` 로 COLMAP 과 비교하고 쓸 것
+  LingBot-Map 2.0 은 **CC BY-NC 4.0 (비상업)**. 먼저 `experiments\lingbot\compare_poses.py` 로 COLMAP 과 비교하고 쓸 것
   (`experiments/lingbot/README.md`, `docs/PC_CHECKLIST.md` 1⅞)
+  **LingBot 자동 실행 (12-04, "빠른 정합")**: LingBot 을 따로 설치해 두면(venv·클론·가중치, `experiments/lingbot/README.md` 3절) `register.mode: external` 만으로
+  `poses` 단계(사진 뽑기 → 길 계산 → **poses** → 정합)가 LingBot 을 돌려 `sections\<구간>\external\lingbot` 에 쓰고 정합이 그것을 읽음.
+  켜는 법: GUI 메뉴 > 고급 > 후처리 설정 > **빠른 정합 (LingBot, 비상업용)** 체크, 또는 project.yaml:
+  ```yaml
+  tools:
+    lingbot_python: C:/3DGS/lingbot/.venv/Scripts/python.exe
+    lingbot_repo: C:/3DGS/lingbot/lingbot-map-v2          # infer.py 가 있는 클론
+    lingbot_checkpoint: C:/3DGS/lingbot/checkpoints/base-streaming   # model_weights.pt + config.json
+  register: {mode: external}
+  ```
+  `indoorgs init` 이 `C:\3DGS\lingbot`(또는 `--search` 폴더 아래 lingbot*)에서 찾아 채우고, `indoorgs check` 가 python·torch+CUDA·가중치·flashinfer 대체 모듈을 점검.
+  Windows 는 `--no-compile` + `experiments\lingbot\flashinfer_shim` 을 자동으로 씀. 1,100장: LingBot 약 5분 + 정합 약 40분 (RTX 5090, COLMAP 기본 약 3시간).
+  **기본값은 여전히 `two_pass`** (라이선스·검증 남음). 직접 돌린 결과를 쓰려면 예전처럼 `external_poses`(그러면 poses 단계는 안 돎).
+  다시 돌리기: `--rerun poses` (이전 출력은 `lingbot_prev_<시각>`). 시간 제한 `register.lingbot_timeout_min: 180`, 8 GB GPU 는 메모리가 모자랄 수 있음
 - 끝난 단계는 다시 안 돌림. 중간에 꺼도 다음에 이어서 실행
 - 기록(로그)은 메뉴 > 고급 > 단계별 실행·기록, 파일은 `logs\<구간>_<단계>.log`
 - 학습 시간(3060 Ti, 복도 1): Brush default 약 36분, LichtFeld default 약 1.5시간. 추출·정합은 따로

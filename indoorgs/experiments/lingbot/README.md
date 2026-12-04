@@ -130,6 +130,24 @@ Windows 에서 venv 는 Python 3.11 (3.12 없음, 문제 없음). 학교망 SSL 
 - **PC 에서 확인할 것** (RESULTS_fix 끝): 복도 1 다시 정합 (매칭 그대로, 약 30분) → 로그 "바깥 자세 고치기" 에 #612 근처가 있는지, 보간 구간 수,
   `compare_poses.py` 로 2차와 #612~618 차 (cm·1° 목표), #612 평가 PSNR. 복도 2 는 90° 구간이 `external.uncertain` 으로 잡히고 붙는지.
 
+## 6. 자동 실행 (12-04, `poses` 단계)
+
+3절처럼 venv·클론·가중치를 만들어 두고 project.yaml 에 경로만 적으면 IndoorGS 가 직접 돌림 (`src/indoorgs/lingbot.py`, `stages/poses.py`):
+```yaml
+tools:
+  lingbot_python: C:/3DGS/lingbot/.venv/Scripts/python.exe
+  lingbot_repo: C:/3DGS/lingbot/lingbot-map-v2
+  lingbot_checkpoint: C:/3DGS/lingbot/checkpoints/base-streaming   # model_weights.pt + config.json (다르면 lingbot_config)
+register: {mode: external}        # external_poses 는 비움 (적으면 그 결과를 쓰고 자동 실행 안 함)
+```
+- `indoorgs init` 이 `C:\3DGS\lingbot`·`~/lingbot`·`--search` 폴더 아래 lingbot* 에서 `.venv`·`infer.py` 클론·`checkpoints/*/model_weights.pt` 를 찾아 채움.
+  `indoorgs check`: python, torch+CUDA·GPU (작은 점검 스크립트), 가중치 크기, flashinfer(진짜 또는 대체 모듈). GUI 후처리 설정 "빠른 정합 (LingBot, 비상업용)" 이 같은 점검을 보여 주고 `register.mode` 를 바꿈.
+- 명령은 3절과 같음: `--no-depth`, Windows 는 `--no-compile`(`register.lingbot_compile`), PYTHONPATH 앞에 `flashinfer_shim` (Windows 또는 진짜 flashinfer 가 안 읽힐 때). cwd = 클론.
+  추론은 내려받기를 안 함 → truststore 는 설치·`download_model.py` 때만.
+- 출력 `sections/<s>/external/lingbot` (새 폴더, 다시 돌리면 `lingbot_prev_<시각>`), 끝나면 입력 순서 = 사진 이름 순서 확인 + `indoorgs_poses.json` (사진 지문·설정).
+  register 는 `external_poses` 가 없으면 이 폴더를 읽음 (예전 자리 `sections/<s>/external/manifest.json` 이 있으면 그것).
+- 기본값은 그대로 `two_pass` (라이선스·검증 남음). 실제 PC 에서 자동 실행은 아직 안 돌려 봄 (가짜 LingBot 스크립트로만 시험).
+
 ## 남은 것
 - ~~`register.mode: external` 로 복도 1 정합~~ (4절). #612~618 오류 고침(5절, 합성) → PC 에서 복도 1 다시 확인 뒤 복도 2·큰 실행
 - LingBot 초점(내부 파라미터)이 맞는지: 정합 뒤 `bundle_adjuster` 가 초점을 고치는지 (기본 옵션) 확인

@@ -4,6 +4,10 @@
 COLMAP 정합(2차, 3시간 7분)과 시간·정확도를 비교한다. 좋으면 2,500장 같은 큰 실행의 정합 시간을 크게 줄일 수 있다.
 LingBot 은 비상업 라이선스(CC BY-NC 4.0): 학교 연구만.
 
+> **12-04 뒤**: `tools.lingbot_python`·`lingbot_repo`·`lingbot_checkpoint` 를 project.yaml 에 적으면(`indoorgs init` 이 `C:\3DGS\lingbot` 에서 찾아 줌)
+> LingBot 을 따로 안 돌려도 됨: `register: {mode: external}` 만 두면 `poses` 단계가 자동으로 돌려 `sections\<구간>\external\lingbot` 에 쓰고 정합이 읽음
+> (`external_poses` 는 비워 둘 것. 적으면 그 결과를 쓰고 자동 실행은 안 함). 아래 3번의 `external_poses` 는 그 전 방식. `indoorgs check` 로 LingBot 점검.
+
 ## 0. 준비 (12-04 끝남)
 - PC A(2,500장 실행 중)는 작은 파일만: 드라이브 `3DGS/2_정합데이터/5차_IndoorGS_5090/ext_c1_small.zip` (162 MB) —
   project.yaml, floorplan, `sections\corridor1` 의 path.json·priors.json·frames\done.json, 비교용 colmap\register.json·data\sparse\0.
