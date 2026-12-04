@@ -93,7 +93,34 @@ $env:PYTHONPATH = "<저장소>\indoorgs\experiments\lingbot\flashinfer_shim"
 - 결론: 최종 자세로는 안 씀. **`register.mode: external` 초기값**(짝 후보 + 자세 고정 삼각측량 → BA → 재방문 보정)으로 정합 시간을 줄이는 시험은 가치 있음 (다음).
 - 결과 위치: `C:\3DGS\lingbot\out_corridor{1,2}`, 비교 `C:\3DGS\lingbot\compare_corridor{1,2}` (`summary.txt`, `trajectories.svg`)
 
+## 4. `register.mode: external` 복도 1 결과 (12-04, 두 번째 RTX 5090, [EXP_EXTERNAL_C1](../../docs/EXP_EXTERNAL_C1.md))
+
+실습실 PC 의 복도 1 프로젝트 사본(`ext_c1_small.zip`)에서 프레임만 다시 뽑고(받은 `done.json` 과 1100장·설정 같음) LingBot → external 정합 → LichtFeld.
+Windows 에서 venv 는 Python 3.11 (3.12 없음, 문제 없음). 학교망 SSL 은 pip `--use-feature=truststore`, HF 내려받기는 `truststore.inject_into_ssl()` 로.
+받은 zip 에 2차 정합 결과가 있어 `--rerun register` 로 돌림 (2차 결과는 `data_prev_*`, `received_colmap2` 로 보존).
+
+| | external (이번) | COLMAP 2차 (실습실 PC) |
+|---|---|---|
+| LingBot | 2.9분 (단독), 1100/1100 | - |
+| 정합 + 진단 | **40분** (특징점·매칭 포함, 본 정합 13분 + 재방문 보정·앞뒤 프레임 재정합 27분) | 3시간 7분 |
+| 등록 | **1042** / 1100 (앞뒤 프레임으로 6장 되살림) | 1017 / 1100 |
+| 진단 순간이동 / 회전 튐 | 0 / 0 (방 밖 59장 경고만) | 통과 (985장 학습) |
+| 재방문 에피폴라 (보정 전 → 뒤) | 1.28 → **0.89 px**, 10 px 넘는 짝 0% | 1.15 → 0.93 px |
+| 동선 잔차 중앙 | 0.70 m | 0.71 m |
+| LingBot 과 위치 차 중앙 / 90% / 최대 | 0.11 / 0.27 / **1.55 m** | 0.12 / 0.27 / 0.69 m |
+| 두 정합 결과끼리 (공통 998장, 닮음 맞춤) | 위치 중앙 **0.6 cm** / 90% 1.1 cm, 회전 중앙 0.07° | |
+| 학습 (LichtFeld `default`, 300만, eval_split) | 26분, 반투명 46.6%, PSNR 26.96 / 0.917 (평가 131장) | 26분, 46.2%, 26.79 / 0.915 (12-03 1차 정합, 평가 124장) |
+
+- **빠르고 거의 같은 결과.** 정합 시간 약 1/4.7, 등록은 25장 더 많고, 재방문·동선 지표는 2차와 같은 수준.
+- **문제: #612~618 5장이 1.3~1.5 m, 38~47° 틀림.** LingBot 과 2차는 이 구간에서 서로 맞으므로 external 쪽 오류.
+  진단(순간이동·회전 튐)은 못 잡았고 `compare_poses.py` 는 611→612, 618→620 을 순간이동으로 표시.
+  평가 사진 #612 가 17.3 dB (다음 나쁜 사진 20.9), 렌더에서 게시판이 다른 시점에 번진 덩어리(이중상)로 남음.
+  원인 추정(확인 안 함): LingBot 회전 튐 153곳 중 하나가 이 자리라 초기 자세가 틀렸고, 자세 고정 삼각측량·BA 가 못 되돌림.
+- 다음: 이 5장을 진단이 잡게(바깥 자세와 최종 자세 차 또는 compare 의 순간이동 기준), 또는 바깥 자세 회전 튐 자리는 초기값을 이웃 보간으로.
+  그 뒤 복도 2 (LingBot 이 90° 다른 구간 있음)와 2,500장 큰 실행에 적용.
+- 결과: `C:\3DGS\ext_c1` (정합 `sections\corridor1\colmap`, 학습 `train\lichtfeld_default`, 비교 `compare\{external,colmap2}\summary.txt`, 로그 `*.log`)
+
 ## 남은 것
-- `register.mode: external` 로 복도 1·2 정합 (프로젝트 사본) → 시간·진단·학습 PSNR 을 COLMAP 2차 정합과 비교
+- ~~`register.mode: external` 로 복도 1 정합~~ (4절). #612~618 오류 고친 뒤 복도 2·큰 실행
 - LingBot 초점(내부 파라미터)이 맞는지: 정합 뒤 `bundle_adjuster` 가 초점을 고치는지 (기본 옵션) 확인
 - LingBot depth 로 바닥 높이 → 축척 단서는 아직 안 씀 (지금은 동선 맞춤 + scale_cue)
