@@ -49,3 +49,9 @@ LingBot 은 비상업 라이선스(CC BY-NC 4.0): 학교 연구만.
 2. **복도 2**: `ext_c2_small.zip` → `C:\3DGS\ext_c2`, 영상 드라이브 `1_촬영영상/5차/2.MP4`, 1차 시험과 같은 순서(추출 → 받은 done.json 과 비교 → LingBot → external → 비교 → 학습).
    확인: LingBot 이 90° 다르게 낸 구간이 `register.json` `external.uncertain` 으로 잡히고 그 사진들이 다시 붙는지, 진단 재방문 일관성 (#650~699 ↔ #750~799 55 cm 묶음이 남는지).
 3. 결과를 `3_train/README.md` 표와 `experiments/lingbot/README.md` 에 기록, 커밋·푸시.
+
+### 결과 (12-04)
+- 복도 1 다시: `experiments/lingbot/README.md` 6절 (910장으로 줄어 학습 안 함).
+- 복도 2: zip 대신 실습실 PC 에서 `hall_c12_run2` → `C:\3DGS\ext_c2` 복사로 바로 함. `experiments/lingbot/README.md` **8절**.
+  정합+진단 67분(2차 3시간 59분), 1051장 → 진단 뒤 1005장, 재방문 0.96 px. uncertain 0장: 90° 차는 **COLMAP 2차의 #1~262 오류**였음.
+  55 cm 묶음은 닮은 곳 오매칭으로 빠짐. 보간한 고개 돌림 구간 47장이 25~46° 틀린 채 남아 **학습 안 함**.
