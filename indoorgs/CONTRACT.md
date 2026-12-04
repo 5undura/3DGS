@@ -20,6 +20,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     stages/prior.py            (B)    stages/train.py       (A)
     stages/fill.py             (C)    stages/merge.py       (C)    stages/report.py     (D)
     colmap/external_poses.py   바깥 자세 읽기 (LingBot-Map 2.0 출력, poses.json)   colmap/pose_compare.py  자세 출처 비교 (A, 12-02 실험용)
+    colmap/excursion.py        갔다가 돌아오는 자세 구간 찾기·바깥 자세 고치기 (A, 12-04, register external·recover·diagnose)
     trainers/base.py, brush.py, lichtfeld.py                 (A)
     space/                     박스 편집·도면 불러오기          (B, 새로 만듦)
     gui/                       로컬 웹 UI                      (D, 새로 만듦)
@@ -240,7 +241,7 @@ sequential(앞뒤 `seq_overlap`장, `quadratic_overlap 0`, 루프 검출 없음)
 
 앞뒤 프레임 재정합(`register.recover_neighbors`, 기본 켬, 12-03, `colmap/recover.py`): 재방문 보정 뒤 모델(register.json `model`)이 도면 좌표(`aligned` 또는
 `pose_prior_mapper`)일 때만 (아니면 건너뜀, 허용 거리가 m). 모든 흐름(pair_verify·anchored·external·한 번 정합)에서.
-1) 대상 = frames/ 중 모델에 없는 사진 + 순간이동·회전 튐(diagnose 의 `find_teleports`·`find_rotation_jumps`)에 걸린 사진 중 앞뒤 정상 사진 예측에서
+1) 대상 = frames/ 중 모델에 없는 사진 + 순간이동·회전 튐·갔다 온 구간(diagnose 의 `find_teleports`·`find_rotation_jumps`·`find_excursion_images`, 12-04)에 걸린 사진 중 앞뒤 정상 사진 예측에서
 `recover_pos_tol_m` 또는 `recover_rot_tol_deg` 넘게 다른 것 (예측과 맞으면 그대로 둠, 예측 못 하면 그대로 둠 → diagnose 가 판단).
 2) 예측: 이름 순(= 시간 순) 앞뒤 가장 가까운 정상 사진 둘의 순번 간격이 `recover_max_gap` 이하면 회전 slerp·위치 직선 (비율은 원본 프레임 번호),
 아니면 한쪽 `recover_extrap` 장 안에서 그쪽 정상 사진 둘로 연장. 예측 못 한 대상은 `no_prediction`.
@@ -280,15 +281,22 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 `register.mode: external`(실험용 12-02, `experiments/lingbot/README.md`, `colmap/external_poses.py`·`colmap/pose_compare.py`)면 바깥 자세를 초기 자세로 (위치 제약 없어도 됨):
 `register.external_poses`(LingBot-Map 2.0 `infer.py --output` 폴더 = `manifest.json` + `<시작>_<끝>.npz`, 또는 일반 `poses.json`
 `{"frames": [{"image", "c2w" 4x4, "K"?}], "image_wh"?}`; `{section}` 치환, 상대 경로는 프로젝트 기준, 없으면 `sections/<s>/external`)를 특징점 **전에** 읽어
-못 읽거나 사진의 `external_min_frac`(0.5) 미만이면 실패 → feature_extractor → sequential(위와 같음) → 바깥 자세를 동선에 맞춤(`pose_compare.align_to_priors` =
+못 읽거나 사진의 `external_min_frac`(0.5) 미만이면 실패 → feature_extractor → sequential(위와 같음)
+→ **바깥 자세 고치기**(`register.external_clean`, 기본 켬, 12-04, `colmap/excursion.py`): 순번 이웃 걸음이 둘레 중앙 걸음 x 6(위치) 또는 max(20°, 둘레 회전 속도 x 5)(회전)
+넘게 튀어 들어갔다가 되돌려 나오는 구간(위치 e + l ≈ 0 또는 회전 Q_l Q_e ≈ I, 짧은 짝부터). `external_clean_db`(기본 켬)면 db.db 앞뒤 짝(순번 3 안, inlier 30 이상) 일치점 상대 회전과
+바깥 자세 상대 회전이 10° 넘게 다르고 그 경계를 걸친 짝의 75% 이상이 다른 걸음도 회전 튐으로. 12장 이하 구간 → 앞뒤 정상 자세로 보간(`recover.predict`, 원본 프레임 번호 비율),
+더 긴 구간(사진 30% 까지, 들어가고 나오는 튐이 40°·둘레 걸음 12배 넘음) → uncertain: 동선 맞춤·짝 후보·짝 정리 기준·초기 모델에서 빼고, 보간·uncertain 이 있으면 마무리(ba·windowed) BA 전에 `image_registrator` → `point_triangulator`(`external/pre_registered`, `kept_reg`)로 먼저 붙임 (남은 것은 앞뒤 프레임 재정합).
+보간한 사진도 짝 정리 기준에서 뺌 (그 짝은 남김) → 바깥 자세를 동선에 맞춤(`pose_compare.align_to_priors` =
 짐벌 수평 + 요·축척·이동; 동선 없으면 수평만 x `external_scale`(없으면 1)) → 그 위치·요로 `anchored.select_pairs`(anchored 짝 설정 그대로) → `colmap/external_pairs.txt`
 → `matches_importer --match_type pairs` → `db_external.db` 사본에서 바깥 자세 회전과 `anchored_verify_rot_deg` 넘게 다른 짝 삭제 → `colmap/external/init`
 (DB image_id·카메라, 초점 = 바깥 K 를 DB 카메라 크기로 되돌린 중앙값 또는 `anchored_focal`, 왜곡 0) → anchored 와 같은 삼각측량·마무리(`external_finish`:
 `ba`(기본) | `prior_mapper`(동선 sigma x `anchored_prior_sigma_scale`, 동선 없으면 ba) | `none`) → `colmap/sparse/0` → 동선이 있으면 수평·제약 맞춤 `sparse_aligned/0`
 → 바닥(scale_cue) → 재방문 보정(맞춤이 없어도 함, 문턱은 모델 단위). 완료 표시 `matching.done`(= `external`) `candidates.done`(짝 설정 + 바깥 자세 지문, 바뀌면 매칭부터)
 `mapper.done`. register.json: `mode: external`, `mapper: external`, `external`(`source`, `path`, `poses`, `frames`, `input`, `teleports_in`, `rot_jumps_in`,
+`cleaned`(`short`, `long`, `interpolated`, `uncertain`, `unpaired_jumps`, `jumps`, `segments`: [{`first`, `last`, `n`, `kind`(pos|rot|both), `enter_ratio`, `leave_ratio`, `enter_deg`, `leave_deg`, `offset`, `offset_deg`, `action`(interpolated|uncertain)}], `where`),
+`uncertain`(`images`, `where`, `registered`(마무리에서 붙은 수)), `db_check`(`pairs`, `bad`, `tol_deg`, `median_deg`, `bad_steps`) — 고치기를 끄면 셋 다 없음,
 `to_plan`(`how`: priors|level_only, 맞춤 통계), `transform`, `pairs`, `focal`, `pair_check`, `weak_removed`, `finish`, `python_seconds`), `external_finish`(실제 쓴 것),
-`external_settings`(바뀌면 초기 모델부터 다시). 도면 좌표 판정은 `aligned` 로만. LingBot-Map 2.0 은 CC BY-NC 4.0 (비상업).
+`external_settings`(바뀌면 초기 모델부터 다시, `external_clean`·`external_clean_db` 포함; 고치기 설정은 짝 후보 지문엔 안 넣음 = 매칭은 다시 안 함). 도면 좌표 판정은 `aligned` 로만. LingBot-Map 2.0 은 CC BY-NC 4.0 (비상업).
 
 ### diagnose.json (diagnose가 씀)
 
@@ -299,12 +307,15 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 ```
 
 `excluded`에 든 사진은 `data_clean/`에서 빠진다 (원본 `data/`는 그대로).
-12-03: `excluded` = 사진 자체가 틀린 증거가 있는 것만 (teleports, rotation_jumps, low_observations, high_reproj_error). `outside_space`·`far_from_prior` 는
+12-03: `excluded` = 사진 자체가 틀린 증거가 있는 것만 (teleports, rotation_jumps, excursions(12-04), low_observations, high_reproj_error). `outside_space`·`far_from_prior` 는
 `diagnose.exclude_by_position` 이 true(예전)이거나 auto(기본)이고 register.json `folded` 일 때만 빼고 (접힌 조각은 사진끼리 맞아 다른 검사로 안 걸림),
 아니면 `warnings` 에 "동선·도면에서 먼 사진 N장 (#a~#b ...)" 만. 새 항목 `exclude_by_position`(설정값), `excluded_position`(이번에 뺐는지), `excluded_by: {"teleports": n, "rotation_jumps": n, "low_observations": n, "high_reproj_error": n, ("outside_space", "far_from_prior")}`
 (이유별 장수, 겹치면 각각 셈), `position_warnings` (빼지 않고 경고만 한 장수).
 - `rotation_jumps`: `{"spikes": [{"image", "deg_prev", "deg_next", "deg_skip"}], "jumps": [{"from", "to", "deg", "limit_deg", "frames"}]}`.
   촬영 순서 회전이 max(15°, 둘레 ±5걸음 회전 속도 중앙값 x 5 x 프레임 간격)를 넘게 튄 곳. spike(앞뒤와 둘 다 다르고 앞뒤끼리는 가까움)는 그 사진, jump 는 양쪽을 뺌.
+- `excursions` (12-04, `colmap/excursion.py`): `{"short": [{"first", "last", "n", "kind", "enter_ratio", "leave_ratio", "enter_deg", "leave_deg", "offset", "offset_deg"}], "long": [...], "images": [...]}`.
+  순번 이웃 걸음이 둘레(±10걸음) 중앙 걸음 x 6 (그리고 전체 중앙 x 3) 또는 max(20°, 둘레 회전 속도 x 5) 넘게 튀어 들어갔다 되돌려 나오는 구간. 12장 이하(`short`)는 사진을 뺌
+  (`excluded_by.excursions`), 긴 것은 `warnings` 만. register 의 앞뒤 프레임 재정합이 같은 검사로 먼저 다시 붙이므로 여기 남은 것은 못 고친 것.
 - `low_observations` (3D 점 관측 < min(30, 중앙값 x 0.1)), `high_reproj_error` (사진별 평균 재투영 오차 > max(2 px, 중앙값 x 3), OPENCV 계열까지 계산),
   `quality_thresholds`. 둘 다 사진의 15% 넘게 걸리면 빼지 않고 `warnings` 만.
 - `far_from_prior_threshold` (priors 있을 때): `{"m", "basis"}`. `basis: "align_resid"` 이면 `register.json` `align.resid_median_m` x 5 를 1~2 m 로 자른 값

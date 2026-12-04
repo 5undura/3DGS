@@ -366,13 +366,15 @@ def _priors(ctx, n=30):
     return names
 
 
-def _ext_setup(tmp_path, monkeypatch, yaml="", priors=True, n_ext=30, where=None):
+def _ext_setup(tmp_path, monkeypatch, yaml="", priors=True, n_ext=30, where=None, mutate=None):
     root = make_project(tmp_path / "p", extra_yaml=f"register: {{mode: external, refine_revisits: false{yaml}}}\n")
     ctx, logs = _ctx(root)
     names = _priors(ctx) if priors else sorted(f.name for f in ctx.paths.frames.glob("f_*.jpg"))
     n = len(names)
     R = np.array([A.yaw_pitch_to_R(0.0) for _ in range(n)])
     C = np.stack([0.1 * np.arange(n), np.zeros(n), np.full(n, 1.4)], 1)
+    if mutate:                                        # 바깥 자세 망가뜨리기 (test_u_excursion)
+        R, C = mutate(R, C)
     RL, CL, _ = to_lingbot_frame(R, C)
     write_lingbot(where or (ctx.paths.root / "external"), names[:n_ext], RL[:n_ext], CL[:n_ext])
     h = colmap_handlers()

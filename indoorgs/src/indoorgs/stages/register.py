@@ -372,7 +372,8 @@ def _ext_cand_tag(rc, fp: str) -> str:
 
 def _ext_settings(rc) -> dict:
     """짝 후보 뒤 단계 설정 (register.json external_settings, 바뀌면 3) 부터 다시)."""
-    return {k: getattr(rc, k) for k in ("anchored_verify_rot_deg", "anchored_min_obs", "external_finish",
+    return {k: getattr(rc, k) for k in ("anchored_verify_rot_deg", "anchored_min_obs", "external_finish", "external_clean",
+                                        "external_clean_db",
                                         "anchored_prior_sigma_scale", "anchored_ba_rounds", "anchored_ba_iters",
                                         "anchored_focal", "ba_use_gpu", "gimbal_level", "external_scale")}
 
@@ -1211,7 +1212,7 @@ class Register(Stage):
     def _recover(self, ctx, colmap, info: dict) -> dict:
         """빠진 사진·틀린 자세 사진을 앞뒤 정상 프레임 예측 근처에서만 다시 붙임 (머리말 8)). 돌려줌 register.json recover."""
         from ..colmap import recover as rcv
-        from .diagnose import find_rotation_jumps, find_teleports, image_quality, quality_flags
+        from .diagnose import find_excursion_images, find_rotation_jumps, find_teleports, image_quality, quality_flags
         p, rc = ctx.paths, ctx.project.cfg.register
         col = p.colmap
         base = cmodel.read_model(col / info["model"])
@@ -1230,6 +1231,7 @@ class Register(Stage):
             out |= {x["image"] for x in rj["spikes"]}
             for t in rj["jumps"]:
                 out |= {t["from"], t["to"]}
+            out |= find_excursion_images(nm, [im.R for im in ims], C)     # 갔다가 돌아오는 구간 (12-04)
             return out
 
         sus = suspects_of(base)
@@ -1453,7 +1455,8 @@ class Register(Stage):
     def _map_external(self, ctx, colmap, mk: dict, frames: list, ep) -> dict | StageResult:
         """register.mode external 의 2)~3) + 동선 맞춤. ep: external_poses.ExternalPoses (run 이 미리 읽음).
         돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
-        from ..colmap import pose_compare as pc
+        from ..colmap import excursion as xc, pose_compare as pc
+        from ..colmap.recover import ranges
         p, rc = ctx.paths, ctx.project.cfg.register
         MA = [str(a) for a in rc.match_args]
         col, db, sparse = p.colmap, p.db, p.sparse
@@ -1466,17 +1469,47 @@ class Register(Stage):
                     "input": {k: v for k, v in ep.info.items() if k in ("status", "input_wh", "image_wh", "aspect_cropped",
                                                                      "keyframe_interval", "scene_scale", "license")},
                     "teleports_in": tp["teleports"], "rot_jumps_in": tp["rot_jumps"]}
+        dbd = anchored.read_db(db)
+        _, _, w, h, _ = dbd.camera
+        ep.scale_K_to((int(w), int(h)))
+        focal = rc.anchored_focal or ep.focal()
+        # 1.5) 바깥 자세 고치기 (colmap/excursion.py): 갔다가 돌아오는 튐 구간 -> 짧으면 보간, 길면 uncertain
+        unc: set[str] = set()
+        fixed: set[str] = set()
+        if rc.external_clean:
+            t0 = time.time()
+            extra = None
+            if rc.external_clean_db:
+                K, dist = anchored.camera_K(dbd, focal)
+                dbc = xc.db_rotation_check(dbd, order, {n: E[n][0] for n in order}, K, dist)
+                extra = dbc.pop("steps")
+                st["db_check"] = dbc
+            E2, unc, cst = xc.clean_external(E, order, extra_rot=extra)
+            fixed = {n for n in order if E2[n] is not E[n]} - unc
+            E = E2
+            secs["clean"] = round(time.time() - t0, 2)
+            st["cleaned"] = {**cst, "where": ranges(fixed)}
+            st["uncertain"] = {"images": len(unc), "where": ranges(unc)}
+            dc = st.get("db_check") or {}
+            if cst["short"] or cst["long"] or dc.get("bad_steps"):
+                ctx.log(f"바깥 자세 고치기: 튐 구간 {cst['short'] + cst['long']}곳 -> 앞뒤로 보간 {len(fixed)}장"
+                        + (f" ({ranges(fixed)})" if fixed else "") + f", uncertain {len(unc)}장"
+                        + (f" ({ranges(unc)}, 초기 모델에서 빼고 나중에 등록)" if unc else "")
+                        + (f"; DB 앞뒤 짝 상대 회전 {dc['pairs']}짝 중 {dc['bad']}짝이 {dc['tol_deg']:g}° 넘게 다름"
+                           if dc.get("pairs") else ""))
+        trust = [n for n in order if n not in unc]
         # 2) 도면 좌표로: 동선이 있으면 동선에 맞춤, 없으면 수평만 + external_scale
         s = A = b = None
         if priors:
             try:
-                s, A, b, fit = pc.align_to_priors({n: E[n] for n in order}, priors, level=rc.gimbal_level)
+                s, A, b, fit = pc.align_to_priors({n: E[n] for n in trust}, priors, level=rc.gimbal_level)
                 st["to_plan"] = {"how": "priors", **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in fit.items()}}
                 ctx.log(f"바깥 자세 -> 동선 맞춤: 축척 {s:.4f}, 잔차 중앙 {fit['resid_median_m']:.2f} m, 1 m 넘는 사진 {fit['far_1m']}")
             except ValueError as e:
                 ctx.log(f"경고: 바깥 자세를 동선에 못 맞춤 ({e}) -> 수평만")
         if s is None:
-            _, R0, C0 = ep.arrays(order)
+            R0 = np.array([E[n][0] for n in trust])
+            C0 = np.array([E[n][1] for n in trust])
             A = pair_verify.level_rotation(R0, C0) if rc.gimbal_level else np.eye(3)
             s, b = float(rc.external_scale or 1.0), np.zeros(3)
             st["to_plan"] = {"how": "level_only", "scale": s}
@@ -1499,7 +1532,7 @@ class Register(Stage):
                                                                  max_dist_m=rc.anchored_max_dist_m,
                                                                  max_yaw_deg=rc.anchored_max_yaw_deg,
                                                                  max_per_image=rc.anchored_pairs_per_image)
-                     if j - i > rc.seq_overlap]
+                     if j - i > rc.seq_overlap and order[i] not in unc and order[j] not in unc]
             anchored.write_pairs_file(col / EXT_PAIRS, order, pairs)
             secs["pairs_select"] = round(time.time() - t0, 2)
             ctx.log(f"바깥 자세 짝 후보 {len(pairs)}개 ({EXT_PAIRS})")
@@ -1513,9 +1546,6 @@ class Register(Stage):
 
         # 3) 사본 짝 정리 -> 초기 모델 -> 삼각측량 -> 마무리
         dbd = anchored.read_db(db)
-        _, _, w, h, _ = dbd.camera
-        ep.scale_K_to((int(w), int(h)))
-        focal = rc.anchored_focal or ep.focal()
         st["focal"] = None if focal is None else round(float(focal), 2)
         work = col / EXT_DIR
         if work.exists():
@@ -1541,7 +1571,9 @@ class Register(Stage):
         if rc.anchored_verify_rot_deg > 0:
             t0 = time.time()
             K, dist = anchored.camera_K(dbd, focal)
-            ref = pair_verify.Reference({n: (R2[k], C2[k]) for k, n in enumerate(order)}, K, dist,
+            # 고친(보간)·uncertain 사진은 기준에서 뺌 (drop_unknown False = 그 짝은 남김)
+            ref = pair_verify.Reference({n: (R2[k], C2[k]) for k, n in enumerate(order) if n not in unc and n not in fixed},
+                                        K, dist,
                                         {"poses": len(order), "source": "external"})
             vst = pair_verify.verify_pairs(dbx, ref, seq_keep=5, rot_tol_deg=rc.anchored_verify_rot_deg, dir_tol_deg=180.0,
                                            drop_unknown=False)
@@ -1549,14 +1581,18 @@ class Register(Stage):
             st["pair_check"] = vst
             ctx.log(f"짝 정리 (바깥 자세 회전): {vst['pairs']}개 중 {vst['dropped']}개 삭제 (회전 {vst['drop_rot']}, "
                     f"자세 못 구함 {vst['drop_no_pose']})")
-        init = anchored.initial_model(dbd, order, R2, C2, np.ones(len(order), bool), focal)
+        init = anchored.initial_model(dbd, order, R2, C2, np.array([n not in unc for n in order], bool), focal)
         if len(init.images) < 2:
             return StageResult(False, f"바깥 자세 정합: 초기 자세 {len(init.images)}장 (DB 사진 이름과 안 맞음)")
         t0 = time.time()
-        fst = self._tri_finish(ctx, colmap, init, dbx, work, fin, n_pri, "바깥 자세 정합")
+        fst = self._tri_finish(ctx, colmap, init, dbx, work, fin, n_pri, "바깥 자세 정합", pre_register=bool(unc or fixed))
         if isinstance(fst, StageResult):
             return fst
         secs["finish"] = round(time.time() - t0, 2)
+        if unc:
+            got = {im.name for im in cmodel.read_model(sparse / "0").images.values()} & unc
+            st["uncertain"]["registered"] = len(got)
+            ctx.log(f"uncertain {len(unc)}장 중 {len(got)}장이 마무리(image_registrator)에서 붙음 (나머지는 앞뒤 프레임 재정합 대상)")
         st.update({**fst, "finish": fin, "python_seconds": secs})
         schemas.write_json(work / "external.json", st)
         out = {"mapper": "external", "pair_verify": None, "aligned": False, "model": f"{sparse.name}/0"}
@@ -1617,9 +1653,11 @@ class Register(Stage):
         return {"mapper": used, "pair_verify": None, "aligned": False, "model": f"{p.sparse.name}/0", "anchored": st}
 
     def _tri_finish(self, ctx, colmap, init: cmodel.Model, dbx: Path, work: Path, fin: str, n_pri: int,
-                    label: str) -> dict | StageResult:
+                    label: str, pre_register: bool = False) -> dict | StageResult:
         """점 없는 초기 모델 init -> point_triangulator (자세 고정, dbx 의 짝) -> 관측 anchored_min_obs 미만 사진 빼기
         -> 마무리 fin (prior_mapper | ba | windowed | none) -> sparse/0. anchored·external 이 같이 씀.
+        pre_register: BA 전에 image_registrator -> point_triangulator 로 빠진 사진(바깥 자세 uncertain·보간 사진)을 먼저 붙임
+        (합성: uncertain 27장을 빼고 바로 BA 하면 그 앞 조각이 한쪽만 이어져 1 m 흘렀음, RESULTS_fix.md).
         돌려줌 {"weak_removed", "thin", "windows"} 또는 StageResult(False)."""
         p, rc = ctx.paths, ctx.project.cfg.register
         sparse = p.sparse
@@ -1638,8 +1676,8 @@ class Register(Stage):
             r = colmap(CMD_BA, "--input_path", src, "--output_path", dst, OPT_BA_ITERS, str(rc.anchored_ba_iters), *gpu_b)
             return r.ok and (dst / "images.bin").exists()
 
-        def register_rest(src: Path, dst: Path) -> bool:
-            reg = work / "registered"
+        def register_rest(src: Path, dst: Path, reg_name: str = "registered") -> bool:
+            reg = work / reg_name
             reg.mkdir(parents=True, exist_ok=True)
             r = colmap(CMD_REGISTRATOR, "--database_path", dbx, "--input_path", src, "--output_path", reg)
             return r.ok and (reg / "images.bin").exists() and tri(reg, dst)
@@ -1669,6 +1707,12 @@ class Register(Stage):
             ok = r.ok and (out0 / "images.bin").exists()
         else:
             cur = work / "kept"
+            if pre_register and fin in ("ba", "windowed"):
+                if not register_rest(cur, work / "kept_reg", "pre_registered"):
+                    return StageResult(False, f"{CMD_REGISTRATOR}/{CMD_TRIANGULATOR} 실패 (BA 전 먼저 붙이기)")
+                n0, n1 = len(m.images), cmodel.count_images(work / "kept_reg")
+                ctx.log(f"BA 전 먼저 붙이기: {n0} -> {n1}장")
+                cur = work / "kept_reg"
             if fin == "ba":
                 for k in range(max(1, rc.anchored_ba_rounds)):
                     if not ba(cur, work / f"ba{k}") or not tri(work / f"ba{k}", work / f"ba{k}_tri"):

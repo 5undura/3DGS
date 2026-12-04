@@ -166,3 +166,4 @@
   (`stages/prior.section_path`). 합성 결과 `experiments/real_fixes/RESULTS_recover.md`, 실제 확인 PC_CHECKLIST 1⁵⁄₁₆. tests/test_t_recover.py
 
 - 12-04 far_crop 고침: 기준을 도면 모든 방(대피도 23개) → 찍은 방 + 모든 카메라 8 m 로 (안 찍은 방 자리 부유물), 뺀 개수가 늘 0 으로 기록되던 버그, 구간별 결과 merged/parts/<구간>.ply. tests/test_q_far_crop.py
+- 12-04 LingBot 초기값 정합 #612~618 오류 고침: `register.external_clean` (바깥 자세의 갔다 온 구간 → 12장 이하 보간, 긴 것 uncertain + BA 전 먼저 등록, db 앞뒤 짝 회전 검사), 진단·재정합에 "갔다 온 구간" (둘레 중앙 걸음 기준). 합성 최종 틀림 81 → 0. `colmap/excursion.py`, `experiments/lingbot/RESULTS_fix.md`, tests/test_u_excursion.py

@@ -141,6 +141,10 @@ class RegisterCfg:
     external_finish: str = "ba"        # ba (bundle_adjuster <-> point_triangulator, anchored_ba_rounds 번) | prior_mapper (동선 제약 BA, 동선 있을 때만) | none
     external_scale: float | None = None  # 동선이 없을 때 바깥 자세 1 단위 = 몇 m (없으면 1, 동선이 있으면 무시하고 동선에 맞춤)
     external_min_frac: float = 0.5     # 바깥 자세가 있는 사진이 이 비율 미만이면 실패
+    # 12-04 바깥 자세 고치기 (colmap/excursion.py, experiments/lingbot/RESULTS_fix.md): 복도 1 #612~618 이 LingBot 튐 자리에서 1.3 m·40° 틀린 채 굳음.
+    # 들어가고 나오는 튐이 서로 되돌리는 구간 -> 12장 이하는 앞뒤로 보간, 더 긴 것(사진 30% 까지)은 uncertain (초기 모델에서 빼고 나중에 등록)
+    external_clean: bool = True
+    external_clean_db: bool = True     # 앞뒤 짝(순번 3 안) 일치점 상대 회전과 바깥 자세 상대 회전이 10° 넘게 다른 걸음도 회전 튐으로
     ba_use_gpu: bool = False           # anchored 의 BA 를 Ceres GPU 로 (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA 빌드에서만
     # 앞뒤 프레임으로 다시 정합 (12-03, colmap/recover.py, experiments/real_fixes/RESULTS_recover.md). 2차·재방문 보정 뒤
     # 정합 안 된 사진 + 순간이동·회전 튐으로 자세가 틀린 사진을 앞뒤 정상 프레임 자세(slerp·직선)로 예측하고, 짝을 앞뒤
@@ -472,9 +476,11 @@ def parse(data: dict) -> ProjectConfig:
     es, ef = rg.external_scale, rg.external_min_frac
     if (es is not None and (isinstance(es, bool) or not isinstance(es, (int, float)) or es <= 0)) \
             or isinstance(ef, bool) or not isinstance(ef, (int, float)) or not 0 < ef <= 1 \
-            or (rg.external_poses is not None and not isinstance(rg.external_poses, str)):
+            or (rg.external_poses is not None and not isinstance(rg.external_poses, str)) \
+            or not isinstance(rg.external_clean, bool) or not isinstance(rg.external_clean_db, bool):
         raise ConfigError(f"register: external_scale 는 0 보다 큰 수 또는 null, external_min_frac 은 0~1, "
-                          f"external_poses 는 경로 글자 ({es!r}, {ef!r}, {rg.external_poses!r})")
+                          f"external_poses 는 경로 글자, external_clean·external_clean_db 는 true/false "
+                          f"({es!r}, {ef!r}, {rg.external_poses!r}, {rg.external_clean!r}, {rg.external_clean_db!r})")
     ev = cfg.register.strata_every
     if isinstance(ev, bool) or not isinstance(ev, int) or ev < 1 or not (
             cfg.register.strata_band_m > 0 and cfg.register.strata_near_m >= 0):

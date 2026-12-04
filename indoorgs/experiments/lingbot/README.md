@@ -116,11 +116,21 @@ Windows 에서 venv 는 Python 3.11 (3.12 없음, 문제 없음). 학교망 SSL 
   진단(순간이동·회전 튐)은 못 잡았고 `compare_poses.py` 는 611→612, 618→620 을 순간이동으로 표시.
   평가 사진 #612 가 17.3 dB (다음 나쁜 사진 20.9), 렌더에서 게시판이 다른 시점에 번진 덩어리(이중상)로 남음.
   원인 추정(확인 안 함): LingBot 회전 튐 153곳 중 하나가 이 자리라 초기 자세가 틀렸고, 자세 고정 삼각측량·BA 가 못 되돌림.
-- 다음: 이 5장을 진단이 잡게(바깥 자세와 최종 자세 차 또는 compare 의 순간이동 기준), 또는 바깥 자세 회전 튐 자리는 초기값을 이웃 보간으로.
-  그 뒤 복도 2 (LingBot 이 90° 다른 구간 있음)와 2,500장 큰 실행에 적용.
+- ~~다음: 이 5장을 진단이 잡게, 또는 바깥 자세 회전 튐 자리는 초기값을 이웃 보간으로~~ → **12-04 고침 (5절)**. 그 뒤 복도 2 와 2,500장 큰 실행에 적용.
 - 결과: `C:\3DGS\ext_c1` (정합 `sections\corridor1\colmap`, 학습 `train\lichtfeld_default`, 비교 `compare\{external,colmap2}\summary.txt`, 로그 `*.log`)
 
+## 5. 고침: 바깥 자세 고치기 + 진단 "갔다 온 구간" (12-04, 합성만, [RESULTS_fix](RESULTS_fix.md))
+
+- `register.external_clean` (기본 켬, `colmap/excursion.py`): 바깥 자세에서 들어가고 나오는 튐이 서로 되돌리는 구간(이웃 걸음이 둘레 중앙 걸음 x 6 또는
+  max(20°, 둘레 회전 속도 x 5))을 찾아 12장 이하는 앞뒤로 보간, 더 긴 것(복도 2 의 90° 구간)은 uncertain = 초기 모델에서 빼고 BA 전에 image_registrator 로 붙임.
+  `external_clean_db` (기본 켬): db.db 앞뒤 짝 일치점 상대 회전과 10° 넘게 다른 걸음도 튐으로. register.json `external.cleaned`·`uncertain`·`db_check`.
+- 진단·앞뒤 프레임 재정합: 같은 기준의 "갔다 온 구간" (diagnose.json `excursions`, `excluded_by.excursions`). 재정합이 먼저 다시 붙이고 못 고친 것만 진단이 뺌.
+  모든 정합 방식에서 돎. 정답 있는 합성 모델 610개에서 맞는 사진을 건 것 7장.
+- 합성: 5장 1.4 m·40° + 10% 90° 를 넣은 바깥 자세로 예전 최종 틀림 81장·최대 9 m → 새 0장·최대 2 cm.
+- **PC 에서 확인할 것** (RESULTS_fix 끝): 복도 1 다시 정합 (매칭 그대로, 약 30분) → 로그 "바깥 자세 고치기" 에 #612 근처가 있는지, 보간 구간 수,
+  `compare_poses.py` 로 2차와 #612~618 차 (cm·1° 목표), #612 평가 PSNR. 복도 2 는 90° 구간이 `external.uncertain` 으로 잡히고 붙는지.
+
 ## 남은 것
-- ~~`register.mode: external` 로 복도 1 정합~~ (4절). #612~618 오류 고친 뒤 복도 2·큰 실행
+- ~~`register.mode: external` 로 복도 1 정합~~ (4절). #612~618 오류 고침(5절, 합성) → PC 에서 복도 1 다시 확인 뒤 복도 2·큰 실행
 - LingBot 초점(내부 파라미터)이 맞는지: 정합 뒤 `bundle_adjuster` 가 초점을 고치는지 (기본 옵션) 확인
 - LingBot depth 로 바닥 높이 → 축척 단서는 아직 안 씀 (지금은 동선 맞춤 + scale_cue)

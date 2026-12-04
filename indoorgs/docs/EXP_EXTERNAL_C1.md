@@ -28,3 +28,20 @@ LingBot 은 비상업 라이선스(CC BY-NC 4.0): 학교 연구만.
    정합 시간, 등록 장수, 진단(순간이동·회전 튐·재방문 일관성), 동선 잔차, COLMAP 2차와의 위치·회전 차.
 6. 좋으면 `--until merge` 로 학습(LichtFeld)까지: PSNR·반투명·시간. 3D 로 이중상·부유물 확인.
 7. 결과를 `3_train/README.md` 표와 `experiments/lingbot/README.md` 4절에 기록, 커밋·푸시 (작성자 5undura, 서명 줄 없이).
+
+## 2차 시험 (12-04, LingBot 튐 정리 + 진단 보강 뒤): 복도 1 다시 + 복도 2
+고친 것: `register.external_clean`(LingBot 위치가 앞뒤와 튀는 짧은 구간은 앞뒤로 보간, 긴 구간은 믿지 않고 나중에 따로 붙임),
+진단의 "갔다 온 구간" 검사(`colmap/excursion.py`, 잡히면 앞뒤 프레임 재정합 → 못 고치면 뺌). 합성: 틀린 사진 81 → 0장. `experiments/lingbot/RESULTS_fix.md`.
+
+### PC A (2,500장 실행은 건드리지 않음)
+`C:\3DGS\hall_c12_run2` 에서 복도 2 도 같은 구성으로 `C:\3DGS\ext_c2_small.zip`
+(project.yaml, floorplan\, `sections\corridor2\` 의 path.json·priors.json·scope.json·frames\done.json, colmap\register.json, data\sparse\0)
+→ 드라이브 `3DGS/2_정합데이터/5차_IndoorGS_5090/` 에 (Drive 앱이 있으면 복사, 없으면 사용자가 올림).
+
+### PC B
+1. `git pull`. **복도 1 다시**: `C:\3DGS\ext_c1` 은 그대로 두고 사본 `C:\3DGS\ext_c1_v2` 에서 `indoorgs run ... --section corridor1 --rerun register --until diagnose`
+   (설정이 바뀌어 매칭은 그대로, 초기 모델부터 약 30분). 확인: 로그 "바깥 자세 고치기"에 #612 근처, 보간 구간 수(LingBot 회전 튐 153곳 대부분은 구간으로 안 묶여야 함),
+   `compare_poses.py` 로 COLMAP 2차와 #612~618 차이 (목표 cm·1° 안). 좋으면 학습까지: 평가 사진 #612 PSNR(전 17.3 dB)과 전체 PSNR·반투명.
+2. **복도 2**: `ext_c2_small.zip` → `C:\3DGS\ext_c2`, 영상 드라이브 `1_촬영영상/5차/2.MP4`, 1차 시험과 같은 순서(추출 → 받은 done.json 과 비교 → LingBot → external → 비교 → 학습).
+   확인: LingBot 이 90° 다르게 낸 구간이 `register.json` `external.uncertain` 으로 잡히고 그 사진들이 다시 붙는지, 진단 재방문 일관성 (#650~699 ↔ #750~799 55 cm 묶음이 남는지).
+3. 결과를 `3_train/README.md` 표와 `experiments/lingbot/README.md` 에 기록, 커밋·푸시.
