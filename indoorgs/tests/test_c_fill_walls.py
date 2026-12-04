@@ -105,6 +105,48 @@ def test_backdrop_no_holes_adds_nothing(room):
     assert out.n == 0 and info["added"] == 0
 
 
+def test_backdrop_novel_judge_adds_where_only_off_path_views_see_through(room):
+    """12-04: 학습 카메라는 비스듬히만 봐서 겹친 판(블라인드)이 불투명 -> judge=train 은 안 깜.
+    정면 새 시점에서는 판 사이로 비침 -> judge=novel 은 그 벽 뒤에 깜."""
+    from test_h_walls_repair import head_on_views, louver_wall
+    m, img, C = room
+    planes = wp.planes_from_plan(room_plan(door=False), ["r"])
+    w0 = next(p for p in planes if p.id == "r:w0")                     # y = y0 벽
+    names = plyio.brush_names(2)
+    base = splats(wall_points_without([("y", ROOM[2], (-0.8, 0.8), (-1, 3))]), names)
+    ua, ub = sorted(w0.uv(np.array([[-0.8, ROOM[2], 0.0], [0.8, ROOM[2], 0.0]]))[:, 0])
+    lv = louver_wall(names, w0, [(ua, ub)])
+    train = plyio.GaussianPly(np.concatenate([base.data, lv.data]), base.comments)
+    cams = np.array([[2.8, -0.6, 1.3], [2.8, -0.7, 1.0]])            # 오른쪽 끝에서 비스듬히
+    views = head_on_views([w0.point(0.5 * (ua + ub) - 0.4, 1.2), w0.point(0.5 * (ua + ub) + 0.4, 1.2)], w0)
+    _, it = wb.wall_backdrop(train, planes, ["r:w0"], m, img, cameras=cams, judge="train")
+    assert it["faces"]["r:w0"]["samples"] < 50
+    out, inf = wb.wall_backdrop(train, planes, ["r:w0"], m, img, cameras=cams, judge="novel", views=views)
+    f = inf["faces"]["r:w0"]
+    assert f["samples"] > 500 and f["seethrough_m2"] > f["seethrough_train_m2"] + 1.0
+    assert inf["judge"] == "novel" and inf["novel_views"] == 2
+    assert np.allclose(w0.signed_dist(out.xyz), -wb.BEHIND, atol=1e-4)
+    u = w0.uv(out.xyz)[:, 0]
+    assert (u > ua - 0.2).all() and (u < ub + 0.2).all()                 # 판 있는 곳 (+ 둘레) 만
+    with pytest.raises(ValueError):
+        wb.wall_backdrop(train, planes, ["r:w0"], m, img, cameras=cams, judge="nope")
+
+
+def test_backdrop_floor_kind_only_when_asked(room):
+    m, img, C = room
+    planes = wp.planes_from_plan(room_plan(door=False), ["r"])
+    P = surface_points(0.03, np.random.default_rng(2), hole=(1.0, 0.0, 0.5))   # 바닥 구멍
+    ids = [p.id for p in planes]
+    _, i_w = wb.wall_backdrop(splats(P), planes, ids, m, img, cameras=C, judge="train")
+    assert "r:floor" not in i_w["planes_used"] and i_w["added"] == 0
+    out, i_f = wb.wall_backdrop(splats(P), planes, ids, m, img, cameras=C, judge="train",
+                                kinds=("wall", "floor", "ceiling"))
+    fl = next(p for p in planes if p.id == "r:floor")
+    assert i_f["faces"]["r:floor"]["samples"] > 100 and i_f["faces"]["r:floor"]["kind"] == "floor"
+    assert np.allclose(fl.signed_dist(out.xyz), -wb.BEHIND, atol=1e-4)           # 바닥 1.5 cm 아래
+    assert (np.hypot(out.xyz[:, 0] - 1.0, out.xyz[:, 1]) < 0.5 + 0.15).all()
+
+
 # ---------------- 단계 ----------------
 def write_planes(paths, sources: dict, identity=True):
     planes = wp.planes_from_plan(room_plan(door=False), ["r"])

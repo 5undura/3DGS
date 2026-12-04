@@ -190,5 +190,9 @@ def test_seethrough_stats_in_train_stats(tmp_path):
     plyio.write(f, ply)
     see = walls_stage.seethrough_stats(ctx, f)
     assert see is not None and see["walls_pct"] > 95 and see["faces"]
+    nv = see["novel"]                                   # 12-04: 새 시점 비침 (면 종류별)
+    assert nv["walls_pct"] > 95 and nv["views"] > 0 and nv["strict_cover"] == 0.9
+    assert {"walls_pct", "floor_pct", "ceiling_pct", "all_pct", "walls_pct_strict", "faces"} <= set(nv)
+    assert "per_view" not in nv
     cm.write_model(make_model(9), ctx.paths.data_clean / "sparse" / "0")     # diagnose 다시 -> planes.json 낡음
     assert walls_stage.seethrough_stats(ctx, f) is None

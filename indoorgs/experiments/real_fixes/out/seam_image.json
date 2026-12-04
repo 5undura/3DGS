@@ -1,0 +1,482 @@
+{
+ "blend": {
+  "cells": 15209,
+  "keep_all_alpha_mean": 0.961,
+  "rows": [
+   {
+    "r_cm": 0.0,
+    "나누기 (지금)": {
+     "hole_pct": 0.91,
+     "translucent_pct": 13.1,
+     "alpha_mean": 0.921,
+     "double_pct": 12.03
+    },
+    "교차 띠 0.5 m (α x 가중)": {
+     "hole_pct": 0.59,
+     "translucent_pct": 12.23,
+     "alpha_mean": 0.916,
+     "double_pct": 24.43
+    },
+    "띠 0.5 m 둘 다 남김": {
+     "hole_pct": 0.42,
+     "translucent_pct": 9.42,
+     "alpha_mean": 0.942,
+     "double_pct": 30.28
+    },
+    "교차 띠 1.0 m (α x 가중)": {
+     "hole_pct": 0.6,
+     "translucent_pct": 12.82,
+     "alpha_mean": 0.911,
+     "double_pct": 29.73
+    },
+    "띠 1.0 m 둘 다 남김": {
+     "hole_pct": 0.27,
+     "translucent_pct": 8.23,
+     "alpha_mean": 0.949,
+     "double_pct": 38.16
+    }
+   },
+   {
+    "r_cm": 1.0,
+    "나누기 (지금)": {
+     "hole_pct": 1.15,
+     "translucent_pct": 12.99,
+     "alpha_mean": 0.92,
+     "double_pct": 11.93
+    },
+    "교차 띠 0.5 m (α x 가중)": {
+     "hole_pct": 0.86,
+     "translucent_pct": 12.1,
+     "alpha_mean": 0.916,
+     "double_pct": 24.32
+    },
+    "띠 0.5 m 둘 다 남김": {
+     "hole_pct": 0.63,
+     "translucent_pct": 9.32,
+     "alpha_mean": 0.942,
+     "double_pct": 30.14
+    },
+    "교차 띠 1.0 m (α x 가중)": {
+     "hole_pct": 0.87,
+     "translucent_pct": 12.81,
+     "alpha_mean": 0.91,
+     "double_pct": 29.62
+    },
+    "띠 1.0 m 둘 다 남김": {
+     "hole_pct": 0.49,
+     "translucent_pct": 8.17,
+     "alpha_mean": 0.948,
+     "double_pct": 38.02
+    }
+   },
+   {
+    "r_cm": 3.0,
+    "나누기 (지금)": {
+     "hole_pct": 1.21,
+     "translucent_pct": 13.6,
+     "alpha_mean": 0.919,
+     "double_pct": 11.39
+    },
+    "교차 띠 0.5 m (α x 가중)": {
+     "hole_pct": 0.91,
+     "translucent_pct": 12.53,
+     "alpha_mean": 0.915,
+     "double_pct": 24.27
+    },
+    "띠 0.5 m 둘 다 남김": {
+     "hole_pct": 0.72,
+     "translucent_pct": 9.64,
+     "alpha_mean": 0.941,
+     "double_pct": 29.99
+    },
+    "교차 띠 1.0 m (α x 가중)": {
+     "hole_pct": 0.94,
+     "translucent_pct": 13.14,
+     "alpha_mean": 0.909,
+     "double_pct": 29.63
+    },
+    "띠 1.0 m 둘 다 남김": {
+     "hole_pct": 0.62,
+     "translucent_pct": 8.57,
+     "alpha_mean": 0.947,
+     "double_pct": 37.83
+    }
+   },
+   {
+    "r_cm": 5.0,
+    "나누기 (지금)": {
+     "hole_pct": 1.51,
+     "translucent_pct": 14.1,
+     "alpha_mean": 0.916,
+     "double_pct": 10.8
+    },
+    "교차 띠 0.5 m (α x 가중)": {
+     "hole_pct": 1.03,
+     "translucent_pct": 12.8,
+     "alpha_mean": 0.914,
+     "double_pct": 23.97
+    },
+    "띠 0.5 m 둘 다 남김": {
+     "hole_pct": 0.81,
+     "translucent_pct": 9.9,
+     "alpha_mean": 0.94,
+     "double_pct": 29.89
+    },
+    "교차 띠 1.0 m (α x 가중)": {
+     "hole_pct": 1.05,
+     "translucent_pct": 13.43,
+     "alpha_mean": 0.908,
+     "double_pct": 29.36
+    },
+    "띠 1.0 m 둘 다 남김": {
+     "hole_pct": 0.64,
+     "translucent_pct": 8.76,
+     "alpha_mean": 0.946,
+     "double_pct": 37.72
+    }
+   },
+   {
+    "r_cm": 15.0,
+    "나누기 (지금)": {
+     "hole_pct": 5.62,
+     "translucent_pct": 23.18,
+     "alpha_mean": 0.869,
+     "double_pct": 6.27
+    },
+    "교차 띠 0.5 m (α x 가중)": {
+     "hole_pct": 3.95,
+     "translucent_pct": 21.36,
+     "alpha_mean": 0.874,
+     "double_pct": 20.01
+    },
+    "띠 0.5 m 둘 다 남김": {
+     "hole_pct": 3.51,
+     "translucent_pct": 16.08,
+     "alpha_mean": 0.907,
+     "double_pct": 27.81
+    },
+    "교차 띠 1.0 m (α x 가중)": {
+     "hole_pct": 4.16,
+     "translucent_pct": 22.61,
+     "alpha_mean": 0.866,
+     "double_pct": 24.33
+    },
+    "띠 1.0 m 둘 다 남김": {
+     "hole_pct": 3.39,
+     "translucent_pct": 15.08,
+     "alpha_mean": 0.912,
+     "double_pct": 35.39
+    }
+   }
+  ]
+ },
+ "align": {
+  "cases": [
+   {
+    "case": "도면 거칠기 (축척 1.1·1.5도·15 cm, 중심 = B 가운데)",
+    "before": {
+     "median_cm": 64.79,
+     "p95_cm": 80.76
+    },
+    "wall_line": {
+     "median_cm": 61.23,
+     "p95_cm": 78.16
+    },
+    "image": {
+     "median_cm": 1.74,
+     "p95_cm": 2.69
+    },
+    "image_rec": {
+     "applied": true,
+     "reason": null,
+     "how": "cameras",
+     "images_a": 29,
+     "images_b": 34,
+     "pairs": {
+      "ab": 509,
+      "aa": 134,
+      "bb": 148
+     },
+     "points_a": 921,
+     "registered_b": 34,
+     "inliers": 34,
+     "resid_cm": {
+      "rms": 2.42,
+      "median": 1.76,
+      "max": 6.0
+     },
+     "resid_deg": {
+      "median": 0.267,
+      "max": 1.244
+     },
+     "spread_m": 0.91,
+     "vs_start": {
+      "shift_m": 0.5387,
+      "dz_m": -0.1458,
+      "rot_deg": 1.483,
+      "yaw_deg": -1.478,
+      "scale_ratio": 0.90205
+     },
+     "a_moved_max": 0.0,
+     "cached": null
+    },
+    "seconds": 9.7
+   },
+   {
+    "case": "도면 거칠기 (축척 1.1·1.5도·15 cm, 중심 = 이음부)",
+    "before": {
+     "median_cm": 26.29,
+     "p95_cm": 36.76
+    },
+    "wall_line": {
+     "median_cm": 32.56,
+     "p95_cm": 45.82
+    },
+    "image": {
+     "median_cm": 2.34,
+     "p95_cm": 3.51
+    },
+    "image_rec": {
+     "applied": true,
+     "reason": null,
+     "how": "cameras",
+     "images_a": 31,
+     "images_b": 29,
+     "pairs": {
+      "ab": 435,
+      "aa": 141,
+      "bb": 130
+     },
+     "points_a": 990,
+     "registered_b": 29,
+     "inliers": 25,
+     "resid_cm": {
+      "rms": 1.79,
+      "median": 1.67,
+      "max": 3.52
+     },
+     "resid_deg": {
+      "median": 0.195,
+      "max": 1.029
+     },
+     "spread_m": 0.953,
+     "vs_start": {
+      "shift_m": 0.2216,
+      "dz_m": -0.1396,
+      "rot_deg": 1.399,
+      "yaw_deg": -1.393,
+      "scale_ratio": 0.89849
+     },
+     "a_moved_max": 0.0,
+     "cached": null
+    },
+    "seconds": 10.0
+   },
+   {
+    "case": "축척만 1.1 (중심 = B 가운데)",
+    "before": {
+     "median_cm": 58.98,
+     "p95_cm": 74.99
+    },
+    "wall_line": {
+     "median_cm": 61.51,
+     "p95_cm": 78.48
+    },
+    "image": {
+     "median_cm": 1.59,
+     "p95_cm": 2.51
+    },
+    "image_rec": {
+     "applied": true,
+     "reason": null,
+     "how": "cameras",
+     "images_a": 32,
+     "images_b": 39,
+     "pairs": {
+      "ab": 585,
+      "aa": 146,
+      "bb": 179
+     },
+     "points_a": 1018,
+     "registered_b": 39,
+     "inliers": 39,
+     "resid_cm": {
+      "rms": 2.26,
+      "median": 2.07,
+      "max": 4.96
+     },
+     "resid_deg": {
+      "median": 0.209,
+      "max": 1.647
+     },
+     "spread_m": 1.017,
+     "vs_start": {
+      "shift_m": 0.4678,
+      "dz_m": -0.1411,
+      "rot_deg": 0.121,
+      "yaw_deg": 0.049,
+      "scale_ratio": 0.90185
+     },
+     "a_moved_max": 0.0,
+     "cached": null
+    },
+    "seconds": 9.2
+   },
+   {
+    "case": "손 배치 (layout_v4 식, 3 cm·0.3도)",
+    "before": {
+     "median_cm": 3.79,
+     "p95_cm": 4.82
+    },
+    "wall_line": {
+     "median_cm": 0.52,
+     "p95_cm": 0.86
+    },
+    "image": {
+     "median_cm": 2.48,
+     "p95_cm": 3.91
+    },
+    "image_rec": {
+     "applied": true,
+     "reason": null,
+     "how": "cameras",
+     "images_a": 31,
+     "images_b": 31,
+     "pairs": {
+      "ab": 465,
+      "aa": 141,
+      "bb": 135
+     },
+     "points_a": 991,
+     "registered_b": 31,
+     "inliers": 31,
+     "resid_cm": {
+      "rms": 2.13,
+      "median": 1.82,
+      "max": 4.33
+     },
+     "resid_deg": {
+      "median": 0.22,
+      "max": 1.818
+     },
+     "spread_m": 0.973,
+     "vs_start": {
+      "shift_m": 0.0274,
+      "dz_m": -0.0099,
+      "rot_deg": 0.241,
+      "yaw_deg": -0.227,
+      "scale_ratio": 0.98712
+     },
+     "a_moved_max": 0.0,
+     "cached": null
+    },
+    "seconds": 8.2
+   },
+   {
+    "case": "크게 어긋남 (5도·1.2 m)",
+    "before": {
+     "median_cm": 118.03,
+     "p95_cm": 132.64
+    },
+    "wall_line": {
+     "median_cm": 118.04,
+     "p95_cm": 132.67
+    },
+    "image": {
+     "median_cm": 4.95,
+     "p95_cm": 7.57
+    },
+    "image_rec": {
+     "applied": true,
+     "reason": null,
+     "how": "cameras",
+     "images_a": 26,
+     "images_b": 21,
+     "pairs": {
+      "ab": 303,
+      "aa": 117,
+      "bb": 77
+     },
+     "points_a": 802,
+     "registered_b": 20,
+     "inliers": 17,
+     "resid_cm": {
+      "rms": 3.15,
+      "median": 2.27,
+      "max": 6.76
+     },
+     "resid_deg": {
+      "median": 0.385,
+      "max": 1.75
+     },
+     "spread_m": 0.689,
+     "vs_start": {
+      "shift_m": 1.2323,
+      "dz_m": 0.0078,
+      "rot_deg": 4.837,
+      "yaw_deg": -4.833,
+      "scale_ratio": 0.97522
+     },
+     "a_moved_max": 0.0,
+     "cached": null
+    },
+    "seconds": 6.5
+   },
+   {
+    "case": "어긋남 없음",
+    "before": {
+     "median_cm": 0.0,
+     "p95_cm": 0.0
+    },
+    "wall_line": {
+     "median_cm": 0.0,
+     "p95_cm": 0.0
+    },
+    "image": {
+     "median_cm": 2.03,
+     "p95_cm": 3.17
+    },
+    "image_rec": {
+     "applied": true,
+     "reason": null,
+     "how": "cameras",
+     "images_a": 32,
+     "images_b": 37,
+     "pairs": {
+      "ab": 555,
+      "aa": 146,
+      "bb": 166
+     },
+     "points_a": 1023,
+     "registered_b": 37,
+     "inliers": 37,
+     "resid_cm": {
+      "rms": 2.02,
+      "median": 1.68,
+      "max": 4.92
+     },
+     "resid_deg": {
+      "median": 0.218,
+      "max": 1.566
+     },
+     "spread_m": 0.982,
+     "vs_start": {
+      "shift_m": 0.0112,
+      "dz_m": 0.004,
+      "rot_deg": 0.213,
+      "yaw_deg": -0.048,
+      "scale_ratio": 0.99005
+     },
+     "a_moved_max": 0.0,
+     "cached": null
+    },
+    "seconds": 8.6
+   }
+  ],
+  "images": [
+   89,
+   99
+  ],
+  "seconds": 70.0
+ }
+}

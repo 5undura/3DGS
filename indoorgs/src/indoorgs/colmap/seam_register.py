@@ -11,14 +11,19 @@ x1.12), 촬영 위치 나누기가 바로 이음부에서 잘라 그 계단이 �
            (--ImageReader.single_camera 1 이라 구간마다 카메라 하나). 카메라 값은 각 구간 모델 값으로 sqlite 에서 바꾸고
            prior_focal_length 1 (image_registrator 가 초점거리를 다시 추정하지 않게).
            구간 db.db 특징점은 안 씀: 왜곡 보정 전 프레임 좌표라 학습 좌표 모델(data/ 의 PINHOLE)과 안 맞음. 사진 수십 장이라 새로 뽑아도 짧음.
-3 짝       A x B (B 사진마다 수평 dist + 1 m 안·앞 방향 차이 ~107도 안 A 사진 가까운 15장) + A x A (2 m 안·60도 안 8장)
+3 짝       A x B (B 사진마다 수평 dist + 1 m 안·앞 방향 차이 ~107도 안 A 사진 가까운 15장) + A x A·B x B (2 m 안·60도 안 8장)
            -> pairs.txt -> matches_importer --match_type pairs.
 4 A 고정   A 사진만 A 모델 자세로 점 없는 모델(init) -> point_triangulator(--refine_intrinsics 0, Mapper.ba_refine_* 0)
-           -> image_registrator 가 B 사진을 A 좌표에 붙임 (A 자세는 그대로).
-5 맞춤     붙은 B 사진의 (A 좌표 자세) vs (B 모델 원래 자세): 회전 = 사진별 R_A R_B^T 의 medoid 근처 평균 (곧은 복도여도 굴림이 정해짐),
-           그 회전으로 축척·이동 최소제곱, 위치 pos_tol·회전 rot_tol 밖은 빼고 다시 (몇 번). inlier >= min_images,
-           inlier 비율 >= 0.5, 위치 잔차 RMS <= max_resid, inlier 퍼짐 >= 1 m 일 때만 씀.
+           -> image_registrator 가 B 사진을 A 좌표에 붙임 (A 자세는 그대로). 붙은 B 까지 point_triangulator 로 점을 늘려
+           image_registrator 를 REG_ROUNDS 번까지 (B 사진이 A 가 본 면을 조금만 볼 때: 합성에서 1번만이면 33장 중 7장).
+5 묶음 조정 bundle_adjuster(초점거리·왜곡·주점 고정) -> point_triangulator -> bundle_adjuster (BA_ROUNDS) = 이음부 모델 J.
+           한 장씩 붙인 자세(PnP)는 A 가 몇 장으로만 본 먼 점에 붙어 10~20 cm·2~4도 틀림 (합성) -> 조정 뒤 씀. 참고로 기록 direct.
+6 맞춤     T_A = (J 의 A 사진 -> A 모델 원래 자세), T_B = (J 의 B 사진 -> B 모델 원래 자세) 를 따로 구해 S = T_A T_B^-1
+           (조정이 A 를 조금 움직여도 흡수). fit_sim3: 회전 = 사진별 R R'^T 의 medoid 근처 평균 (곧은 복도여도 굴림이 정해짐),
+           그 회전으로 축척·이동 최소제곱, 위치 POS_TOL·회전 ROT_TOL 밖은 빼고 다시. B 쪽 inlier >= min_images,
+           inlier 비율 >= 0.5, 두 쪽 잔차 RMS <= max_resid, 퍼짐(표준편차) >= MIN_SPREAD 일 때만 씀.
            시작 배치와 이음부에서 max_change m / MAX_CHANGE_DEG 도 / 축척 MAX_SCALE_RATIO 배 넘게 다르면 안 씀 (대칭 복도 잘못 붙음 방지).
+           합성(RESULTS_seam_image.md): 이음부 오차 중앙 약 2 cm (시작 배치와 상관없이, 축척 1% 안팎 남음).
 결과 S (4x4) = B 모델 좌표 -> A 모델 좌표. merge 가 M_B = M_A S 로 씀 (B 의 도면 기준 변환·벽 선 맞춤 대신).
 같은 입력(두 모델 images.bin, 고른 사진, 설정)이면 result.json 을 다시 씀 (merge 를 손 위치 때문에 다시 돌려도 COLMAP 안 돎).
 COLMAP 옵션 이름은 stages/register.py 가 이미 쓰는 것만.
@@ -47,12 +52,14 @@ PAIR_K_AA = 8
 PAIR_AA_DIST = 2.0
 POS_TOL = 0.10             # inlier 위치 허용 (m)
 ROT_TOL = 2.0              # inlier 회전 허용 (도)
-MIN_SPREAD = 1.0           # inlier 카메라 퍼짐 (m) 미만이면 축척을 못 믿음
+MIN_SPREAD = 0.5           # inlier 카메라 퍼짐 (중심에서 표준편차, m) 미만이면 축척을 못 믿음
 MIN_POINTS = 50            # A 쪽 삼각측량 점이 이보다 적으면 실패
 MAX_CHANGE_DEG = 20.0      # 시작 배치와 회전 차이 한도 (도)
 MAX_SCALE_RATIO = 1.4      # 시작 배치와 축척 비 한도
+BA_ROUNDS = 2              # bundle_adjuster 횟수 (사이에 point_triangulator 로 점 다시)
+REG_ROUNDS = 3             # image_registrator 횟수 (사이에 point_triangulator 로 붙은 B 까지 점 만듦)
 TIMEOUT = 3600             # COLMAP 명령마다 (초)
-VERSION = 1
+VERSION = 3
 
 
 @dataclass
@@ -138,7 +145,7 @@ def pick_seam(CA: np.ndarray, FA: np.ndarray, CB: np.ndarray, FB: np.ndarray, op
 
 
 def make_pairs(CA, FA, CB, FB, dist: float) -> list[tuple[int, int, str]]:
-    """(i, j, 'ab'|'aa'): ab = A i x B j, aa = A i x A j. 입력은 고른 사진만 (도면 좌표)."""
+    """(i, j, 'ab'|'aa'|'bb'): ab = A i x B j, aa = A i x A j, bb = B i x B j. 입력은 고른 사진만 (도면 좌표)."""
     out = []
     for j in range(len(CB)):
         r = np.hypot(*(CA[:, :2] - CB[j, :2]).T)
@@ -146,16 +153,17 @@ def make_pairs(CA, FA, CB, FB, dist: float) -> list[tuple[int, int, str]]:
                                                  np.maximum(np.linalg.norm(FA[:, :2], axis=1) * np.linalg.norm(FB[j, :2]), 1e-9)
                                                  >= -0.3))
         out += [(int(i), j, "ab") for i in ok[np.argsort(r[ok])][:PAIR_K_AB]]
-    seen = set()
-    for i in range(len(CA)):
-        r = np.hypot(*(CA[:, :2] - CA[i, :2]).T)
-        cosf = (FA[:, :2] @ FA[i, :2]) / np.maximum(np.linalg.norm(FA[:, :2], axis=1) * np.linalg.norm(FA[i, :2]), 1e-9)
-        ok = np.flatnonzero((r < PAIR_AA_DIST) & (cosf >= 0.5) & (np.arange(len(CA)) != i))
-        for k in ok[np.argsort(r[ok])][:PAIR_K_AA]:
-            key = (min(i, int(k)), max(i, int(k)))
-            if key not in seen:
-                seen.add(key)
-                out.append((key[0], key[1], "aa"))
+    for C, F, tag in ((CA, FA, "aa"), (CB, FB, "bb")):
+        seen = set()
+        for i in range(len(C)):
+            r = np.hypot(*(C[:, :2] - C[i, :2]).T)
+            cosf = (F[:, :2] @ F[i, :2]) / np.maximum(np.linalg.norm(F[:, :2], axis=1) * np.linalg.norm(F[i, :2]), 1e-9)
+            ok = np.flatnonzero((r < PAIR_AA_DIST) & (cosf >= 0.5) & (np.arange(len(C)) != i))
+            for k in ok[np.argsort(r[ok])][:PAIR_K_AA]:
+                key = (min(i, int(k)), max(i, int(k)))
+                if key not in seen:
+                    seen.add(key)
+                    out.append((key[0], key[1], tag))
     return out
 
 
@@ -311,7 +319,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     if miss:
         return None, {**rec, "reason": f"사진 없음 {len(miss)}장 (예: {miss[0]})"}
     camA, camB = _main_camera(ma, [cidA[i] for i in ia]), _main_camera(mb, [cidB[j] for j in ib])
-    key = hashlib.sha1(json.dumps({"v": VERSION, "a": _sha(a.model_dir / "images.bin") if (a.model_dir / "images.bin").exists() else str(a.model_dir),
+    key = hashlib.sha1(json.dumps({"v": VERSION, "exe": str(exe), "a": _sha(a.model_dir / "images.bin") if (a.model_dir / "images.bin").exists() else str(a.model_dir),
                                    "b": _sha(b.model_dir / "images.bin") if (b.model_dir / "images.bin").exists() else str(b.model_dir),
                                    "ia": [na[i] for i in ia], "ib": [nb[j] for j in ib],
                                    "cam": [camA.params.tolist(), camB.params.tolist()],
@@ -342,23 +350,27 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
         log(f"이음부 사진 맞춤 {b.name} -> {a.name}: COLMAP {args[0]}")
         return runner.run([exe, *args], log_file=clog, timeout=TIMEOUT)
 
-    def fail(msg: str) -> tuple[None, dict]:
+    def fail(msg: str, cache: bool = True) -> tuple[None, dict]:
+        """cache: 같은 입력이면 다시 해도 같을 실패만 result.json 에 (COLMAP 명령 실패는 경로·설치를 고치면 달라지므로 안 남김)."""
         r = {**rec, "reason": f"{msg} (COLMAP 출력: {clog})", "seconds": round(time.time() - t0, 1)}
-        _save(res_f, key, None, r)
+        if cache:
+            _save(res_f, key, None, r)
         return None, r
 
-    dirs = {"a": work / "img_a", "b": work / "img_b"}
+    dirs = {"a": work / "img_a", "b": work / "img_b", "all": work / "img_all"}
+    dirs["all"].mkdir()
     for tag, src, names, idx in (("a", a, na, ia), ("b", b, nb, ib)):
         dirs[tag].mkdir()
         for i in idx:
             _link(src.image_dir / names[i], dirs[tag] / f"{tag}__{flat(names[i])}")
+            _link(src.image_dir / names[i], dirs["all"] / f"{tag}__{flat(names[i])}")
     db = work / "db.db"
     for tag, cam in (("a", camA), ("b", camB)):
         r = colmap("feature_extractor", "--database_path", db, "--image_path", dirs[tag],
                    "--ImageReader.single_camera", "1", "--ImageReader.camera_model", cmodel.CAM_NAMES[cam.model],
                    *map(str, extract_args))
         if not r.ok:
-            return fail(f"feature_extractor 실패 ({tag}, 코드 {r.code})")
+            return fail(f"feature_extractor 실패 ({tag}, 코드 {r.code})", cache=False)
     ids = database.read_images(db)
     a_ids = {na[i]: ids.get(f"a__{flat(na[i])}") for i in ia}
     b_ids = {nb[j]: ids.get(f"b__{flat(nb[j])}") for j in ib}
@@ -378,15 +390,15 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     pairs = make_pairs(pa, FA[ia], pb, FB[ib], opts.dist)
     lines = []
     for i, j, kind in pairs:
-        n1 = f"a__{flat(na[ia[i]])}"
-        n2 = f"b__{flat(nb[ib[j]])}" if kind == "ab" else f"a__{flat(na[ia[j]])}"
+        n1 = f"b__{flat(nb[ib[i]])}" if kind == "bb" else f"a__{flat(na[ia[i]])}"
+        n2 = f"a__{flat(na[ia[j]])}" if kind == "aa" else f"b__{flat(nb[ib[j]])}"
         lines.append(f"{n1} {n2}\n")
     (work / "pairs.txt").write_text("".join(lines), encoding="utf-8")
-    rec["pairs"] = {"ab": sum(1 for p in pairs if p[2] == "ab"), "aa": sum(1 for p in pairs if p[2] == "aa")}
+    rec["pairs"] = {t: sum(1 for p in pairs if p[2] == t) for t in ("ab", "aa", "bb")}
     r = colmap("matches_importer", "--database_path", db, "--match_list_path", work / "pairs.txt", "--match_type", "pairs",
                *map(str, match_args))
     if not r.ok:
-        return fail(f"matches_importer 실패 (코드 {r.code})")
+        return fail(f"matches_importer 실패 (코드 {r.code})", cache=False)
     cams = {dbcamA: cmodel.Camera(dbcamA, camA.model, camA.width, camA.height, np.asarray(camA.params, float))}
     images = {}
     for i in ia:
@@ -399,43 +411,123 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
                "--output_path", work / "tri", "--clear_points", "1", "--refine_intrinsics", "0",
                "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0")
     if not (r.ok and (work / "tri" / "images.bin").exists()):
-        return fail(f"point_triangulator 실패 (코드 {r.code})")
+        return fail(f"point_triangulator 실패 (코드 {r.code})", cache=False)
     tri = cmodel.read_model(work / "tri")
     rec["points_a"] = tri.num_points
     if tri.num_points < MIN_POINTS:
         return fail(f"A 이음부 삼각측량 점 {tri.num_points}개 (최소 {MIN_POINTS})")
-    (work / "reg").mkdir()
-    r = colmap("image_registrator", "--database_path", db, "--input_path", work / "tri", "--output_path", work / "reg")
-    if not (r.ok and (work / "reg" / "images.bin").exists()):
-        return fail(f"image_registrator 실패 (코드 {r.code})")
-    reg = cmodel.read_model(work / "reg")
+    # B 를 붙이고 -> 붙은 B 까지 다시 삼각측량 -> 더 붙이기 (B 사진이 A 가 본 면을 조금만 볼 때 넓혀 감, 자세는 안 바뀜)
+    cur, reg_dir, nreg = work / "tri", None, -1
+    for k in range(1, REG_ROUNDS + 1):
+        rd = work / f"reg{k}"
+        rd.mkdir()
+        r = colmap("image_registrator", "--database_path", db, "--input_path", cur, "--output_path", rd)
+        if not (r.ok and (rd / "images.bin").exists()):
+            if reg_dir is None:
+                return fail(f"image_registrator 실패 (코드 {r.code})", cache=False)
+            break
+        m = cmodel.read_model(rd)
+        n = sum(1 for im in m.images.values() if im.name.startswith("b__") and _registered(m, im))
+        rec.setdefault("registered_rounds", []).append(n)
+        if n <= nreg:
+            break
+        reg_dir, nreg = rd, n
+        if k == REG_ROUNDS or n >= len(ib):
+            break
+        td = work / f"tri{k + 1}"
+        td.mkdir()
+        r = colmap("point_triangulator", "--database_path", db, "--image_path", dirs["all"], "--input_path", rd,
+                   "--output_path", td, "--clear_points", "1", "--refine_intrinsics", "0",
+                   "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0")
+        if not (r.ok and (td / "images.bin").exists()):
+            break
+        cur = td
+    reg = cmodel.read_model(reg_dir)
     byname = {im.name: im for im in reg.images.values()}
     # A 자세는 그대로여야 함 (고정 확인)
     moved = [float(np.linalg.norm(byname[f"a__{flat(na[i])}"].center - CA[i])) for i in ia
              if f"a__{flat(na[i])}" in byname]
     rec["a_moved_max"] = round(max(moved) * _scale(MA), 5) if moved else None
-    got = [(j, byname[f"b__{flat(nb[j])}"]) for j in ib if f"b__{flat(nb[j])}" in byname
-           and _registered(reg, byname[f"b__{flat(nb[j])}"])]
+    got = [j for j in ib if f"b__{flat(nb[j])}" in byname and _registered(reg, byname[f"b__{flat(nb[j])}"])]
     rec["registered_b"] = len(got)
     if len(got) < opts.min_images:
         return fail(f"A 에 붙은 B 사진 {len(got)}장 (최소 {opts.min_images})")
-    jj = np.array([j for j, _ in got])
-    RA_ = np.array([im.R.T for _, im in got])
-    CA_ = np.array([im.center for _, im in got])
-    sA = _scale(MA)
-    S, frec = fit_sim3(RA_, CA_, RwB[jj], CB[jj], pos_tol=POS_TOL / sA, min_n=opts.min_images)
-    if S is None:
-        return fail(f"닮음 변환 못 구함: {frec.get('reason')}")
-    r = {**rec, "inliers": frec["inliers"], "inlier_frac": round(frec["inliers"] / len(got), 3),
-         "resid_cm": {"rms": round(100 * frec["res_rms"] * sA, 2), "median": round(100 * frec["res_median"] * sA, 2),
-                      "max": round(100 * frec["res_max"] * sA, 2)},
-         "resid_deg": {"median": round(frec["rot_median_deg"], 3), "max": round(frec["rot_max_deg"], 3)},
-         "spread_m": round(frec["spread"] * sA, 3), "scale_b_to_a": round(frec["scale"], 6),
-         "outliers": [nb[jj[k]] for k in range(len(jj)) if k not in set(frec["inlier_idx"])][:20],
+    sA, sB = _scale(MA), _scale(MB)
+    # (참고) 붙인 자세 그대로: 사진 한 장씩 PnP 라 먼 점만 보는 사진은 10~20 cm·2~4도 틀림 (합성)
+    _, drec = _fit_side(reg, "b", nb, got, RwB, CB, POS_TOL / sB, opts.min_images)
+    S0 = None
+    if drec.get("S") is not None:
+        S0 = np.linalg.inv(drec.pop("S"))      # (B 모델 -> reg = A 모델)
+        rec["direct"] = {**_side_rec(drec, sB, len(got)), "scale_b_to_a": round(_scale(S0), 6)}
+    # 묶음 조정: A·B 자세·점을 함께 (초점거리 등 고정) -> 조정 모델 J. A 원래 자세 <- J, B 원래 자세 <- J 를 따로 맞춰 잇기
+    #   S = T_A T_B^-1. 조정이 A 를 조금 움직여도(기준 자유도) 두 맞춤이 흡수. A 쪽 잔차 = A 모델과 이음부 사진의 불일치
+    cur = reg_dir
+    for k in range(1, BA_ROUNDS + 1):
+        bd = work / f"ba{k}"
+        bd.mkdir()
+        r = colmap("bundle_adjuster", "--input_path", cur, "--output_path", bd, "--BundleAdjustment.refine_focal_length", "0",
+                   "--BundleAdjustment.refine_extra_params", "0", "--BundleAdjustment.refine_principal_point", "0",
+                   "--BundleAdjustmentCeres.max_num_iterations", "100")
+        if not (r.ok and (bd / "images.bin").exists()):
+            if k == 1:
+                return fail(f"bundle_adjuster 실패 (코드 {r.code})", cache=False)
+            break
+        cur = bd
+        if k < BA_ROUNDS:
+            td = work / f"ba{k}_tri"
+            td.mkdir()
+            r = colmap("point_triangulator", "--database_path", db, "--image_path", dirs["all"], "--input_path", bd,
+                       "--output_path", td, "--clear_points", "1", "--refine_intrinsics", "0",
+                       "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0")
+            if not (r.ok and (td / "images.bin").exists()):
+                break
+            cur = td
+    J = cmodel.read_model(cur)
+    jn = {im.name for im in J.images.values() if _registered(J, im)}
+    ja = [i for i in ia if f"a__{flat(na[i])}" in jn]
+    jb = [j for j in got if f"b__{flat(nb[j])}" in jn]
+    TA, arec = _fit_side(J, "a", na, ja, RwA, CA, POS_TOL / sA, opts.min_images)
+    TB, brec = _fit_side(J, "b", nb, jb, RwB, CB, POS_TOL / sB, opts.min_images)
+    if TA is None or TB is None:
+        return fail(f"묶음 조정 뒤 맞춤 못 함: A {arec.get('reason', '-')}, B {brec.get('reason', '-')}")
+    S = TA @ np.linalg.inv(TB)
+    arec.pop("S", None)
+    brec.pop("S", None)
+    ra, rb = _side_rec(arec, sA, len(ja)), _side_rec(brec, sB, len(jb))
+    r = {**rec, "inliers": rb["inliers"], "inlier_frac": rb["inlier_frac"],
+         "resid_cm": {k: round(max(ra["resid_cm"][k], rb["resid_cm"][k]), 2) for k in ("rms", "median", "max")},
+         "resid_deg": {k: round(max(ra["resid_deg"][k], rb["resid_deg"][k]), 3) for k in ("median", "max")},
+         "spread_m": min(ra["spread_m"], rb["spread_m"]), "a_side": ra, "b_side": rb,
+         "scale_b_to_a": round(_scale(S), 6),
+         "outliers": [nb[jb[k]] for k in range(len(jb)) if k not in set(brec["inlier_idx"])][:20],
          "b_to_a_4x4": [[round(float(v), 9) for v in row] for row in S], "seconds": round(time.time() - t0, 1)}
+    if S0 is not None:
+        r["direct"]["vs_ba"] = compare(S0, S, MA, CB[ib].mean(0))
     _save(res_f, key, S, r)
     r["vs_start"] = compare(S, np.linalg.inv(MA) @ MB, MA, CB[ib].mean(0))
     return _judge(S, r, opts)
+
+
+def _fit_side(J: cmodel.Model, tag: str, names: list[str], idx: list[int], Rw: np.ndarray, C: np.ndarray,
+              pos_tol: float, min_n: int) -> tuple[np.ndarray | None, dict]:
+    """J 의 그 구간 사진 자세 -> 원래 모델 자세 닮음 변환 (원래 = T J)."""
+    byname = {im.name: im for im in J.images.values()}
+    ims = [byname[f"{tag}__{flat(names[i])}"] for i in idx]
+    if len(ims) < max(min_n, 2):
+        return None, {"reason": f"사진 {len(ims)}장"}
+    T, rec = fit_sim3(Rw[idx], C[idx], np.array([im.R.T for im in ims]), np.array([im.center for im in ims]),
+                      pos_tol=pos_tol, min_n=min_n)
+    rec["S"] = T
+    return T, rec
+
+
+def _side_rec(f: dict, s: float, n: int) -> dict:
+    """fit_sim3 기록 -> layout.json 용 (원래 모델 단위 x s = m)."""
+    return {"images": n, "inliers": f["inliers"], "inlier_frac": round(f["inliers"] / max(n, 1), 3),
+            "resid_cm": {"rms": round(100 * f["res_rms"] * s, 2), "median": round(100 * f["res_median"] * s, 2),
+                         "max": round(100 * f["res_max"] * s, 2)},
+            "resid_deg": {"median": round(f["rot_median_deg"], 3), "max": round(f["rot_max_deg"], 3)},
+            "spread_m": round(f["spread"] * s, 3)}
 
 
 def _registered(reg: cmodel.Model, im: cmodel.Image) -> bool:

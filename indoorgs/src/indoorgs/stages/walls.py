@@ -82,7 +82,9 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
 
 
 def seethrough_stats(ctx: StageContext, ply_path: Path) -> dict | None:
-    """학습 결과 PLY 의 '벽 비침 %' (walls/repair.wall_seethrough, 맞춘 면만, 학습 카메라 광선 확인).
+    """학습 결과 PLY 의 '벽 비침 %' (walls/repair.wall_seethrough, 맞춘 면만, 학습 카메라 광선 확인 = '학습 시점')
+    + "novel": '새 시점 비침 %' (repair.novel_seethrough: 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린
+    새 시점 광선, 면 종류별. 12-04: 학습 시점만으로는 복도 1·2 가 0.0% 인데 뷰어에서 벽·바닥이 비쳤음).
     도면 좌표 구간이고 walls/planes.json 이 지금 모델에서 나왔을 때만 (아니면 None). 실패해도 학습은 안 멈춤."""
     p = ctx.paths
     if not walls_apply(ctx) or not p.planes_json.exists():
@@ -99,11 +101,20 @@ def seethrough_stats(ctx: StageContext, ply_path: Path) -> dict | None:
         if not planes:
             return None
         m = cmodel.read_model(src / "sparse" / "0")
-        cams = np.array([im.center for im in m.images.values()]) if m.images else None
+        ims = list(m.images.values())
+        cams = np.array([im.center for im in ims]) if ims else None
         from .. import plyio
-        r = repair.wall_seethrough(plyio.read(ply_path), planes, cams)
-        return {"walls_pct": r["walls_pct"], "all_pct": r["all_pct"], "cell": r["cell"], "min_cover": r["min_cover"],
-                "faces": r["faces"], "seconds": r["seconds"]}
+        ply = plyio.read(ply_path)
+        r = repair.wall_seethrough(ply, planes, cams)
+        out = {"walls_pct": r["walls_pct"], "all_pct": r["all_pct"], "cell": r["cell"], "min_cover": r["min_cover"],
+               "faces": r["faces"], "seconds": r["seconds"]}
+        if cams is not None:
+            try:
+                views = repair.novel_views(cams, np.array([im.R for im in ims]), planes)
+                out["novel"] = repair.novel_seethrough(ply, planes, views)
+            except Exception as e:  # noqa: BLE001
+                ctx.log(f"경고: 새 시점 비침 % 계산 실패 {e}")
+        return out
     except Exception as e:  # noqa: BLE001
         ctx.log(f"경고: 벽 비침 % 계산 실패 {e}")
         return None

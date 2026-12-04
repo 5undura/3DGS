@@ -16,6 +16,13 @@
 
 clean_external: short -> 앞뒤 정상 자세로 보간 (recover.predict: 회전 slerp, 위치 직선, 비율 = 원본 프레임 번호),
 long -> uncertain (초기 모델·짝 정리 기준에서 뺌 -> 나중에 image_registrator·앞뒤 프레임 재정합이 붙임).
+
+12-04 2차 (실제 복도 1 에서 1차가 나빠짐, README 6절): 등록 1042 -> 910, 맞던 #252~406 155장이 long(58°) 오탐.
+LingBot 회전 튐 153곳 대부분은 진짜 돌기라 궤적만으로는 못 가림 -> DB 일치점으로 구간마다 확인 (segment_evidence):
+  short: DB 가 바깥 자세 걸음과 맞으면(contradicted) 그대로, 아니면 보간. long: DB 강한 증거일 때만 uncertain, 아니면 경고만.
+  DB 튐을 궤적 튐에 더하던 것(extra_rot, external_clean_db)은 기본 끔.
+drift_guard: 마무리 뒤 자세를 처음 바깥 자세와 비교 -> 둘레보다 크게 벗어난 사진 (#612 처럼 LingBot·COLMAP 은 맞는데
+external 최종만 틀림) -> register 앞뒤 프레임 재정합 대상.
 """
 from __future__ import annotations
 
@@ -39,6 +46,13 @@ DB_SEQ = 3             # DB 검사: 순번 차 이 이하 짝
 DB_TOL_DEG = 10.0      # DB 상대 회전과 이만큼 넘게 다르면 틀린 짝
 DB_CUT_FRAC = 0.75     # 경계를 걸친 짝 중 이 비율 이상 틀리면 회전 튐
 DB_MIN_INLIERS = 30
+DB_DIR_TOL_DEG = 45.0  # DB 이동 방향과 이만큼 넘게 다르면 틀린 짝 (위치 튐 구간 확인용)
+DB_OK_FRAC = 0.25      # 경계를 걸친 짝 중 이 비율 이하만 틀리면 "DB 와 맞음" (그 튐은 진짜 움직임)
+DB_STRONG_CROSS = 4    # 긴 구간 uncertain: 두 경계 모두 걸친 짝 이 수 이상
+GUARD_POS_M = 0.5      # 마무리 뒤 바깥 자세와 비교: 둘레 차이에서 이만큼 (도면 m) 넘게 벗어나면 걸림
+GUARD_ROT_DEG = 15.0   # 같은 것, 회전
+GUARD_GROW = 0.4       # 걸린 사진에 붙은 이웃은 문턱의 이 배만 넘어도 걸림
+GUARD_MAX_FRAC = 0.1   # 걸린 사진이 이 비율 넘으면 바깥 자세 전체가 안 맞는 것으로 보고 경고만
 
 
 def _order(names) -> list[int]:
@@ -166,16 +180,21 @@ def seg_summary(seg: dict, action: str | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- DB 상대 회전 검사
-def db_rotation_check(dbd, names: list[str], R_wc: dict, K: np.ndarray, dist: np.ndarray, seq: int = DB_SEQ,
-                      tol_deg: float = DB_TOL_DEG, cut_frac: float = DB_CUT_FRAC,
-                      min_inliers: int = DB_MIN_INLIERS) -> dict:
-    """dbd: anchored.read_db 결과. names: 순번 순 이름. R_wc: {이름: world_from_cam}.
-    순번 차 seq 이하 verified 짝마다 inlier 상대 회전(anchored.relative_pose, 시차 작으면 Procrustes) vs 바깥 자세 상대 회전.
-    돌려줌 {"pairs", "bad", "tol_deg", "steps": 회전 튐으로 볼 (a, b) 이름 쌍 set, "bad_steps": 그 수, "median_deg"}."""
+def db_pair_errors(dbd, names: list[str], R_wc: dict, K: np.ndarray, dist: np.ndarray, C: dict | None = None,
+                   seq: int = DB_SEQ, min_inliers: int = DB_MIN_INLIERS) -> dict:
+    """순번 차 seq 이하 verified 짝마다 inlier 상대 자세(anchored.relative_pose) vs 바깥 자세.
+    dbd: anchored.read_db 결과. names: 순번 순 이름. R_wc: {이름: world_from_cam}. C: {이름: 중심} (있으면 이동 방향도 봄).
+    돌려줌 {(ka, kb) 순번 순 번호: {"rot": 상대 회전 차 도, "dir": 이동 방향 차 도 또는 None, "db_deg": 일치점 상대 회전 도,
+    "ext_deg": 바깥 자세 상대 회전 도}}. 방향은 시차 1° 넘고 바깥 자세 걸음이 중앙 걸음의 절반 넘을 때만."""
     from .anchored import relative_pose
     idx = {n: k for k, n in enumerate(names)}
     id2k = {iid: idx[nm] for iid, nm in dbd.names.items() if nm in idx}
-    err: dict[tuple[int, int], float] = {}
+    med = None
+    if C is not None and len(names) > 2:
+        st = [float(np.linalg.norm(C[names[k + 1]] - C[names[k]])) for k in range(len(names) - 1)
+              if names[k] in C and names[k + 1] in C]
+        med = float(np.median(st)) if st else None
+    err: dict[tuple[int, int], dict] = {}
     for (ia, ib), g in dbd.geoms.items():
         if ia not in id2k or ib not in id2k or len(g["m"]) < min_inliers or ia not in dbd.keypoints \
                 or ib not in dbd.keypoints:
@@ -187,47 +206,237 @@ def db_rotation_check(dbd, names: list[str], R_wc: dict, K: np.ndarray, dist: np
         r = relative_pose(dbd.keypoints[ia][m[:, 0]], dbd.keypoints[ib][m[:, 1]], K, dist)
         if r is None:
             continue
-        Rab = r[0]                                         # cam_b_from_cam_a
-        Ra, Rb = R_wc[names[ka]], R_wc[names[kb]]
+        Rab, dab = r[0], r[1]                              # cam_b_from_cam_a, cam_a 좌표의 b 중심 방향
+        na, nb = names[ka], names[kb]
+        Ra, Rb = R_wc[na], R_wc[nb]
         Rext = Rb.T @ Ra
         e = float(_ang((Rext.T @ Rab)[None])[0])
-        err[(min(ka, kb), max(ka, kb))] = e
-    n = len(names)
-    steps = set()
-    for b in range(n - 1):                                 # 경계 b|b+1
-        cross = [e for (i, j), e in err.items() if i <= b < j]
-        own = err.get((b, b + 1))
-        if own is None or own <= tol_deg or len(cross) < 2:
+        de = None
+        if dab is not None and C is not None and med and na in C and nb in C:
+            v = Ra.T @ (np.asarray(C[nb], float) - np.asarray(C[na], float))
+            if np.linalg.norm(v) > 0.5 * med * abs(ka - kb):
+                c = float(np.dot(v / np.linalg.norm(v), dab))
+                de = float(math.degrees(math.acos(max(-1.0, min(1.0, c)))))
+        if ka > kb:                                        # 순번 순으로 (방향·회전 차는 대칭으로 봄)
+            ka, kb = kb, ka
+        err[(ka, kb)] = {"rot": e, "dir": de, "db_deg": float(_ang(Rab[None])[0]), "ext_deg": float(_ang(Rext[None])[0])}
+    return err
+
+
+def boundary_state(err: dict, b: int, kinds=("rot",), tol_deg: float = DB_TOL_DEG, dir_tol_deg: float = DB_DIR_TOL_DEG,
+                   cut_frac: float = DB_CUT_FRAC, ok_frac: float = DB_OK_FRAC, min_cross: int = 2,
+                   ok_kinds=None) -> dict:
+    """경계 b|b+1 을 걸친 DB 짝으로 바깥 자세 걸음 판정. kinds: 볼 것 "rot" (상대 회전), "dir" (이동 방향).
+    bad = 어느 것이든 바로 옆 짝이 틀리고 걸친 짝의 cut_frac 이상이 틀림, ok = ok_kinds (없으면 kinds) 중 하나가 걸친 짝의
+    ok_frac 이하만 틀림 (일치점이 바깥 자세와 맞음). 둘 다 아니거나 짝이 min_cross 개 미만이면 None.
+    돌려줌 {"state", "cross", "frac_*", "own_*", "db_deg"}."""
+    out = {"state": None, "cross": 0}
+    states = []
+    okk = set(kinds if ok_kinds is None else ok_kinds)
+    for kd in kinds:
+        tol = tol_deg if kd == "rot" else dir_tol_deg
+        cross = [v[kd] for (i, j), v in err.items() if i <= b < j and v.get(kd) is not None]
+        own = (err.get((b, b + 1)) or {}).get(kd)
+        if len(cross) < min_cross:
             continue
-        if np.mean(np.array(cross) > tol_deg) >= cut_frac:
+        frac = float(np.mean(np.array(cross) > tol))
+        out.update({"cross": max(out["cross"], len(cross)), f"frac_{kd}": round(frac, 2)})
+        if own is not None:
+            out[f"own_{kd}"] = round(float(own), 1)
+        if own is not None and own > tol and frac >= cut_frac:
+            states.append("bad")
+        elif frac <= ok_frac and kd in okk:
+            states.append("ok")
+    if (err.get((b, b + 1)) or {}).get("db_deg") is not None:
+        out["db_deg"] = round(float(err[(b, b + 1)]["db_deg"]), 1)
+    out["state"] = "bad" if "bad" in states else ("ok" if "ok" in states else None)
+    return out
+
+
+def db_rotation_check(dbd, names: list[str], R_wc: dict, K: np.ndarray, dist: np.ndarray, seq: int = DB_SEQ,
+                      tol_deg: float = DB_TOL_DEG, cut_frac: float = DB_CUT_FRAC,
+                      min_inliers: int = DB_MIN_INLIERS, err: dict | None = None) -> dict:
+    """db_pair_errors 의 상대 회전으로 경계마다 회전 튐 (external_clean_db, 12-04 1차. 실제 복도 1 에서 2,582 짝 중 220 bad
+    -> 긴 오탐 구간을 만든 것으로 보여 기본 끔). 돌려줌 {"pairs", "bad", "tol_deg", "steps": 회전 튐으로 볼 (a, b) 이름 쌍 set,
+    "bad_steps": 그 수, "median_deg"}."""
+    if err is None:
+        err = db_pair_errors(dbd, names, R_wc, K, dist, seq=seq, min_inliers=min_inliers)
+    steps = set()
+    for b in range(len(names) - 1):                        # 경계 b|b+1
+        if boundary_state(err, b, ("rot",), tol_deg=tol_deg, cut_frac=cut_frac, ok_frac=-1.0)["state"] == "bad":
             steps.add((names[b], names[b + 1]))
-    v = np.array(list(err.values()), float)
+    v = np.array([e["rot"] for e in err.values()], float)
     return {"pairs": int(len(v)), "bad": int((v > tol_deg).sum()) if len(v) else 0, "tol_deg": tol_deg,
             "median_deg": round(float(np.median(v)), 2) if len(v) else None, "steps": steps, "bad_steps": len(steps)}
 
 
+def db_bad_summary(err: dict, tol_deg: float = DB_TOL_DEG) -> dict:
+    v = np.array([e["rot"] for e in err.values()], float)
+    d = np.array([e["dir"] for e in err.values() if e.get("dir") is not None], float)
+    return {"pairs": int(len(v)), "bad": int((v > tol_deg).sum()) if len(v) else 0, "tol_deg": tol_deg,
+            "median_deg": round(float(np.median(v)), 2) if len(v) else None,
+            "dir_pairs": int(len(d)), "dir_bad": int((d > DB_DIR_TOL_DEG).sum()) if len(d) else 0}
+
+
+def segment_evidence(err: dict | None, names: list[str], seg: dict) -> dict:
+    """구간의 들어가고 나오는 경계를 DB 로 판정. 돌려줌 {"verdict": confirmed|contradicted|unknown, "strong": bool,
+    "enter", "leave": boundary_state}. 틀림(bad)은 상대 회전·이동 방향 둘 다 봄. 맞음(ok)은 kind 쪽만
+    (pos 구간은 이동 방향, rot 는 회전: 위치만 튄 구간을 회전이 맞다고 반대하지 않게).
+    confirmed = 어느 경계든 bad 이고 ok 인 경계 없음. contradicted = ok 인 경계가 있음 (일치점이 바깥 자세 걸음과 맞음).
+    strong (긴 구간 uncertain 조건) = 두 경계 모두 bad, 걸친 짝 DB_STRONG_CROSS 개 이상, 일치점 상대 회전이 바깥 자세 튐의 절반 미만
+    (사진으로는 그만큼 안 돌았음 = 바깥 자세 튐이 사진과 안 맞음)."""
+    if not err:
+        return {"verdict": "unknown", "strong": False}
+    idx = {n: k for k, n in enumerate(names)}
+    i, j = idx[seg["first"]] - 1, idx[seg["last"]]
+    okk = {"pos": ("dir",), "rot": ("rot",), "both": ("rot", "dir")}[seg["kind"]]
+    en, lv = (boundary_state(err, b, ("rot", "dir"), ok_kinds=okk) for b in (i, j))
+    st = [en["state"], lv["state"]]
+    verdict = "contradicted" if "ok" in st else ("confirmed" if "bad" in st else "unknown")
+    strong = (st == ["bad", "bad"] and min(en["cross"], lv["cross"]) >= DB_STRONG_CROSS
+              and all(x.get("db_deg") is not None and x["db_deg"] < 0.5 * a
+                      for x, a in ((en, seg["enter_deg"]), (lv, seg["leave_deg"]))))
+    return {"verdict": verdict, "strong": bool(strong), "enter": en, "leave": lv}
+
+
 # ---------------------------------------------------------------- 바깥 자세 고치기
 def clean_external(E: dict, order: list[str], extra_rot: set | None = None, max_short: int = MAX_SHORT,
-                   max_long_frac: float = MAX_LONG_FRAC) -> tuple[dict, set[str], dict]:
+                   max_long_frac: float = MAX_LONG_FRAC, db_err: dict | None = None,
+                   long_mode: str = "db") -> tuple[dict, set[str], dict]:
     """E: {이름: (R_wc, C)} (바깥 자세, 원래 단위). order: 이름 순 (= 시간 순).
-    돌려줌 (고친 E 사본, uncertain 이름 집합, 통계 {"short", "long", "interpolated", "uncertain", "segments", "unpaired"})."""
+    db_err: db_pair_errors 결과 (번호 = order 중 E 에 있는 것의 순번 순). 있으면 구간마다 DB 로 확인:
+      short -> DB 가 반대(contradicted)면 그대로 둠 (진짜 둘러보기·빨리 돌기), 확인됐거나 DB 로 판정 못 하면 보간
+      long  -> long_mode "db": DB 강한 증거(segment_evidence strong)일 때만 uncertain, 아니면 경고만 (12-04 2차: 복도 1 #252~406
+               155장 오탐으로 100장 잃음) | "warn": 늘 경고만 | "always": 늘 uncertain (12-04 1차, 실험용)
+    돌려줌 (고친 E 사본, uncertain 이름 집합, 통계 {"short", "long", "interpolated", "uncertain", "segments", "kept", ...})."""
     from .recover import predict
     nm = [n for n in order if n in E]
     R = np.array([E[n][0] for n in nm]).reshape(-1, 3, 3)
     C = np.array([E[n][1] for n in nm]).reshape(-1, 3)
     res = find_excursions(nm, R, C, max_short=max_short, max_long_frac=max_long_frac, extra_rot=extra_rot)
-    short_imgs = excursion_images(res)
-    long_imgs = excursion_images({"long": res["long"]}, long=True)
+    nmo = [nm[k] for k in _order(nm)]
+    segs, do_short, do_long = [], [], []
+    for sg in res["short"]:
+        ev = segment_evidence(db_err, nmo, sg)
+        act = "kept_db_ok" if ev["verdict"] == "contradicted" else "interpolated"
+        if act == "interpolated":
+            do_short.append(sg)
+        segs.append({**seg_summary(sg, act), "db": ev["verdict"]})
+    for sg in res["long"]:
+        ev = segment_evidence(db_err, nmo, sg)
+        unc_ok = long_mode == "always" or (long_mode == "db" and ev["strong"])
+        if unc_ok:
+            do_long.append(sg)
+        segs.append({**seg_summary(sg, "uncertain" if unc_ok else "warn"), "db": ev["verdict"], "db_strong": ev["strong"]})
+    short_imgs = excursion_images({"short": do_short})
+    long_imgs = excursion_images({"long": do_long}, long=True)
     good = {n: E[n] for n in nm if n not in short_imgs and n not in long_imgs}
     pr = predict(nm, good, sorted(short_imgs), max_gap=max_short + 2, extrap=0)
     out = dict(E)
     for n, p in pr.items():
         out[n] = (np.asarray(p["R"], float), np.asarray(p["C"], float))
     unc = set(long_imgs) | (short_imgs - set(pr))
-    segs = [seg_summary(s, "interpolated") for s in res["short"]] + [seg_summary(s, "uncertain") for s in res["long"]]
+    segs.sort(key=lambda s_: s_["first"])
     st = {"short": len(res["short"]), "long": len(res["long"]), "interpolated": len(pr), "uncertain": len(unc),
+          "kept_db_ok": sum(s_["action"] == "kept_db_ok" for s_ in segs),
+          "long_warn": sum(s_["action"] == "warn" for s_ in segs), "long_mode": long_mode,
           "unpaired_jumps": res["unpaired"], "jumps": res["jumps"], "segments": segs}
     return out, unc, st
+
+
+# ---------------------------------------------------------------- 마무리 뒤 바깥 자세와 비교 (12-04 2차)
+def _nearest_refs(k: int, ok: np.ndarray, window: int, reach: int) -> list[int]:
+    """번호 k 둘레에서 ok 인 번호를 양쪽 window 개씩 (가까운 순, reach 안)."""
+    out = []
+    for step in (-1, 1):
+        got, j = 0, k + step
+        while 0 <= j < len(ok) and abs(j - k) <= reach and got < window:
+            if ok[j]:
+                out.append(j)
+                got += 1
+            j += step
+    return out
+
+
+def _robust_rot_mean(Q: np.ndarray, keep: float = 0.5, iters: int = 3) -> np.ndarray:
+    """회전들 (n,3,3) 의 강건 평균: 평균에 가까운 keep 비율만 남기며 다시 (둘레에 흐른 사진이 반 가까이 섞여도)."""
+    from .pose_compare import _polar
+    M = _polar(Q.sum(0))
+    for _ in range(iters):
+        a = _ang(np.einsum("ji,njk->nik", M, Q))
+        k = max(3, int(math.ceil(keep * len(Q))))
+        M = _polar(Q[np.argsort(a)[:k]].sum(0))
+    return M
+
+
+def drift_guard(model: dict, ext: dict, trusted: set | None = None, pos_tol: float = GUARD_POS_M,
+                rot_tol: float = GUARD_ROT_DEG, window: int = WINDOW, grow: float = GUARD_GROW) -> dict:
+    """마무리(자세 고정 삼각측량·BA·재방문 보정) 뒤 자세 model 을 처음 바깥 자세 ext 와 비교 (둘 다 {이름: (R_wc, C)}).
+    복도 1 external #612~618: LingBot 과 COLMAP 2차는 서로 맞는데 external 최종만 1.3~1.75 m·40~60° 틀림
+    -> 바깥 자세를 닮음 변환(pose_compare.align_sim3, 믿는 사진만)으로 model 좌표에 맞추고, 사진마다 차이(위치 r, 월드 쪽 회전 Q)를
+    둘레(앞뒤 window 장, 걸린 사진 빼고) 차이의 중앙과 비교 (LingBot 의 천천히 흐름은 둘레가 같이 가져감).
+    pos_tol (model 단위, 도면 m)·rot_tol 넘으면 걸림, 걸린 사진에 붙은 이웃은 그 grow 배만 넘어도 걸림 (부드럽게 흐른 가장자리).
+    trusted: 바깥 자세를 믿는 사진 (보간·uncertain 뺌). 그 밖 사진은 안 검.
+    돌려줌 {"flagged": 이름 목록, "pred": {이름: recover.predict 꼴 예측 (바깥 자세 + 둘레 차이)}, "fit", "dev_pos", "dev_rot", "worst"}."""
+    from . import pose_compare as pc
+    names = pc.order_names([n for n in model if n in ext])
+    tr = [n for n in names if trusted is None or n in trusted]
+    out = {"flagged": [], "pred": {}, "checked": len(tr), "fit": None}
+    if len(tr) < max(10, 2 * window):
+        out["skipped"] = f"비교할 사진 {len(tr)}장"
+        return out
+    s, A, b, fit = pc.align_sim3({n: ext[n] for n in tr}, {n: model[n] for n in tr})
+    out["fit"] = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in fit.items()}
+    Ee = pc.apply_sim({n: ext[n] for n in names}, s, A, b)
+    n_ = len(names)
+    Rm = np.array([model[n][0] for n in names])
+    Cm = np.array([model[n][1] for n in names])
+    Re = np.array([Ee[n][0] for n in names])
+    Ce = np.array([Ee[n][1] for n in names])
+    r = Cm - Ce
+    Q = np.einsum("nij,nkj->nik", Rm, Re)                  # R_m R_e^T (월드 쪽)
+    tmask = np.array([trusted is None or n in trusted for n in names], bool)
+
+    def devs(ok: np.ndarray):
+        dp, dr, ref = np.zeros(n_), np.zeros(n_), [None] * n_
+        for k in range(n_):
+            nb = _nearest_refs(k, ok, window, 3 * window)
+            if len(nb) < 3:
+                continue
+            mr = np.median(r[nb], axis=0)
+            Qn = _robust_rot_mean(Q[nb])
+            dp[k] = float(np.linalg.norm(r[k] - mr))
+            dr[k] = float(_ang((Qn.T @ Q[k])[None])[0])
+            ref[k] = (mr, Qn)
+        return dp, dr, ref
+
+    dp, dr, _ = devs(tmask)
+    core = tmask & ((dp > pos_tol) | (dr > rot_tol))
+    flag = core.copy()
+    for _ in range(n_):                                    # 걸린 사진에 붙은 이웃으로 넓힘
+        nb = np.zeros(n_, bool)
+        nb[1:] |= flag[:-1]
+        nb[:-1] |= flag[1:]
+        add = nb & ~flag & tmask & ((dp > grow * pos_tol) | (dr > grow * rot_tol))
+        if not add.any():
+            break
+        flag |= add
+    # 둘레 기준을 걸린 사진 빼고 다시 (예측용)
+    dp2, dr2, ref = devs(tmask & ~flag)
+    for k in np.flatnonzero(flag):
+        if ref[k] is None:
+            continue
+        mr, Qn = ref[k]
+        out["pred"][names[k]] = {"R": Qn @ Re[k], "C": Ce[k] + mr, "how": "external", "gap": 0, "turn": 0.0}
+    out["flagged"] = [names[k] for k in np.flatnonzero(flag)]
+    out["core"] = int(core.sum())
+    trd = dp[tmask]
+    out["dev_pos"] = {"median": round(float(np.median(trd)), 4), "p95": round(float(np.percentile(trd, 95)), 4),
+                      "max": round(float(trd.max()), 3)}
+    out["dev_rot"] = {"median": round(float(np.median(dr[tmask])), 2), "max": round(float(dr[tmask].max()), 1)}
+    worst = np.argsort(-(dp / pos_tol + dr / rot_tol) * tmask)[:10]
+    out["worst"] = [{"image": names[k], "pos": round(float(dp[k]), 3), "rot": round(float(dr[k]), 1)} for k in worst]
+    return out
 
 
 def rot_err_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:

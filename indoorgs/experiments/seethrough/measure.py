@@ -1,0 +1,209 @@
+"""이미 있는 PLY 의 '벽·바닥 비침' 을 학습 시점과 새 시점으로 재기 (CPU, GPU·학습기 필요 없음).
+
+  python measure.py <ply> <planes.json> <COLMAP 모델 폴더(sparse/0 또는 그 위)> [--out 폴더] [--crops 4]
+  합친 PLY (merged/building.ply 등 건물 좌표) 면: --layout merged/layout.json --section <구간 이름>
+    (그 구간 4x4 를 면·카메라에 곱해 PLY 좌표로 옮김. 이음부·수평 보정이 그 뒤에 곱해졌으면 몇 cm 어긋날 수 있음 ->
+     '면 근처 스플랫' 비율 경고를 볼 것)
+
+재는 것 (indoorgs.walls.repair, 파이프라인 stats.json wall_seethrough 와 같은 식)
+- 학습 시점 비침 % (wall_seethrough): 학습 카메라가 보는 맞춘 면 칸 중 덮임 < 0.5. 12-04 까지 보고서의 '벽 비침'.
+- 새 시점 비침 % (novel_seethrough): 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로(-35~+15도) 돌린 시점에서
+  본 면 칸으로 쏜 광선 덮임 < 0.5 비율 (괄호 = < 0.9). 면 종류별 (벽 / 바닥 / 천장).
+  덮임 = 면 앞 6 cm ~ 뒤 50 cm 가우시안 불투명도 합 (1 - Π(1 - α)).
+- 그림 (--crops N): 새 시점 비침이 큰 N 개 시점. 열 = 그 시점의 원래 학습 카메라 | 새 시점 | 새 시점 '면 층만'
+  (면 앞 6 cm ~ 뒤 50 cm 스플랫만, 그 밖은 지움). 분홍 = 뒤가 비침 (덮임 1 미만만큼 섞임).
+결과: <out>/<ply 이름>_seethrough.json (+ _crops.png). 원본 파일은 읽기만 함.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[1] / "src"))
+
+from indoorgs import plyio  # noqa: E402
+from indoorgs.colmap import model as cm  # noqa: E402
+from indoorgs.walls import planes as wp, repair  # noqa: E402
+
+TRUSTED = ("fit", "infer", "fit_scaled")
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def load_planes(path: Path, all_planes: bool = False):
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    planes = [wp.plane_from_json(q) for q in d["planes"]]
+    fit = {f["id"]: f for f in d.get("fit", [])}
+    if all_planes or not fit:
+        return planes, "모든 면" if all_planes else "모든 면 (fit 정보 없음)"
+    use = [p for p in planes if (fit.get(p.id) or {}).get("source") in TRUSTED]
+    return use, f"맞춘 면 {len(use)}/{len(planes)} (source {'/'.join(TRUSTED)})"
+
+
+def layout_matrix(path: Path, section: str) -> np.ndarray:
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    tab = d.get("sections", d)
+    e = tab[section] if isinstance(tab, dict) else next(s for s in tab if s.get("name") == section)
+    M = e.get("matrix_4x4", e.get("matrix"))
+    if M is None:
+        raise KeyError(f"{section}: matrix_4x4 없음")
+    return np.asarray(M, float)
+
+
+def transform(planes, C, Rs, M):
+    from indoorgs.walls.plan_align import apply_to_plane
+    A = M[:3, :3]
+    s = float(np.cbrt(np.linalg.det(A)))
+    Rm = A / s
+    planes = [apply_to_plane(M, p) for p in planes]
+    C = C @ A.T + M[:3, 3]
+    Rs = np.einsum("nij,kj->nik", Rs, Rm)          # cam_from_world' = R Rmᵀ
+    return planes, C, Rs
+
+
+def near_plane_fraction(ply, planes, behind=0.5, front=0.06) -> float:
+    P = ply.xyz
+    near = np.zeros(len(P), bool)
+    for p in planes:
+        sd = p.signed_dist(P)
+        m = (sd > -behind) & (sd < front)
+        if m.any():
+            idx = np.flatnonzero(m)
+            near[idx[p.contains_uv(p.uv(P[idx]), 0.1)]] = True
+    return float(near.mean()) if len(P) else 0.0
+
+
+def plane_layer_mask(ply, planes, behind=0.5, front=0.06):
+    P = ply.xyz
+    keep = np.zeros(len(P), bool)
+    for p in planes:
+        sd = p.signed_dist(P)
+        m = (sd > -behind) & (sd < front)
+        if m.any():
+            idx = np.flatnonzero(m)
+            keep[idx[p.contains_uv(p.uv(P[idx]), 0.1)]] = True
+    return keep
+
+
+def crops(ply, planes, views, C, Rs, nv: dict, out_png: Path, n: int, res: int, hfov: float):
+    import cv2
+    import splat_render as sr
+    pv = nv.get("per_view") or {}
+    rays = np.asarray(pv.get("rays", []), float)
+    bad = np.asarray(pv.get("bad", []), float)
+    if not len(rays):
+        return []
+    score = np.where(rays >= 20, bad / np.maximum(rays, 1), -1)
+    pick = [int(k) for k in np.argsort(-score)[:n] if score[k] > 0]
+    if not pick:
+        pick = [int(k) for k in np.argsort(-rays)[:n]]
+    H = int(round(res * 0.625))
+    layer = plane_layer_mask(ply, planes)
+    rows = []
+    for k in pick:
+        b = int(views["base"][k])
+        v_tr = sr.view_from_colmap(Rs[b], C[b])
+        v_nv = {key: views[key][k] for key in ("pos", "fwd", "right", "up")}
+        tiles = []
+        for v, keep, label in ((v_tr, None, "train view"), (v_nv, None, "novel view"),
+                               (v_nv, layer, "novel: plane layer only")):
+            img, _ = sr.render(ply, v, res, H, hfov, keep=keep)
+            t = (img[..., ::-1] * 255).round().astype(np.uint8).copy()
+            cv2.putText(t, label, (4, 14), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA)
+            tiles.append(t)
+        r = np.concatenate(tiles, 1)
+        cv2.putText(r, f"view {k} (cam {b}): {100 * score[k]:.0f}% rays see-through", (4, H - 6),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA)
+        rows.append(r)
+        log(f"그림: 새 시점 {k} (학습 카메라 {b}) 비치는 광선 {100 * max(score[k], 0):.0f}%")
+    cv2.imwrite(str(out_png), np.concatenate(rows, 0))
+    return pick
+
+
+def summary_lines(name, old, nv) -> list[str]:
+    f = lambda v: "-" if v is None else f"{v:.1f}%"  # noqa: E731
+    lines = [f"[{name}]",
+             f"  학습 시점 비침 (덮임<{old['min_cover']:g}): 벽 {f(old['walls_pct'])}, 전체 {f(old['all_pct'])}",
+             f"  새 시점 비침  (덮임<{nv['min_cover']:g}): 벽 {f(nv['walls_pct'])}, 바닥 {f(nv['floor_pct'])}, "
+             f"천장 {f(nv['ceiling_pct'])}, 전체 {f(nv['all_pct'])}",
+             f"  새 시점 비침  (덮임<{nv['strict_cover']:g}): 벽 {f(nv['walls_pct_strict'])}, 바닥 {f(nv['floor_pct_strict'])}, "
+             f"천장 {f(nv['ceiling_pct_strict'])}, 전체 {f(nv['all_pct_strict'])}",
+             "  면별 (본 넓이 m² | 학습 시점 % | 새 시점 % | 새 시점 <0.9 %):"]
+    for pid, fn in nv["faces"].items():
+        fo = old["faces"].get(pid, {})
+        lines.append(f"    {pid:24s} {fn['kind']:7s} {fn['seen_m2']:8.1f} | {f(fo.get('pct')):>7s} | {f(fn['pct']):>7s} | "
+                     f"{f(fn['pct_strict']):>7s}")
+    return lines
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("ply")
+    ap.add_argument("planes", help="walls/planes.json")
+    ap.add_argument("model", help="COLMAP 모델 폴더 (data_clean, data_clean/sparse/0 ...)")
+    ap.add_argument("--out", default=None, help="결과 폴더 (기본: PLY 옆 seethrough/)")
+    ap.add_argument("--layout", default=None, help="합친 PLY 면 merged/layout.json")
+    ap.add_argument("--section", default=None, help="--layout 의 구간 이름")
+    ap.add_argument("--all-planes", action="store_true", help="맞추지 못한 도면 면까지 (기본: 맞춘 면만)")
+    ap.add_argument("--crops", type=int, default=4, help="그림 시점 수 (0 = 그림 없음)")
+    ap.add_argument("--res", type=int, default=320, help="그림 가로 픽셀")
+    ap.add_argument("--cell", type=float, default=0.2, help="새 시점 판정 칸 (m)")
+    ap.add_argument("--max-cells", type=int, default=600, help="면마다 잴 칸 수 (무작위)")
+    ap.add_argument("--min-cover", type=float, default=0.5)
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args(argv)
+
+    ply_path = Path(a.ply)
+    out = Path(a.out) if a.out else ply_path.parent / "seethrough"
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    ply = plyio.read(ply_path)
+    planes, why = load_planes(Path(a.planes), a.all_planes)
+    mdir, _ = cm.find_model(Path(a.model))
+    m = cm.read_model(mdir)
+    ims = list(m.images.values())
+    C = np.array([im.center for im in ims])
+    Rs = np.array([im.R for im in ims])
+    log(f"PLY {ply.n:,}개, {why}, 사진 {len(ims)} ({mdir})")
+    if a.layout:
+        if not a.section:
+            ap.error("--layout 에는 --section 도")
+        M = layout_matrix(Path(a.layout), a.section)
+        planes, C, Rs = transform(planes, C, Rs, M)
+        log(f"layout {a.section} 4x4 를 면·카메라에 곱함 (배율 {np.cbrt(np.linalg.det(M[:3, :3])):.4f})")
+    frac = near_plane_fraction(ply, planes)
+    log(f"면 근처(앞 6 cm ~ 뒤 50 cm) 스플랫 {frac:.1%}")
+    if frac < 0.15:
+        log("경고: 면 근처 스플랫이 적음 -> PLY 와 planes.json·모델 좌표가 다를 수 있음 (합친 PLY 면 --layout/--section)")
+    old = repair.wall_seethrough(ply, planes, C, min_cover=a.min_cover)
+    log(f"학습 시점 {old['seconds']:.0f}초")
+    views = repair.novel_views(C, Rs, planes, rng=a.seed)
+    nv = repair.novel_seethrough(ply, planes, views, cell=a.cell, max_cells=a.max_cells, min_cover=a.min_cover,
+                                 rng=a.seed, per_view=True)
+    log(f"새 시점 {len(views['pos'])}개, {nv['seconds']:.0f}초")
+    res = {"ply": str(ply_path), "planes": str(a.planes), "model": str(mdir), "planes_used": why,
+           "layout": a.layout, "section": a.section, "count": int(ply.n),
+           "translucent_ratio": round(float((ply.opacity() < 0.5).mean()), 4), "near_plane_fraction": round(frac, 4),
+           "train_view": {k: old[k] for k in ("walls_pct", "all_pct", "faces", "cell", "min_cover", "cameras")},
+           "novel_view": {k: v for k, v in nv.items() if k != "per_view"}}
+    if a.crops > 0:
+        png = out / f"{ply_path.stem}_crops.png"
+        res["crops"] = {"png": str(png), "views": crops(ply, planes, views, C, Rs, nv, png, a.crops, a.res, 80.0)}
+    res["seconds"] = round(time.time() - t0, 1)
+    js = out / f"{ply_path.stem}_seethrough.json"
+    js.write_text(json.dumps(res, indent=1, ensure_ascii=False, default=float), encoding="utf-8")
+    print("\n".join(summary_lines(ply_path.name, old, nv)))
+    print(f"반투명(불투명도<0.5) {res['translucent_ratio']:.1%} · 결과 {js}")
+
+
+if __name__ == "__main__":
+    main()

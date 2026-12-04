@@ -263,3 +263,104 @@ def test_wall_seethrough_with_cameras_only_counts_seen_cells():
     assert 0 < f["seen_m2"] <= wall.area() + 1e-6
     assert f["seethrough_m2"] > 0                # HOLE 은 카메라 앞
     assert r["cameras"] == 1 and r["all_pct"] is not None
+
+
+# ---------------- 새 시점 비침 (12-04) ----------------
+def louver_wall(names, wall, u_ranges, opaque_u=None, step=0.2, rng=0):
+    """벽 뒤(면 뒤 0~25 cm)에 면에 수직인 얇은 판(블라인드)을 u 방향 step 간격으로. 비스듬히 보면 판이 겹쳐 불투명,
+    정면에서 보면 판 사이로 뒤가 보임 (학습 시점에서만 불투명한 겹친 스플랫 흉내). opaque_u 범위는 보통 납작한 벽."""
+    rng = np.random.default_rng(rng)
+    P, axes, sc = [], [], []
+    U, n = wall.U, wall.n
+    V = np.cross(n, U)                                             # 오른손 축 (U, V, n) -> 쿼터니언
+    for u0, u1 in u_ranges:
+        for u in np.arange(u0 + step / 2, u1, step):
+            for sd in (-0.04, -0.12, -0.20):
+                for v in np.arange(0.04, wall.size[1], 0.08):
+                    P.append(wall.point(u, v) + sd * n)
+                    axes.append(np.stack([U, V, n], 1))
+                    sc.append((0.003, 0.05, 0.05))
+    if opaque_u is not None:
+        for u in np.arange(opaque_u[0] + 0.015, opaque_u[1], 0.03):
+            for v in np.arange(0.015, wall.size[1], 0.03):
+                P.append(wall.point(u, v))
+                axes.append(np.stack([U, V, n], 1))
+                sc.append((0.03, 0.03, 0.002))
+    P = np.array(P)
+    N = len(P)
+    ply = plyio.make(N, names)
+    for k in names:
+        ply.data[k] = rng.normal(0, 0.1, N)
+    for i, c in enumerate("xyz"):
+        ply.data[c] = P[:, i]
+    q = plyio.mat_to_quat(np.array(axes))
+    for i in range(4):
+        ply.data[f"rot_{i}"] = q[:, i]
+    sc = np.log(np.array(sc))
+    for i in range(3):
+        ply.data[f"scale_{i}"] = sc[:, i]
+    ply.data["opacity"] = 4.0
+    return ply
+
+
+def head_on_views(points, wall, dist=1.5):
+    """점들 앞 dist 에서 벽을 정면으로 보는 시점 (repair.novel_views 와 같은 모양)."""
+    pos = np.asarray(points, float) + dist * wall.n
+    fwd = np.tile(-wall.n, (len(pos), 1))
+    up = np.tile(wall.V, (len(pos), 1))
+    right = np.cross(fwd, up)
+    return {"pos": pos, "fwd": fwd, "right": right, "up": up, "base": np.zeros(len(pos), np.int64)}
+
+
+def test_novel_seethrough_sees_what_training_rays_miss():
+    """학습 카메라는 벽을 비스듬히만 봄 -> 겹친 판이 불투명 (학습 시점 비침 ~0). 정면 새 시점에서는 판 사이로 비침."""
+    names = plyio.brush_names(2)
+    planes, wall = make_planes()
+    ply = louver_wall(names, wall, [(0.0, 1.0), (2.0, 2.8)], opaque_u=(2.8, 4.0))
+    cams = np.array([[3.9, 0.8, 1.3], [3.9, 0.9, 1.0]])           # 오른쪽 끝에서 비스듬히
+    old = repair.wall_seethrough(ply, [wall], cams, cell=0.1)
+    assert old["walls_pct"] < 10
+    views = head_on_views([wall.point(0.5, 1.3), wall.point(2.4, 1.3)], wall)
+    nv = repair.novel_seethrough(ply, [wall], views, cell=0.1, max_cells=None)
+    f = nv["faces"]["A:w0"]
+    assert f["pct"] > 50 and nv["walls_pct"] == f["pct"]
+    assert f["pct_strict"] >= f["pct"]
+    assert nv["floor_pct"] is None and nv["views"] == 2
+    # 같은 판을 납작한 불투명 벽으로 바꾸면 새 시점에서도 안 비침
+    flat = louver_wall(names, wall, [], opaque_u=(0.0, 4.0))
+    nv2 = repair.novel_seethrough(flat, [wall], views, cell=0.1, max_cells=None)
+    assert nv2["walls_pct"] < 2
+    bad, seen = repair.novel_bad_cells(ply, [wall], 0, views, cell=0.1, min_cover=0.5)
+    assert seen.any() and bad[seen].mean() > 0.5
+    bad2, _ = repair.novel_bad_cells(flat, [wall], 0, views, cell=0.1, min_cover=0.5)
+    assert not bad2.any()
+
+
+def test_novel_views_stay_in_room_and_respect_offsets():
+    planes, wall = make_planes()                                   # 방 A: x 0..4, y 0..3, 높이 2.6
+    M = 20
+    C = np.stack([np.linspace(0.5, 3.5, M), np.full(M, 1.5), np.full(M, 1.4)], 1)
+    V = repair.novel_views(C, None, planes, n_base=10, per_cam=4, rng=3)
+    K = len(V["pos"])
+    assert 30 <= K <= 40
+    off = V["pos"] - C[V["base"]]
+    assert np.abs(off[:, 2]).max() <= 0.3 + 1e-9                  # 위아래 ±0.3 (위 = 바닥 법선 = +z)
+    assert np.abs(off[:, 1]).max() <= 0.5 + 1e-9                  # 동선(x) 옆 = y
+    assert np.abs(off[:, 1]).min() > 0.0
+    for p in planes:                                               # 모두 방 안, 면에서 0.15 m 넘게
+        assert (p.signed_dist(V["pos"]) > 0.15 - 1e-9).all()
+    for k in ("fwd", "right", "up"):
+        np.testing.assert_allclose(np.linalg.norm(V[k], axis=1), 1.0, atol=1e-9)
+    pitch = np.degrees(np.arcsin(V["fwd"][:, 2]))
+    assert pitch.min() >= -35 - 1e-6 and pitch.max() <= 15 + 1e-6
+    yaw = np.degrees(np.arctan2(V["fwd"][:, 1], V["fwd"][:, 0]))   # 동선 방향 = +x
+    assert np.abs(yaw).max() <= 30 + 1e-6
+    # 좁은 복도 (폭 0.8 m): 옆 0.5 m 는 벽을 넘거나 너무 가까움 -> 줄이거나 버림, 벽은 절대 안 넘음
+    from indoorgs.schemas import parse_plan
+    narrow = planes_from_plan(parse_plan({"version": 1, "units": "m", "rooms": [
+        {"id": "N", "floor": [[0, 0], [6, 0], [6, 0.8], [0, 0.8]], "floor_z": 0.0, "ceiling_z": 2.4}]}))
+    Cn = np.stack([np.linspace(0.5, 5.5, M), np.full(M, 0.4), np.full(M, 1.4)], 1)
+    Vn = repair.novel_views(Cn, None, narrow, n_base=10, per_cam=4, rng=3)
+    assert len(Vn["pos"]) > 0
+    for p in narrow:
+        assert (p.signed_dist(Vn["pos"]) > 0.15 - 1e-9).all()

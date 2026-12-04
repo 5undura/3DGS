@@ -191,6 +191,7 @@ PRIORS_RETIMED = "priors_retimed.json"   # 동선 시간 경고로 고정점 거
 DB_ANCHORED = "db_anchored.db"
 EXT_DIR = "external"                   # 바깥 자세 정합 중간 결과 (init, tri, kept, ba*)
 EXT_PAIRS = "external_pairs.txt"       # 바깥 자세로 고른 짝 후보 (matches_importer 입력)
+EXT_PLAN = "external_plan.json"         # external/ 안: 처음 바깥 자세 (도면 좌표) + 안 믿는 사진 (마무리 뒤 비교용)
 DB_EXTERNAL = "db_external.db"         # 바깥 자세와 안 맞는 짝을 지운 db.db 사본
 STRATA_PAIRS = "strata_pairs.txt"      # register.candidates strata: 거리 띠별로 고른 후보 짝 (matches_importer 입력)
 CAND_INFO = "candidates.json"          # 후보 짝 통계 (strata 띠별 짝 수, 시간)
@@ -280,8 +281,11 @@ def refine_schedule_for(schedule: list[float], worst_px: float | None, auto: boo
 
 def _recover_settings(rc) -> dict:
     """앞뒤 프레임 재정합 설정 (recover.done 내용의 일부). 바뀌면 재정합만 다시."""
-    return {k: getattr(rc, k) for k in ("recover_max_gap", "recover_extrap", "recover_pos_tol_m", "recover_rot_tol_deg",
-                                        "recover_window", "recover_near_m", "recover_rounds", "ba_use_gpu")}
+    d = {k: getattr(rc, k) for k in ("recover_max_gap", "recover_extrap", "recover_pos_tol_m", "recover_rot_tol_deg",
+                                     "recover_window", "recover_near_m", "recover_rounds", "ba_use_gpu")}
+    if rc.mode == "external":                  # 기본 two_pass 의 recover.done 은 예전과 같게
+        d.update({k: getattr(rc, k) for k in ("external_guard", "external_guard_pos_m", "external_guard_rot_deg")})
+    return d
 
 
 def _model_tag(d: Path) -> str:
@@ -373,7 +377,7 @@ def _ext_cand_tag(rc, fp: str) -> str:
 def _ext_settings(rc) -> dict:
     """짝 후보 뒤 단계 설정 (register.json external_settings, 바뀌면 3) 부터 다시)."""
     return {k: getattr(rc, k) for k in ("anchored_verify_rot_deg", "anchored_min_obs", "external_finish", "external_clean",
-                                        "external_clean_db",
+                                        "external_clean_db", "external_clean_long",
                                         "anchored_prior_sigma_scale", "anchored_ba_rounds", "anchored_ba_iters",
                                         "anchored_focal", "ba_use_gpu", "gimbal_level", "external_scale")}
 
@@ -1237,16 +1241,36 @@ class Register(Stage):
             return out
 
         sus = suspects_of(base)
+        guard = self._guard(ctx, info, base)                # 마무리 뒤 바깥 자세와 크게 다른 사진 (external, 12-04 2차)
+        gflag = set(guard.get("flagged") or []) if guard and not guard.get("warn_only") else set()
+        sus |= gflag
         bad, ok_s, unk_s = rcv.split_suspects(base, order, sus, rc.recover_max_gap, rc.recover_extrap,
                                               rc.recover_pos_tol_m, rc.recover_rot_tol_deg)
+        gpred = {n: p_ for n, p_ in (guard or {}).get("pred", {}).items() if n in gflag}
+        cur_g = rcv.poses_of(base, gflag & unk_s)
+        for n in sorted(gflag & unk_s):                     # 앞뒤 정상 사진이 멀면 바깥 자세 예측으로 판정
+            if n in gpred and n in cur_g:
+                dp, dr = rcv.pose_error(*cur_g[n], gpred[n])
+                if dp > rc.recover_pos_tol_m or dr > rcv.rot_tol_for(gpred[n], rc.recover_rot_tol_deg):
+                    unk_s.discard(n)
+                    bad.add(n)
         good_m, _ = cmodel.remove_images(base, bad)
         good = rcv.poses_of(good_m)
         targets = unreg + sorted(bad)
         preds = rcv.predict(order, good, targets, rc.recover_max_gap, rc.recover_extrap)
+        for n in bad & gflag:
+            if n not in preds and n in gpred:
+                preds[n] = gpred[n]
         out: dict = {"registered_before": len(base.images), "frames": len(order), "unregistered": len(unreg),
                      "suspects": len(sus), "bad_pose": len(bad), "suspect_ok": len(ok_s), "suspect_unknown": len(unk_s),
                      "targets": len(targets), "predicted": len(preds), "recovered": 0, "recovered_unregistered": 0,
                      "recovered_bad": 0, "rejected": {}, "removed_bad": 0, "applied": False}
+        if guard:
+            out["guard"] = {k: guard.get(k) for k in ("checked", "core", "dev_pos", "dev_rot", "warn_only", "skipped")}
+            out["guard"].update(flagged=len(guard.get("flagged") or []), where=rcv.ranges(guard.get("flagged") or []),
+                                bad=len(bad & gflag), ok=len(ok_s & gflag),
+                                predicted_external=sum(1 for n in bad & gflag if preds.get(n, {}).get("how") == "external"),
+                                worst=(guard.get("worst") or [])[:5])
         no_pred = {t: "no_prediction" for t in targets if t not in preds}
         ctx.log(f"앞뒤 프레임 재정합: 정합 안 된 사진 {len(unreg)}장, 순간이동·회전 튐 {len(sus)}장 중 앞뒤와 안 맞음 {len(bad)}"
                 f" (맞음 {len(ok_s)}, 판단 못 함 {len(unk_s)}) -> 대상 {len(targets)}장 중 예측 {len(preds)}장"
@@ -1370,6 +1394,37 @@ class Register(Stage):
                 + (f", 원래 사진 이동 중앙 {moved_good['median']:.3f} 최대 {moved_good['max']:.2f}" if moved_good else ""))
         return out
 
+    def _guard(self, ctx, info: dict, base: cmodel.Model) -> dict | None:
+        """register.mode external: 지금 모델을 처음 바깥 자세(external/external_plan.json)와 비교 (excursion.drift_guard).
+        복도 1 #612~618: LingBot·COLMAP 2차는 맞는데 external 최종만 틀림 -> 걸린 사진을 앞뒤 프레임 재정합 대상으로.
+        걸린 사진이 GUARD_MAX_FRAC 넘으면 바깥 자세 전체가 안 맞는 것 -> warn_only. 해당 없으면 None."""
+        from ..colmap import excursion as xc, pose_compare as pc
+        from ..colmap.recover import ranges
+        rc = ctx.project.cfg.register
+        if not rc.external_guard or str(info.get("mode", "")).split("|")[0] != "external":
+            return None
+        f = ctx.paths.colmap / EXT_DIR / EXT_PLAN
+        if not f.exists():
+            return None
+        try:
+            d = schemas.read_json(f)
+            ext = {n: (np.asarray(R, float), np.asarray(C, float)) for n, R, C in zip(d["names"], d["R"], d["C"])}
+            trusted = set(d["names"]) - set(d.get("untrusted") or [])
+            g = xc.drift_guard(pc.from_model(base), ext, trusted=trusted, pos_tol=rc.external_guard_pos_m,
+                               rot_tol=rc.external_guard_rot_deg)
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"경고: 바깥 자세 비교 실패 ({type(e).__name__}: {e}) -> 안 씀")
+            return None
+        fl = g.get("flagged") or []
+        if fl and len(fl) > xc.GUARD_MAX_FRAC * max(1, g.get("checked", 0)):
+            g["warn_only"] = True
+            ctx.log(f"경고: 바깥 자세와 크게 다른 사진이 {len(fl)}/{g['checked']}장 (너무 많음 = 바깥 자세 전체가 안 맞음) "
+                    f"-> 재정합 대상에 안 넣음 ({ranges(fl)})")
+        elif fl:
+            ctx.log(f"바깥 자세와 비교: 둘레보다 {rc.external_guard_pos_m:g} m·{rc.external_guard_rot_deg:g}° 넘게 다른 사진 "
+                    f"{len(fl)}장 ({ranges(fl)}) -> 앞뒤 프레임 재정합 대상")
+        return g
+
     # ---------------------------------------------------------------- 동선 고정 정합 (실험용)
     def _map_anchored(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:
         """register.mode anchored 의 2)~5) + 수평·제약 맞춤. 돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
@@ -1480,13 +1535,18 @@ class Register(Stage):
         fixed: set[str] = set()
         if rc.external_clean:
             t0 = time.time()
-            extra = None
-            if rc.external_clean_db:
-                K, dist = anchored.camera_K(dbd, focal)
-                dbc = xc.db_rotation_check(dbd, order, {n: E[n][0] for n in order}, K, dist)
+            extra, err = None, None
+            K, dist = anchored.camera_K(dbd, focal)
+            try:                                       # 구간마다 DB 로 확인 (12-04 2차). 실패하면 궤적만
+                err = xc.db_pair_errors(dbd, order, {n: E[n][0] for n in order}, K, dist, C={n: E[n][1] for n in order})
+                st["db_check"] = xc.db_bad_summary(err)
+            except Exception as e:  # noqa: BLE001
+                ctx.log(f"경고: 바깥 자세 DB 확인 실패 ({type(e).__name__}: {e}) -> 궤적만으로 판정")
+            if rc.external_clean_db and err is not None:
+                dbc = xc.db_rotation_check(dbd, order, {}, K, dist, err=err)
                 extra = dbc.pop("steps")
-                st["db_check"] = dbc
-            E2, unc, cst = xc.clean_external(E, order, extra_rot=extra)
+                st["db_check"]["bad_steps"] = dbc["bad_steps"]
+            E2, unc, cst = xc.clean_external(E, order, extra_rot=extra, db_err=err, long_mode=rc.external_clean_long)
             fixed = {n for n in order if E2[n] is not E[n]} - unc
             E = E2
             secs["clean"] = round(time.time() - t0, 2)
@@ -1497,8 +1557,14 @@ class Register(Stage):
                 ctx.log(f"바깥 자세 고치기: 튐 구간 {cst['short'] + cst['long']}곳 -> 앞뒤로 보간 {len(fixed)}장"
                         + (f" ({ranges(fixed)})" if fixed else "") + f", uncertain {len(unc)}장"
                         + (f" ({ranges(unc)}, 초기 모델에서 빼고 나중에 등록)" if unc else "")
+                        + (f", DB 가 맞다고 해 그대로 {cst['kept_db_ok']}곳" if cst.get("kept_db_ok") else "")
                         + (f"; DB 앞뒤 짝 상대 회전 {dc['pairs']}짝 중 {dc['bad']}짝이 {dc['tol_deg']:g}° 넘게 다름"
                            if dc.get("pairs") else ""))
+            for sg in cst["segments"]:
+                if sg["action"] == "warn":
+                    ctx.log(f"경고: 바깥 자세 긴 튐 구간 {sg['first']} ~ {sg['last']} ({sg['n']}장, {sg['enter_deg']}°/"
+                            f"{sg['leave_deg']}°) -> DB 강한 증거 없어 그대로 씀 (DB {sg['db']}, external_clean_long "
+                            f"{rc.external_clean_long})")
         trust = [n for n in order if n not in unc]
         # 2) 도면 좌표로: 동선이 있으면 동선에 맞춤, 없으면 수평만 + external_scale
         s = A = b = None
@@ -1590,7 +1656,28 @@ class Register(Stage):
         fst = self._tri_finish(ctx, colmap, init, dbx, work, fin, n_pri, "바깥 자세 정합", pre_register=bool(unc or fixed))
         if isinstance(fst, StageResult):
             return fst
+        weak = fst.pop("_weak", set())
         secs["finish"] = round(time.time() - t0, 2)
+        # 마무리 뒤 자세 vs 처음 바깥 자세 (기록, 실제 대책은 앞뒤 프레임 재정합 _recover 에서)
+        untrusted = set(unc) | set(fixed)
+        schemas.write_json(work / EXT_PLAN, {"names": order, "R": R2.tolist(), "C": C2.tolist(),
+                                             "untrusted": sorted(untrusted)})
+        if rc.external_guard:
+            try:
+                g = xc.drift_guard(pc.from_model(cmodel.read_model(sparse / "0")), Ew,
+                                   trusted=set(order) - untrusted, pos_tol=rc.external_guard_pos_m,
+                                   rot_tol=rc.external_guard_rot_deg)
+                st["guard_finish"] = {k: g.get(k) for k in ("checked", "core", "dev_pos", "dev_rot", "fit", "skipped")}
+                st["guard_finish"].update(flagged=len(g["flagged"]), where=ranges(g["flagged"]), worst=g.get("worst", [])[:5],
+                                          weak_flagged=len(set(g["flagged"]) & weak))
+                if g["flagged"]:
+                    wk = set(g["flagged"]) & weak
+                    ctx.log(f"마무리 뒤 바깥 자세와 크게 다른 사진 {len(g['flagged'])}장 ({ranges(g['flagged'])}, 둘레보다 "
+                            f"{rc.external_guard_pos_m:g} m·{rc.external_guard_rot_deg:g}° 넘게) -> 앞뒤 프레임 재정합 대상"
+                            + (f". 그중 {len(wk)}장은 관측 부족으로 빠졌다가 마지막 image_registrator 가 바깥 자세 없이 다시 붙인 사진"
+                               if wk else ""))
+            except Exception as e:  # noqa: BLE001
+                ctx.log(f"경고: 마무리 뒤 바깥 자세 비교 실패 ({type(e).__name__}: {e})")
         if unc:
             got = {im.name for im in cmodel.read_model(sparse / "0").images.values()} & unc
             st["uncertain"]["registered"] = len(got)
@@ -1649,6 +1736,7 @@ class Register(Stage):
         fst = self._tri_finish(ctx, colmap, init, dbx, work, rc.anchored_finish, n_pri, "동선 고정 정합")
         if isinstance(fst, StageResult):
             return fst
+        fst.pop("_weak", None)
         fin = rc.anchored_finish
         used = CMD_PRIOR_MAPPER if fin == "prior_mapper" else "anchored"
         st = {"graph": gst, "pair_check": vst, **fst, "cross_kept": len(keep_ids)}
@@ -1739,7 +1827,7 @@ class Register(Stage):
         if not ok:
             old = move_aside(sparse)
             return StageResult(False, f"{label} 마무리({fin}) 실패 (중간 결과 {old.name if old else '-'})")
-        return {"weak_removed": len(weak), "thin": thin, "windows": wst}
+        return {"weak_removed": len(weak), "thin": thin, "windows": wst, "_weak": set(weak)}
 
     def _anchored_timing(self, ctx, model_dir: Path, priors: dict, names: list[str], cross_names: list,
                          knots_s: list[float] | None = None):

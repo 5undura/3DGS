@@ -149,8 +149,16 @@ class RegisterCfg:
     external_min_frac: float = 0.5     # 바깥 자세가 있는 사진이 이 비율 미만이면 실패
     # 12-04 바깥 자세 고치기 (colmap/excursion.py, experiments/lingbot/RESULTS_fix.md): 복도 1 #612~618 이 LingBot 튐 자리에서 1.3 m·40° 틀린 채 굳음.
     # 들어가고 나오는 튐이 서로 되돌리는 구간 -> 12장 이하는 앞뒤로 보간, 더 긴 것(사진 30% 까지)은 uncertain (초기 모델에서 빼고 나중에 등록)
+    # 12-04 2차 (실제 복도 1 에서 1차가 나빠짐: 등록 1042 -> 910, 맞던 #252~406 155장 오탐): 구간마다 db.db 앞뒤 짝 일치점으로 확인.
+    # short 는 DB 가 바깥 자세 걸음과 맞으면 그대로 (진짜 둘러보기). long 은 external_clean_long 대로
     external_clean: bool = True
-    external_clean_db: bool = True     # 앞뒤 짝(순번 3 안) 일치점 상대 회전과 바깥 자세 상대 회전이 10° 넘게 다른 걸음도 회전 튐으로
+    external_clean_long: str = "db"    # db (두 경계 모두 DB 강한 증거일 때만 uncertain, 아니면 경고만) | warn (늘 경고만) | always (12-04 1차)
+    external_clean_db: bool = False    # (1차, 기본 끔) DB 상대 회전이 10° 넘게 다른 걸음을 궤적 튐에 더함. 실제 2,582 짝 중 220 bad -> 오탐
+    # 마무리 뒤 자세 vs 처음 바깥 자세 (excursion.drift_guard): 둘레 차이보다 위치 external_guard_pos_m(도면 m)·회전 external_guard_rot_deg
+    # 넘게 벗어난 사진 -> 앞뒤 프레임 재정합 대상 (예측 = 앞뒤 정상 사진, 없으면 바깥 자세 + 둘레 차이), 못 붙이면 뺌. #612~618 대책
+    external_guard: bool = True
+    external_guard_pos_m: float = 0.5
+    external_guard_rot_deg: float = 15.0
     # poses 단계 (LingBot 자동 실행, register.mode external + 직접 준 바깥 자세 없을 때. stages/poses.py)
     lingbot_compile: bool | None = None  # torch.compile. null = 자동 (Windows 끔 -> --no-compile, 12-03 실습실 PC 와 같음)
     lingbot_args: list[str] = field(default_factory=list)  # infer.py 에 그대로 덧붙임 (이름은 --help 로 확인한 것만)
@@ -319,6 +327,15 @@ class MergeCfg:
     far_cam_z: float = 3.0
     write_parts: bool = True         # 구간별 결과도 merged/parts/<구간>.ply 로 (같은 자르기·건물 좌표, 디스크 약 2배)
     door_icp: bool = True            # 문 근처 ICP 미세 정렬. 결과에서 수평 회전·수평 이동만 씀 (겹침 적을 때 높이를 12 cm 틀어 놓은 일)
+    # 이음부 사진 맞춤 (12-04, colmap/seam_register.py): 카메라가 가까운 두 구간의 이음부 사진을 뒤 구간(B) -> 앞 구간(A)
+    # 모델에 image_registrator 로 붙이고 닮음 변환을 구해 M_B = M_A S 로 씀 (도면 기준 변환·벽 선·문 ICP 대신, 못 하면 그것들로).
+    # 합성: 도면 거칠기(축척 1.1·1.5도·15 cm) 이음부 오차 65 cm -> 2 cm (벽 선은 축척을 못 고침). tools.colmap 필요
+    seam_image_align: bool = True
+    seam_image_dist: float = 3.0     # 이음부 사진: 시작 배치에서 다른 구간 카메라와 수평 거리 (m)
+    seam_image_max: int = 40         # 구간당 이음부 사진 최대 수
+    seam_image_min: int = 6          # 맞춤에 쓸 B 사진 최소 수 (inlier)
+    seam_image_max_resid: float = 0.05     # 자세 잔차 RMS 한도 (m). 넘으면 안 씀
+    seam_image_max_change: float = 3.0     # 시작 배치와 이음부 위치 차이 한도 (m). 넘으면 잘못 붙은 것으로 보고 안 씀
 
 
 MERGE_SPLITS = ("trajectory", "off")
@@ -362,6 +379,7 @@ _ENUMS = {
     ("register", "candidates"): {"spatial", "strata"},
     ("register", "mode"): {"two_pass", "anchored", "external"},
     ("register", "external_finish"): {"ba", "prior_mapper", "none"},
+    ("register", "external_clean_long"): {"db", "warn", "always"},
     ("register", "anchored_finish"): {"prior_mapper", "ba", "windowed", "none"},
     ("train", "trainer"): {"brush", "lichtfeld"},
     ("fill", "walls"): {None, *FILL_WALLS},
@@ -499,10 +517,15 @@ def parse(data: dict) -> ProjectConfig:
     if (es is not None and (isinstance(es, bool) or not isinstance(es, (int, float)) or es <= 0)) \
             or isinstance(ef, bool) or not isinstance(ef, (int, float)) or not 0 < ef <= 1 \
             or (rg.external_poses is not None and not isinstance(rg.external_poses, str)) \
-            or not isinstance(rg.external_clean, bool) or not isinstance(rg.external_clean_db, bool):
+            or not isinstance(rg.external_clean, bool) or not isinstance(rg.external_clean_db, bool) \
+            or not isinstance(rg.external_guard, bool) or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0
+                for v in (rg.external_guard_pos_m, rg.external_guard_rot_deg)):
         raise ConfigError(f"register: external_scale 는 0 보다 큰 수 또는 null, external_min_frac 은 0~1, "
-                          f"external_poses 는 경로 글자, external_clean·external_clean_db 는 true/false "
-                          f"({es!r}, {ef!r}, {rg.external_poses!r}, {rg.external_clean!r}, {rg.external_clean_db!r})")
+                          f"external_poses 는 경로 글자, external_clean·external_clean_db·external_guard 는 true/false, "
+                          f"external_guard_pos_m·external_guard_rot_deg 는 0 보다 큰 수 "
+                          f"({es!r}, {ef!r}, {rg.external_poses!r}, {rg.external_clean!r}, {rg.external_clean_db!r}, "
+                          f"{rg.external_guard!r}, {rg.external_guard_pos_m!r}, {rg.external_guard_rot_deg!r})")
     ev = cfg.register.strata_every
     if isinstance(ev, bool) or not isinstance(ev, int) or ev < 1 or not (
             cfg.register.strata_band_m > 0 and cfg.register.strata_near_m >= 0):
@@ -520,6 +543,12 @@ def parse(data: dict) -> ProjectConfig:
                        for v in (mg.crop_margin, mg.crop_door, mg.split_band, mg.seam_max_yaw, mg.seam_max_shift,
                                  mg.plan_align_max_scale)):
         raise ConfigError(f"merge: crop_to_scope·level_floor·seam_align·door_icp 는 true/false, 거리·각도는 0 이상 수 ({mg})")
+    if not isinstance(mg.seam_image_align, bool) or not all(
+            isinstance(v, int) and not isinstance(v, bool) and v >= 2 for v in (mg.seam_image_max, mg.seam_image_min)) \
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+                       for v in (mg.seam_image_dist, mg.seam_image_max_resid, mg.seam_image_max_change)):
+        raise ConfigError("merge: seam_image_align 은 true/false, seam_image_max·seam_image_min 은 2 이상 정수, "
+                          "seam_image_dist·max_resid·max_change 는 0 보다 큰 수")
     if mg.split not in MERGE_SPLITS:
         raise ConfigError(f"merge.split = {mg.split!r}: {list(MERGE_SPLITS)} 중 하나")
     if not isinstance(mg.split_bias, dict) or not all(

@@ -6,7 +6,8 @@
   train.eval_split (기본 true = 8장마다 1장을 학습에서 빼고 평가, 실험 비교용). 최종 결과물은 false (모든 사진 학습, psnr null)
 - stats.json: 저장소 tools/ply_stats.py 정의. translucent_ratio = 불투명도 0.5 미만 비율 (비침 자체는 못 잼),
   wall_seethrough (도면 좌표·planes.json 있을 때): '벽 비침 %' = 학습 카메라가 보는 맞춘 면 칸 중 덮임 < 0.5 넓이 비율
-  (walls/repair.wall_seethrough, 광선 확인. stages/walls.seethrough_stats),
+  (walls/repair.wall_seethrough, 광선 확인 = 학습 시점. stages/walls.seethrough_stats), 그 안 novel = 새 시점 비침 %
+  (학습 카메라를 옆·위아래로 옮기고 돌린 시점, repair.novel_seethrough, 면 종류별),
   needle_ratio = 가장 긴 축 / 중간 축 > 10 비율 (ply_stats.py 의 needle10. CONTRACT 문구는 '가장 짧은 축'이지만
   같은 정의라고 했으므로 실제 도구를 따름)
 - 실패하면 run 폴더를 <이름>_failed_<시각> 으로 옆으로
@@ -173,7 +174,10 @@ class Train(Stage):
         see = seethrough_stats(ctx, splat)
         if see is not None:
             stats["wall_seethrough"] = see
-            ctx.log(f"벽 비침 {see['walls_pct']}% (보이는 벽 칸 중 덮임 < {see['min_cover']:g}, 광선 확인)")
+            nv = see.get("novel") or {}
+            ctx.log(f"벽 비침 학습 시점 {see['walls_pct']}% / 새 시점 벽 {nv.get('walls_pct')}% 바닥 {nv.get('floor_pct')}% "
+                    f"(보이는 면 중 덮임 < {see['min_cover']:g}; 덮임 < {nv.get('strict_cover', 0.9):g} 이면 벽 "
+                    f"{nv.get('walls_pct_strict')}% 바닥 {nv.get('floor_pct_strict')}%)")
         schemas.write_json(run / "stats.json", stats)
         ev = ad.evaluate(run, data_dir) if es else None
         if ev is None:

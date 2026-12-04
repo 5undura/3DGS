@@ -152,6 +152,22 @@ th{font-weight:600;color:#52525b;font-size:12px}
 """
 
 
+def _novel_cell(nv: dict | None, ft: dict | None = None) -> str:
+    """새 시점 비침 칸: '벽 a% / 바닥 b% (0.9: c% / d%)', 재학습 값이 있으면 → 로."""
+    def one(d):
+        if not d:
+            return None
+        f = lambda v: "-" if v is None else f"{v:.1f}%"  # noqa: E731
+        txt = f"{f(d.get('walls_pct'))} / {f(d.get('floor_pct'))}"
+        if d.get("walls_pct_strict") is not None or d.get("floor_pct_strict") is not None:
+            txt += f' <span class="sub">({f(d.get("walls_pct_strict"))} / {f(d.get("floor_pct_strict"))})</span>'
+        return txt
+    a, b = one(nv), one(ft)
+    if a is None:
+        return "-" if b is None else f"- → {b} (재학습)"
+    return a + (f" → {b} (재학습)" if b else "")
+
+
 def build_html(project) -> str:
     data = collect(project)
     secs = data["sections"]
@@ -165,7 +181,7 @@ def build_html(project) -> str:
         runs = s["runs"] or [None]
         for r in runs:
             if r is None:
-                tail = [f"<td>{NONE}</td>"] * 5
+                tail = [f"<td>{NONE}</td>"] * 6
             else:
                 ev, st = r["eval"] or {}, r["stats"] or {}
                 tr = st.get("translucent_ratio")
@@ -180,16 +196,18 @@ def build_html(project) -> str:
                 fts = (r.get("finetune_stats") or {}).get("wall_seethrough") or {}
                 sees = ("-" if see is None else f"{see:.1f}%") + (
                     f" → {fts['walls_pct']:.1f}% (재학습)" if fts.get("walls_pct") is not None else "")
+                nvs = _novel_cell((st.get("wall_seethrough") or {}).get("novel"), fts.get("novel"))
                 if ev.get("psnr") is None and ev.get("eval_split") is False:
                     psnr = '<span class="none">없음 (사진 전부 학습)</span>'
                 else:
                     psnr = _num(ev.get("psnr"), "{:.2f}")
                 tail = [f"<td>{_e(r['name'])}{mark}</td>",
                         f"<td>{psnr}</td>",
-                        f"<td>{_num(st.get('count'))}</td>", f"<td>{trs}</td>", f"<td>{sees}</td>"]
+                        f"<td>{_num(st.get('count'))}</td>", f"<td>{trs}</td>", f"<td>{sees}</td>", f"<td>{nvs}</td>"]
             rows.append("<tr>" + "".join(base + tail) + "</tr>")
     table = ("<table><tr><th>구간</th><th>프레임</th><th>등록</th><th>제외</th><th>학습기_프리셋</th>"
-             "<th>PSNR</th><th>스플랫 수</th><th>반투명 비율</th><th>벽 비침</th></tr>" + "".join(rows) + "</table>")
+             "<th>PSNR</th><th>스플랫 수</th><th>반투명 비율</th><th>벽 비침 (학습 시점)</th>"
+             "<th>새 시점 비침 (벽 / 바닥)</th></tr>" + "".join(rows) + "</table>")
 
     plan = data["plan"]
     if plan is None:
@@ -299,7 +317,9 @@ def build_html(project) -> str:
 <h1>IndoorGS 보고서</h1><div class="sub">{_e(project.root)} · {now}</div>
 <h2>구간</h2>{table}
 <p class="sub">반투명 비율 = 불투명도 0.5 미만 스플랫 비율 (개수일 뿐 비침을 재지는 않음). {TRANSLUCENT_WARN:.0%} 이상이면 VR 에서 벽이 비칠 수 있음.
-벽 비침 = 학습 카메라가 보는 맞춘 벽 칸 중 덮임 0.5 미만 넓이 비율 (광선 확인, 도면 좌표 구간만). 낮을수록 좋음.</p>
+벽 비침 (학습 시점) = 학습 카메라가 보는 맞춘 벽 칸 중 덮임 0.5 미만 넓이 비율 (광선 확인, 도면 좌표 구간만). 학습 시점에서는 겹친 반투명 스플랫이
+불투명해 보여 낮게 나옴. 새 시점 비침 = 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 시점(VR 처럼 동선 밖)에서 본 맞춘 벽 / 바닥 넓이 중
+덮임 0.5 미만 비율, 괄호 = 덮임 0.9 미만 (뒤가 10% 넘게 비침). 낮을수록 좋음.</p>
 <h2>사진 수 (학습에 몇 장 들어갔나)</h2>{photos}
 <h2>정합 검사</h2>{diag}
 <h2>벽 평탄화</h2>{walls_html}

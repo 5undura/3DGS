@@ -249,6 +249,14 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
     둘째 구간부터 앞 구간과 이음부 벽 단면으로 수평 이동(2.5 m 까지, 모서리처럼 두 방향 벽이 같이 보일 때 두 축 다). 문 ICP 는 수평만.
     적용한 값은 합치기 로그와 `layout.json sections.<구간>.level`, `seam` (`seam.shift.near_5cm` 이 옮긴 뒤 크게 오르지 않으면 의심).
     이음부가 2.5 m 넘게 어긋나면 잘못 맞출 수 있음 → 동선·도면부터 확인, 그래도 어긋나면 아래 **위치 손보기**.
+  - **이음부 사진 맞춤** (12-04, `merge.seam_image_align` 기본 켬, COLMAP 필요, `experiments/real_fixes/RESULTS_seam_image.md`):
+    두 구간 카메라가 3 m(`seam_image_dist`) 안으로 가까우면 이음부 사진(구간당 40장까지)을 앞 구간 모델에 COLMAP 으로 붙여 뒤 구간 위치·회전·**크기**를
+    바로 구함 (도면 복도 폭이 틀려 생긴 축척 x1.1 도 고침. 합성 이음부 오차 65 cm → 2 cm). 되면 그 구간은 위 벽 선 맞춤·문 ICP 대신 이것.
+    로그 "이음부 사진 맞춤 -> corridor1 (B 사진 34장 중 inlier 34, 잔차 2.4 cm …)", `layout.json sections.<구간>.seam_image_align`
+    (`applied`, `resid_cm`, `vs_start` = 시작 배치와 차이). 안 되면 `reason` 에 이유 (사진 부족·잔차 큼·시작 배치와 3 m 넘게 다름 등) 쓰고 예전 방식.
+    시작 배치(도면·`layout.json` 행렬·**위치 손보기**)는 이음부 사진 고르기에만 쓰므로 대충 1 m 안이면 됨. 걸리는 시간: 이음부마다 수 분.
+    임시 파일 `merged\seam_work\` (지워도 됨, 다시 돌리면 같은 입력이면 그 결과를 씀). 끄기 `merge: {seam_image_align: false}`.
+    이음부 나누기는 그대로 딱 자름 (겹침 띠에서 불투명도를 섞으면 겹친 벽이 2배로 늘고 반투명은 안 줄어듦, 합성).
 
 ### 사람이 고치기 (12-02)
 화면 아래쪽 노란 막대에 고칠 곳이 쉬운 말로 뜹니다.

@@ -21,6 +21,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     stages/fill.py             (C)    stages/merge.py       (C)    stages/report.py     (D)
     colmap/external_poses.py   바깥 자세 읽기 (LingBot-Map 2.0 출력, poses.json)   colmap/pose_compare.py  자세 출처 비교 (A, 12-02 실험용)
     colmap/excursion.py        갔다가 돌아오는 자세 구간 찾기·바깥 자세 고치기 (A, 12-04, register external·recover·diagnose)
+    colmap/seam_register.py    합치기 이음부 사진 맞춤 (C, 12-04, merge.seam_image_align)
     lingbot.py                 LingBot-Map 2.0 찾기·점검·실행 명령 (A, 12-04, poses 단계·check·init·GUI)   stages/poses.py  (A)
     trainers/base.py, brush.py, lichtfeld.py                 (A)
     space/                     박스 편집·도면 불러오기          (B, 새로 만듦)
@@ -63,6 +64,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     fill/holes_backdrop.ply            fill
     train/<trainer>_<preset>/finetune/splat_ft.ply  finetune.json  eval.json  stats.json  train_log.txt   finetune (후처리 뒤 짧은 재학습, Brush)
   merged/building.ply  merged/layout.json   merge
+  merged/seam_work/<B>__<A>/   merge 이음부 사진 맞춤 임시 (img_a·img_b·img_all 사진 링크, db.db, pairs.txt, init·tri·reg<k>·ba<k>, colmap.log, result.json)
   report.html                               report
   logs/<section>_<stage>.log
 ```
@@ -95,6 +97,18 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   (도면 좌표, GUI 가 0.1 m·1° 로 반올림해 씀) 이 있으면 구간 변환(plan_align·layout.json) **뒤**, 바닥 수평·이음부 맞춤 **앞**에
   x' = R(yaw)(x - pivot) + pivot + (dx, dy) 를 곱함 (`merge.manual_matrix`). 모두 0 이면 안 곱함. `layout.json sections.<구간>.manual`, source 에 `+manual`.
   manual_offset.json 이 building.ply 보다 새것이면 merge 가 안 끝난 것(`Merge.is_done`), 다시 돌 때 이전 building.ply 는 `building_prev_<시각>.ply`.
+- merge 이음부 사진 맞춤 (12-04, `merge.seam_image_align` 기본 켬, `colmap/seam_register.py`, `tools.colmap` 필요): 손 위치까지 곱한 **시작 배치**에서
+  카메라가 `seam_image_dist`(3 m) 안에 앞 구간과 가까운(또는 같은 도면 문 근처에 둘 다 있는) 뒤 구간 B 는, 가까운 카메라가 많은 앞 구간 A 부터 두 개까지:
+  이음부 사진(25 cm x 8방향 칸마다 하나, 구간당 `seam_image_max` 40장)을 `merged/seam_work/<B>__<A>/` 로 복사 → 구간마다 `feature_extractor`
+  (`--ImageReader.single_camera 1`, 카메라 값은 구간 모델 값 + prior_focal_length 1 로 DB 수정) → `matches_importer`(A x B, A x A, B x B) →
+  A 자세 고정 모델 → `point_triangulator` → `image_registrator` (붙은 B 까지 삼각측량하며 3번까지) → `bundle_adjuster`·`point_triangulator`·`bundle_adjuster`
+  (내부 값 고정) → 조정 모델에서 A 쪽·B 쪽 원래 자세로 각각 닮음 변환 → S = T_A T_B^-1 (B 모델 → A 모델). B 쪽 inlier ≥ `seam_image_min`(6)·비율 ≥ 0.5,
+  두 쪽 자세 잔차 RMS ≤ `seam_image_max_resid`(5 cm), 카메라 퍼짐 ≥ 0.5 m, 시작 배치와 이음부 차이 ≤ `seam_image_max_change`(3 m)·20도·축척 1.4배 일 때만
+  **M_B = M_A S** (A 최종 배치에 이음). 되면 B 는 plan_align·바닥 수평·벽 방향·이음부 이동·문 ICP 를 안 함 (`seam.skipped`, `icp` 에 이유).
+  안 되면 예전 방식. 같은 입력(두 모델 images.bin, 고른 사진, 설정)이면 `seam_work/<B>__<A>/result.json` 을 다시 씀. 구간 출력은 읽기만.
+  `layout.json sections.<B>.seam_image_align`: `{"applied", "ref", "how", "images_a", "images_b", "pairs", "points_a", "registered_rounds", "registered_b",
+  "inliers", "inlier_frac", "resid_cm": {"rms", "median", "max"}, "resid_deg", "spread_m", "a_side", "b_side", "direct", "scale_b_to_a", "outliers",
+  "b_to_a_4x4", "vs_start": {"shift_m", "dz_m", "rot_deg", "yaw_deg", "scale_ratio"}, "seconds", "cached", "reason", "tried"}`. source 에 `+seamimg`.
 - merge 나누기 (`merge.split` = `trajectory` 기본 | `off`, 구간 둘 이상, 12-01): 배치를 곱한 뒤 스플랫마다 정합 카메라 중심(data_clean, 없으면 data)이
   수평으로 가장 가까운 구간 것만 남김. 가장 가까운 구간과 거리 차이 `split_band`(0.5 m) 안이면 그 자리를 본 시점(수평 4 m, 시야 ±45도, 25 cm x 45도 칸마다
   하나) 수가 많은 구간, 같으면 가까운 쪽. `split_bias` `{구간: m}` 을 그 구간 거리에 더함. 정합 모델 없는 구간은 다 남기고 주인이 안 됨.
@@ -413,7 +427,10 @@ merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mti
 ```json
 {"version": 1, "psnr": 26.79, "ssim": 0.885, "n_eval": 133, "eval_every": 8, "eval_split": true}
 {"version": 1, "count": 3000000, "translucent_ratio": 0.494, "needle_ratio": 0.013,
- "wall_seethrough": {"walls_pct": 4.2, "all_pct": 3.1, "cell": 0.1, "min_cover": 0.5, "faces": {"<면 id>": {"kind", "seen_m2", "seethrough_m2", "pct"}}}}
+ "wall_seethrough": {"walls_pct": 4.2, "all_pct": 3.1, "cell": 0.1, "min_cover": 0.5, "faces": {"<면 id>": {"kind", "seen_m2", "seethrough_m2", "pct"}},
+   "novel": {"walls_pct": 18.0, "floor_pct": 25.1, "ceiling_pct": 3.0, "all_pct": 16.2, "walls_pct_strict": 55.0, "floor_pct_strict": 61.0,
+             "ceiling_pct_strict": 9.0, "all_pct_strict": 48.0, "views": 192, "cell": 0.2, "min_cover": 0.5, "strict_cover": 0.9,
+             "rays_per_cell": 3, "max_cells": 600, "faces": {"<면 id>": {"kind", "seen_m2", "seethrough_m2", "pct", "pct_strict", "rays"}}, "seconds"}}}
 ```
 
 `eval_split` = `train.eval_split` (**12-03 기본 false**: 그 옵션을 빼고 모든 사진으로 학습, `psnr` null = 최종 결과물용. true: Brush
@@ -421,6 +438,11 @@ merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mti
 report 는 `eval_split: false` 이고 psnr 이 없으면 "없음 (사진 전부 학습)".
 `wall_seethrough` (도면 좌표 구간이고 planes.json 이 지금 모델에서 나왔을 때만): `walls/repair.wall_seethrough` — 맞춘 면마다 학습 카메라가 볼 수 있는 면 안 10 cm 칸 중
 덮임 < 0.5 (면 띠 6 cm 래스터 → ±0.3 m → 학습 카메라 광선, repair 의 구멍 판정과 같음) 인 넓이 비율 %. `walls_pct` 는 벽만, `all_pct` 는 바닥·천장 포함. finetune/stats.json 에도.
+`wall_seethrough.novel` (12-04, 보고서 "새 시점 비침 (벽 / 바닥)"; 위의 값은 "벽 비침 (학습 시점)"): `walls/repair.novel_seethrough` —
+학습 카메라 48대(고르게)마다 4개, 옆 ±(0.2~0.5) m·위아래 ±0.3 m·좌우 ±30도·위아래 −35~+15도로 옮기고 돌린 새 시점 (`repair.novel_views`,
+면을 넘거나 면 0.15 m 안이면 줄이거나 버림, 화각 80x50도). 맞춘 면을 20 cm 칸으로 (면마다 최대 600칸 무작위), 새 시점이 보는 칸마다
+최대 3개 시점에서 칸 중심으로 쏜 광선 덮임 (학습 시점과 같은 식: 면 앞 6 cm ~ 뒤 50 cm 가우시안 1 - Π(1 - α)).
+`pct` = 칸마다 덮임 < 0.5 광선 비율의 평균 %, `pct_strict` = < 0.9. `walls/floor/ceiling/all_pct` = 본 넓이 가중. 계산 실패면 키 없음.
 
 `translucent_ratio` = 불투명도 0.5 미만 비율, `needle_ratio` = 가장 긴 축 / **중간 축** > 10 비율 (`tools/ply_stats.py` 코드와 같은 정의. 복도 1 기록 16.3% 등도 이 기준).
 
@@ -464,10 +486,14 @@ report 는 `eval_split: false` 이고 psnr 이 없으면 "없음 (사진 전부 
 `walls`: `"off"` | `"fitted"` | `"legacy"` (실제로 쓴 벽 바탕층, `fill.walls` 가 fitted 여도 맞춘 면이 없으면 off).
 `"source"` = 입력 PLY 경로. `stages.fill.fill_valid`: fill_ply 가 있고 source 의 (실행 폴더, 파일 이름)이 지금 best_ply 와 같고 그보다 새것일 때만
 fill·finetune·merge 가 씀 (12-01: 정리를 끄면 정리한 것으로 만든 예전 fill 은 낡음 -> fill 이 다시 돌고 예전 것은 `_prev_`).
-fitted 면 `wall_backdrop`: `{"mode": "fitted", "behind_m", "spacing_m", "cell_m", "min_cover", "dilate", "planes_used": [면 id],
-"faces": {id: {"seen_m2", "seethrough_m2", "backdrop_m2", "samples", "skipped"?}}, "added", "seen_m2", "seethrough_m2"}` (`added` 는 전체 추가 수에도 더함).
+fitted 면 `wall_backdrop`: `{"mode": "fitted", "behind_m", "spacing_m", "cell_m", "min_cover", "dilate", "judge" ("novel"|"train"),
+"novel_frac", "judge_cell_m", "novel_views" (judge novel 일 때), "planes_used": [면 id], "seethrough_train_m2",
+"faces": {id: {"kind", "seen_m2", "seethrough_m2", "seethrough_train_m2", "backdrop_m2", "samples", "skipped"?}}, "added", "seen_m2", "seethrough_m2"}` (`added` 는 전체 추가 수에도 더함).
 fitted 원판: `walls/planes.json` 맞춘 벽(seed 와 같은 source)의 면 뒤 `fill.wall_behind`(1.5 cm), 학습 카메라가 본 칸 중 `repair.seethrough_cells`
 덮임 < `fill.wall_min_cover` 칸(+둘레 1칸), 문 구멍 밖, 색 = `walls/facetex` 사진 투영. planes.json `source_identity` 가 fill 모델과 같을 때만.
+`fill.wall_judge: novel` (12-04 기본): 그 칸들에 더해 새 시점(`repair.novel_views`, 위 `wall_seethrough.novel` 과 같은 방식) 광선 중
+`fill.wall_novel_frac` 이상이 덮임 < `wall_min_cover` 인 10 cm 칸 (새 시점만 본 칸 포함, 색은 가장 가까운 사진 텍셀). `train` = 12-03 까지.
+`fill.wall_floor_ceiling: true` (기본): 같은 기준으로 맞춘 바닥·천장 면에도 원판 (면 아래·위 1.5 cm). 바닥·천장 구멍 바탕층(도면 높이)은 그대로.
 
 ## 5. 함수 모양
 

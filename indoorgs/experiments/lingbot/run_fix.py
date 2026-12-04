@@ -5,6 +5,9 @@
         바깥 자세 = 정답을 닮음 변환 + 흔들림(위치 2 cm, 회전 0.5°) + 천천히 흐름 -> register.mode external 로 diagnose 까지.
         --inject: #101~#105 5장 1.4 m·요 40° (복도 1 #612~618 흉내) + 사진 10% (#181~) 를 그 구간 첫 사진 둘레로 요 90° (복도 2 흉내)
         --old: register.external_clean false (예전)
+        --drift: 마무리(BA) 뒤 #141~#149 9장을 옆으로 0.39~1.3 m·요 10~35° 부드럽게 흐르게 (바깥 자세는 맞음 = 복도 1 #612 처럼
+                 LingBot·정답은 맞는데 external 최종만 틀림. 걸음마다는 0.5 m·12° 아래라 튐·갔다 온 구간 검사로는 안 보임)
+        --no-guard: register.external_guard false.  --long MODE: external_clean_long.  --clean-db: external_clean_db true (1차)
   python run_fix.py diag  <장면> <정합 끝난 작업> <새 작업> [--no-recover]
         맞는 모델에 5장 1.4 m·40° 구간을 넣고 (register 의 정합은 건너뜀) 재정합·diagnose 만 다시 = 구간이 정합을 빠져나갔을 때
   python run_fix.py fp    <작업들 ...> --gt <장면들 ...> [--out J]  '갔다 온 구간' 이 건 사진을 정답으로 판정 (맞는 사진을 걸면 잘못)
@@ -35,6 +38,7 @@ from indoorgs.stages.base import run_all  # noqa: E402
 
 SEC = "v4"
 EXC = (101, 105, 1.4, 40.0)        # 순번 a~b, 옆으로 m, 요 도
+DRIFT = (141, [0.3, 0.65, 1, 1, 1, 1, 1, 0.65, 0.3], 1.3, 35.0)   # 시작 순번, 비율, 옆으로 m, 요 도
 BLOCK = (181, 0.10, 90.0)          # 시작 순번, 사진 비율, 요 도
 
 
@@ -135,10 +139,60 @@ def cmd_base(a):
     print("base 끝:", (a.work / "sections" / SEC / "colmap" / "matching.done").exists())
 
 
+def drift_model(m: cm.Model) -> tuple[cm.Model, list[str]]:
+    """DRIFT: 걷는 방향의 옆으로 + 요 (월드 z 둘레). 3D 점은 그대로 (BA 가 약하게 묶인 조각을 흘려 보낸 결과 흉내)."""
+    s0, prof, dm, yaw = DRIFT
+    ims = sorted(m.images.values(), key=lambda i: i.name)
+    idx = {seq(im.name): k for k, im in enumerate(ims)}
+    new, names = dict(m.images), []
+    for j, w in enumerate(prof):
+        k = idx.get(s0 + j)
+        if k is None:
+            continue
+        im = ims[k]
+        d = ims[min(k + 3, len(ims) - 1)].center - ims[max(k - 3, 0)].center
+        d[2] = 0
+        lat = np.cross([0, 0, 1.0], d / max(np.linalg.norm(d), 1e-9))
+        Rw = _rz(w * yaw) @ im.R.T
+        C = im.center + w * dm * lat
+        Rcw = Rw.T
+        new[im.id] = cm.Image(im.id, pair_verify.rot2qvec(Rcw), -Rcw @ C, im.camera_id, im.name, im.xy, im.pid.copy())
+        names.append(im.name)
+    frames = None
+    if m.frames is not None:
+        frames = []
+        for fr in m.frames:
+            im = new.get(fr.data[0][2]) if fr.data else None
+            frames.append(fr if im is None else cm.Frame(fr.id, fr.rig_id, tuple(map(float, (*im.q, *im.t))), list(fr.data)))
+    return cm.Model(m.cameras, new, m.points, frames, m.rigs_bytes), names
+
+
+def patch_drift():
+    from indoorgs.stages import register as reg
+    orig = reg.Register._tri_finish
+
+    def wrapped(self, ctx, *x, **k):
+        r = orig(self, ctx, *x, **k)
+        if isinstance(r, dict):
+            d = ctx.paths.sparse / "0"
+            m, names = drift_model(cm.read_model(d))
+            cm.write_model(m, d)
+            ctx.log(f"[run_fix] 마무리 뒤 흐름 넣음: {names[0]} ~ {names[-1]} ({len(names)}장)")
+        return r
+    reg.Register._tri_finish = wrapped
+
+
 def cmd_ext(a):
     if a.work.exists():
         raise SystemExit(f"이미 있음: {a.work}")
-    regx = {"mode": "external", "external_poses": "ext/poses.json", "external_clean": not a.old}
+    regx = {"mode": "external", "external_poses": "ext/poses.json", "external_clean": not a.old,
+            "external_guard": not a.no_guard}
+    if a.long:
+        regx["external_clean_long"] = a.long
+    if a.clean_db:
+        regx["external_clean_db"] = True
+    if a.drift:
+        patch_drift()
     pj = run_e2e.make(a.scene.resolve(), a.work.resolve(), a.venv.resolve(), False, 0, "sequential", 1, "incremental",
                       regx, "path_rough.json")
     col = a.work / "sections" / SEC / "colmap"
@@ -155,27 +209,32 @@ def cmd_ext(a):
     secs = time.time() - t0
     info = schemas.read_json(col / "register.json")
     watch = {}
+    names = sorted(gt)
     if inj.get("excursion"):
-        names = sorted(gt)
         watch = {"excursion": inj["excursion"],
                  "block": [n for n in names if seq(inj["block"][0]) <= seq(n) <= seq(inj["block"][1])]}
+    if a.drift:
+        watch["drift"] = [n for n in names if DRIFT[0] <= seq(n) < DRIFT[0] + len(DRIFT[1])]
     st = info.get("external") or {}
     sec = a.work / "sections" / SEC
-    out = {"work": str(a.work), "old": a.old, "inject": inj, "ok": ok, "seconds": round(secs, 1),
+    out = {"work": str(a.work), "old": a.old, "inject": inj, "drift": a.drift, "guard": not a.no_guard,
+           "ok": ok, "seconds": round(secs, 1),
            "cleaned": st.get("cleaned"), "uncertain": st.get("uncertain"), "db_check": st.get("db_check"),
-           "init_external_err": summary_ext(E, gt, watch),
+           "guard_finish": st.get("guard_finish"),
+           "init_external_err": summary_ext(E, gt, {k: v for k, v in watch.items() if k != "drift"}),
            "after_finish": summary(cm.read_model(col / "sparse" / "0"), gt, watch),
            "final_register": summary(cm.read_model(col / info["model"]), gt, watch),
            "recover": {k: (info.get("recover") or {}).get(k) for k in ("applied", "suspects", "bad_pose", "recovered",
                                                                        "recovered_unregistered", "recovered_bad",
-                                                                       "removed_bad", "rejected", "recovered_where")}}
+                                                                       "removed_bad", "rejected", "recovered_where", "guard")}}
     if (sec / "data_clean" / "sparse" / "0").exists():
         dj = schemas.read_json(sec / "diagnose.json")
         out["used_for_training"] = summary(cm.read_model(sec / "data_clean" / "sparse" / "0"), gt, watch)
         out["diagnose"] = {"excluded_by": dj.get("excluded_by"), "excursions": dj.get("excursions"),
                            "teleports": len(dj.get("teleports") or [])}
     (a.work / "fix_eval.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
-    print(json.dumps({k: out[k] for k in ("cleaned", "uncertain", "after_finish", "final_register")}, ensure_ascii=False))
+    print(json.dumps({k: out[k] for k in ("cleaned", "uncertain", "guard_finish", "after_finish", "final_register",
+                                          "recover")}, ensure_ascii=False))
     print("diagnose:", json.dumps(out.get("diagnose"), ensure_ascii=False)[:600], f"ok={ok} {secs:.0f}s")
 
 
@@ -330,6 +389,8 @@ def main():
     e.add_argument("--venv", type=Path, required=True); e.add_argument("--base", type=Path, required=True)
     e.add_argument("--inject", action="store_true"); e.add_argument("--old", action="store_true")
     e.add_argument("--seed", type=int, default=0)
+    e.add_argument("--drift", action="store_true"); e.add_argument("--no-guard", action="store_true")
+    e.add_argument("--long", choices=["db", "warn", "always"]); e.add_argument("--clean-db", action="store_true")
     d = sp.add_parser("diag"); d.add_argument("scene", type=Path); d.add_argument("src", type=Path)
     d.add_argument("work", type=Path); d.add_argument("--no-recover", action="store_true")
     f = sp.add_parser("fp"); f.add_argument("works", nargs="+")

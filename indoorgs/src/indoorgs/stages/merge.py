@@ -31,6 +31,12 @@ kept·dropped 기록. 켜면 자른 뒤 나누기. layout.json 배치(도면 좌
 구간 변환(plan_align 등) 뒤·바닥 수평·이음부 맞춤 앞에 곱함 (도면 좌표 x' = R(yaw)(x - pivot) + pivot + (dx, dy)).
 자동 이음부 맞춤은 거기서 다듬음 (2.5 m 넘게 어긋난 것을 사람이 대충 옮기면 됨). layout.json sections[].manual, source "+manual".
 manual_offset.json 이 building.ply 보다 새것이면 merge 는 안 끝난 것으로 봄. 다시 돌 때 이전 building.ply 는 _prev_ 로.
+이음부 사진 맞춤 (12-04, merge.seam_image_align 기본 켬, colmap/seam_register.py): 손 위치까지 곱한 시작 배치로 카메라가
+seam_image_dist(3 m) 안에서 앞 구간과 가까운 뒤 구간(B)은 이음부 사진을 앞 구간(A) 모델에 image_registrator 로 붙여 닮음 변환 S
+(B 모델 -> A 모델)를 구하고 M_B = M_A S (A 의 바닥 수평·ICP 등이 끝난 최종 배치에 이음). 되면 B 는 도면 기준 변환·바닥 수평·
+벽 방향·이음부 이동·문 ICP 를 안 함 (그 대신). 안 되면(COLMAP 없음, 사진 부족, 잔차 큼, 시작 배치와 너무 다름) 예전 방식 그대로.
+layout.json sections[].seam_image_align, source 에 "+seamimg". 시작 배치(도면·layout.json·손 위치)는 이음부 사진 고르기와
+"너무 다름" 판정에만 쓰임 -> 손 위치·layout_v4 행렬은 대충이면 됨. 임시 작업 merged/seam_work/<B>__<A>/ (구간 출력은 안 건드림).
 """
 from __future__ import annotations
 
@@ -43,6 +49,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import plyio, schemas, seams
+from ..colmap import seam_register
 from ..fillcore import align
 from ..walls import planes
 from .base import Stage, StageContext, StageResult
@@ -99,13 +106,17 @@ def door_points(ply: plyio.GaussianPly, door, plan, seed: int = 0, matrix: np.nd
 
 
 def refine_at_doors(names: list[str], door_pts: dict[str, dict[str, np.ndarray]], log=lambda m: None,
-                    **icp_kw) -> dict[str, tuple[np.ndarray, dict]]:
+                    fixed: set | None = None, **icp_kw) -> dict[str, tuple[np.ndarray, dict]]:
     """door_pts[구간][문 id] = 점. 첫 구간 기준, 뒤 구간을 이미 정한 앞 구간에 맞춤.
+    fixed: 맞추지 않는 구간 (이음부 사진 맞춤이 된 구간, 다른 구간의 기준으로는 씀).
     반환 {구간: (보정 4x4, 기록)}"""
     out: dict[str, tuple[np.ndarray, dict]] = {}
     for i, n in enumerate(names):
         if i == 0:
             out[n] = (np.eye(4), {"icp": "기준 구간"})
+            continue
+        if fixed and n in fixed:
+            out[n] = (np.eye(4), {"icp": "이음부 사진 맞춤 구간이라 안 함"})
             continue
         best = None
         for m in names[:i]:
@@ -274,11 +285,20 @@ class _Points:
         return seams.sigmoid(self._o)
 
 
-def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=lambda m: None) -> None:
+def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=lambda m: None,
+                   img: dict | None = None) -> None:
     """도면 좌표 구간마다 (순서대로) 바닥 수평 -> 수평 회전(도면 벽 방향) -> 앞 구간들과 이음부 수평 이동.
-    layout[n]["matrix"] 앞에 곱하고 layout[n]["level"], ["seam"] 에 기록 (seams.py 주석)."""
+    layout[n]["matrix"] 앞에 곱하고 layout[n]["level"], ["seam"] 에 기록 (seams.py 주석).
+    img {구간: (기준 구간, S)}: 이음부 사진 맞춤이 된 구간은 M = M_기준 S 로 두고 위 셋을 안 함 (뒤 구간 이동의 기준으로는 씀)."""
     placed: list[np.ndarray] = []
     for n in on_plan:
+        if img and n in img:
+            ref, S = img[n]
+            layout[n]["matrix"] = layout[ref]["matrix"] @ S
+            layout[n]["seam"] = {"skipped": f"이음부 사진 맞춤 ({ref} 에 붙임)"}
+            if mc.seam_align:
+                placed.append(seams.wall_band(align.apply(layout[n]["matrix"], seams.read_cloud(plys[n])), plan))
+            continue
         M0 = layout[n]["matrix"]
         P = align.apply(M0, seams.read_cloud(plys[n]))
         T = np.eye(4)
@@ -324,6 +344,67 @@ def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=l
             layout[n]["matrix"] = T @ M0
             layout[n]["source"] += "+seam"
             layout[n]["seam_correction_4x4"] = [[round(float(v), 8) for v in row] for row in T]
+
+
+def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: Path,
+                log=lambda m: None) -> dict[str, tuple[str, np.ndarray]]:
+    """이음부 사진 맞춤 (모듈 주석, colmap/seam_register.py). 뒤 구간마다 시작 배치로 카메라가 seam_image_dist 안에 가까운
+    (또는 같은 도면 문 근처에 둘 다 카메라가 있는) 앞 구간 중 가까운 카메라가 많은 순으로 두 개까지 해 봄.
+    돌려줌 {구간: (기준 구간, S = 구간 모델 -> 기준 모델 4x4)}. layout[n]["seam_image_align"] 에 기록."""
+    from scipy.spatial import cKDTree
+    mc = cfg.merge
+    out: dict[str, tuple[str, np.ndarray]] = {}
+    if not mc.seam_image_align or len(names) < 2:
+        return out
+    opts = seam_register.Opts(dist=float(mc.seam_image_dist), max_images=int(mc.seam_image_max),
+                              min_images=int(mc.seam_image_min), max_resid=float(mc.seam_image_max_resid),
+                              max_change=float(mc.seam_image_max_change))
+    srcs = {n: seam_register.section_source(n, secmap[n][1]) for n in names}
+    cams = {}
+    for n in names:
+        c = seams.section_cameras(secmap[n][1]) if srcs[n] is not None else None
+        cams[n] = None if c is None else seams.place_cameras(c, layout[n]["matrix"])[0]
+    doors = [(d.id, tuple(d.center[:2])) for d in plan.doors] if plan is not None else None
+
+    def near_door(C) -> set:
+        return {did for did, c in (doors or []) if np.any(np.hypot(C[:, 0] - c[0], C[:, 1] - c[1]) < opts.dist)}
+    for i, n in enumerate(names):
+        if i == 0:
+            continue
+        if cams[n] is None:
+            layout[n]["seam_image_align"] = {"applied": False, "reason": "정합 모델 없음"}
+            continue
+        cand = []
+        for m in names[:i]:
+            if cams[m] is None:
+                continue
+            close = int((cKDTree(cams[m][:, :2]).query(cams[n][:, :2])[0] < opts.dist).sum())
+            if close or (near_door(cams[m]) & near_door(cams[n])):
+                cand.append((close, m))
+        if not cand:
+            layout[n]["seam_image_align"] = {"applied": False,
+                                             "reason": f"시작 배치에서 {opts.dist} m 안에 카메라가 가까운 앞 구간 없음"}
+            continue
+        cand.sort(key=lambda t: -t[0])
+        tried = []
+        for _, m in cand[:2]:
+            S, rec = seam_register.align_pair(cfg.tools.colmap, srcs[m], srcs[n], layout[m]["matrix"], layout[n]["matrix"],
+                                              root / seam_register.SEAM_DIR / f"{n}__{m}", opts, log,
+                                              cfg.register.extract_args, cfg.register.match_args, doors)
+            if S is not None:
+                out[n] = (m, S)
+                layout[n]["seam_image_align"] = rec
+                vs = rec.get("vs_start", {})
+                log(f"{n}: 이음부 사진 맞춤 -> {m} (B 사진 {rec.get('registered_b')}장 중 inlier {rec.get('inliers')}, "
+                    f"잔차 {rec['resid_cm']['rms']} cm / {rec['resid_deg']['median']}도, 시작 배치와 이음부 {vs.get('shift_m')} m·"
+                    f"회전 {vs.get('rot_deg')}도·축척 x{vs.get('scale_ratio')})")
+                break
+            tried.append(rec)
+            log(f"{n}: 이음부 사진 맞춤 ({m}) 안 함: {rec.get('reason')}")
+        else:
+            layout[n]["seam_image_align"] = {**tried[0], "applied": False,
+                                             "tried": [t.get("ref") for t in tried]}
+    return out
 
 
 def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, masks: dict, mc, notes: list,
@@ -519,9 +600,11 @@ class Merge(Stage):
         mc = pr.cfg.merge
         secmap = {s.name: (s, p) for s, p in secs}
         plan = schemas.load_plan(pr.plan_json) if on_plan else None
+        # 이음부 사진 맞춤 (시작 배치 = 위까지): 되면 그 구간은 아래 벽 선·ICP 대신 M = M_기준 S
+        img = image_seams(names, secmap, layout, plan, pr.cfg, pr.merged, ctx.log)
         # 바닥 수평·벽 방향·이음부 이동 (도면 좌표 구간, seams.py)
         if plan is not None and (mc.level_floor or mc.seam_align):
-            align_sections(on_plan, plys, layout, plan, mc, ctx.log)
+            align_sections(on_plan, plys, layout, plan, mc, ctx.log, img)
         # 문 근처 미세 정렬 (도면 좌표 구간끼리): 수평 회전·수평 이동만 (높이·기울기는 바닥 수평이 정함)
         if plan is not None and len(on_plan) > 1 and plan.doors and mc.door_icp:
             pts = {}
@@ -534,7 +617,7 @@ class Merge(Stage):
                           for d in plan.doors}
                 del cloud
             doors = {d.id: d for d in plan.doors}
-            for n, (T, rec) in refine_at_doors(on_plan, pts, ctx.log).items():
+            for n, (T, rec) in refine_at_doors(on_plan, pts, ctx.log, fixed=set(img)).items():
                 if not np.allclose(T, np.eye(4)):
                     d = doors[rec["icp_door"]]
                     fz = min((r.floor_z for r in plan.rooms if r.id in d.rooms), default=0.0)
@@ -545,6 +628,13 @@ class Merge(Stage):
                     layout[n]["source"] += "+icp"
                 layout[n]["matrix"] = T @ layout[n]["matrix"]
                 layout[n].update(rec)
+        # 이음부 사진 맞춤 구간: 기준 구간 최종 배치에 이음 (순서대로라 기준이 먼저 정해짐. 도면 밖 구간도 여기서)
+        for n in names:
+            if n in img:
+                ref, S = img[n]
+                layout[n]["matrix"] = layout[ref]["matrix"] @ S
+                if "+seamimg" not in layout[n]["source"]:
+                    layout[n]["source"] += "+seamimg"
         # 예전 방식: 촬영 범위 방 밖 자르기 (merge.crop_to_scope, 기본 끔)
         masks: dict[str, np.ndarray] = {}
         if mc.crop_to_scope and plan is not None and len(on_plan) > 1:

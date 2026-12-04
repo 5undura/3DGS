@@ -79,11 +79,14 @@ def test_report_shows_seethrough_quality_and_plan_align(tmp_path):
     run = sec / "train" / "brush_default"
     schemas.write_json(run / "eval.json", {"version": 1, "psnr": 25.75})
     schemas.write_json(run / "stats.json", {"version": 1, "count": 3000000, "translucent_ratio": 0.869,
-                                            "wall_seethrough": {"walls_pct": 12.34, "all_pct": 9.0}})
+                                            "wall_seethrough": {"walls_pct": 12.34, "all_pct": 9.0, "novel": {
+                                                "walls_pct": 23.45, "floor_pct": 31.2, "walls_pct_strict": 61.0,
+                                                "floor_pct_strict": 70.5}}})
     schemas.write_json(sec / "walls" / "planes.json", {"version": 1, "fit": [], "plan_align": {
         "apply": True, "enabled": True, "message": "도면 기준 변환: 축척 1.0621, 회전 0.15도"}})
     html = write_report(Project(root)).read_text(encoding="utf-8")
-    assert "벽 비침" in html and "12.3%" in html
+    assert "벽 비침 (학습 시점)" in html and "12.3%" in html
+    assert "새 시점 비침" in html and "23.4% / 31.2%" in html and "61.0% / 70.5%" in html
     assert "회전 튐 1" in html and "관측 부족 1" in html and "재투영 오차 큼 2" in html and "뺀 사진 3" in html
     assert "15% 넘음" in html
     assert "축척 1.0621" in html and "merge 에서 씀" in html

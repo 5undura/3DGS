@@ -88,6 +88,21 @@
 - [ ] GUI: 정합이 끝나지 않은 구간이 있는 프로젝트에서 만들기 ▶ → "…: 사진 위치 맞추기 처음부터 다시 (2시간~7시간)" 확인 창이 뜨고, 취소하면 아무것도 안 도는지
 - [ ] GUI 설정 > 학습 후 정리: "자동 (brush 만 켬)" 이 보이고 지금 학습기 LichtFeld 면 "정리 안 함" 으로 나오는지
 
+## 1⁷⁄₁₆. 이음부 사진 맞춤 확인 (12-04, 실습실 5090, 2차 복도 1·2 다시 합치기) — [RESULTS_seam_image.md](../experiments/real_fixes/RESULTS_seam_image.md)
+사용자 지적: 2차 1+2 합친 것의 이음부가 "이상하게 합쳐짐, 구조가 살짝 깨짐". 재학습·정합 없음 (합치기만, 이음부마다 수 분).
+- [ ] `git pull` 뒤 `C:\3DGS\hall_c12_run2\project.yaml` 에 `tools: {colmap: …COLMAP.bat}` 가 있는지 (없으면 사진 맞춤 안 하고 예전 방식, 로그 "COLMAP 없음")
+- [ ] `indoorgs run C:\3DGS\hall_c12_run2 --rerun merge` (이전 `building.ply` 는 `building_prev_<시각>.ply` 로 남음, 구간 결과는 안 건드림).
+  로그에 "corridor2: 이음부 사진 맞춤 -> corridor1 (B 사진 N장 중 inlier M, 잔차 x cm / y도, 시작 배치와 이음부 … m·회전 …도·축척 x…)" 가 나오는지
+  - `merged\layout.json` `sections.corridor2.seam_image_align`: `applied` true, `resid_cm.rms` ≤ 5, `inlier_frac`, `vs_start` 적기
+    (`vs_start.scale_ratio` 가 1 에서 멀면 = 도면 축척 문제를 사진이 고친 것. 보고서 7절 x1.119 와 비교)
+  - 안 됐으면 `reason` 적기. "이음부 사진 부족" 이면 `merge: {seam_image_dist: 5}` 로 한 번 더. "잔차 큼" 이면 `merged\seam_work\corridor2__corridor1\colmap.log`
+    마지막 줄과 `registered_rounds` 를 적기 (흰 벽이라 특징점이 모자란지)
+- [ ] 이음부 비교: 새 `building.ply` 와 `building_prev_*.ply` 를 SuperSplat 으로 같은 자리에서 (이음부 네모·문·게시판·바닥 줄눈). 벽 계단·두 겹·구멍이
+  줄었는지. `python experiments\real_corridor12\render_views.py …\merged\building.ply views_example.json new.png` 로 같은 시점 그림도
+- [ ] 예전 Unity 합치기(place.py + `tools/layout_v4.json` 손 행렬)와 비교해 어느 쪽이 나은지 적기. 손 행렬을 시작점으로도 해 보려면
+  `merged\layout.json` 에 layout_v4 형식으로 넣고(도면 좌표가 아닌 구간만 씀) 다시 합침 → 사진 맞춤이 그 위에서 다듬음
+- [ ] 걸린 시간 (`seam_image_align.seconds`) 적기
+
 ## 1⅝. 멀리 뜬 스플랫 빼기 (12-01, `merge.far_crop` 기본 켬)
 - [ ] 1⅜ 다시 합치기 결과에서 `merged\layout.json` `sections.<구간>.far_crop.dropped` 수와, SuperSplat 으로 복도 바깥 멀리 뜬 것이 없어졌는지
 - [ ] 벽 바로 바깥(1 m 안) 스플랫은 남아야 함: 벽에 검은 구멍이 새로 생겼으면 `merge: {far_margin: 1.5}` 로 다시 합치고 비교

@@ -1,0 +1,277 @@
+"""이음부 사진 맞춤 (colmap/seam_register.py, merge.seam_image_align, 12-04).
+가짜 COLMAP 으로 명령 순서·옵션 이름·닮음 변환·기록·다시 쓰기, merge 연결(M_B = M_A S, 벽 선·ICP 건너뜀)을 봄.
+실제 COLMAP(pycolmap shim) 검증은 experiments/real_fixes/seam_image_eval.py (RESULTS_seam_image.md)."""
+import math
+import re
+import shutil
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from indoorgs import config, plyio, schemas
+from indoorgs.colmap import model as cm, runner, seam_register as sr
+from indoorgs.colmap.runner import ToolResult
+
+REGISTER_SRC = (Path(sr.__file__).parents[1] / "stages" / "register.py").read_text(encoding="utf-8")
+
+
+def sim3(s=1.0, yaw=0.0, tilt=0.0, t=(0, 0, 0)):
+    a, b = math.radians(yaw), math.radians(tilt)
+    Rz = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+    Rx = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
+    M = np.eye(4)
+    M[:3, :3] = s * Rz @ Rx
+    M[:3, 3] = t
+    return M
+
+
+def look(yaw, pitch=0.0):
+    f = np.array([math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), math.sin(pitch)])
+    r = np.cross(f, [0, 0, 1.0])
+    r /= np.linalg.norm(r)
+    return np.stack([r, np.cross(f, r), f], 1)        # R_wc (열 = x 오른쪽, y 아래, z 앞)
+
+
+def apply_pose(M, Rw, C):
+    s = float(np.cbrt(np.linalg.det(M[:3, :3])))
+    return (M[:3, :3] / s) @ Rw, M[:3, :3] @ C + M[:3, 3]
+
+
+# ---------------- 닮음 변환 ----------------
+def test_fit_sim3_straight_corridor_with_outliers():
+    rng = np.random.default_rng(0)
+    n = 30
+    C = np.c_[np.linspace(0, 6, n), rng.normal(0, 0.05, n), 1.4 + rng.normal(0, 0.02, n)]   # 거의 한 줄 (굴림 못 정하는 배치)
+    Rw = np.array([look(rng.normal(0, 0.4), rng.normal(0, 0.1)) for _ in range(n)])
+    T = sim3(1.18, 37, 2.0, (1, -2, 0.3))
+    RA, CA = zip(*[apply_pose(T, R, c) for R, c in zip(Rw, C)])
+    RA, CA = np.array(RA), np.array(CA) + rng.normal(0, 0.005, (n, 3))
+    bad = [3, 11, 20, 27]
+    CA[bad] += [0.5, -0.3, 0.2]
+    RA[5] = look(2.0) @ RA[5]
+    S, rec = sr.fit_sim3(RA, CA, Rw, C, pos_tol=0.1, min_n=6)
+    assert S is not None, rec
+    assert rec["inliers"] == n - len(bad) - 1 and not set(bad) & set(rec["inlier_idx"])
+    X = rng.uniform([0, -1, 0], [6, 1, 2.6], (200, 3))
+    err = np.linalg.norm(X @ S[:3, :3].T + S[:3, 3] - (X @ T[:3, :3].T + T[:3, 3]), axis=1)
+    assert err.max() < 0.02 and abs(rec["scale"] - 1.18) < 0.005 and rec["res_rms"] < 0.01
+
+
+def test_fit_sim3_refuses():
+    Rw = np.array([look(0.1 * k) for k in range(5)])
+    C = np.zeros((5, 3))
+    S, rec = sr.fit_sim3(Rw, C, Rw, C, min_n=3)
+    assert S is None and "한 점" in rec["reason"]
+    S, rec = sr.fit_sim3(Rw[:2], C[:2], Rw[:2], C[:2], min_n=6)
+    assert S is None and "최소" in rec["reason"]
+
+
+# ---------------- 고르기·짝 ----------------
+def test_pick_seam_thin_and_door():
+    s = np.arange(0, 20, 0.05)
+    CA = np.c_[s, np.ones_like(s), np.full_like(s, 1.4)]
+    FA = np.tile([1.0, 0, 0], (len(s), 1))
+    CB = np.c_[np.full(200, 21.0), 1 + np.arange(200) * 0.05, np.full(200, 1.4)]
+    FB = np.tile([0, 1.0, 0], (200, 1))
+    ia, ib, how = sr.pick_seam(CA, FA, CB, FB, sr.Opts(dist=3.0, max_images=40))
+    assert how == "cameras" and len(ia) and len(ib)
+    assert np.all(np.hypot(*(CA[ia, :2] - [21, 1]).T) < 3.2) and np.all(CB[ib, 1] < 4.0)
+    assert len(ia) <= 40 and len(ia) < (CA[:, 0] > 18).sum() / 2                        # 25 cm 칸으로 솎음
+    _, ib2, _ = sr.pick_seam(CA, FA, CB, FB, sr.Opts(dist=3.0, max_images=5))
+    assert len(ib2) == 5
+    # 멀리 떨어진(시작 배치가 틀린) 두 구간: 같은 문 근처 카메라로
+    CB2 = CB + [0, 4.0, 0]
+    ia3, ib3, how3 = sr.pick_seam(CA, FA, CB2, FB, sr.Opts(dist=4.0), doors=[("AB", (21.0, 3.5))])
+    assert how3 == "door AB" and len(ia3) >= 6 and len(ib3) >= 6
+    pairs = sr.make_pairs(CA[ia], FA[ia], CB[ib], FB[ib], 3.0)
+    kinds = {k for *_, k in pairs}
+    assert kinds == {"ab", "aa", "bb"}
+    assert all(i != j for i, j, k in pairs if k != "ab")
+
+
+def test_set_camera(tmp_path):
+    db = tmp_path / "db.db"
+    with closing(sqlite3.connect(db)) as c, c:
+        c.execute("CREATE TABLE cameras (camera_id INTEGER PRIMARY KEY, model INTEGER, width INTEGER, height INTEGER, "
+                  "params BLOB, prior_focal_length INTEGER)")
+        c.execute("INSERT INTO cameras VALUES (1, 1, 64, 48, ?, 0)", (np.zeros(4).tobytes(),))
+    sr.set_camera(db, 1, cm.Camera(1, 1, 64, 48, np.array([50.0, 51.0, 32.0, 24.0])))
+    with closing(sqlite3.connect(db)) as c:
+        m, w, h, p, pf = c.execute("SELECT model, width, height, params, prior_focal_length FROM cameras").fetchone()
+    assert (m, w, h, pf) == (1, 64, 48, 1) and np.allclose(np.frombuffer(p), [50, 51, 32, 24])
+    assert sr.db_camera_size(db, 1) == (64, 48)
+
+
+# ---------------- 가짜 COLMAP 으로 한 쌍 ----------------
+E_B = sim3(0.85, 37.0, 2.0, (4.0, -7.0, 1.3))           # 정답 -> B 모델
+
+
+def gt_cams():
+    A = [(f"a_{k:04d}.jpg", look(0.3 * math.sin(k)), np.array([12 + 0.25 * k, 1.0, 1.4])) for k in range(37)]
+    B = [(f"b_{k:04d}.jpg", look(math.pi / 2 + 0.3 * math.sin(k)), np.array([21.0, 1 + 0.25 * k, 1.4])) for k in range(37)]
+    return A, B
+
+
+def write_model(folder: Path, cams, M):
+    images = {}
+    for k, (n, Rw, C) in enumerate(cams, 1):
+        Rm, Cm = apply_pose(M, Rw, C)
+        Rcw = Rm.T
+        images[k] = cm.Image(k, plyio.mat_to_quat(Rcw[None])[0], -Rcw @ Cm, 1, n)
+    cm.write_model(cm.Model({1: cm.Camera(1, 1, 64, 48, np.array([50.0, 50.0, 32.0, 24.0]))}, images, {}),
+                   folder / "sparse" / "0")
+    img = folder / "images"
+    img.mkdir(parents=True, exist_ok=True)
+    for n, *_ in cams:
+        (img / n).write_bytes(b"jpg")
+
+
+class FakeColmap:
+    """feature_extractor: 사진마다 DB 행 (실행마다 카메라 하나), image_registrator: B 사진을 정답 자세(A = 정답 좌표)로,
+    bundle_adjuster: 그대로 복사. 부른 명령·옵션을 calls 에."""
+
+    def __init__(self, gtB, noise=0.0, wrong=()):
+        self.calls, self.gt = [], {f"b__{n}": (R, C) for n, R, C in gtB}
+        self.rng, self.noise, self.wrong = np.random.default_rng(1), noise, set(wrong)
+
+    def __call__(self, cmd, log_file=None, echo=None, timeout=None, keep=400):
+        args = dict(zip(cmd[2::2], cmd[3::2]))
+        self.calls.append((cmd[1], list(cmd[2::2])))
+        op = cmd[1]
+        if op == "feature_extractor":
+            db = Path(args["--database_path"])
+            with closing(sqlite3.connect(db)) as c, c:
+                c.execute("CREATE TABLE IF NOT EXISTS cameras (camera_id INTEGER PRIMARY KEY, model INTEGER, width INTEGER,"
+                          " height INTEGER, params BLOB, prior_focal_length INTEGER)")
+                c.execute("CREATE TABLE IF NOT EXISTS images (image_id INTEGER PRIMARY KEY, name TEXT, camera_id INTEGER)")
+                cid = (c.execute("SELECT MAX(camera_id) FROM cameras").fetchone()[0] or 0) + 1
+                c.execute("INSERT INTO cameras VALUES (?, 1, 64, 48, ?, 0)", (cid, np.array([60.0, 60, 32, 24]).tobytes()))
+                for f in sorted(Path(args["--image_path"]).iterdir()):
+                    c.execute("INSERT INTO images (name, camera_id) VALUES (?, ?)", (f.name, cid))
+        elif op == "matches_importer":
+            assert Path(args["--match_list_path"]).read_text().strip()
+        elif op == "point_triangulator":
+            m = cm.read_model(Path(args["--input_path"]))
+            pts = {k: cm.Point3D(k, np.array([float(k), 0, 0]), np.zeros(3, np.uint8), 0.5,
+                                 np.array([[1, 0], [2, 0]], np.uint32)) for k in range(1, 81)}
+            cm.write_model(cm.Model(m.cameras, m.images, pts), Path(args["--output_path"]))
+        elif op == "image_registrator":
+            m = cm.read_model(Path(args["--input_path"]))
+            with closing(sqlite3.connect(Path(args["--database_path"]))) as c:
+                rows = c.execute("SELECT image_id, name, camera_id FROM images").fetchall()
+            imgs = dict(m.images)
+            for iid, name, cid in rows:
+                if name in self.gt and iid not in imgs:
+                    R, C = self.gt[name]
+                    C = C + self.rng.normal(0, self.noise, 3) + ([0.4, 0, 0] if name[3:] in self.wrong else 0)
+                    imgs[iid] = cm.Image(iid, plyio.mat_to_quat(R.T[None])[0], -R.T @ C, cid, name)
+            cm.write_model(cm.Model(m.cameras, imgs, m.points), Path(args["--output_path"]))
+        elif op == "bundle_adjuster":
+            shutil.copytree(args["--input_path"], args["--output_path"], dirs_exist_ok=True)
+        else:
+            raise AssertionError(op)
+        return ToolResult(0, ["ok"])
+
+
+def pair_setup(tmp_path):
+    A, B = gt_cams()
+    write_model(tmp_path / "A", A, np.eye(4))
+    write_model(tmp_path / "B", B, E_B)
+    a = sr.Source("A", tmp_path / "A" / "sparse" / "0", tmp_path / "A" / "images")
+    b = sr.Source("B", tmp_path / "B" / "sparse" / "0", tmp_path / "B" / "images")
+    P = sim3(1.0, 0, 0, (21.0, 3.0, 0.0))
+    D = sim3(1.0, 0, 0, (0.15, 0, 0)) @ P @ sim3(1.1, 1.5) @ np.linalg.inv(P)     # 도면 거칠기 (중심 = B 시작 근처)
+    return a, b, B, D @ np.linalg.inv(E_B)
+
+
+def test_align_pair_fake_colmap(tmp_path, monkeypatch):
+    a, b, B, MB0 = pair_setup(tmp_path)
+    fake = FakeColmap(B, noise=0.004, wrong=["b_0003.jpg"])
+    monkeypatch.setattr(runner, "run", fake)
+    S, rec = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts(), extract_args=["--X", "1"])
+    assert S is not None and rec["applied"], rec
+    G = np.c_[np.full(50, 21.0), np.linspace(0, 4, 50), np.full(50, 1.2)]
+    err = np.linalg.norm((G @ E_B[:3, :3].T + E_B[:3, 3]) @ S[:3, :3].T + S[:3, 3] - G, axis=1)
+    assert err.max() < 0.02
+    assert "b_0003.jpg" in rec["outliers"] and rec["registered_b"] == rec["images_b"]
+    assert rec["a_side"]["resid_cm"]["rms"] < 0.1 and rec["resid_cm"]["rms"] < 2
+    assert rec["vs_start"]["shift_m"] > 0.05 and abs(rec["vs_start"]["scale_ratio"] - 1 / 1.1) < 0.01
+    ops = [c for c, _ in fake.calls]
+    assert ops[:5] == ["feature_extractor", "feature_extractor", "matches_importer", "point_triangulator",
+                       "image_registrator"] and "bundle_adjuster" in ops
+    # COLMAP 옵션 이름: register.py 가 이미 쓰는 것만 (extract_args 로 넘긴 사용자 옵션 제외)
+    for _, opts in fake.calls:
+        for o in opts:
+            if o != "--X":
+                assert f'"{o}"' in REGISTER_SRC, o
+    pairs = (tmp_path / "w" / "pairs.txt").read_text().split()
+    assert all(re.match(r"^[ab]__", n) for n in pairs)
+    # 구간 출력은 그대로, 같은 입력이면 다시 씀 (COLMAP 안 부름)
+    n0 = len(fake.calls)
+    S2, rec2 = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts(), extract_args=["--X", "1"])
+    assert len(fake.calls) == n0 and rec2.get("cached") and np.allclose(S, S2)
+    assert sorted(p.name for p in (tmp_path / "B" / "images").iterdir())[0] == "b_0000.jpg"
+
+
+def test_align_pair_refusals(tmp_path, monkeypatch):
+    a, b, B, MB0 = pair_setup(tmp_path)
+    S, rec = sr.align_pair(None, a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts())
+    assert S is None and "COLMAP 없음" in rec["reason"]
+    monkeypatch.setattr(runner, "run", FakeColmap(B, noise=0.004))
+    # 시작 배치가 이음부에서 max_change 넘게 다르면 (잘못 붙은 것으로 봄) 안 씀
+    far = sim3(1.0, 0, 0, (1.5, 0, 0)) @ MB0
+    S, rec = sr.align_pair("colmap", a, b, np.eye(4), far, tmp_path / "w2", sr.Opts(max_change=1.0))
+    assert S is None and "시작 배치와 이음부" in rec["reason"] and not rec["applied"]
+    # 카메라가 멀면 고를 사진이 없음
+    S, rec = sr.align_pair("colmap", a, b, np.eye(4), sim3(1, 0, 0, (0, 30, 0)) @ MB0, tmp_path / "w3", sr.Opts())
+    assert S is None and "이음부 사진 부족" in rec["reason"]
+
+
+# ---------------- merge 연결 ----------------
+def test_merge_uses_image_seam(tmp_path, monkeypatch):
+    import test_p_merge_seams as tp
+    from indoorgs.stages import merge as mg
+    from indoorgs.stages.base import StageContext
+    pr, E = tp.seam_project(tmp_path, "tools: {colmap: colmap}\n")
+    calls = []
+
+    def fake(exe, a, b, MA, MB, work, opts, log, ea, ma, doors):
+        calls.append((a.name, b.name, work, opts))
+        assert work.parent == pr.merged / sr.SEAM_DIR and a.model_dir.parts[-3] == "data_clean"
+        return np.linalg.inv(E), {"ref": a.name, "applied": True, "registered_b": 20, "inliers": 18,
+                                  "resid_cm": {"rms": 1.0}, "resid_deg": {"median": 0.1}, "vs_start": {"shift_m": 1.2}}
+    monkeypatch.setattr(mg.seam_register, "align_pair", fake)
+    logs = []
+    res = mg.Merge().run(StageContext(pr, None, None, logs.append))
+    assert res.ok, res.message
+    assert [(c[0], c[1]) for c in calls] == [("a", "b")]
+    lay = schemas.read_json(pr.layout_json)
+    a, b = lay["sections"]["a"], lay["sections"]["b"]
+    assert "+seamimg" in b["source"] and b["seam_image_align"]["applied"]
+    assert "skipped" in b["seam"] and "level" not in b and b.get("icp") == "이음부 사진 맞춤 구간이라 안 함"
+    assert np.allclose(np.array(b["matrix_4x4"]), np.array(a["matrix_4x4"]) @ np.linalg.inv(E), atol=1e-6)
+    assert "seam_image_align" not in a and any("이음부 사진 맞춤 -> a" in m for m in logs)
+
+
+def test_merge_image_seam_fallback(tmp_path, monkeypatch):
+    import test_p_merge_seams as tp
+    from indoorgs.stages import merge as mg
+    from indoorgs.stages.base import StageContext
+    pr, _ = tp.seam_project(tmp_path, "merge: {seam_max_shift: 2.5, seam_max_yaw: 8.0}\n")     # tools.colmap 없음
+    res = mg.Merge().run(StageContext(pr, None, None, lambda m: None))
+    assert res.ok
+    b = schemas.read_json(pr.layout_json)["sections"]["b"]
+    assert not b["seam_image_align"]["applied"] and "COLMAP 없음" in b["seam_image_align"]["reason"]
+    assert "+seamimg" not in b["source"] and b["seam"]["shift"]["applied"]          # 예전 벽 선 맞춤
+
+
+def test_config_seam_image_fields():
+    base = {"sections": [{"name": "a", "video": "v.mp4"}]}
+    c = config.parse(base)
+    assert c.merge.seam_image_align and c.merge.seam_image_dist == 3.0 and c.merge.seam_image_min == 6
+    for bad in ({"seam_image_align": "yes"}, {"seam_image_min": 1}, {"seam_image_dist": 0}, {"seam_image_max": 2.5}):
+        with pytest.raises(config.ConfigError):
+            config.parse({**base, "merge": bad})
