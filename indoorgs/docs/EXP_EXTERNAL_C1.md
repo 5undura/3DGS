@@ -4,13 +4,10 @@
 COLMAP 정합(2차, 3시간 7분)과 시간·정확도를 비교한다. 좋으면 2,500장 같은 큰 실행의 정합 시간을 크게 줄일 수 있다.
 LingBot 은 비상업 라이선스(CC BY-NC 4.0): 학교 연구만.
 
-## 0. 준비 (실습실 PC → 드라이브, 사용자 + 실습실 PC Claude)
-실습실 PC 는 2,500장 실행 중이라 **GPU 는 안 쓰고 압축만** 한다.
-1. 실습실 PC Claude 에게: "`C:\3DGS\hall_c12_run2` 에서 복도 1 시험용 zip 을 만들어 줘. 원본은 건드리지 말고 `C:\3DGS\ext_c1.zip` 으로.
-   넣을 것: `project.yaml`, `floorplan\`, `sections\corridor1\` 의 `frames\`, `path.json`, `priors.json`, `scope.json`(있으면),
-   `colmap\register.json`(비교용), `data\sparse\0`(COLMAP 2차 결과, 비교용) + `C:\3DGS\lingbot\out_corridor1\` 전체.
-   학습 결과·db.db 는 빼."
-2. 사용자가 `ext_c1.zip` 을 드라이브 `3DGS/2_정합데이터/5차_IndoorGS_5090/` 에 올림 (브라우저 또는 드라이브 앱).
+## 0. 준비 (12-04 끝남)
+- PC A(2,500장 실행 중)는 작은 파일만: 드라이브 `3DGS/2_정합데이터/5차_IndoorGS_5090/ext_c1_small.zip` (162 MB) —
+  project.yaml, floorplan, `sections\corridor1` 의 path.json·priors.json·frames\done.json, 비교용 colmap\register.json·data\sparse\0.
+- 사진(1,100장)과 LingBot 결과는 PC B 가 직접 만듦: 영상 드라이브 `1_촬영영상/5차/1.MP4` → 같은 설정으로 추출(약 15분, 받은 done.json 과 비교) → LingBot(약 5분).
 
 ## 할 일 (두 번째 PC 의 Claude Code 용)
 답변은 한국어로 짧게. 원본·받은 파일은 지우지 않는다. 시스템 설치는 먼저 물어본다.
