@@ -11,6 +11,9 @@ sections/<s>/external 에 manifest.json·poses.json 이 없음). 출력 sections
   4) 출력 읽기 (external_poses.read_lingbot) + 입력 순서 = 사진 이름 순서인지 확인 (f_<순번 5자리>_... 자연 순서 = 이름 순)
   5) 완료 표시 indoorgs_poses.json (사진 지문 + 설정). 다시 돌리는 규칙은 base.py 와 같음: 끝났으면 건너뜀,
      사진·설정이 바뀌었으면 알림만 (--rerun poses 로 다시, 이전 폴더는 lingbot_prev_<시각>)
+  6) register.lingbot_depth (12-05): --no-depth 를 빼고 돌린 뒤 lingbot_depth_stride 장마다 깊이·신뢰도를 float16 으로
+     출력 폴더 안 indoorgs_depth.npz 에 간추림 (register 의 depth_planes·walls depth_seed 가 읽음). 원래 npz 는 그대로 둠
+     (깊이가 붙으면 장당 약 1.2 MB, 1,100장 1.3 GB). 깊이를 못 읽으면 경고만 (자세는 그대로 씀)
 
 CC BY-NC 4.0 (비상업): 결과물(PLY)을 상업적으로 쓰지 말 것.
 """
@@ -67,7 +70,7 @@ def settings(ctx: StageContext, r: dict | None = None) -> dict:
     r = r or lb.resolve(ctx.project.cfg.tools)
     return {"weights": r.get("weights"), "config": r.get("config"),
             "compile": lb.default_compile(rc.lingbot_compile), "args": [str(a) for a in rc.lingbot_args],
-            "no_depth": True}
+            "no_depth": not rc.lingbot_depth}
 
 
 def check_order(man_names: list[str], frames: list[str]) -> str | None:
@@ -137,6 +140,7 @@ class Poses(Stage):
                 ep, why = None, str(e)
             if ep is not None and why is None:
                 ctx.log(f"이미 있는 LingBot 출력을 씀 ({out}, {len(ep)}장)")
+                self._depth_store(ctx, out)
                 self._mark(out, frames, st, ep, 0.0, adopted=True)
                 return StageResult(True, f"있던 출력 {len(ep)}장", [out])
             new = runner.move_aside(out, "failed")
@@ -152,7 +156,7 @@ class Poses(Stage):
                 return StageResult(False, "flashinfer 가 없는데 대체 모듈(experiments/lingbot/flashinfer_shim)도 못 찾음 "
                                           "(IndoorGS 를 pip install -e 로 설치했는지)")
             ctx.log(f"flashinfer 대체 모듈 씀: {shim}")
-        cmd = lb.command(r, p.frames, out, st["compile"], rc.lingbot_args)
+        cmd = lb.command(r, p.frames, out, st["compile"], rc.lingbot_args, depth=bool(rc.lingbot_depth))
         ctx.log(f"LingBot-Map 2.0 ({lb.LICENSE}): {len(frames)}장 -> {out}")
         t0 = time.time()
         res = runner.run(cmd, log_file=ctx.project.logs / f"{ctx.section.name}_poses_lingbot.log",
@@ -174,8 +178,27 @@ class Poses(Stage):
         extra = len(ep.names) - len(names)
         if extra > 0:
             ctx.log(f"경고: frames/ 에 f_*.jpg 말고 사진 {extra}장이 더 있어 LingBot 입력에 들어감")
+        dmsg = self._depth_store(ctx, out)
         self._mark(out, frames, st, ep, sec)
-        return StageResult(True, f"{len(ep)}장, {sec / 60:.1f}분", [out])
+        return StageResult(True, f"{len(ep)}장, {sec / 60:.1f}분" + dmsg, [out])
+
+    @staticmethod
+    def _depth_store(ctx: StageContext, out: Path) -> str:
+        """register.lingbot_depth: 깊이 간추림 (k 장마다 float16) -> out/indoorgs_depth.npz. 실패는 경고만."""
+        from ..colmap import external_poses as xp
+        rc = ctx.project.cfg.register
+        if not rc.lingbot_depth:
+            return ""
+        try:
+            ds = xp.read_lingbot_depth(out, stride=rc.lingbot_depth_stride, frames_dir=ctx.paths.frames, use_store=False)
+            f = xp.write_depth_store(ds, out / xp.DEPTH_STORE)
+        except (xp.ExternalPoseError, OSError, ValueError) as e:
+            ctx.log(f"경고: LingBot 깊이 간추림 실패 ({e}). 자세는 그대로 씀, depth_planes·depth_seed 는 안 됨")
+            return ", 깊이 없음"
+        mb = f.stat().st_size / 1e6
+        ctx.log(f"LingBot 깊이 {len(ds)}장 ({rc.lingbot_depth_stride}장마다, {ds.depth_wh[0]}x{ds.depth_wh[1]}, float16) "
+                f"-> {f.name} {mb:.0f} MB")
+        return f", 깊이 {len(ds)}장"
 
     @staticmethod
     def _mark(out: Path, frames: list[Path], st: dict, ep, sec: float, adopted: bool = False) -> None:

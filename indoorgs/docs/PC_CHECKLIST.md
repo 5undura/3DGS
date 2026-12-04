@@ -134,6 +134,27 @@
 - [ ] Brush: `brush_app.exe --help` 에 background/opac 관련 옵션 확인. 0.3.0 소스로는 배경이 검정 고정이고 옵션 없음,
   `--opac-loss-weight` (기본 1e-9) 는 불투명도를 낮추는 쪽이라 비침엔 도움 안 됨 -> Brush 는 바탕층(fill)으로만.
 
+## 1¹⁹⁄₃₂. VR 시점 비침 다시 재기 (12-04 N1, REVIEW B7) — [experiments/seethrough/RESULTS_vr.md](../experiments/seethrough/RESULTS_vr.md)
+
+예전 '새 시점 비침' 은 면 앞 6 cm ~ 뒤 50 cm 를 다 더해서 30 cm 뒤 안개·바닥 아래 거울상도 '덮임' 으로 셈, 시점도 학습 카메라를 조금 흔든 것뿐.
+`--vr` 은 걸어 다닌 길 둘레 눈높이 1.6·1.2 m 에서 벽 정면·바닥 수직 아래를 보고 **면 ±5 cm 안만 막힘**으로 셈. CPU 만 (300만 개 6면 합성 약 50초,
+실제 구간은 면 수에 비례해 수 분 + VR 그림 4장 x 2 약 5~8분). 원본 PLY 는 읽기만. 결과는 새 폴더 (`--out`).
+
+- [ ] merge_v3 구간별 PLY (`merged\parts\<구간>.ply`, 건물 좌표) 에 (PC A):
+  ```
+  cd indoorgs\experiments\seethrough
+  python measure.py C:\3DGS\merge_v3\merged\parts\corridor1.ply C:\3DGS\merge_v3\sections\corridor1\walls\planes.json C:\3DGS\merge_v3\sections\corridor1\data_clean --layout C:\3DGS\merge_v3\merged\layout.json --section corridor1 --vr --out C:\3DGS\seethrough_vr\merge_v3_c1 > C:\3DGS\seethrough_vr\merge_v3_c1.log 2>&1
+  python measure.py C:\3DGS\merge_v3\merged\parts\corridor2.ply C:\3DGS\merge_v3\sections\corridor2\walls\planes.json C:\3DGS\merge_v3\sections\corridor2\data_clean --layout C:\3DGS\merge_v3\merged\layout.json --section corridor2 --vr --out C:\3DGS\seethrough_vr\merge_v3_c2 > C:\3DGS\seethrough_vr\merge_v3_c2.log 2>&1
+  ```
+  (구간 이름은 layout.json `sections` 키 그대로. 로그 첫 줄 "면 근처 스플랫 15% 미만" 경고면 좌표가 안 맞은 것 -> 구간 학습 PLY
+  `sections\<구간>\train\<run>\splat.ply` 로 `--layout` 없이 다시. parts 가 없으면 building.ply + `--layout --section` 도 됨.)
+- [ ] 같은 방법으로 `merge_v3_c09` (A4), `lichtfeld_default_4`·`_5` (bg random, PC B), B3 (`opacity_decay 0`) — PLY 하나에 5~30분.
+- [ ] 기록 (3_train/README.md 표, PLY 마다): 로그 끝 "VR 시점 비침" 줄의 벽·바닥 덮임<0.5 / <0.9 %, 그중 "뒤쪽 안개가 가림"·"바닥 아래 거울상이 가림" %,
+  "최악" 면 id 와 %, 예전 새 시점 % (같은 로그 위쪽). `<ply>_vr_crops.png` = 행마다 VR 시점, 열 = 전체 | 면 ±5 cm 만 (분홍 = 비침).
+- [ ] 눈 판정 (W1 을 했으면): 비침 10곳·멀쩡한 10곳이 crops·최악 면과 맞는지. 맞으면 이 값으로 bg random·c09·opd0 효과를 다시 판정.
+  "뒤쪽 안개가 가림" 이 크면 = 벽이 면보다 뒤에 안개로 그려짐 (VR 에서 흐릿하게 비침), 바닥 "거울상" 이 크면 = 반사 바닥.
+- [ ] 너무 느리면 `--vr-points 20 --max-cells 300 --vr-crops 2`. 면 맞춤이 어긋나 모든 면이 높게 나오면 `--band 0.08` 로 한 번 더 (기록에 band 적기).
+
 ## 1⅝. 멀리 뜬 스플랫 빼기 (12-01, `merge.far_crop` 기본 켬)
 - [ ] 1⅜ 다시 합치기 결과에서 `merged\layout.json` `sections.<구간>.far_crop.dropped` 수와, SuperSplat 으로 복도 바깥 멀리 뜬 것이 없어졌는지
 - [ ] 벽 바로 바깥(1 m 안) 스플랫은 남아야 함: 벽에 검은 구멍이 새로 생겼으면 `merge: {far_margin: 1.5}` 로 다시 합치고 비교
@@ -172,6 +193,25 @@ COLMAP incremental 대신 LingBot-Map 2.0 영상 자세를 쓸 수 있는지. **
   - 로그: "바깥 자세 lingbot: N/N장", "바깥 자세 -> 동선 맞춤: 축척 …", "바깥 자세 짝 후보 …", "짝 정리 (바깥 자세 회전) …", "재방문 보정 씀 …"
   - 시간 (특징점·매칭 + 삼각측량·BA) 을 기존 2차 정합(2~3시간)과 비교. `register.json` `external`
   - 그 뒤 `--until diagnose` → 순간이동·회전 튐·재방문 경고, 그리고 학습 → 3D 로 소화전·대피도가 한 겹인지
+
+## 1¹⁵⁄₁₆. LingBot 깊이 → 바닥·천장·초기 점, 덮임 지도 (12-05 N2·N3·N4, REVIEW A1·B1·A3·B6·A8·A9·B8) — [RESULTS_depth.md](../experiments/lingbot/RESULTS_depth.md)
+합성으로만 확인 (바닥·천장 0.1 cm 안). 실제 깊이 표본이 없어 형식·신뢰도 크기·흰 면 깊이 편향은 아직 모름. 원본은 그대로, **사본**에서. 모두 기본 끔.
+- [ ] **A1·B1 (깊이 출력 확보, 각 10분)**: 1⅞ 실행 명령에서 `--no-depth` 만 빼고 새 폴더 `out_corridor{1,2}_depth` 로. 시간·GPU 메모리·폴더 크기(장당 약 1.2 MB 늘어남) 적기.
+  `python -c "import numpy as np; z=np.load('<폴더>/000008_000009.npz'); print({k: (z[k].shape, z[k].dtype) for k in z.files}, z['depth_conf'].min(), z['depth_conf'].max())"`
+  → `depth (1,288,512,1)`·`depth_conf (1,288,512)` 인지, conf 범위(합성은 1~20 가정) 를 적음. npz 20장 + 그 구간 `colmap\sparse*` 모델을 드라이브에 (클라우드 확인용).
+  자세가 `--no-depth` 실행과 같은지 `compare_poses.py` (같아야 함)
+- [ ] **B6 (천장 높이 단서, CPU 10분)**: 정합 다시 없이 `python experiments\lingbot\depth_planes.py --project <사본> --section corridor1 --lingbot <out_corridor1_depth> --out <새 폴더>`
+  → `summary.txt`: 바닥·천장 z, **천장 높이**, 카메라 높이, 축척 줄("프레임 축척 흩어짐 …%, 깊이/자세 축척 비 …, 묶음 흐름 …%"), SfM 바닥 봉우리(scale_cue)와 비.
+  복도 1·2 천장 높이가 이음부 축척 보정 뒤 2% 안에서 같은지, W3 줄자 실측과 3% 안인지. `depth_planes.json` `ceiling.candidates` 에 배관·보 아랫면이 따로 잡혔는지,
+  `floor.candidates` 에 바닥 아래 거울상(반사 바닥) 후보가 있는지. 이상하면 `--conf-q 0.7` 로 한 번 더 (한 가지만)
+- [ ] **자동 실행으로 켤 때**: 사본 `project.yaml` `register: {mode: external, lingbot_depth: true}` → `--rerun poses` (LingBot 다시, 출력에 `indoorgs_depth.npz`) → register 끝 로그
+  "LingBot 깊이 N장 -> 점 …", "깊이 바닥 z …". register 를 다시 안 돌리려면 위 depth_planes.py `--write-project` (colmap\ 에 새 파일만 씀)
+- [ ] **A3·A8 판단 (덮임 지도, CPU)**: `python experiments\coverage\new_views.py --project <hall_c12_2500 사본> --section corridor1 --extra-lingbot <out_c1_2500> --match-by-source --out <새 폴더>`
+  (`--match-by-source`: 2,499장 추출은 순번이 달라 원본 프레임 번호로 맞춤). 출력 "처음 보임 %, 새 각도 %, 구멍 메움 %". **새로 덮는 면적(처음 보임 + 구멍 메움)이 5% 넘을 때만 A8 (밤 2,499장 정합)**.
+  `topdown.png`·`elevation.png` (빨강·주황 = 3장 미만, 검정 = 못 봄) 를 학습 결과 구멍 자리와 비교 (구멍 예상이 맞는지)
+- [ ] **A9·B8 (깊이 초기 점, 학습만)**: 위 depth_points 가 있는 사본에 `walls: {depth_seed: true}` 만 바꾸고 `--rerun walls` → 로그 "깊이 초기 점 N개 (면에 맞는 칸 …, 면과 안 맞아 뺀 칸 …)",
+  `walls\planes.json` `depth_seed`. 학습 후 PSNR(−0.1 dB 안)·반투명·N1 비침·눈으로 구멍. `walls.seed` 와 둘 다 켜면 면 초기 점이 있는 칸은 깊이 점을 안 넣음
+- [ ] 결과 행을 `3_train/README.md` 표에, 깊이 형식이 문서와 다르면 (예: conf 가 0~1, depth 가 거리(z 아님)) 바로 알려 줄 것 (읽기 코드 고쳐야 함)
 
 ## 1½. 학습된 특징점·짝짓기 (ALIKED·LightGlue) 비교 (11-30 제안, 12-01 비교 끝)
 흰 벽에서 SIFT 짝이 적거나 틀리는 문제를 학습된 특징점으로 줄일 수 있는지. **옵션 이름은 추측 금지 — 아래 `-h` 로 확인**.
@@ -226,6 +266,26 @@ COLMAP incremental 대신 LingBot-Map 2.0 영상 자세를 쓸 수 있는지. **
   `n_floor` 수백 개 이상, `room_height`/`cam_height` x 들고 찍은 높이 ≈ 실제 천장 높이(지하 2.4~3 m). 실패(`reason`)면 바닥이 어둡거나 안 찍힌 것 → 알려 줄 것
 - [ ] merge 뒤 `merged\layout.json` `scale.message` ("영상으로 크기 맞춤 … ×…") 와 Unity 에서 문 높이(약 2.0~2.1 m)·복도 폭이 플레이어 키에 맞는지.
   10% 넘게 틀리면 `scale_cue` 값과 같이 알려 줄 것
+- [ ] (12-04 N5) merge 뒤 `layout.json` `scale.consistency`: 구간별 `ceiling_height`·`corridor_width` 와 `spread_pct`. 보고서에 빨간
+  "구간끼리 … % 다름" 이 나오면 값과 같이 알려 줄 것 (merge_v3 는 `--rerun merge` 만 하면 생김, 학습 다시 안 함).
+- [ ] **줄자로 쟀으면 (W3)**: 복도 폭·천장 높이·문 높이를 `project.yaml` 에 (원본 프로젝트 말고 사본에서, 예 `merge_v3_tape`):
+  ```yaml
+  scale:
+    known_length:
+      - {kind: ceiling_height, value_m: 2.65, section: corridor1}                     # 잰 자리에 가까운 구간
+      - {kind: corridor_width, value_m: 2.41, section: corridor1, where: [12.0, 3.5]}  # where = 잰 자리 도면 좌표 (GUI 도면 화면 커서)
+      - {kind: door_height, value_m: 2.05, model_m: 1.93, building_factor: 0.95}       # 뷰어에서 building.ply 로 잰 문 높이 + 그때 layout.json scale.factor
+  ```
+  `--rerun merge` → 로그 "줄자 실측 n개로 크기 맞춤: x…" 와 항목별 "실측 … m, 보정 뒤 … m (±…%)". `layout.json scale.known_length.items` 의
+  `resid_pct` (항목끼리 남은 차이) 를 기록. `error` 가 있으면 그 자리 맞춘 면이 없는 것 → `where` 를 옮기거나 `model_m` 으로.
+  줄자가 없으면 아무것도 안 적으면 됨 (예전 그대로).
+
+### 평가 사진 고정 (12-04 N5, `train.eval_list`)
+- [ ] PSNR 비교 실험만 (`eval_split: true`): 사본 프로젝트에 `train: {eval_split: true, eval_list: auto}` → `--rerun train`.
+  로그 "평가 사진 고정 (auto): n장 + 목록 밖 m장 …, 사진 hardlink" 확인 (copy 로 나오면 디스크를 사진만큼 더 씀 → 알려 줄 것).
+  `sections\<구간>\data_eval\` 가 생김 (링크 폴더, 지워도 원본 무관). Brush 가 사진을 다 찾는지 로그 "Image not found" 가 없는지.
+- [ ] 같은 frames 로 등록 장수가 다른 두 실행의 eval.json `eval_list.stable` 이 (등록 안 된 것 빼고) 같은지. 기준선도 같은 설정으로 다시 재야 비교 가능
+  (예전 기록과는 평가 사진이 다름).
 
 ## 4. 보강·합치기 (C)
 - [ ] layout_v4 로 합친 `merged\building.ply` 가 팀원 `place.py` 결과와 같은지 (SH 회전·unity_fix): 두 PLY 의 점 수가 같고 같은 순서 점의 위치 차이 1mm 이내, SH 계수(f_rest)도 같음, Unity 에 넣었을 때 같은 자리. 다르면 unity_fix(merge 는 적용 안 하고 layout.json notes 에만 적음) 차이인지 먼저 볼 것

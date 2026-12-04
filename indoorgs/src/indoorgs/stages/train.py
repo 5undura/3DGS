@@ -4,10 +4,13 @@
 - 결과 PLY -> splat.ply (같은 드라이브면 하드 링크, 아니면 복사. 원본 export_*.ply 는 그대로)
 - eval.json: 어댑터 evaluate (Brush: 평가 렌더 비교, LichtFeld: metrics.csv). eval_split 기록.
   train.eval_split (기본 true = 8장마다 1장을 학습에서 빼고 평가, 실험 비교용). 최종 결과물은 false (모든 사진 학습, psnr null)
+  train.eval_list (12-04 N5, 기본 null = 예전): "auto"·목록이면 평가 사진을 프레임 순번으로 고정 -> data_eval/ (이름 앞에 순번을
+  붙인 사진 링크 + 같은 자세) 로 학습해 학습기의 8장마다 규칙이 그 사진들을 고르게 함 (trainers/evalsplit.py). eval.json eval_list
 - stats.json: 저장소 tools/ply_stats.py 정의. translucent_ratio = 불투명도 0.5 미만 비율 (비침 자체는 못 잼),
   wall_seethrough (도면 좌표·planes.json 있을 때): '벽 비침 %' = 학습 카메라가 보는 맞춘 면 칸 중 덮임 < 0.5 넓이 비율
   (walls/repair.wall_seethrough, 광선 확인 = 학습 시점. stages/walls.seethrough_stats), 그 안 novel = 새 시점 비침 %
-  (학습 카메라를 옆·위아래로 옮기고 돌린 시점, repair.novel_seethrough, 면 종류별),
+  (학습 카메라를 옆·위아래로 옮기고 돌린 시점, repair.novel_seethrough, 면 종류별), vr = VR 시점 비침 %
+  (눈높이 격자에서 벽 정면·바닥 아래, 면 ±5 cm 만 막힘, walls/vrview.py, walls.vr_seethrough),
   needle_ratio = 가장 긴 축 / 중간 축 > 10 비율 (ply_stats.py 의 needle10. CONTRACT 문구는 '가장 짧은 축'이지만
   같은 정의라고 했으므로 실제 도구를 따름)
 - 실패하면 run 폴더를 <이름>_failed_<시각> 으로 옆으로
@@ -86,6 +89,12 @@ def ply_stats(path: Path) -> dict:
             "needle_ratio": round(float(np.mean(ratio > 10)), 4) if n else 0.0}
 
 
+def ad_every(ad) -> int:
+    """학습기의 평가 간격 (Brush·LichtFeld EVAL_EVERY = 8)."""
+    import importlib
+    return int(getattr(importlib.import_module(type(ad).__module__), "EVAL_EVERY", 8))
+
+
 def link_or_copy(src: Path, dst: Path) -> None:
     try:
         os.link(src, dst)
@@ -147,11 +156,21 @@ class Train(Stage):
         if not (data_dir / "sparse" / "0").exists():
             return StageResult(False, f"학습 입력 없음: {data_dir}/sparse/0 (register 먼저)")
 
+        es = cfg.train.eval_split
+        split = None
+        if es and cfg.train.eval_list is not None:    # 평가 사진 고정 (trainers/evalsplit.py): 이름을 바꾼 링크 폴더로 학습
+            from ..trainers import evalsplit
+            try:
+                split = evalsplit.build(data_dir, p.data_eval, cfg.train.eval_list, ad_every(ad),
+                                        base=ctx.project.root, log=ctx.log)
+            except (OSError, ValueError) as e:
+                return StageResult(False, f"train.eval_list: 평가 나누기 폴더를 못 만듦: {e}")
+            data_dir = p.data_eval
+
         run = self._target(ctx)
         if run.exists():
             ctx.log(f"끝나지 않은 {run.name} -> {move_aside(run).name}")
         run.mkdir(parents=True)
-        es = cfg.train.eval_split
         cmd = ad.command(exe, data_dir, run, preset, cfg.gpu_profile, eval_split=es)
         extra = [str(a) for a in (cfg.train.extra_args or [])]
         if extra:
@@ -184,12 +203,25 @@ class Train(Stage):
             ctx.log(f"벽 비침 학습 시점 {see['walls_pct']}% / 새 시점 벽 {nv.get('walls_pct')}% 바닥 {nv.get('floor_pct')}% "
                     f"(보이는 면 중 덮임 < {see['min_cover']:g}; 덮임 < {nv.get('strict_cover', 0.9):g} 이면 벽 "
                     f"{nv.get('walls_pct_strict')}% 바닥 {nv.get('floor_pct_strict')}%)")
+            vr = see.get("vr") or {}
+            if vr:
+                ctx.log(f"VR 시점 비침 (면 ±{vr.get('band', 0) * 100:.0f} cm 만): 벽 {vr.get('walls_pct_5')}% 바닥 "
+                        f"{vr.get('floor_pct_5')}% (덮임 < 0.9: 벽 {vr.get('walls_pct_9')}% 바닥 {vr.get('floor_pct_9')}%)")
         schemas.write_json(run / "stats.json", stats)
-        ev = ad.evaluate(run, data_dir) if es else None
+        only = None
+        if split is not None:
+            only = {Path(new).stem for new, old in split["rename"].items() if old in set(split["eval_stable"])}
+        ev = ad.evaluate(run, data_dir, only=only) if es else None
         if ev is None:
             if es:
                 ctx.log("경고: 평가 결과 없음 (eval.json 에 psnr=null)")
             ev = {"psnr": None, "ssim": None, "n_eval": 0}
+        if split is not None:       # 이름을 원래대로 + 고정 목록 기록 (실행끼리 같은 사진인지 비교용)
+            from ..trainers import evalsplit
+            if ev.get("worst"):
+                ev["worst"] = [evalsplit.original_name(split, w) or w for w in ev["worst"]]
+            ev["eval_list"] = {"spec": split["spec"], "stable": split["eval_stable"], "extra": split["eval_extra"],
+                               "dropped": split["eval_dropped"]}
         schemas.write_json(run / "eval.json", {"version": schemas.VERSION, **ev, "eval_split": es})
         msg = (f"{stats['count']:,}개, 반투명 {stats['translucent_ratio'] * 100:.1f}%, "
                f"PSNR {ev['psnr'] if ev['psnr'] is not None else '-'}")

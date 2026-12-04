@@ -3,7 +3,7 @@
 **CC BY-NC 4.0 (비상업)**: 코드·가중치 모두. 저장소에는 LingBot 을 넣지 않고 따로 만든 venv·클론·가중치를 부름.
 실제 실행 방식 (experiments/lingbot/README.md 3~4절, Windows 실습실 PC 12-03·12-04):
   <venv python> <클론>/infer.py --checkpoint <가중치>/model_weights.pt --config <가중치>/config.json
-      --images <frames> --output <새 폴더> --no-depth [--no-compile]
+      --images <frames> --output <새 폴더> --no-depth [--no-compile]   (register.lingbot_depth 면 --no-depth 뺌)
   - Windows: flashinfer 가 Linux 전용 -> PYTHONPATH 앞에 experiments/lingbot/flashinfer_shim (원본 코드는 안 고침)
   - Windows 는 --no-compile (torch.compile 안 씀). 추론은 내려받기를 안 함 (학교망 truststore 는 설치·가중치 받을 때만)
   - 출력 폴더가 이미 있으면 LingBot 이 거부 -> 늘 새 폴더
@@ -90,9 +90,13 @@ def default_compile(cfg_value: bool | None) -> bool:
     return (os.name != "nt") if cfg_value is None else bool(cfg_value)
 
 
-def command(r: dict, frames: Path, out: Path, compile_: bool, extra=()) -> list[str]:
+def command(r: dict, frames: Path, out: Path, compile_: bool, extra=(), depth: bool = False) -> list[str]:
+    """depth=False 면 --no-depth (예전 그대로). True 면 빼서 LingBot 기본(--depth, BooleanOptionalAction 기본 켬)으로 깊이도 받음
+    (register.lingbot_depth, lingbot_map2/utils/cli.py 로 확인. 출력 npz 에 depth [N,h,w,1]·depth_conf [N,h,w] 가 더 붙음)."""
     cmd = [r["python"], r["infer"], "--checkpoint", r["weights"], "--config", r["config"],
-           "--images", str(frames), "--output", str(out), "--no-depth"]
+           "--images", str(frames), "--output", str(out)]
+    if not depth:
+        cmd.append("--no-depth")
     if not compile_:
         cmd.append("--no-compile")
     return cmd + [str(a) for a in extra]

@@ -169,6 +169,14 @@ class RegisterCfg:
     lingbot_compile: bool | None = None  # torch.compile. null = 자동 (Windows 끔 -> --no-compile, 12-03 실습실 PC 와 같음)
     lingbot_args: list[str] = field(default_factory=list)  # infer.py 에 그대로 덧붙임 (이름은 --help 로 확인한 것만)
     lingbot_timeout_min: float = 180.0   # 이보다 오래 걸리면 멈춤 (5090 1,100장 3~5분)
+    # LingBot 깊이 (12-05, depth_cues.py, experiments/lingbot/RESULTS_depth.md). 켜면 poses 가 --no-depth 를 빼고 돌려
+    # lingbot_depth_stride 장마다 깊이를 float16 으로 간추림 -> register 끝에 프레임별 축척(정합 점 기준)으로 모델 좌표 점
+    # (colmap/depth_points.npz) + 바닥·천장 면 (register.json depth_planes, colmap/depth_planes.json). merge 축척에는 아직 안 씀 (기록만)
+    lingbot_depth: bool = False
+    lingbot_depth_stride: int = 4      # 깊이를 남길 간격 (1,100장 -> 275장, 약 160 MB)
+    depth_conf_q: float = 0.5          # 프레임 안 신뢰도 이 분위수 이상 화소만 (LingBot conf 는 절대 크기를 몰라 백분위로)
+    depth_px_step: int = 4             # 깊이 화소 몇 칸마다 점 하나
+    depth_max_dist: float = 8.0        # 카메라에서 이 거리(모델 단위) 넘는 깊이 점은 버림
     ba_use_gpu: bool = False           # anchored 의 BA 를 Ceres GPU 로 (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA 빌드에서만
     # 앞뒤 프레임으로 다시 정합 (12-03, colmap/recover.py, experiments/real_fixes/RESULTS_recover.md). 2차·재방문 보정 뒤
     # 정합 안 된 사진 + 순간이동·회전 튐으로 자세가 틀린 사진을 앞뒤 정상 프레임 자세(slerp·직선)로 예측하고, 짝을 앞뒤
@@ -209,6 +217,10 @@ class TrainCfg:
     # 12-03 기본 false (최종 = merge 로 가는 학습은 모든 사진, PSNR 없음). 복도 1 은 평가로 118장(11%)이 학습에서 빠져 구멍이 남.
     # 두 번 학습(점수용 + 최종)은 LichtFeld 46~90분이 두 배라 기본으로 안 함. 기준선 PSNR 비교는 true 로 (명령은 예전과 같음)
     eval_split: bool = False
+    # 평가 사진 고정 (12-04 N5, trainers/evalsplit.py, eval_split: true 일 때만). null = 예전 (등록 순번 8장마다 -> 등록 장수가 바뀌면
+    # 평가 사진이 밀려 실행끼리 PSNR 직접 비교 불가). "auto" = 프레임 순번(f_<순번>_..)이 8의 배수인 사진. 목록 = 사진 이름들,
+    # 또는 "eval.txt" (프로젝트 폴더 기준, 한 줄에 하나). data_eval/ (이름 바꾼 사진 링크) 로 학습해 학습기 8장마다 규칙에 맞춤
+    eval_list: str | list | None = None
     # 학습기 명령 끝에 그대로 덧붙일 옵션 (이름은 --help 로 확인한 것만). 예: LichtFeld ["--bg-mode=random"] (12-04 비침 시험).
     # 같은 이름 옵션(--x=... 꼴)이 기본 명령에 있으면 기본 쪽을 빼고 이걸 씀
     extra_args: list[str] = field(default_factory=list)
@@ -260,8 +272,21 @@ class WallsCfg:
     repair: bool = False             # snap 뒤 면에서 비치거나 빈 칸을 둘레 스플랫 복사로 메움 -> splat_repaired.ply (snap 필요, 기본 끔)
     repair_min_cover: float = 0.5    # 덮임(0..1)이 이보다 낮은 칸을 메움
     repair_max_hole_m2: float = 4.0  # 이보다 큰 구멍은 안 메움 (못 본 넓은 면을 지어내지 않도록)
+    # VR 시점 비침 (12-04 N1, walls/vrview.py): 학습 뒤 stats.json wall_seethrough.vr. 눈높이 1.6·1.2 m 격자에서 벽 정면·바닥 아래,
+    # 면 ±vr_band(m) 안 불투명도만 '막힘'. 300만 개 구간 CPU 1~2분 더 걸림 -> 끄려면 false
+    vr_seethrough: bool = True
+    vr_band: float = 0.05
     texture: bool = True             # 메울 색을 면 텍스처에서: 실제 사진 투영 > PatchMatch 메우기 (walls/tex/*.png, 고쳐도 됨)
     plan_align: bool = True          # 마주 보는 맞춘 면 쌍으로 모델->도면 닮음 변환(축척·수평)을 다시 맞춰 merge 때 곱함 (planes.json plan_align, 학습엔 영향 없음. 합성 v4: 카메라 도면 오차 중앙 0.31 -> 0.08 m)
+    # LingBot 깊이로 초기 점 (12-05, depth_cues.seed_from_depth, register.lingbot_depth 결과 colmap/depth_points.npz 필요).
+    # 맞춘 면(fit·infer·fit_scaled) 또는 깊이 바닥·천장에서 depth_seed_plane_tol 안인 깊이 점만, depth_seed_cell 칸 중
+    # SfM·면 초기 점이 depth_seed_min_sfm 개 미만이고 깊이가 depth_seed_min_frames 장 이상에서 온 칸에 1개. 상한 SfM 점 x max_frac
+    depth_seed: bool = False
+    depth_seed_cell: float = 0.10
+    depth_seed_min_sfm: int = 2
+    depth_seed_max_frac: float = 0.2
+    depth_seed_plane_tol: float = 0.04
+    depth_seed_min_frames: int = 2
 
 
 CLEANUP_STEPS = ("floaters", "huge", "needles", "sh")   # walls/cleanup.STEPS 와 같은 이름
@@ -358,6 +383,10 @@ class ScaleCfg:
     auto: bool = True
     camera_height_sigma: float = 0.12   # 들고 찍은 카메라 높이(path.json camera_height) 불확실 (m). 사람·자세 따라 1.2~1.6
     min_floor_points: int = 150         # 바닥 봉우리 점이 이보다 적으면 단서로 안 씀
+    # 줄자 실측 (12-04 N5, colmap/known_length.py). 있으면 merge 크기를 이것만으로 (가장 먼저, 도면 출처·auto 와 무관).
+    # [{kind: corridor_width|ceiling_height|door_height|points, value_m, section?, where?, model_m?, building_factor?}]
+    known_length: list = field(default_factory=list)
+    consistency_tol: float = 0.02       # merge 뒤 구간끼리 천장 높이·복도 폭이 이 비율 넘게 다르면 경고
 
 
 @dataclass
@@ -479,6 +508,21 @@ def parse(data: dict) -> ProjectConfig:
             or lb.lingbot_timeout_min <= 0:
         raise ConfigError("register.lingbot_*: lingbot_args 는 목록, lingbot_compile 은 true/false/null(자동), "
                           "lingbot_timeout_min 은 0 보다 큰 수")
+    if not isinstance(lb.lingbot_depth, bool) or isinstance(lb.lingbot_depth_stride, bool) \
+            or not isinstance(lb.lingbot_depth_stride, int) or lb.lingbot_depth_stride < 1 \
+            or isinstance(lb.depth_px_step, bool) or not isinstance(lb.depth_px_step, int) or lb.depth_px_step < 1 \
+            or isinstance(lb.depth_conf_q, bool) or not isinstance(lb.depth_conf_q, (int, float)) \
+            or not 0 <= lb.depth_conf_q < 1 or isinstance(lb.depth_max_dist, bool) \
+            or not isinstance(lb.depth_max_dist, (int, float)) or lb.depth_max_dist <= 0:
+        raise ConfigError("register: lingbot_depth 는 true/false, lingbot_depth_stride·depth_px_step 은 1 이상 정수, "
+                          "depth_conf_q 는 0 이상 1 미만, depth_max_dist 는 0 보다 큰 수")
+    wd = cfg.walls
+    if not isinstance(wd.depth_seed, bool) or any(isinstance(v, bool) or not isinstance(v, int) or v < lo for v, lo in (
+            (wd.depth_seed_min_sfm, 1), (wd.depth_seed_min_frames, 1))) or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0
+            for v in (wd.depth_seed_cell, wd.depth_seed_max_frac, wd.depth_seed_plane_tol)):
+        raise ConfigError("walls.depth_seed*: depth_seed 는 true/false, min_sfm·min_frames 는 1 이상 정수, "
+                          "cell·max_frac·plane_tol 은 0 보다 큰 수")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0(제한 없음) 또는 50 이상 정수")
@@ -571,7 +615,28 @@ def parse(data: dict) -> ProjectConfig:
             or isinstance(sc.camera_height_sigma, bool) or sc.camera_height_sigma <= 0 \
             or not isinstance(sc.min_floor_points, int) or sc.min_floor_points < 1:
         raise ConfigError(f"scale: auto 는 true/false, camera_height_sigma 는 0 보다 큰 수, min_floor_points 는 1 이상 정수 ({sc})")
+    _check_n1_n5(cfg)
     return cfg
+
+
+def _check_n1_n5(cfg: ProjectConfig) -> None:
+    """12-04 N1·N5 항목 검사 (walls.vr_*, train.eval_list, scale.known_length·consistency_tol)."""
+    wc = cfg.walls
+    if not isinstance(wc.vr_seethrough, bool) or isinstance(wc.vr_band, bool) \
+            or not isinstance(wc.vr_band, (int, float)) or not 0 < wc.vr_band <= 0.3:
+        raise ConfigError(f"walls: vr_seethrough 는 true/false, vr_band 는 0 초과 0.3 이하 (m) ({wc.vr_seethrough}, {wc.vr_band})")
+    el = cfg.train.eval_list
+    if not (el is None or el == "auto" or (isinstance(el, str) and el.strip())
+            or (isinstance(el, list) and el and all(isinstance(x, str) and x for x in el))):
+        raise ConfigError(f"train.eval_list = {el!r}: null, \"auto\", 사진 이름 목록, 또는 목록 파일 경로")
+    sc = cfg.scale
+    from .colmap import known_length
+    errs = known_length.validate(sc.known_length, {s.name for s in cfg.sections})
+    if errs:
+        raise ConfigError("; ".join(errs))
+    if isinstance(sc.consistency_tol, bool) or not isinstance(sc.consistency_tol, (int, float)) \
+            or not 0 < sc.consistency_tol < 0.5:
+        raise ConfigError(f"scale.consistency_tol = {sc.consistency_tol!r}: 0 초과 0.5 미만")
 
 
 def load(path: str | Path) -> ProjectConfig:

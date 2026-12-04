@@ -12,7 +12,12 @@
   덮임 = 면 앞 6 cm ~ 뒤 50 cm 가우시안 불투명도 합 (1 - Π(1 - α)).
 - 그림 (--crops N): 새 시점 비침이 큰 N 개 시점. 열 = 그 시점의 원래 학습 카메라 | 새 시점 | 새 시점 '면 층만'
   (면 앞 6 cm ~ 뒤 50 cm 스플랫만, 그 밖은 지움). 분홍 = 뒤가 비침 (덮임 1 미만만큼 섞임).
-결과: <out>/<ply 이름>_seethrough.json (+ _crops.png). 원본 파일은 읽기만 함.
+- --vr (12-04 N1, indoorgs/walls/vrview.py): VR 시점 비침. 동선 둘레 1 m 격자의 눈높이 1.6·1.2 m 에서 벽 정면·바닥 수직 아래·
+  비스듬히·천장·수평 8방향을 보고, 면 ±5 cm (--band) 안 불투명도만 '막힘(면 위)' 으로 셈. 면 뒤 5~50 cm 가 가려 주는 것은
+  '뒤쪽 안개가 가림' (바닥은 '바닥 아래 거울상이 가림') 으로 따로. 덮임 < 0.5 / < 0.9 비율, 면 종류별·최악 면.
+  같은 광선을 예전 구간(앞 6 cm ~ 뒤 50 cm)으로 잰 값과 학습 카메라 흔든 시점(새 지표)도 같이 적음 (예전 vs 새 비교).
+  그림 (--vr-crops N): VR 시점 중 비침이 큰 N 개. 열 = 전체 | 면 위만 (면 ±band 스플랫만). 분홍 = 뒤가 비침.
+결과: <out>/<ply 이름>_seethrough.json (+ _crops.png, _vr_crops.png). 원본 파일은 읽기만 함.
 """
 from __future__ import annotations
 
@@ -30,7 +35,7 @@ sys.path.insert(0, str(HERE.parents[1] / "src"))
 
 from indoorgs import plyio  # noqa: E402
 from indoorgs.colmap import model as cm  # noqa: E402
-from indoorgs.walls import planes as wp, repair  # noqa: E402
+from indoorgs.walls import planes as wp, repair, vrview  # noqa: E402
 
 TRUSTED = ("fit", "infer", "fit_scaled")
 
@@ -129,6 +134,47 @@ def crops(ply, planes, views, C, Rs, nv: dict, out_png: Path, n: int, res: int, 
     return pick
 
 
+def vr_crops(ply, planes, V, vr: dict, out_png: Path, n: int, res: int, band: float):
+    """VR 시점 중 면 위 덮임 < 0.9 광선 비율이 큰 n 개 (눈 자리가 겹치지 않게). 행 = 시점, 열 = 전체 | 면 위만."""
+    import cv2
+    import splat_render as sr
+    pv = vr.get("per_view") or {}
+    rays = np.asarray(pv.get("rays", []), float)
+    hi = max(k for k in pv if k.startswith("bad_"))
+    bad = np.asarray(pv.get(hi, []), float)
+    if not len(rays):
+        return []
+    score = np.where(rays >= 20, bad / np.maximum(rays, 1), -1)
+    pick, used = [], set()
+    for k in np.argsort(-score):
+        if score[k] < 0 or len(pick) >= n:
+            break
+        key = (int(V["point"][k]), str(V["kind"][k]))
+        if key in used:
+            continue
+        used.add(key)
+        pick.append(int(k))
+    H = res
+    layer = vrview.band_mask(ply, planes, band)
+    rows = []
+    for k in pick:
+        v = {key: V[key][k] for key in ("pos", "fwd", "right", "up")}
+        tiles = []
+        for keep, label in ((None, "VR view"), (layer, f"plane +-{band * 100:.0f}cm only")):
+            img, _ = sr.render(ply, v, res, H, vrview.VR_HFOV, keep=keep)
+            t = (img[..., ::-1] * 255).round().astype(np.uint8).copy()
+            cv2.putText(t, label, (4, 14), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA)
+            tiles.append(t)
+        r = np.concatenate(tiles, 1)
+        cv2.putText(r, f"view {k} {V['kind'][k]} eye {V['eye_h'][k]:.1f}m: {100 * score[k]:.0f}% rays cover<0.9",
+                    (4, H - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA)
+        rows.append(r)
+        log(f"VR 그림: 시점 {k} ({V['kind'][k]}, 눈 {V['eye_h'][k]:.1f} m) 덮임<0.9 광선 {100 * score[k]:.0f}%")
+    if rows:
+        cv2.imwrite(str(out_png), np.concatenate(rows, 0))
+    return pick
+
+
 def summary_lines(name, old, nv) -> list[str]:
     f = lambda v: "-" if v is None else f"{v:.1f}%"  # noqa: E731
     lines = [f"[{name}]",
@@ -160,6 +206,13 @@ def main(argv=None):
     ap.add_argument("--max-cells", type=int, default=600, help="면마다 잴 칸 수 (무작위)")
     ap.add_argument("--min-cover", type=float, default=0.5)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--vr", action="store_true", help="VR 시점 비침도 잼 (눈높이 격자, 면 ±band)")
+    ap.add_argument("--band", type=float, default=vrview.VR_BAND, help="VR: '면 위' 두께 반쪽 (m)")
+    ap.add_argument("--vr-grid", type=float, default=vrview.VR_GRID, help="VR: 눈 자리 격자 간격 (m)")
+    ap.add_argument("--vr-points", type=int, default=vrview.VR_MAX_POINTS, help="VR: 눈 자리 최대 수 (CPU 시간)")
+    ap.add_argument("--vr-heights", default=",".join(f"{h:g}" for h in vrview.EYE_HEIGHTS), help="VR: 눈높이 (m, 쉼표)")
+    ap.add_argument("--vr-crops", type=int, default=4, help="VR 그림 시점 수 (0 = 없음)")
+    ap.add_argument("--vr-res", type=int, default=240, help="VR 그림 한 변 픽셀 (90x90도)")
     a = ap.parse_args(argv)
 
     ply_path = Path(a.ply)
@@ -198,10 +251,34 @@ def main(argv=None):
     if a.crops > 0:
         png = out / f"{ply_path.stem}_crops.png"
         res["crops"] = {"png": str(png), "views": crops(ply, planes, views, C, Rs, nv, png, a.crops, a.res, 80.0)}
+    vr = vrj = None
+    if a.vr:
+        heights = tuple(float(h) for h in a.vr_heights.split(",") if h.strip())
+        V = vrview.vr_views(planes, C, Rs, heights=heights, grid=a.vr_grid, max_points=a.vr_points, rng=a.seed)
+        log(f"VR 눈 자리 {len(V['points'])}곳 (격자 {V['n_grid']}, 뺌 {V['culled']}), 시점 {len(V['pos'])}개")
+        vr = vrview.vr_seethrough(ply, planes, V, band=a.band, cell=a.cell, max_cells=a.max_cells, rng=a.seed,
+                                  per_view=True)
+        log(f"VR 시점 {vr['seconds']:.0f}초")
+        vrj = vrview.vr_seethrough(ply, planes, views, band=a.band, cell=a.cell, max_cells=a.max_cells, rng=a.seed,
+                                   hfov=repair.NOVEL_HFOV, vfov=repair.NOVEL_VFOV)
+        log(f"흔든 학습 시점 + 새 지표 {vrj['seconds']:.0f}초")
+        kinds = {str(k): int((V["kind"] == k).sum()) for k in np.unique(V["kind"])}
+        res["vr_view"] = {**{k: v for k, v in vr.items() if k != "per_view"}, "eye_points": len(V["points"]),
+                          "view_kinds": kinds, "culled": V["culled"], "heights": list(heights), "grid": a.vr_grid}
+        res["vr_jitter"] = vrj
+        if a.vr_crops > 0:
+            png = out / f"{ply_path.stem}_vr_crops.png"
+            res["vr_crops"] = {"png": str(png), "views": vr_crops(ply, planes, V, vr, png, a.vr_crops, a.vr_res, a.band)}
     res["seconds"] = round(time.time() - t0, 1)
     js = out / f"{ply_path.stem}_seethrough.json"
     js.write_text(json.dumps(res, indent=1, ensure_ascii=False, default=float), encoding="utf-8")
     print("\n".join(summary_lines(ply_path.name, old, nv)))
+    if vr is not None:
+        print(f"  VR 시점 비침 (면 ±{a.band * 100:.0f} cm 만 막힘, 눈 자리 {res['vr_view']['eye_points']}곳 · "
+              f"시점 {vr['views']}개):")
+        print("\n".join(vrview.summary_text(vr)))
+        print("  흔든 학습 시점 + 새 지표 (면 ±band):")
+        print("\n".join(vrview.summary_text(vrj)))
     print(f"반투명(불투명도<0.5) {res['translucent_ratio']:.1%} · 결과 {js}")
 
 

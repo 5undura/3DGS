@@ -350,10 +350,16 @@ project.yaml 에 `external_clean` 없음 (기본 끔 그대로). `--rerun regist
   4절(26.96)·10절(26.80)보다 높지만 평가 사진이 서로 달라 직접 비교 아님 (4절과 공통 평가 8장: 28.93 → 28.99).
 - 결과: `C:\3DGS\ext_c1_v3b` (로그 `register_v3b.log`·`train_v3b.log`, 2차와 비교 `diff_v3b.txt`, 10절과 비교 `diff_v3b_vs_v3.txt`, 모델 `sections\corridor1\colmap\sparse_recovered\0`, 학습 `sections\corridor1\train\lichtfeld_default_4`)
 
+## 13. 깊이 (12-05, 합성만, [RESULTS_depth](RESULTS_depth.md))
+- 깊이 형식 (클론 `lingbot_map2/utils/cli.py`·`vis/glb_export.py` 로 확인): npz 마다 `depth` [g,h,w,1]·`depth_conf` [g,h,w] (처리 크기 512x288), z 깊이(광학축, `K^-1 [u,v,1] x depth`),
+  축척 = 그 실행 자세 이동과 같은 제멋대로 단위. conf = DPT `expp1` = 1 + exp(x) (절대 크기 모름 → 프레임 안 분위수로 자름). `--depth` 는 BooleanOptionalAction 기본 켬 → `--no-depth` 만 빼면 됨.
+  LingBot 쪽에 깊이 간격 옵션은 없음 → 우리가 끝난 뒤 k 장마다 float16 으로 간추림.
+- `register.lingbot_depth`, `walls.depth_seed` (둘 다 기본 끔), 덮임 지도 `experiments/coverage/new_views.py`, 이미 정합한 구간 `depth_planes.py`. 켜는 법·PC 순서는 PC_CHECKLIST 1¹⁵⁄₁₆.
+
 ## 남은 것
 - ~~`register.mode: external` 로 복도 1 정합~~ (4절). 5절 고침은 실제 복도 1 에서 나빠짐(6절), 복도 2 에서는 보간 오탐 67장(8절) → 2차 고침(9절) 은 복도 1(10절: 1053장, #612~618 2차와 cm 안)·복도 2(11절: 1096장, 고개 돌림 67장 2차와 6 mm·0.18° 안, 27.47 dB) 모두 됨. 3차 `finish_guard` 는 복도 1 에서 됨(12절: 1071장, #612~618 7장 모두 2차와 1.4 cm·0.53° 안, LichtFeld 27.01 dB, 20 dB 미만 0장). 남은 건 3차로 복도 2, 그다음 큰 실행
 - ~~긴 덩어리째 흐름(합성 seed 1, #108~#201)~~ → 3차 `finish_guard` (원인은 관측 부족 빈틈 + 두 번째 BA, 9절 끝). 복도 1 에서는 BA 흐름 0 (12절), 복도 2 확인 남음
 - 진단 "갔다가 돌아오는 긴 구간" 경고가 복도 1 #252~406 에서 오탐 (12절, 2차와 cm 안). 빼지는 않지만 경고 기준을 볼지
 - 복도 2 COLMAP 2차의 #1~262 88° 오류(8절): 2차 학습 결과를 쓸 때 주의. 진단이 "닮은 다른 곳"으로 넘기지 않게 할지
 - LingBot 초점(내부 파라미터)이 맞는지: 정합 뒤 `bundle_adjuster` 가 초점을 고치는지 (기본 옵션) 확인
-- LingBot depth 로 바닥 높이 → 축척 단서는 아직 안 씀 (지금은 동선 맞춤 + scale_cue)
+- ~~LingBot depth 로 바닥 높이~~ → 12-05 `register.lingbot_depth` 로 바닥·천장·카메라 높이를 기록 (13절, 합성만). merge 축척에 쓰는 것은 실제 깊이 확인 뒤
