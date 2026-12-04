@@ -162,6 +162,14 @@
   #612 추정 원인: 관측 부족으로 빠졌다가 마지막 image_registrator 가 LingBot 자세 없이 다시 붙임 (합성 재현).
 - **정리: 튐 정리 없는 LingBot 초기값 정합은 복도 1·2 모두 COLMAP 보다 3.5~4.7배 빠르고 결과는 같거나 나음.** 다음: 가드 넣은 코드로 복도 1·2 다시 (`experiments/lingbot/README.md` 9절) → 2,500장.
 
+## 14. 벽·바닥 비침 다시 재기 (12-04)
+- 사용자: 드라이브 2차 결과에서 바닥·벽이 비쳐 보임. 보고서의 "벽 비침 0.0%" 는 **학습 카메라 광선만** 보고 덮임 0.5 를 기준으로 재서 겹친 반투명이 불투명으로 잡힌 것.
+- 새 지표 **새 시점 비침** (`walls/repair.novel_seethrough`): 학습 카메라에서 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30° 옮긴 시점에서 벽·바닥·천장별 덮임 <0.5 와 <0.9 넓이. report 에 "새 시점 비침 (벽 / 바닥)" 열.
+  합성 전체 반투명 장면: 학습 시점 0.3%, 새 시점 <0.5 2.1%, **<0.9 벽 37.6%·바닥 62.9%** (분홍 렌더 36%) → 실제 보이는 비침은 덮임 0.5~0.9 구간.
+- 기존 PLY 재기: `experiments/seethrough/measure.py` (CPU, 300만 개 34초, 분홍 배경 그림) → 실습실에서 드라이브 2차 결과로 (`PC_CHECKLIST.md` 1⁹⁄₁₆).
+- 바탕층 판정을 새 시점으로 (`fill.wall_judge: novel`, 바닥·천장도): 벽 구멍 장면 +1.2~1.5 dB, 정상 −0.07~−0.11 dB (잡음 안). 전체 반투명은 덮임 0.5 기준으론 못 고침, 0.9 면 +4.5 dB·렌더 비침 35 → 7% 대신 정상 −0.8 dB → PC 비교 항목.
+- 학습 쪽 (소스로 확인): LichtFeld `--bg-mode random` 있음 (지금 `modulation` 은 마지막 25% 검은 배경), MRNF `opacity_decay` 는 `--config` json 으로만. Brush 는 옵션 없음 → PC 시험 ① `--bg-mode=random` ② `opacity_decay: 0`.
+
 ## 숫자 출처
 | 숫자 | 출처 |
 | --- | --- |
@@ -177,4 +185,6 @@
 | 실제 복도 1·2 | `docs/RESULT_5070_CORRIDOR12.md`, `3_train/README.md` |
 | LingBot-Map 2.0 | github.com/Robbyant/lingbot-map-v2, `experiments/lingbot/README.md` |
 | 12-02 사진 되찾기 | `experiments/real_fixes/RESULTS_recover.md` |
+| 새 시점 비침 | `experiments/seethrough/RESULTS.md` |
+| 사진 이음부 맞춤 | `experiments/real_fixes/RESULTS_seam_image.md` |
 | 12-01 고친 것 | `experiments/real_fixes/RESULTS_register.md`, `RESULTS_merge.md` |

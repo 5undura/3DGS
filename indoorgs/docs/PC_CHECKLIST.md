@@ -122,6 +122,8 @@
 - [ ] 같은 구간으로 fill 다시 (`fill.wall_judge: novel`, `wall_floor_ceiling: true` 가 새 기본): fill.json `wall_backdrop.seethrough_train_m2`
   (예전 판정) 대 `seethrough_m2` (새 판정), 원판 수 (예전 1.1만/1.8만), `holes_backdrop.ply` 를 measure.py 로 다시 재서 새 시점 % 가 줄었는지,
   VR/뷰어에서 벽·바닥이 덜 비치고 뭉개지지 않는지. 나쁘면 `fill: {wall_judge: train, wall_floor_ceiling: false}` 로 예전처럼.
+- [ ] measure.py 의 **덮임<0.9 %** 가 높으면 (합성 '전체 반투명' Bh: 벽 38% / 바닥 63%) `fill: {wall_min_cover: 0.9}` 도 따로 비교
+  (Bh +4.5 dB·렌더 비침 35→7%, 정상 장면 −0.8 dB·원판 수만 개라 무늬가 얼룩질 수 있음 → 뷰어로 판정).
 - [ ] LichtFeld 비침 옵션 (v0.5.4.3 소스로는 확인, PC 에서 `LichtFeld-Studio.exe --help` 로 다시 확인):
   `--bg-mode` 값에 `random` 이 있는지 (지금 쓰는 `modulation` 은 학습 75% 뒤 검은 배경으로 돌아감). `--config` 가 있는지.
   해 볼 것 (한 번에 하나, 기준선 L7 = `--bg-mode=modulation` 결과 남기고, 3_train/README.md 표에):

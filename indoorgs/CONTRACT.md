@@ -487,12 +487,12 @@ report 는 `eval_split: false` 이고 psnr 이 없으면 "없음 (사진 전부 
 `"source"` = 입력 PLY 경로. `stages.fill.fill_valid`: fill_ply 가 있고 source 의 (실행 폴더, 파일 이름)이 지금 best_ply 와 같고 그보다 새것일 때만
 fill·finetune·merge 가 씀 (12-01: 정리를 끄면 정리한 것으로 만든 예전 fill 은 낡음 -> fill 이 다시 돌고 예전 것은 `_prev_`).
 fitted 면 `wall_backdrop`: `{"mode": "fitted", "behind_m", "spacing_m", "cell_m", "min_cover", "dilate", "judge" ("novel"|"train"),
-"novel_frac", "judge_cell_m", "novel_views" (judge novel 일 때), "planes_used": [면 id], "seethrough_train_m2",
+"novel_frac", "judge_cell_m", "novel_edge_m", "novel_views" (judge novel 일 때), "planes_used": [면 id], "seethrough_train_m2",
 "faces": {id: {"kind", "seen_m2", "seethrough_m2", "seethrough_train_m2", "backdrop_m2", "samples", "skipped"?}}, "added", "seen_m2", "seethrough_m2"}` (`added` 는 전체 추가 수에도 더함).
 fitted 원판: `walls/planes.json` 맞춘 벽(seed 와 같은 source)의 면 뒤 `fill.wall_behind`(1.5 cm), 학습 카메라가 본 칸 중 `repair.seethrough_cells`
 덮임 < `fill.wall_min_cover` 칸(+둘레 1칸), 문 구멍 밖, 색 = `walls/facetex` 사진 투영. planes.json `source_identity` 가 fill 모델과 같을 때만.
 `fill.wall_judge: novel` (12-04 기본): 그 칸들에 더해 새 시점(`repair.novel_views`, 위 `wall_seethrough.novel` 과 같은 방식) 광선 중
-`fill.wall_novel_frac` 이상이 덮임 < `wall_min_cover` 인 10 cm 칸 (새 시점만 본 칸 포함, 색은 가장 가까운 사진 텍셀). `train` = 12-03 까지.
+`fill.wall_novel_frac` 이상이 덮임 < `wall_min_cover` 인 10 cm 칸 (새 시점만 본 칸 포함, 색은 가장 가까운 사진 텍셀; 면 가장자리·문 구멍 15 cm 안은 새 시점 판정에서 뺌). `train` = 12-03 까지.
 `fill.wall_floor_ceiling: true` (기본): 같은 기준으로 맞춘 바닥·천장 면에도 원판 (면 아래·위 1.5 cm). 바닥·천장 구멍 바탕층(도면 높이)은 그대로.
 
 ## 5. 함수 모양

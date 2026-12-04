@@ -288,8 +288,9 @@ def evaluate_ply(path: Path, test, novel, gt, true_planes, res_w: int, save_dir:
            "graze_views": agg(lambda r: r["kind"] == "graze"),
            "stats": plyio.stats(ply)}
     fl = snap.splat_flatness(ply, true_planes, band=0.05)
-    out["flat"] = {"thick_all_cm": fl["all"]["rms_thick"] * 100, "dist_all_cm": fl["all"]["rms_dist"] * 100,
-                   "thick_wall_cm": fl["wall"]["rms_thick"] * 100, "count_wall": fl["wall"]["count"],
+    cm_ = lambda v: None if v is None else v * 100  # noqa: E731  (불투명 스플랫이 없으면 None)
+    out["flat"] = {"thick_all_cm": cm_(fl["all"]["rms_thick"]), "dist_all_cm": cm_(fl["all"]["rms_dist"]),
+                   "thick_wall_cm": cm_(fl["wall"]["rms_thick"]), "count_wall": fl["wall"]["count"],
                    "within_1cm": fl["all"]["within_1cm"]}
     out["poster"] = poster_metrics(ply, poster_cam(res_w))
     out["views"] = rows

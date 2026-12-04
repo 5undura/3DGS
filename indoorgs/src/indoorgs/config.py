@@ -220,7 +220,7 @@ class FillCfg:
     wall_min_cover: float = 0.5      # fitted: 덮임이 이보다 낮은 칸에만 (벽 비침 % 와 같은 기준)
     # 12-04 experiments/seethrough: 학습 시점 광선만으로는 겹친 반투명 스플랫이 불투명해 보여 (복도 1·2 '벽 비침 0.0%') 원판이 적었음
     wall_judge: str = "novel"        # fitted 바탕층 판정: novel (학습 시점 + 학습 카메라를 옆·위아래로 옮기고 돌린 새 시점 광선) | train (학습 시점만, 예전)
-    wall_novel_frac: float = 0.34    # novel: 그 칸을 본 새 시점 광선 중 이 비율 이상이 덮임 < wall_min_cover 면 깜
+    wall_novel_frac: float = 0.33    # novel: 그 칸을 본 새 시점 광선(최대 3개) 중 이 비율 이상이 덮임 < wall_min_cover 면 깜 (0.33 = 하나라도, 0.5 = 둘 이상)
     wall_floor_ceiling: bool = True  # fitted: 맞춘 바닥·천장 면에도 같은 원판 (바닥·천장 구멍 바탕층(도면 높이)은 그대로 둠)
 
 
