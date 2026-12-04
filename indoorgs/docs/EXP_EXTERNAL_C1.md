@@ -55,3 +55,5 @@ LingBot 은 비상업 라이선스(CC BY-NC 4.0): 학교 연구만.
 - 복도 2: zip 대신 실습실 PC 에서 `hall_c12_run2` → `C:\3DGS\ext_c2` 복사로 바로 함. `experiments/lingbot/README.md` **8절**.
   정합+진단 67분(2차 3시간 59분), 1051장 → 진단 뒤 1005장, 재방문 0.96 px. uncertain 0장: 90° 차는 **COLMAP 2차의 #1~262 오류**였음.
   55 cm 묶음은 닮은 곳 오매칭으로 빠짐. 보간한 고개 돌림 구간 47장이 25~46° 틀린 채 남아 **학습 안 함**.
+- 2차 고침 (`external_clean` 기본 끔 + 가드) 로 복도 2 다시 (`C:\3DGS\ext_c2_v3`): `experiments/lingbot/README.md` **11절**.
+  1098장 → 진단 뒤 1096장, 고개 돌림 67장이 2차와 6 mm·0.18° 안, 가드 0장, LichtFeld 27.47 dB / 반투명 48.5% (평가 137장, <20 dB 0장).
