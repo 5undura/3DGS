@@ -389,7 +389,8 @@ def drift_guard(model: dict, ext: dict, trusted: set | None = None, pos_tol: flo
     둘레(앞뒤 window 장, 걸린 사진 빼고) 차이의 중앙과 비교 (LingBot 의 천천히 흐름은 둘레가 같이 가져감).
     pos_tol (model 단위, 도면 m)·rot_tol 넘으면 걸림, 걸린 사진에 붙은 이웃은 그 grow 배만 넘어도 걸림 (부드럽게 흐른 가장자리).
     trusted: 바깥 자세를 믿는 사진 (보간·uncertain 뺌). 그 밖 사진은 안 검.
-    돌려줌 {"flagged": 이름 목록, "pred": {이름: recover.predict 꼴 예측 (바깥 자세 + 둘레 차이)}, "fit", "dev_pos", "dev_rot", "worst"}."""
+    돌려줌 {"flagged": 이름 목록, "pred": {이름: recover.predict 꼴 예측 (바깥 자세 + 둘레 차이)}, "fit", "dev_pos", "dev_rot", "worst",
+    "far_abs": 전체 중앙 차이에서 2 x pos_tol 넘게 먼 사진 수 (둘레째 흐른 긴 덩어리, 경고만)}."""
     from . import pose_compare as pc
     names = pc.order_names([n for n in model if n in ext])
     tr = [n for n in names if trusted is None or n in trusted]
@@ -442,6 +443,11 @@ def drift_guard(model: dict, ext: dict, trusted: set | None = None, pos_tol: flo
         out["pred"][names[k]] = {"R": Qn @ Re[k], "C": Ce[k] + mr, "how": "external", "gap": 0, "turn": 0.0}
     out["flagged"] = [names[k] for k in np.flatnonzero(flag)]
     out["core"] = int(core.sum())
+    # 둘레째 흐른 덩어리 (window 보다 김) 는 둘레 비교로 못 잡음 -> 전체 중앙 차이에서 먼 사진 수만 (경고용)
+    ra = np.linalg.norm(r - np.median(r[tmask], axis=0), axis=1)
+    far = tmask & (ra > 2 * pos_tol)
+    out["far_abs"] = int(far.sum())
+    out["far_abs_names"] = [names[k] for k in np.flatnonzero(far)]
     trd = dp[tmask]
     out["dev_pos"] = {"median": round(float(np.median(trd)), 4), "p95": round(float(np.percentile(trd, 95)), 4),
                       "max": round(float(trd.max()), 3)}

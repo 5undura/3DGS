@@ -262,7 +262,7 @@ def test_drift_guard_flags_drifted_block_not_clean_or_lingbot_drift():
            for k, n in enumerate(nm)}
     model = {n: (R[k], C[k]) for k, n in enumerate(nm)}
     g = xc.drift_guard(model, ext)
-    assert g["flagged"] == [] and g["dev_pos"]["p95"] < 0.15
+    assert g["flagged"] == [] and g["dev_pos"]["p95"] < 0.15 and g["far_abs"] == 0
     # 마무리 중 #140~#148 이 흐름 (합성 장면 걸음 0.18 m 에서는 튐 검사로 안 보이는 크기, run_fix.py --drift)
     Rm, Cm = R.copy(), C.copy()
     for k, (dm, yw) in _bump(len(nm), 140).items():

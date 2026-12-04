@@ -121,6 +121,8 @@ Windows 에서 venv 는 Python 3.11 (3.12 없음, 문제 없음). 학교망 SSL 
 
 ## 5. 고침: 바깥 자세 고치기 + 진단 "갔다 온 구간" (12-04, 합성만, [RESULTS_fix](RESULTS_fix.md))
 
+- **12-04 2차로 바뀜 (9절)**: 실제 복도 1(6절)·복도 2(8절) 에서 나빠져 `external_clean`·`external_clean_db` 기본 끔, 회전만 튄 구간은 안 고치고
+  진단도 안 뺌, 긴 구간은 DB 강한 증거일 때만. 아래는 1차 기록.
 - `register.external_clean` (기본 켬, `colmap/excursion.py`): 바깥 자세에서 들어가고 나오는 튐이 서로 되돌리는 구간(이웃 걸음이 둘레 중앙 걸음 x 6 또는
   max(20°, 둘레 회전 속도 x 5))을 찾아 12장 이하는 앞뒤로 보간, 더 긴 것(복도 2 의 90° 구간)은 uncertain = 초기 모델에서 빼고 BA 전에 image_registrator 로 붙임.
   `external_clean_db` (기본 켬): db.db 앞뒤 짝 일치점 상대 회전과 10° 넘게 다른 걸음도 튐으로. register.json `external.cleaned`·`uncertain`·`db_check`.
@@ -213,8 +215,36 @@ register: {mode: external}        # external_poses 는 비움 (적으면 그 결
 결과: `C:\3DGS\ext_c2` (정합 `sections\corridor2\colmap\sparse_recovered\0`, 진단 `diagnose.json`, 로그 `register_ext.log`·`logs\corridor2_register.log`),
 비교 `ext_c2\compare\{external,colmap2}\summary.txt`, 모델끼리 비교 `model_vs.py`·`ext_vs_colmap2.json`, 블록별 에피폴라 `cross_epi.py`·`block_epi.py`.
 
+## 9. 2차 고침 + 다음 PC 확인 (12-04, 합성만, [RESULTS_fix 2차](RESULTS_fix.md#2차-고침-12-04-실제-복도-12-결과를-보고))
+
+**바뀐 기본값**
+- `external_clean: false` (복도 2 보간 오탐 67장, 복도 1 긴 구간 오탐), `external_clean_db: false` (6절 #252~406 오탐의 유력 원인).
+- 켜면(`external_clean: true`): **회전만 튄 짧은 구간은 안 고침** (빠른 고개 돌림), 위치가 튄 구간은 db.db 앞뒤 짝 일치점이 틀림을 확인할 때만 보간
+  (DB 가 "맞음"이거나 판정 못 하면 그대로). 긴 구간은 `external_clean_long: db` — 두 경계 모두 DB 강한 증거일 때만 uncertain, 아니면 경고만.
+- 진단·앞뒤 프레임 재정합: **회전만 갔다 온 짧은 구간은 빼지 않고 경고만** (위치가 튄 구간은 그대로 뺌).
+- 새 `external_guard: true` (`excursion.drift_guard`): 처음 바깥 자세를 닮음 변환으로 모델에 맞추고, 사진마다 차이를 둘레(앞뒤 10장) 차이와 비교 →
+  0.5 m·15° 넘게 (붙은 이웃은 0.2 m·6°) 벗어난 사진 = "LingBot 은 맞는데 external 최종만 다름" → 앞뒤 프레임 재정합 대상
+  (예측 = 앞뒤 정상 사진, 없으면 바깥 자세 + 둘레 차이). 못 붙이면 뺌. 걸린 사진 10% 넘으면 경고만. 긴 덩어리째 흐른 것(1 m 넘게, 둘레째)은 경고만.
+  register.json `external.guard_finish` (마무리 직후 기록), `recover.guard` (재방문 보정 뒤, 실제로 씀).
+
+**#612 원인 추정** (실제로는 확인 안 함): 자세 고정 삼각측량 뒤 관측 30 미만 사진은 빼고(복도 2: 211장), 마지막 `image_registrator` 가
+바깥 자세 없이 다시 붙임 + `db_external.db` 짝 정리는 회전만 봄 → 무늬 적은 #612~618 이 빠졌다가 닮은 곳 짝으로 옆에 붙었을 가능성.
+합성에서 같은 일이 재현됨 (seed 1: 관측 부족으로 빠진 #107~108 이 다시 붙으며 둘레보다 0.7 m 벗어나고, 그 뒤 #108~#201 덩어리가 0.5~2.8 m 흐른 실행도 있음).
+PC 로그 "마무리 뒤 바깥 자세와 크게 다른 사진 ... 그중 N장은 관측 부족으로 빠졌다가 ..." 로 확인.
+
+**다음 PC 확인** (복도 1, 두 번째 RTX 5090)
+1. `C:\3DGS\ext_c1` 을 **새 사본 `C:\3DGS\ext_c1_v3`** 로 복사 (ext_c1·ext_c1_v2 그대로). 저장소 받기 (project.yaml 에 `external_clean` 을 적었으면 지울 것 = 기본 끔).
+2. `indoorgs run C:\3DGS\ext_c1_v3 --section corridor1 --rerun register --until diagnose > register_v3.log` (특징점·매칭부터 다시면 약 40분).
+3. 로그: "마무리 뒤 바깥 자세와 크게 다른 사진" (#612 근처? 관측 부족 몇 장?), "바깥 자세와 비교: ... 앞뒤 프레임 재정합 대상", "앞뒤 프레임 재정합 씀",
+   "전체적으로 1 m 넘게 다른 사진" 경고, 진단 "회전만 갔다 온 짧은 구간" 경고 수.
+4. `compare_poses.py --colmap <ext_c1_v3 모델>` 로 COLMAP 2차와 → `diff_v3.txt`. **기대: 등록 ≈ 1042, #612~618 이 2차와 cm·1° 안,
+   공통 사진 위치 차 중앙 ≈ 0.6 cm (4절 수준)**. register.json `external.guard_finish`·`recover.guard` 를 같이 보냄.
+5. 좋으면 LichtFeld `default` 학습 → #612 평가 PSNR (17.3 dB → 다른 사진 수준). #612 가 그대로면 `recover.guard.where` 에 있는지부터.
+6. 복도 2 (`ext_c2` → 새 사본 `ext_c2_v3`, 같은 명령): 고개 돌림 12곳 67장이 LingBot·2차와 5° 안으로 돌아오는지, 진단 뒤 장수.
+
 ## 남은 것
-- ~~`register.mode: external` 로 복도 1 정합~~ (4절). 5절 고침은 실제 복도 1 에서 나빠짐(6절), 복도 2 에서는 보간 오탐 67장(8절) → 고친 뒤 다시, 그다음 큰 실행
+- ~~`register.mode: external` 로 복도 1 정합~~ (4절). 5절 고침은 실제 복도 1 에서 나빠짐(6절), 복도 2 에서는 보간 오탐 67장(8절) → 2차 고침(9절) 으로 다시, 그다음 큰 실행
+- 긴 덩어리째 흐름(합성 seed 1, #108~#201)은 가드가 경고만: 관측 부족 사진을 마지막에 바깥 자세 없이 붙이는 단계 자체를 바꿀지 (예측 근처에서만 받기)
 - 복도 2 COLMAP 2차의 #1~262 88° 오류(8절): 2차 학습 결과를 쓸 때 주의. 진단이 "닮은 다른 곳"으로 넘기지 않게 할지
 - LingBot 초점(내부 파라미터)이 맞는지: 정합 뒤 `bundle_adjuster` 가 초점을 고치는지 (기본 옵션) 확인
 - LingBot depth 로 바닥 높이 → 축척 단서는 아직 안 씀 (지금은 동선 맞춤 + scale_cue)

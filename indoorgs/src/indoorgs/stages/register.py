@@ -1266,7 +1266,11 @@ class Register(Stage):
                      "targets": len(targets), "predicted": len(preds), "recovered": 0, "recovered_unregistered": 0,
                      "recovered_bad": 0, "rejected": {}, "removed_bad": 0, "applied": False}
         if guard:
-            out["guard"] = {k: guard.get(k) for k in ("checked", "core", "dev_pos", "dev_rot", "warn_only", "skipped")}
+            out["guard"] = {k: guard.get(k) for k in ("checked", "core", "dev_pos", "dev_rot", "warn_only", "skipped",
+                                                       "far_abs")}
+            if guard.get("far_abs"):
+                ctx.log(f"경고: 바깥 자세와 전체적으로 {2 * rc.external_guard_pos_m:g} m 넘게 다른 사진 {guard['far_abs']}장 "
+                        f"({rcv.ranges(guard['far_abs_names'])}): 긴 덩어리가 흘렀을 수 있음 (재정합 대상은 아님, 3D 로 확인)")
             out["guard"].update(flagged=len(guard.get("flagged") or []), where=rcv.ranges(guard.get("flagged") or []),
                                 bad=len(bad & gflag), ok=len(ok_s & gflag),
                                 predicted_external=sum(1 for n in bad & gflag if preds.get(n, {}).get("how") == "external"),
@@ -1667,7 +1671,11 @@ class Register(Stage):
                 g = xc.drift_guard(pc.from_model(cmodel.read_model(sparse / "0")), Ew,
                                    trusted=set(order) - untrusted, pos_tol=rc.external_guard_pos_m,
                                    rot_tol=rc.external_guard_rot_deg)
-                st["guard_finish"] = {k: g.get(k) for k in ("checked", "core", "dev_pos", "dev_rot", "fit", "skipped")}
+                st["guard_finish"] = {k: g.get(k) for k in ("checked", "core", "dev_pos", "dev_rot", "fit", "skipped",
+                                                            "far_abs")}
+                if g.get("far_abs"):
+                    ctx.log(f"경고: 마무리 뒤 바깥 자세와 전체적으로 {2 * rc.external_guard_pos_m:g} m 넘게 다른 사진 {g['far_abs']}장 "
+                            f"({ranges(g['far_abs_names'])}): 긴 덩어리가 통째로 흘렀을 수 있음 (둘레 비교로는 못 잡음, 재방문 보정 뒤 다시 봄)")
                 st["guard_finish"].update(flagged=len(g["flagged"]), where=ranges(g["flagged"]), worst=g.get("worst", [])[:5],
                                           weak_flagged=len(set(g["flagged"]) & weak))
                 if g["flagged"]:
