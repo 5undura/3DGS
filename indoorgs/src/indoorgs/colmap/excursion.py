@@ -19,7 +19,8 @@ long -> uncertain (초기 모델·짝 정리 기준에서 뺌 -> 나중에 image
 
 12-04 2차 (실제 복도 1 에서 1차가 나빠짐, README 6절): 등록 1042 -> 910, 맞던 #252~406 155장이 long(58°) 오탐.
 LingBot 회전 튐 153곳 대부분은 진짜 돌기라 궤적만으로는 못 가림 -> DB 일치점으로 구간마다 확인 (segment_evidence):
-  short: DB 가 바깥 자세 걸음과 맞으면(contradicted) 그대로, 아니면 보간. long: DB 강한 증거일 때만 uncertain, 아니면 경고만.
+  short: 회전만 튄 구간은 안 고침 (복도 2 고개 돌림), 위치가 튄 구간은 DB 가 틀림을 확인할 때만 보간.
+  long: DB 강한 증거일 때만 uncertain, 아니면 경고만. external_clean 자체도 기본 끔 (복도 2 결과 뒤).
   DB 튐을 궤적 튐에 더하던 것(extra_rot, external_clean_db)은 기본 끔.
 drift_guard: 마무리 뒤 자세를 처음 바깥 자세와 비교 -> 둘레보다 크게 벗어난 사진 (#612 처럼 LingBot·COLMAP 은 맞는데
 external 최종만 틀림) -> register 앞뒤 프레임 재정합 대상.
@@ -164,10 +165,13 @@ def find_excursions(names: list[str], R_wc, C, *, max_short: int = MAX_SHORT, ma
     return out
 
 
-def excursion_images(res: dict, long: bool = False) -> set[str]:
+def excursion_images(res: dict, long: bool = False, rot: bool = False) -> set[str]:
+    """구간 사진. rot False 면 회전만 튄 구간(kind rot)은 뺌: 실제 복도 2 (README 8절) 에서 빠른 고개 돌림이 회전만 30~50° 들어갔다
+    나오는 구간으로 잡혔고, LingBot·COLMAP 2차가 5° 안으로 맞는 진짜 움직임이었음 (보간하니 25~46° 틀림)."""
     out = set()
     for seg in res.get("short", []) + (res.get("long", []) if long else []):
-        out |= set(seg["images"])
+        if rot or seg.get("kind") != "rot":
+            out |= set(seg["images"])
     return out
 
 
@@ -305,7 +309,8 @@ def clean_external(E: dict, order: list[str], extra_rot: set | None = None, max_
                    long_mode: str = "db") -> tuple[dict, set[str], dict]:
     """E: {이름: (R_wc, C)} (바깥 자세, 원래 단위). order: 이름 순 (= 시간 순).
     db_err: db_pair_errors 결과 (번호 = order 중 E 에 있는 것의 순번 순). 있으면 구간마다 DB 로 확인:
-      short -> DB 가 반대(contradicted)면 그대로 둠 (진짜 둘러보기·빨리 돌기), 확인됐거나 DB 로 판정 못 하면 보간
+      short -> 회전만 튄 구간(kind rot)은 늘 그대로 (복도 2: 빠른 고개 돌림 12곳 67장을 보간해 25~46° 틀림).
+               위치가 튄 구간(pos·both)은 DB 가 틀림을 확인(confirmed)할 때만 보간, DB 가 없거나 비면 궤적만으로 보간
       long  -> long_mode "db": DB 강한 증거(segment_evidence strong)일 때만 uncertain, 아니면 경고만 (12-04 2차: 복도 1 #252~406
                155장 오탐으로 100장 잃음) | "warn": 늘 경고만 | "always": 늘 uncertain (12-04 1차, 실험용)
     돌려줌 (고친 E 사본, uncertain 이름 집합, 통계 {"short", "long", "interpolated", "uncertain", "segments", "kept", ...})."""
@@ -318,7 +323,12 @@ def clean_external(E: dict, order: list[str], extra_rot: set | None = None, max_
     segs, do_short, do_long = [], [], []
     for sg in res["short"]:
         ev = segment_evidence(db_err, nmo, sg)
-        act = "kept_db_ok" if ev["verdict"] == "contradicted" else "interpolated"
+        if sg["kind"] == "rot":                            # 회전만: 빠른 고개 돌림과 못 가림 -> 안 고침 (복도 2)
+            act = "kept_rot"
+        elif ev["verdict"] == "confirmed" or (not db_err and ev["verdict"] == "unknown"):
+            act = "interpolated"
+        else:                                              # DB 가 맞다고 하거나 DB 는 있는데 판정 못 함 -> 그대로
+            act = "kept_db_ok" if ev["verdict"] == "contradicted" else "kept_unknown"
         if act == "interpolated":
             do_short.append(sg)
         segs.append({**seg_summary(sg, act), "db": ev["verdict"]})
@@ -329,7 +339,7 @@ def clean_external(E: dict, order: list[str], extra_rot: set | None = None, max_
             do_long.append(sg)
         segs.append({**seg_summary(sg, "uncertain" if unc_ok else "warn"), "db": ev["verdict"], "db_strong": ev["strong"]})
     short_imgs = excursion_images({"short": do_short})
-    long_imgs = excursion_images({"long": do_long}, long=True)
+    long_imgs = excursion_images({"long": do_long}, long=True, rot=True)
     good = {n: E[n] for n in nm if n not in short_imgs and n not in long_imgs}
     pr = predict(nm, good, sorted(short_imgs), max_gap=max_short + 2, extrap=0)
     out = dict(E)
@@ -339,6 +349,8 @@ def clean_external(E: dict, order: list[str], extra_rot: set | None = None, max_
     segs.sort(key=lambda s_: s_["first"])
     st = {"short": len(res["short"]), "long": len(res["long"]), "interpolated": len(pr), "uncertain": len(unc),
           "kept_db_ok": sum(s_["action"] == "kept_db_ok" for s_ in segs),
+          "kept_rot": sum(s_["action"] == "kept_rot" for s_ in segs),
+          "kept_unknown": sum(s_["action"] == "kept_unknown" for s_ in segs),
           "long_warn": sum(s_["action"] == "warn" for s_ in segs), "long_mode": long_mode,
           "unpaired_jumps": res["unpaired"], "jumps": res["jumps"], "segments": segs}
     return out, unc, st

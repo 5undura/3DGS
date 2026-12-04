@@ -151,7 +151,8 @@ class RegisterCfg:
     # 들어가고 나오는 튐이 서로 되돌리는 구간 -> 12장 이하는 앞뒤로 보간, 더 긴 것(사진 30% 까지)은 uncertain (초기 모델에서 빼고 나중에 등록)
     # 12-04 2차 (실제 복도 1 에서 1차가 나빠짐: 등록 1042 -> 910, 맞던 #252~406 155장 오탐): 구간마다 db.db 앞뒤 짝 일치점으로 확인.
     # short 는 DB 가 바깥 자세 걸음과 맞으면 그대로 (진짜 둘러보기). long 은 external_clean_long 대로
-    external_clean: bool = True
+    # 복도 2 (README 8절): 빠른 고개 돌림 12곳 67장을 보간해 25~46° 틀림 -> 기본 끔. 켜도 회전만 튄 구간은 안 고침
+    external_clean: bool = False
     external_clean_long: str = "db"    # db (두 경계 모두 DB 강한 증거일 때만 uncertain, 아니면 경고만) | warn (늘 경고만) | always (12-04 1차)
     external_clean_db: bool = False    # (1차, 기본 끔) DB 상대 회전이 10° 넘게 다른 걸음을 궤적 튐에 더함. 실제 2,582 짝 중 220 bad -> 오탐
     # 마무리 뒤 자세 vs 처음 바깥 자세 (excursion.drift_guard): 둘레 차이보다 위치 external_guard_pos_m(도면 m)·회전 external_guard_rot_deg

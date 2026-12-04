@@ -197,13 +197,53 @@ def test_clean_external_db_keeps_real_glance_and_real_block():
     err = _err(nm, Rg, Cg, Rg, Cg, f=300.0, n_pts=200)     # 넓은 화각 (Osmo 쪽)
     E = {n: (Rg[k], Cg[k]) for k, n in enumerate(nm)}
     E2, unc, st = xc.clean_external(E, nm, db_err=err)
-    assert st["interpolated"] == 0 and unc == set() and st["kept_db_ok"] == 1 and st["long_warn"] == 1
+    assert st["interpolated"] == 0 and unc == set() and st["kept_rot"] == 1 and st["long_warn"] == 1
     assert all(E2[n] is E[n] for n in nm)
     sg = {s["first"]: s for s in st["segments"]}
     assert sg[nm[30]]["db"] == "contradicted"
     assert sg[nm[190]]["db"] == "unknown" and not sg[nm[190]]["db_strong"]     # 진짜 90° 돌면 겹침이 없어 판정 못 함 -> 경고만
-    _, unc2, st2 = xc.clean_external(E, nm)                # DB 없으면 둘러보기를 보간해 버림 (DB 확인이 필요한 이유)
-    assert st2["interpolated"] == 4 and unc2 == set()
+    _, unc2, st2 = xc.clean_external(E, nm)                # DB 없어도 회전만 튄 구간은 안 고침 (복도 2 고개 돌림)
+    assert st2["interpolated"] == 0 and unc2 == set() and st2["kept_rot"] == 1
+
+
+def _head_turns(n=240, seed=0):
+    """복도 2 흉내: 걸으며 (장당 4 cm) 빠른 고개 돌림 — 2장에 걸쳐 30~50° 돌리고 3~6장 보고 돌아옴. 짐벌 중심이 돌며 3 cm 흔들림."""
+    rng = np.random.default_rng(seed)
+    R, C, yaw, pos = [], [], 0.0, np.array([0.0, 0.0, 1.4])
+    turns = {40: (35.0, 4), 90: (-50.0, 6), 150: (30.0, 3), 200: (45.0, 5)}
+    off, left = 0.0, 0
+    for k in range(n):
+        if k in turns:
+            amp, hold = turns[k]
+            left = 2 + hold + 2
+        if left:
+            t = (2 + turns[max(x for x in turns if x <= k)][1] + 2) - left
+            amp, hold = turns[max(x for x in turns if x <= k)]
+            off = amp * min(1.0, (t + 1) / 2, max(0.0, (2 + hold + 2 - t - 1) / 2))
+            left -= 1
+        else:
+            off = 0.0
+        pos = pos + 0.04 * np.array([1.0, 0, 0])
+        R.append(_rz(yaw + off) @ A.yaw_pitch_to_R(0.0))
+        C.append(pos + rng.normal(0, 0.003, 3) + 0.03 * np.array([0, math.sin(math.radians(off)), 0]))
+    return names_for(n), np.array(R), np.array(C)
+
+
+def test_fast_head_turns_not_interpolated_and_not_excluded(tmp_path):
+    """복도 2 실제: 회전만 30~50° 들어갔다 나오는 고개 돌림을 보간해 25~46° 틀림 -> 회전만 튄 구간은 고치지도 빼지도 않음."""
+    from indoorgs.stages.diagnose import diagnose_model, find_excursion_images
+    nm, R, C = _head_turns()
+    r = xc.find_excursions(nm, R, C)
+    assert len(r["short"]) >= 3 and {s["kind"] for s in r["short"]} == {"rot"}        # 궤적만 보면 걸림
+    E = {n: (R[k], C[k]) for k, n in enumerate(nm)}
+    for err in (None, _err(nm, R, C, R, C, f=300.0, n_pts=200)):
+        E2, unc, st = xc.clean_external(E, nm, db_err=err)
+        assert st["interpolated"] == 0 and unc == set() and all(E2[n] is E[n] for n in nm)
+    m = _model(nm, R, C)
+    ims = list(m.images.values())
+    assert find_excursion_images([i.name for i in ims], [i.R for i in ims], np.array([i.center for i in ims])) == set()
+    d = diagnose_model(m)
+    assert {s["kind"] for s in d["excursions"]["short"]} == {"rot"}      # 기록은 남김 (diagnose 는 경고만)
 
 
 def _bump(n, a, D=1.3, yaw=35.0):
@@ -324,7 +364,8 @@ def _excursion_mutate(R, C):
 
 
 def test_register_external_cleans_excursion_before_init(tmp_path, monkeypatch):
-    root, ctx, logs, names, fake, vp, wrote = _ext_setup(tmp_path, monkeypatch, mutate=_excursion_mutate)
+    root, ctx, logs, names, fake, vp, wrote = _ext_setup(tmp_path, monkeypatch, mutate=_excursion_mutate,
+                                                          yaml=", external_clean: true")
     from indoorgs.stages.register import Register
     r = Register().run(ctx)
     assert r.ok, (r.message, logs)
@@ -358,7 +399,7 @@ def test_register_external_long_block_uncertain_and_clean_off(tmp_path, monkeypa
     orig = xc.clean_external
     monkeypatch.setattr(xc, "clean_external", lambda E, order, max_short=4, **kw: orig(E, order, max_short=4, **kw))
     # 기본 (long db): DB 증거 없음 (가짜 DB 에 일치점 없음) -> 경고만, 초기 모델에 다 넣음
-    root0, ctx0, logs0, *_ = _ext_setup(tmp_path / "def", monkeypatch, mutate=block)
+    root0, ctx0, logs0, *_ = _ext_setup(tmp_path / "def", monkeypatch, mutate=block, yaml=", external_clean: true")
     assert Register().run(ctx0).ok
     ex0 = json.loads((ctx0.paths.colmap / "register.json").read_text(encoding="utf-8"))["external"]
     assert ex0["cleaned"]["long"] == 1 and ex0["cleaned"]["long_warn"] == 1 and ex0["uncertain"]["images"] == 0
@@ -366,7 +407,7 @@ def test_register_external_long_block_uncertain_and_clean_off(tmp_path, monkeypa
     assert len(cm.read_model(ctx0.paths.colmap / "external" / "init").images) == 30
     assert any("긴 튐 구간" in m and "그대로 씀" in m for m in logs0)
     root, ctx, logs, names, fake, vp, wrote = _ext_setup(tmp_path, monkeypatch, mutate=block,
-                                                          yaml=", external_clean_long: always")
+                                                          yaml=", external_clean: true, external_clean_long: always")
     assert Register().run(ctx).ok
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
     ex = info["external"]
@@ -375,8 +416,7 @@ def test_register_external_long_block_uncertain_and_clean_off(tmp_path, monkeypa
     assert {im.name for im in init.images.values()} == set(names) - set(names[12:20])   # 초기 모델에서 뺌
     assert ex["uncertain"]["registered"] == 8          # FakeRunner 의 마무리 모델은 30장 다 있음 (image_registrator 가 붙인 셈)
     # 끄면 예전 그대로
-    root2, ctx2, logs2, names2, *_ = _ext_setup(tmp_path / "off", monkeypatch, mutate=block,
-                                                yaml=", external_clean: false")
+    root2, ctx2, logs2, names2, *_ = _ext_setup(tmp_path / "off", monkeypatch, mutate=block)   # 기본 끔 (복도 2 뒤)
     assert Register().run(ctx2).ok
     ex2 = json.loads((ctx2.paths.colmap / "register.json").read_text(encoding="utf-8"))["external"]
     assert "cleaned" not in ex2 and len(cm.read_model(ctx2.paths.colmap / "external" / "init").images) == 30

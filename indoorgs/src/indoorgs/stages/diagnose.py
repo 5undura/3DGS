@@ -22,7 +22,8 @@
 - excursions (12-04, colmap/excursion.py): 순번 이웃 걸음이 둘레(앞뒤 10걸음) 중앙 걸음 x 6 넘게 튀어 들어갔다가 되돌려 나오는 구간
   (회전은 둘레 회전 속도 x 5 와 20° 중 큰 것 = 빨리 도는 곳은 문턱도 큼). 12장 이하 구간의 사진을 뺌. 복도 1 external #612~618
   (1.3~1.5 m·38~47°, 이웃은 cm) 을 순간이동(원본 프레임 번호로 나눈 속도 x 전체 중앙 5배)·회전 튐이 못 잡아서. register 의 앞뒤 프레임
-  재정합이 같은 검사로 먼저 다시 붙이므로 여기 남은 것은 재정합이 못 고친 것. 더 긴 구간은 경고만
+  재정합이 같은 검사로 먼저 다시 붙이므로 여기 남은 것은 재정합이 못 고친 것. 더 긴 구간은 경고만.
+  12-04 2차: 회전만 갔다 온 구간(kind rot)은 경고만 (복도 2 빠른 고개 돌림이 진짜 움직임이었음)
 - low_observations: 3D 점 관측이 min(30, 0.1 x 중앙값) 보다 적은 사진. high_reproj_error: 사진별 평균 재투영 오차가
   max(2 px, 3 x 중앙값) 넘는 사진 (OPENCV 계열 왜곡까지 계산). 둘 다 15% 넘게 나오면 빼지 않고 경고만
 - revisit (diagnose.revisit_check, 도면 좌표일 때만, 사진은 안 뺌): 시간이 revisit_min_gap 장 넘게 떨어졌는데 db.db 에서
@@ -174,7 +175,7 @@ def find_excursions(names: list[str], Rs, C: np.ndarray) -> dict:
 
 
 def find_excursion_images(names: list[str], Rs, C: np.ndarray) -> set[str]:
-    """짧은(12장 이하) 구간 사진 (register 앞뒤 프레임 재정합 대상, diagnose 제외)."""
+    """짧은(12장 이하) 구간 사진, 회전만 튄 구간 빼고 (register 앞뒤 프레임 재정합 대상, diagnose 제외)."""
     from ..colmap import excursion
     return excursion.excursion_images(find_excursions(names, Rs, C))
 
@@ -498,14 +499,20 @@ class Diagnose(Stage):
         by["rotation_jumps"] = rot
         excluded |= rot
         exs = r["excursions"]
-        exi = set().union(*[set(s_["images"]) for s_ in exs["short"]]) if exs["short"] else set()
+        ex_cut = [s_ for s_ in exs["short"] if s_.get("kind") != "rot"]     # 회전만 = 빠른 고개 돌림일 수 있음 (복도 2) -> 경고만
+        ex_rot = [s_ for s_ in exs["short"] if s_.get("kind") == "rot"]
+        exi = set().union(*[set(s_["images"]) for s_ in ex_cut]) if ex_cut else set()
         by["excursions"] = exi
         excluded |= exi
-        if exs["short"]:
+        if ex_cut:
             from ..colmap.recover import ranges
-            ctx.log(f"갔다가 돌아오는 구간 {len(exs['short'])}곳 {len(exi)}장 ({ranges(exi)}) 뺌: 이웃 걸음의 "
-                    + ", ".join(f"{s_['enter_ratio']:g}·{s_['leave_ratio']:g}배 {s_['enter_deg']:g}°" for s_ in exs["short"][:4])
+            ctx.log(f"갔다가 돌아오는 구간 {len(ex_cut)}곳 {len(exi)}장 ({ranges(exi)}) 뺌: 이웃 걸음의 "
+                    + ", ".join(f"{s_['enter_ratio']:g}·{s_['leave_ratio']:g}배 {s_['enter_deg']:g}°" for s_ in ex_cut[:4])
                     + " (앞뒤 프레임 재정합이 못 고침)")
+        if ex_rot:
+            warn.append(f"회전만 갔다 온 짧은 구간 {len(ex_rot)}곳 ("
+                        + ", ".join(f"{s_['first']}~{s_['last']} {s_['enter_deg']:g}°" for s_ in ex_rot[:4])
+                        + "): 빠른 고개 돌림일 수 있어 빼지 않음")
         if exs["long"]:
             warn.append(f"갔다가 돌아오는 긴 구간 {len(exs['long'])}곳 ("
                         + ", ".join(f"{s_['first']}~{s_['last']} {s_['n']}장" for s_ in exs["long"][:3])
@@ -559,7 +566,7 @@ class Diagnose(Stage):
         schemas.write_json(p.diagnose, out)
         ctx.log(f"사진 {how} 로 연결")
         return StageResult(True, f"등록 {len(m.images)}/{total}, 순간이동 {len(r['teleports'])}곳, "
-                                 f"회전 튐 {len(rj['spikes']) + len(rj['jumps'])}곳, 갔다 온 구간 {len(exs['short'])}곳, 관측 부족 {len(r['low_observations'])}, "
+                                 f"회전 튐 {len(rj['spikes']) + len(rj['jumps'])}곳, 갔다 온 구간 {len(ex_cut)}곳, 관측 부족 {len(r['low_observations'])}, "
                                  f"재투영 큼 {len(r['high_reproj_error'])}, "
                                  f"방 밖 {len(r['outside_space'])}, 제약에서 멂 {len(r['far_from_prior'])}"
                                  + (" (접힘 판정이라 뺌)" if pos_ex and folded else "" if pos_ex else " (이 둘은 경고만)")
