@@ -160,6 +160,11 @@ class RegisterCfg:
     external_guard: bool = True
     external_guard_pos_m: float = 0.5
     external_guard_rot_deg: float = 15.0
+    # 마무리(자세 고정 삼각측량 뒤)에서 관측 부족으로 뺀 사진을 다시 붙일 때 예측 근처에서만 (12-04 3차, external·anchored 의 ba/windowed/none):
+    # 예측 = 처음 자세(바깥 자세·자세 그래프)를 지금 모델에 맞춘 것, 없으면 앞뒤 보간. 짝은 앞뒤 recover_window 장 + 예측 recover_near_m 안만
+    # (db_final.db), 붙은 자세가 예측에서 recover_pos_tol_m·recover_rot_tol_deg(+앞뒤 회전 절반) 넘으면 빼서 앞뒤 프레임 재정합·진단에 넘김.
+    # BA 전에도 같은 방식으로 먼저 붙이고 (빈틈 메움), BA 한 번마다 처음 자세와 덩어리째 1 m 넘게 달라지면 그 BA 를 안 씀
+    finish_guard: bool = True
     # poses 단계 (LingBot 자동 실행, register.mode external + 직접 준 바깥 자세 없을 때. stages/poses.py)
     lingbot_compile: bool | None = None  # torch.compile. null = 자동 (Windows 끔 -> --no-compile, 12-03 실습실 PC 와 같음)
     lingbot_args: list[str] = field(default_factory=list)  # infer.py 에 그대로 덧붙임 (이름은 --help 로 확인한 것만)
@@ -519,11 +524,11 @@ def parse(data: dict) -> ProjectConfig:
             or isinstance(ef, bool) or not isinstance(ef, (int, float)) or not 0 < ef <= 1 \
             or (rg.external_poses is not None and not isinstance(rg.external_poses, str)) \
             or not isinstance(rg.external_clean, bool) or not isinstance(rg.external_clean_db, bool) \
-            or not isinstance(rg.external_guard, bool) or any(
+            or not isinstance(rg.external_guard, bool) or not isinstance(rg.finish_guard, bool) or any(
                 isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0
                 for v in (rg.external_guard_pos_m, rg.external_guard_rot_deg)):
         raise ConfigError(f"register: external_scale 는 0 보다 큰 수 또는 null, external_min_frac 은 0~1, "
-                          f"external_poses 는 경로 글자, external_clean·external_clean_db·external_guard 는 true/false, "
+                          f"external_poses 는 경로 글자, external_clean·external_clean_db·external_guard·finish_guard 는 true/false, "
                           f"external_guard_pos_m·external_guard_rot_deg 는 0 보다 큰 수 "
                           f"({es!r}, {ef!r}, {rg.external_poses!r}, {rg.external_clean!r}, {rg.external_clean_db!r}, "
                           f"{rg.external_guard!r}, {rg.external_guard_pos_m!r}, {rg.external_guard_rot_deg!r})")

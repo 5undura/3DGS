@@ -457,5 +457,42 @@ def drift_guard(model: dict, ext: dict, trusted: set | None = None, pos_tol: flo
     return out
 
 
+# ---------------------------------------------------------------- 마지막 등록을 예측 근처에서만 (12-04 3차)
+def prior_predict(model: dict, prior: dict, targets, window: int = WINDOW) -> dict[str, dict]:
+    """모델에 없는 사진(targets)의 예측 = 처음 자세(prior: 바깥 자세·자세 그래프, 초기 모델)를 지금 모델 좌표로.
+    prior -> model 닮음 변환(공통 사진) 뒤, 사진마다 둘레(순번 앞뒤 window 장, 모델에 있는 사진) 차이의 중앙(위치)·강건 평균(회전)을
+    더함 (BA 가 고친 천천히 흐름을 둘레가 가져감). 둘레 3장 미만이면 예측 없음.
+    model·prior: {이름: (R_wc, C)}. 돌려줌 {이름: recover.predict 꼴 {"R", "C", "how": "prior", "gap", "turn"}}."""
+    from . import pose_compare as pc
+    common = [n for n in model if n in prior]
+    if len(common) < 3:
+        return {}
+    s, A, b, _ = pc.align_sim3({n: prior[n] for n in common}, {n: model[n] for n in common})
+    names = pc.order_names(set(common) | {t for t in targets if t in prior})
+    Pe = pc.apply_sim({n: prior[n] for n in names}, s, A, b)
+    have = np.array([n in model for n in names], bool)
+    r = np.array([model[n][1] - Pe[n][1] if n in model else np.zeros(3) for n in names])
+    Q = np.array([model[n][0] @ Pe[n][0].T if n in model else np.eye(3) for n in names])
+    out = {}
+    tset = set(targets)
+    for k, n in enumerate(names):
+        if n not in tset or have[k]:
+            continue
+        nb = _nearest_refs(k, have, window, 3 * window)
+        if len(nb) < 3:
+            continue
+        Qn = _robust_rot_mean(Q[nb])
+        out[n] = {"R": Qn @ Pe[n][0], "C": Pe[n][1] + np.median(r[nb], axis=0), "how": "prior",
+                  "gap": int(min(abs(j - k) for j in nb)), "turn": 0.0}
+    return out
+
+
+def chunk_far(model: dict, prior: dict, pos_tol: float = GUARD_POS_M) -> list[str]:
+    """BA 뒤 다시 보기: prior 를 model 에 닮음 맞춤한 뒤 전체 중앙 차이에서 2 x pos_tol 넘게 먼 사진 (덩어리째 흐름).
+    합성 seed 1: 관측 부족 사진(#106~111, #199~205)을 빼고 BA 를 두 번 하면 그 사이 #108~#201 이 2번째 BA 에서 0.5~2.8 m 흐름."""
+    g = drift_guard(model, prior, pos_tol=pos_tol)
+    return list(g.get("far_abs_names") or [])
+
+
 def rot_err_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:
     return float(math.degrees(math.acos(max(-1.0, min(1.0, (np.trace(Ra.T @ Rb) - 1) / 2)))))

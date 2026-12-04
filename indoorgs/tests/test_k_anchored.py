@@ -262,7 +262,7 @@ def _fake_graph(names):
     ("none", ["point_triangulator", "image_registrator", "point_triangulator"]),
 ])
 def test_register_anchored_flow(tmp_path, monkeypatch, finish, expect):
-    root = make_project(tmp_path / "p", extra_yaml=f"register: {{mode: anchored, anchored_finish: {finish}}}\n")
+    root = make_project(tmp_path / "p", extra_yaml=f"register: {{mode: anchored, anchored_finish: {finish}, finish_guard: false}}\n")
     ctx, logs = _ctx(root)
     names = _priors(ctx)
     h = colmap_handlers()
@@ -319,7 +319,7 @@ def test_register_anchored_flow(tmp_path, monkeypatch, finish, expect):
 
 
 def test_register_anchored_gpu_flags_and_settings_change(tmp_path, monkeypatch):
-    root = make_project(tmp_path / "p", extra_yaml="register: {mode: anchored, ba_use_gpu: true, anchored_finish: ba,"
+    root = make_project(tmp_path / "p", extra_yaml="register: {mode: anchored, ba_use_gpu: true, anchored_finish: ba, finish_guard: false,"
                                                      " anchored_ba_rounds: 1}\n")
     ctx, logs = _ctx(root)
     names = _priors(ctx)

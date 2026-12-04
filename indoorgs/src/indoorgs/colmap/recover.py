@@ -134,9 +134,10 @@ def split_suspects(model: cmodel.Model, order: list[str], suspects, max_gap: int
 
 
 def restrict_db(dbr: Path, db_full: Path, order: list[str], good_C: dict[str, np.ndarray], preds: dict[str, dict],
-                window: int, near_m: float) -> dict:
+                window: int, near_m: float, keep=()) -> dict:
     """dbr (모델 DB 사본) 을 고침: 정상 사진(good_C) 이 아닌 모든 사진의 짝을 지우고, 예측이 있는 대상(preds) 은
     db_full(db.db) 에서 "순번 window 장 안" 또는 "예측 위치 near_m 안의 정상 사진·다른 대상" 짝만 다시 넣음.
+    keep: 정상 사진과의 짝을 그대로 두는 사진 (예측 없이 붙여도 되는 것, register 마지막 등록의 uncertain).
     돌려줌 통계 {"deleted", "restored", "restored_temporal", "restored_spatial", "targets_without_pairs"}."""
     oi = {n: k for k, n in enumerate(order)}
     out = {"deleted": 0, "restored": 0, "restored_temporal": 0, "restored_spatial": 0, "targets_without_pairs": 0}
@@ -144,12 +145,14 @@ def restrict_db(dbr: Path, db_full: Path, order: list[str], good_C: dict[str, np
         ids = {n: i for i, n in c.execute("SELECT image_id, name FROM images")}
         name = {i: n for n, i in ids.items()}
         good_ids = {ids[n] for n in good_C if n in ids}
+        keep_ids = {ids[n] for n in keep if n in ids}
         rows = [r[0] for r in c.execute("SELECT pair_id FROM two_view_geometries")]
         drop = []
         for pid in rows:
             b = pid % MAX_ID
             a = (pid - b) // MAX_ID
-            if a not in good_ids or b not in good_ids:
+            if (a not in good_ids or b not in good_ids) and not (
+                    (a in keep_ids and b in good_ids) or (b in keep_ids and a in good_ids)):
                 drop.append(pid)
         with c:
             c.executemany("DELETE FROM two_view_geometries WHERE pair_id=?", [(int(p),) for p in drop])
