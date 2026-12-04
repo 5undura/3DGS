@@ -9,7 +9,8 @@
   (면 띠 래스터 -> ±0.3 m -> 학습 카메라 광선, wall_seethrough 와 같은 판정). judge = "novel" (12-04 기본) 이면 더해서
   repair.novel_bad_cells 로 '새 시점'(학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 곳, repair.novel_views)
   광선의 novel_frac 이상이 덮임 < min_cover 인 judge_cell 칸도 (새 시점만 본 칸 포함). 학습 시점만으로는 겹친 반투명 스플랫이
-  불투명해 보여 복도 1·2 에서 원판이 1~2만 개뿐이었음. 둘레로 dilate 칸 넓힘 (본 칸 안에서만).
+  불투명해 보여 복도 1·2 에서 원판이 1~2만 개뿐이었음. 새 시점으로만 비치는 칸은 면 가장자리·문 구멍에서 novel_edge(15 cm) 안이면 뺌
+  (모서리는 옆 면 스플랫이 가려 주는데 덮임 구간(면 앞 6 cm) 밖이라 비친다고 나옴). 둘레로 dilate 칸 넓힘 (본 칸 안에서만).
 - 면 종류: kinds (기본 벽만). fill.wall_floor_ceiling 이면 맞춘 바닥·천장 면에도 같은 원판 (stages/fill.py 가 정함).
   문 구멍(Plane.holes)과 그 가장자리 spacing/2 안, 면 범위 밖에는 안 둠.
 - 위치: 면에서 behind 만큼 바깥(방 밖 쪽, -n). 실제 벽 스플랫 앞에 서지 않게.
@@ -39,6 +40,8 @@ DILATE = 1           # 구멍 칸 둘레로 넓히는 칸 수
 JUDGES = ("novel", "train")
 NOVEL_FRAC = 1 / 3   # 새 시점 광선 중 이 비율 이상이 덮임 < min_cover 면 바탕층
 JUDGE_CELL = 0.10    # 새 시점 판정 칸 (m). 광선 수 = 칸 수 x 3 이라 cell 보다 크게
+NOVEL_EDGE = 0.15    # 새 시점으로만 비치는 칸은 면 가장자리·문 구멍에서 이 거리 안이면 안 깜 (모서리: 옆 면 스플랫이 가려 주는데
+                     # 면 앞 6 cm 밖이라 덮임으로 안 셈 -> 정상 장면 B 에서 새 원판의 61% 가 모서리 10 cm 안, 테스트 -0.27 dB)
 
 
 def _to_grid(a: np.ndarray, nv: int, nu: int, cell: float, judge_cell: float) -> np.ndarray:
@@ -118,7 +121,7 @@ def wall_backdrop(train: plyio.GaussianPly, planes: list[Plane], use_ids, model,
                   dilate: int = DILATE, max_view_dist: float = 12.0, tex_max_cameras: int = 300,
                   names: list[str] | None = None, textures: dict | None = None, judge: str = "novel",
                   views: dict | None = None, novel_frac: float = NOVEL_FRAC, judge_cell: float = JUDGE_CELL,
-                  kinds=(WALL,), log: Callable = lambda m: None) -> tuple[plyio.GaussianPly, dict]:
+                  novel_edge: float = NOVEL_EDGE, kinds=(WALL,), log: Callable = lambda m: None) -> tuple[plyio.GaussianPly, dict]:
     """planes: 모든 면 (가림 판정용, 모델 좌표). use_ids: 바탕층을 깔 면 id (맞춘 면, kinds 종류만). model: colmap.model.Model.
     cameras: 카메라 중심 (M,3), None 이면 model 의 사진 중심. textures: {id: FaceTexture} 를 주면 사진 투영을 건너뜀 (시험용).
     judge: "novel" (학습 시점 + 새 시점) | "train" (학습 시점만, 12-03 까지). views: repair.novel_views 결과, None 이면
@@ -142,7 +145,7 @@ def wall_backdrop(train: plyio.GaussianPly, planes: list[Plane], use_ids, model,
     info: dict = {"mode": "fitted", "behind_m": behind, "spacing_m": spacing, "cell_m": cell, "min_cover": min_cover,
                   "dilate": dilate, "judge": judge, "planes_used": [p.id for _, p in todo], "faces": {}}
     if judge == "novel":
-        info.update(novel_frac=round(novel_frac, 3), judge_cell_m=judge_cell,
+        info.update(novel_frac=round(novel_frac, 3), judge_cell_m=judge_cell, novel_edge_m=novel_edge,
                     novel_views=int(len((views or {}).get("pos", []))))
     per: list[tuple[Plane, np.ndarray]] = []
     for j, pl in todo:
@@ -154,6 +157,12 @@ def wall_backdrop(train: plyio.GaussianPly, planes: list[Plane], use_ids, model,
         if judge == "novel" and views is not None and len(views.get("pos", [])):
             nb, ns = repair.novel_bad_cells(train, planes, j, views, cell=judge_cell, min_cover=min_cover,
                                             frac=novel_frac, max_view_dist=min(max_view_dist, 8.0))
+            k = int(np.ceil(novel_edge / judge_cell - 1e-9))
+            if k > 0 and nb.any():
+                from scipy import ndimage as ndi
+                core = ndi.binary_erosion(repair._Grid(pl, judge_cell).inside, np.ones((3, 3), bool), iterations=k,
+                                          border_value=0)
+                nb = nb & core
             ns_f = _to_grid(ns, r["nv"], r["nu"], cell, judge_cell) & r["inside"]
             nb_f = _to_grid(nb, r["nv"], r["nu"], cell, judge_cell) & ns_f
             seen = seen | ns_f

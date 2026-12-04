@@ -366,7 +366,9 @@ def _priors(ctx, n=30):
     return names
 
 
-def _ext_setup(tmp_path, monkeypatch, yaml="", priors=True, n_ext=30, where=None, mutate=None):
+def _ext_setup(tmp_path, monkeypatch, yaml="", priors=True, n_ext=30, where=None, mutate=None, guard=False):
+    # guard=False: 예전 마무리 흐름 (finish_guard 끔, 명령 순서 확인용). 켠 흐름은 test_w_finish_guard
+    yaml = yaml if guard else ", finish_guard: false" + yaml
     root = make_project(tmp_path / "p", extra_yaml=f"register: {{mode: external, refine_revisits: false{yaml}}}\n")
     ctx, logs = _ctx(root)
     names = _priors(ctx) if priors else sorted(f.name for f in ctx.paths.frames.glob("f_*.jpg"))

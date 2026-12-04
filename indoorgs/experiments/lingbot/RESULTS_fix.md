@@ -132,3 +132,62 @@ COLMAP 흉내(shim)가 같은 입력에서도 실행마다 조금 다름 (관측
 - 단위 시험 (`tests/test_u_excursion.py`): 빠른 고개 돌림 4곳 (2장에 30~50°, 3~6장 보고 돌아옴) — DB 있든 없든 보간 0, 진단·재정합 대상 0.
   진짜 35° 둘러보기 + 진짜 90° 덩어리 (DB 도 같은 궤적) — 안 고침, 90° 는 겹침이 없어 DB 판정 못 함 → 경고만.
 - 하지 않음: 오탐 시험(`run_fix.py fp`, 정상 모델 610개) 을 2차 진단 규칙으로 다시 돌리기 (회전만 구간을 안 빼므로 건 사진은 줄기만 함).
+
+---
+
+# 3차 고침: 마무리 등록을 예측 근처에서만 (12-04, 합성만)
+
+2차의 #612 원인 추정 (자세 고정 삼각측량 뒤 관측 30 미만 사진을 빼고, 마지막 `image_registrator` 가 바깥 자세 없이 다시 붙임)을
+뒤에서 잡지 말고 붙일 때 막음. 새 `register.finish_guard` (기본 켬, external·anchored 의 마무리 ba·windowed·none. prior_mapper 는 안 바뀜).
+
+## 먼저 확인: 합성 seed 1 덩어리 흐름은 어디서 생겼나 (2차 실행 다시 봄)
+
+| 2차 실행 | kept (관측 부족 뺌) | ba0_tri | **ba1_tri** | 마지막 등록 뒤 (sparse/0) |
+|---|---|---|---|---|
+| E0s1off | 246장, 틀림 0 | 0 | **83장, 2.84 m** | 276장, 94 |
+| E0s1off_b | 248, 0 | 0 | **67, 1.92 m** | 276, 72 |
+| E0s1g | 249, 0 | 0 | **85, 2.92 m** | 276, 93 |
+
+- 관측 부족으로 뺀 사진이 #106~111 과 #199~205 에 몰림 → 그 사이 #108~#201 이 앞뒤 사슬 없이 재방문 짝으로만 이어짐
+  → **두 번째 BA 에서** 덩어리째 흐름. 마지막 등록은 흐른 모델에 붙였을 뿐 (= 흐름의 원인은 빈틈 + BA, 붙이기는 #107~108 0.7 m 쪽).
+- 그래서 마지막 등록만이 아니라 **BA 전에도** 같은 방식으로 먼저 붙여 빈틈을 메움 + BA 한 번마다 덩어리 흐름 검사.
+
+## 바꾼 것 (`stages/register.py` `_tri_finish`·`_guarded_register`, `colmap/excursion.py` `prior_predict`·`chunk_far`, `colmap/recover.py` `restrict_db(keep=)`)
+
+- **예측**: 처음 자세(init = 동선에 맞춘 바깥 자세, anchored 는 자세 그래프)를 지금 모델에 닮음 맞춤 + 사진마다 둘레(앞뒤 10장) 차이
+  (BA 가 고친 흐름을 따라감). 없으면 앞뒤 정상 사진 보간 (recover.predict). 받는 기준은 둘 중 하나에서 `recover_pos_tol_m` 0.3 m·
+  `recover_rot_tol_deg` 10° + 앞뒤 회전 절반 (recover 와 같음).
+- **짝**: `db_external.db` 사본 `external/db_pre.db`·`db_final.db` 에서 대상 사진 짝을 앞뒤 `recover_window` 10장 + 예측 `recover_near_m` 1.5 m
+  안 사진만. 예측 없으면 짝을 다 지움 (못 붙음 → 앞뒤 프레임 재정합·진단). 예외: external uncertain (`external_clean` 켰을 때) 은 예측이
+  없으면 예전처럼 그대로 붙임.
+- **차례**: `image_registrator` (한 번 안에서 점을 안 만듦) → 판정 → 뺀 사진은 모델과 짝에서 지움 → 받은 것만 `point_triangulator`
+  → 다음 차례 (최대 3번). 뺀 사진은 점을 못 만들어 다음 등록의 닻이 안 됨.
+- **BA 전 먼저 붙이기** (`pre`, ba·windowed): 관측 부족 사진을 위 방식으로 붙인 뒤 BA. BA 뒤 다시 판정해 벗어난 것은 빼고 마지막에 다시.
+- **BA 한 번마다 검사** (ba): 처음 자세와 닮음 맞춤 뒤 전체 중앙 차이에서 1 m (2 x `external_guard_pos_m`) 넘게 먼 사진이 앞보다
+  max(3장, 1%) 넘게 늘면 그 BA 결과를 버리고 앞 결과로 마무리 (경고 로그).
+- `external_guard` 는 그대로 (둘째 방어선). register.json `external.final_register` = {`pre`, `final`: tried·accepted·rejected·reasons·
+  rejected_where·rejected_list(사진·이유·예측과 m·°)·predicted(prior/interp/none/free)·pairs·rounds, `pre.after_ba_removed`, `ba_check`}.
+  anchored 는 `anchored.final_register`. 로그 "… 마지막 등록 (예측 근처만): 대상 N장 -> 받음 a, 뺌 r (이유: #..)", "  뺌 f_…: 예측과 x m·y°".
+- `finish_guard` 는 `external_settings`·`anchored_settings` 에 들어감 (prior_mapper 마무리일 땐 안 넣음) → 예전 결과는 초기 모델부터 다시.
+
+## 합성 (`run_fix.py ext`, 같은 장면·DB, 3개 동시, CPU 4코어)
+
+| 실행 | 바깥 자세 | 설정 | BA 전 먼저 붙이기 | 마지막 등록 | 마무리 뒤 틀림 0.5 m · 최대 | **최종 등록 · 틀림 · 최대** | 시간 |
+|---|---|---|---|---|---|---|---|
+| E0s1off (2차) | 깨끗 seed 1 | guard 끔 | - | (예측 없이) | 94 · 2.84 m | 274 · **73 · 3.4 m** | 527 s |
+| E0s1g (2차) | 깨끗 seed 1 | external_guard | - | (예측 없이) | 93 · 2.92 m | 276 · 0 · 0.02 m (재방문 보정이 고침) | 332 s |
+| **F_s1** | 깨끗 seed 1 | finish_guard (기본) | 31 → 31 받음 | 대상 0 | **0 · 0.05 m** | **276 · 0 · 0.024 m** | 458 s |
+| **F_s1b** | 깨끗 seed 1 | 같음 | 29 → 28, **뺌 #203** (예측과 0.89 m·12°, 정답과 0.86 m·12° = 진짜 틀림) | #203 다시 → 받음 | 0 · 0.15 m | **276 · 0 · 0.012 m** | 440 s |
+| **F_s1c** | 깨끗 seed 1 | 같음 | 30 → 28 (2장 못 붙음) | 2 → 2 받음 | 0 · 0.06 m | **276 · 0 · 0.015 m** | 401 s |
+| E0off (2차) | 깨끗 seed 0 | 끔 | - | - | 0 | 276 · 0 · 0.03 m | 529 s |
+| **F_s0** | 깨끗 seed 0 | finish_guard | 44 → 44 | 0 | 0 · 0.05 m | **276 · 0 · 0.019 m** | 446 s |
+| **F_E1** | 5장 1.4 m·40° + 10% 90° | + clean 켬 | 52 중 44 (uncertain 21장 예측 없어 예전처럼, #186~187 뺌) | 8 → 8 | 0 · 0.18 m | **276 · 0 · 0.023 m** (E1v3 2차와 같음) | 384 s |
+| **F_drift** | 깨끗 + 마무리 뒤 #141~#149 흐름 | finish_guard + external_guard | 44 → 44 | 0 | 7 · 1.23 m (넣은 것) | **276 · 0 · 0.016 m** (external_guard 재정합이 8장 되살림) | 439 s |
+
+- seed 1 덩어리 흐름 (#108~#201, 0.5~2.8 m) 과 #107~108: 3번 모두 **마무리 뒤부터 틀림 0** (BA 전 빈틈을 메워 BA 가 안 흐름).
+  최종 1~2 cm. 진짜 틀리게 붙은 #203 은 BA 전에 빠졌다가 BA 뒤 예측 근처에서 다시 맞게 붙음.
+- 깨끗한 경우 등록 수 같음 (276). BA 덩어리 검사는 합성 7번 모두 0장 (걸린 적 없음 → 단위 시험으로만 확인).
+- 마무리(finish) 시간 134~141 s (2차 54~93 s, 동시 실행이라 흔들림), 전체 384~458 s (2차 328~656 s).
+- 시험: `tests/test_w_finish_guard.py` (닮은 곳에 붙은 사진 뺌·짝 제한, BA 덩어리 흐름 안 씀, 끄면 예전 흐름, prior_predict·chunk_far·restrict_db keep).
+- 하지 않음: 실제 복도 1·2 (PC). anchored + ba 합성. windowed 마무리는 BA 덩어리 검사 없음 (먼저 붙이기·뒤 판정만).
+- 결과 폴더: scratchpad `exc/F_*` (지워질 수 있음).

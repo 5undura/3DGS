@@ -16,9 +16,10 @@ fill 변형 (바닥·천장 구멍 바탕층(holes_only)은 모두 같음)
   base        fill 기본에서 벽 원판 없음 (walls off)
   train       fitted 원판, 학습 시점 판정, 벽만 (12-03 까지 기본)
   novel       fitted 원판, 학습 + 새 시점 판정, 벽만
-  novel_fc    novel + 맞춘 바닥·천장에도 원판 (12-04 기본)
-  novel_fc_2  novel_fc, 칸을 본 새 시점 광선 (최대 3개) 중 둘 이상이 비치면 (novel_frac 0.5; 기본 1/3 = 하나라도)
-  novel_fc_c09 novel_fc + 덮임 기준 0.9 (fill.wall_min_cover 0.9: 뒤가 10% 넘게 비치는 칸에도)
+  novel_fc    novel + 맞춘 바닥·천장에도 원판 (12-04 기본). 새 시점으로만 비치는 칸은 면 가장자리·문 15 cm 안 제외 (novel_edge)
+  *_e0        가장자리 제외 없음 (novel_edge 0, 처음 돌린 것)
+  novel_fc_2_e0  칸을 본 새 시점 광선 (최대 3개) 중 둘 이상이 비치면 (novel_frac 0.5; 기본 1/3 = 하나라도)
+  novel_fc_c09   novel_fc + 덮임 기준 0.9 (fill.wall_min_cover 0.9: 뒤가 10% 넘게 비치는 칸에도)
 """
 from __future__ import annotations
 
@@ -49,7 +50,7 @@ ab = _load("run", HERE.parent / "wall_ab" / "run.py")                 # wall_ab/
 sys.modules["run"] = ab                                                 # wall_backdrop/run.py 의 'import run as ab' 용
 wbd = _load("wbd_run", HERE.parent / "wall_backdrop" / "run.py")       # damage
 
-VARIANTS = ["raw", "base", "train", "novel", "novel_fc", "novel_fc_2", "novel_fc_c09"]
+VARIANTS = ["raw", "base", "train", "novel", "novel_fc_e0", "novel_fc_2_e0", "novel_fc", "novel_fc_c09_e0", "novel_fc_c09"]
 TRAININGS = ["B", "A", "Bd", "Ad", "Bh"]
 
 
@@ -127,10 +128,12 @@ def make(S: Path, O: Path, v: str, only=None):
             fc = name.startswith("novel_fc")
             opts = {"judge": judge, "views": c["views"] if judge == "novel" else None,
                     "kinds": ("wall", "floor", "ceiling") if fc else ("wall",)}
-            if name.endswith("_2"):
+            if "_2" in name:
                 opts["novel_frac"] = 0.5
-            if name.endswith("_c09"):
+            if "_c09" in name:
                 opts["min_cover"] = 0.9
+            if name.endswith("_e0"):
+                opts["novel_edge"] = 0.0
             out, info = make_fill(train, c["model"], c["image_dir"], c["plan"], holes_only=True, log=log,
                                   wall_planes=c["fitted"], wall_ids=c["fit_ids"] if fc else walls_ids, wall_opts=opts)
         plyio.write(D / f"{name}.ply", out)

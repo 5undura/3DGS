@@ -122,7 +122,7 @@
 - **GUI**: 만들기 전에 다시 돌릴 단계·예상 시간 확인 창. COLMAP 로그 줄마다 바로 씀.
 - 실제 확인: `docs/PC_CHECKLIST.md` 1¼ (복도 1 사본에서 보정만), 1⅜ (팀원 splat.ply 로 다시 합치기), 1⅝ (멀리 뜬 스플랫).
 
-## 12. 진행 상황 (12-02 기준)
+## 12. 진행 상황 (12-02 기준, 최신은 15절)
 ### 12-1. 끝남 (12-02, 합성으로 확인, 실제 재실행 전)
 1. **동선에서 멀다고 사진을 빼지 않기** (`diagnose.exclude_by_position: auto`): 동선·도면 거리는 경고만 (사진 번호 구간 표시). 사진 자체가 틀린 증거(재투영 오차·순간이동·회전 튐·관측 부족)일 때만 뺌. 예외: register 가 **접힘** 판정이면 뺌 (접힌 조각은 사진끼리 맞아 다른 검사에 안 걸림 — 안 빼면 합성에서 틀린 사진 34장이 학습에 들어감).
 2. **앞뒤 프레임으로 다시 정합** (`register.recover_neighbors`, 기본): 빠졌거나 튄 사진을 앞뒤 정상 프레임으로 예측(회전 slerp·위치 직선, 양쪽 12장 안) → 그 근처 짝만으로 `image_registrator` → 예측과 0.3 m·(10° + 돌기의 절반) 안일 때만 받음 → 삼각측량·번들 조정 → 다시 확인.
@@ -162,6 +162,33 @@
   #612 추정 원인: 관측 부족으로 빠졌다가 마지막 image_registrator 가 LingBot 자세 없이 다시 붙임 (합성 재현).
 - **정리: 튐 정리 없는 LingBot 초기값 정합은 복도 1·2 모두 COLMAP 보다 3.5~4.7배 빠르고 결과는 같거나 나음.** 다음: 가드 넣은 코드로 복도 1·2 다시 (`experiments/lingbot/README.md` 9절) → 2,500장.
 
+## 14. 벽·바닥 비침 다시 재기 (12-04)
+- 사용자: 드라이브 2차 결과에서 바닥·벽이 비쳐 보임. 보고서의 "벽 비침 0.0%" 는 **학습 카메라 광선만** 보고 덮임 0.5 를 기준으로 재서 겹친 반투명이 불투명으로 잡힌 것.
+- 새 지표 **새 시점 비침** (`walls/repair.novel_seethrough`): 학습 카메라에서 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30° 옮긴 시점에서 벽·바닥·천장별 덮임 <0.5 와 <0.9 넓이. report 에 "새 시점 비침 (벽 / 바닥)" 열.
+  합성 전체 반투명 장면: 학습 시점 0.3%, 새 시점 <0.5 2.1%, **<0.9 벽 37.6%·바닥 62.9%** (분홍 렌더 36%) → 실제 보이는 비침은 덮임 0.5~0.9 구간.
+- 기존 PLY 재기: `experiments/seethrough/measure.py` (CPU, 300만 개 34초, 분홍 배경 그림) → 실습실에서 드라이브 2차 결과로 (`PC_CHECKLIST.md` 1⁹⁄₁₆).
+- 바탕층 판정을 새 시점으로 (`fill.wall_judge: novel`, 바닥·천장도): 벽 구멍 장면 +1.2~1.5 dB, 정상 −0.07~−0.11 dB (잡음 안). 전체 반투명은 덮임 0.5 기준으론 못 고침, 0.9 면 +4.5 dB·렌더 비침 35 → 7% 대신 정상 −0.8 dB → PC 비교 항목.
+- 학습 쪽 (소스로 확인): LichtFeld `--bg-mode random` 있음 (지금 `modulation` 은 마지막 25% 검은 배경), MRNF `opacity_decay` 는 `--config` json 으로만. Brush 는 옵션 없음 → PC 시험 ① `--bg-mode=random` ② `opacity_decay: 0`.
+
+## 15. 지금 진행 중 (12-04 기준)
+### 15-1. 12-04 에 새로 들어간 것 (합성으로 확인, 실제 확인 전)
+- **LingBot 자동 실행** (`poses` 단계): `register.mode: external` 이면 정합 전에 IndoorGS 가 LingBot 을 직접 돌림 (venv·FlashInfer 대체 모듈·Windows 옵션 자동). `indoorgs check` 가 설치 상태 확인, GUI 고급 "빠른 정합 (LingBot, 비상업용)". 기본 정합은 그대로 COLMAP.
+- **마무리 뒤 가드** (`external_guard`): LingBot 은 맞는데 최종 자세만 혼자 벗어난 사진(#612 같은 것) → 앞뒤 프레임 재정합, 안 되면 뺌. 튐 정리는 기본 끔.
+- **사진으로 이음부 맞추기** (`merge.seam_image_align`): 두 구간 이음부 사진을 서로 붙여 구간 사이 변환을 구함. 합성 거친 도면(축척 1.1·1.5°·15 cm)에서 이음부 오차 61 cm(벽 선) → 1.7 cm. 실패하면 벽 선 방식. 실제 흰 벽에서 특징점이 모자라면 거절될 수 있음.
+- **새 시점 비침** (14절): 지표·측정 스크립트·바탕층 판정.
+- **예측 근처에서만 다시 붙이기** (`register.finish_guard`, 기본): 관측 부족으로 빠진 사진을 BA 전·마지막에 다시 붙일 때 예측 위치(LingBot 자세 + 둘레) 근처 짝만 쓰고, 0.3 m·10° 밖이면 빼서 재정합으로. BA 한 번마다 덩어리째 1 m 넘게 흐르면 그 BA 버림.
+  합성: 덩어리 흐름(73장·최대 3.4 m) → 틀림 0·최대 2 cm, 깨끗한 경우 등록 수 그대로. (Gemini 리서치 제안을 받아들임.) 덩어리 흐름은 실제로는 마지막 등록이 아니라 BA 중 빈틈 때문이었음.
+
+### 15-2. 실습실에서 돌리는 중 / 다음
+| PC | 할 일 | 볼 것 |
+| --- | --- | --- |
+| B | 복도 1 LingBot 초기값 다시 (`ext_c1_v3`, 가드) → 학습 | 등록 ≈1042, #612~618 이 COLMAP 2차와 cm·1° 안, #612 PSNR |
+| A | 복도 2 LingBot 초기값 다시 (`ext_c2_v3`, 튐 정리 끔) → 학습 | 고개 돌림 67장이 5° 안, 진단 뒤 장수 |
+| 그다음 | 드라이브 2차 결과로 `measure.py` (새 시점 비침), 사진 이음부 맞춤으로 다시 합치기, LichtFeld `--bg-mode random` 학습 비교 | 실제 비침 %, 이음부 단차, 비침 변화 |
+| 그다음 | 둘 다 좋으면 2,500장을 LingBot 초기값 방식으로 | 정합 시간, 빈 곳 |
+
+절차: `experiments/lingbot/README.md` 9절, `docs/PC_CHECKLIST.md` 1⁷⁄₁₆·1⁹⁄₁₆.
+
 ## 숫자 출처
 | 숫자 | 출처 |
 | --- | --- |
@@ -177,4 +204,6 @@
 | 실제 복도 1·2 | `docs/RESULT_5070_CORRIDOR12.md`, `3_train/README.md` |
 | LingBot-Map 2.0 | github.com/Robbyant/lingbot-map-v2, `experiments/lingbot/README.md` |
 | 12-02 사진 되찾기 | `experiments/real_fixes/RESULTS_recover.md` |
+| 새 시점 비침 | `experiments/seethrough/RESULTS.md` |
+| 사진 이음부 맞춤 | `experiments/real_fixes/RESULTS_seam_image.md` |
 | 12-01 고친 것 | `experiments/real_fixes/RESULTS_register.md`, `RESULTS_merge.md` |
