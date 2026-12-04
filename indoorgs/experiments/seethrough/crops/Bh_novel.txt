@@ -1,0 +1,2 @@
+열: 정답 | raw | train | novel_fc (전체) | raw | train | novel_fc (면 층만: 면 앞 6 cm ~ 뒤 50 cm)
+행: 새 시점 58, 54, 51, 156 (raw 비치는 광선 비율 12%, 9%, 9%, 7%)
