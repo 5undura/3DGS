@@ -7,7 +7,8 @@
    - manifest.json: status ("running" | "failed" | "complete"), image_paths (입력 순서 = 파일 이름 자연 순서),
      input_wh [w, h] (처리 크기, 기본 512x288), pose_convention "C2W", scene_scale "arbitrary", completed_outputs [npz 이름]
    - <start:06d>_<end:06d>.npz: poses_c2w [N,4,4], intrinsics [N,3,3] (처리 크기 기준, 주점 = 가운데 W/2·H/2),
-     raw_indices [N] (image_paths 번호), (depth, depth_conf, frame_indices, pose_enc 는 안 읽음)
+     raw_indices [N] (image_paths 번호), depth [N,h,w,1]·depth_conf [N,h,w] (처리 크기, 자세 이동과 같은 제멋대로 축척,
+     z 깊이 = 광학축 방향. --no-depth 면 없음. read_lingbot_depth 가 따로 읽음), (frame_indices, pose_enc 는 안 읽음)
    - 카메라 축 OpenCV (x 오른쪽, y 아래, z 앞) = COLMAP 카메라와 같음. 첫 묶음은 scale_frames(8)장, 그 뒤는 1장씩
    - 사진은 "덮기" 크기 바꿈 + 가운데 자르기 (cover_resize): s = max(w/W, h/H), round(W s) x round(H s) 로 줄인 뒤
      가운데 w x h. 4K 16:9 -> 512x288 은 자르기 없음. 내부 파라미터는 원래 크기로 되돌려 씀 (rescale_K)
@@ -31,6 +32,7 @@ import numpy as np
 
 LINGBOT_MANIFEST = "manifest.json"
 POSE_JSON = "poses.json"
+DEPTH_STORE = "indoorgs_depth.npz"   # poses 단계가 LingBot 출력 폴더 안에 쓰는 깊이 간추림 (k 장마다, float16)
 _NPZ_RE = re.compile(r"^(\d{6})_(\d{6})\.npz$")
 
 
@@ -308,3 +310,165 @@ def rot_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:
     """두 회전 차이 (도)."""
     c = (np.trace(Ra.T @ Rb) - 1.0) / 2.0
     return math.degrees(math.acos(max(-1.0, min(1.0, float(c)))))
+
+
+# ---------------------------------------------------------------- 깊이 (12-05, register.lingbot_depth)
+@dataclass
+class DepthSet:
+    """LingBot 깊이 묶음. depth·conf (M, h, w) float16, 처리 크기(depth_wh) 화소. 값은 LingBot 단위 (자세 이동과 같은 축척)."""
+    names: list[str]
+    depth: np.ndarray
+    conf: np.ndarray
+    input_wh: tuple[int, int]                    # LingBot 처리 크기 (cover_resize 결과)
+    image_wh: tuple[int, int] | None             # 원래 사진 크기
+    info: dict = field(default_factory=dict)
+
+    def __len__(self) -> int:
+        return len(self.names)
+
+    @property
+    def depth_wh(self) -> tuple[int, int]:
+        return int(self.depth.shape[2]), int(self.depth.shape[1])
+
+
+def depth_order_pick(n: int, stride: int) -> list[int]:
+    """입력 순서 번호 중 깊이를 남길 것: 0, stride, 2 stride, ... (마지막 장도)."""
+    stride = max(1, int(stride))
+    k = list(range(0, n, stride))
+    if n and k[-1] != n - 1:
+        k.append(n - 1)
+    return k
+
+
+def _depth_arrays(z, fn: str) -> tuple[np.ndarray, np.ndarray]:
+    if "depth" not in z.files:
+        raise ExternalPoseError(f"{fn}: depth 없음 (LingBot 을 --no-depth 로 돌렸음. register.lingbot_depth: true 로 다시)")
+    D = np.asarray(z["depth"])
+    if D.ndim == 4 and D.shape[-1] == 1:
+        D = D[..., 0]
+    if D.ndim != 3:
+        raise ExternalPoseError(f"{fn}: depth 모양 {D.shape} ([N,h,w,1] 또는 [N,h,w] 여야 함)")
+    if "depth_conf" in z.files:
+        Cf = np.asarray(z["depth_conf"])
+        if Cf.ndim == 4 and Cf.shape[-1] == 1:
+            Cf = Cf[..., 0]
+        if Cf.shape != D.shape:
+            raise ExternalPoseError(f"{fn}: depth_conf {Cf.shape} 와 depth {D.shape} 모양이 다름")
+    else:
+        Cf = np.ones_like(D)
+    return D, Cf
+
+
+def read_depth_store(path: Path) -> DepthSet:
+    with np.load(Path(path), allow_pickle=False) as z:
+        names = [str(v) for v in z["names"]]
+        info = json.loads(str(z["info"])) if "info" in z.files else {}
+        wh = tuple(int(v) for v in z["image_wh"]) if "image_wh" in z.files and int(z["image_wh"][0]) > 0 else None
+        return DepthSet(names, np.asarray(z["depth"], np.float16), np.asarray(z["conf"], np.float16),
+                        tuple(int(v) for v in z["input_wh"]), wh, info)
+
+
+def write_depth_store(ds: DepthSet, path: Path) -> Path:
+    """깊이 간추림 npz (float16). 1,100장 4장마다 = 275장 x 512x288 x 2 x 2 B = 약 160 MB."""
+    path = Path(path)
+    tmp = path.with_name(path.stem + "_tmp.npz")
+    np.savez(tmp, names=np.array(ds.names), depth=ds.depth.astype(np.float16), conf=ds.conf.astype(np.float16),
+             input_wh=np.array(ds.input_wh, int), image_wh=np.array(ds.image_wh or (0, 0), int),
+             info=np.array(json.dumps(ds.info, ensure_ascii=False)))
+    tmp.replace(path)
+    return path
+
+
+def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int] | None = None,
+                       frames_dir: Path | None = None, use_store: bool = True) -> DepthSet:
+    """LingBot 출력 폴더의 깊이 (k = stride 장마다, float16). 폴더에 DEPTH_STORE 가 있고 그 간격이 stride 를 나누면 그것을 씀.
+    없으면 npz 를 하나씩 열어 depth·depth_conf 를 읽음 (모두 float32 로 두면 1,100장 1.3 GB 라 고른 장만)."""
+    d = Path(out_dir)
+    store = d / DEPTH_STORE
+    if use_store and store.is_file():
+        ds = read_depth_store(store)
+        s0 = int(ds.info.get("stride", 1))
+        if stride % s0 == 0:
+            if stride != s0:
+                order = {n: i for i, n in enumerate(ds.info.get("order", ds.names))}
+                keep = [i for i, n in enumerate(ds.names) if order.get(n, 0) % stride == 0]
+                ds = DepthSet([ds.names[i] for i in keep], ds.depth[keep], ds.conf[keep], ds.input_wh, ds.image_wh,
+                              {**ds.info, "stride": stride})
+            if image_wh:
+                ds.image_wh = tuple(int(v) for v in image_wh)
+            return ds
+    mf = d / LINGBOT_MANIFEST
+    if not mf.is_file():
+        raise ExternalPoseError(f"{mf} 없음: 깊이를 읽을 LingBot 출력 폴더가 아님")
+    try:
+        man = json.loads(mf.read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise ExternalPoseError(f"{mf} 를 못 읽음 (JSON 오류 {e})") from None
+    paths = man.get("image_paths") or []
+    names = [basename(p) for p in paths]
+    in_wh = tuple(int(v) for v in (man.get("input_wh") or (0, 0)))
+    want = set(depth_order_pick(len(names), stride))
+    files = man.get("completed_outputs") or sorted(p.name for p in d.glob("*.npz") if _NPZ_RE.match(p.name))
+    got_n, got_d, got_c = [], [], []
+    for fn in files:
+        m = _NPZ_RE.match(fn)
+        if m and not any(int(m.group(1)) <= i < int(m.group(2)) for i in want):
+            continue                                   # 고른 장이 없는 묶음은 열지 않음
+        p = d / fn
+        if not p.is_file():
+            raise ExternalPoseError(f"manifest 에 있는 {fn} 가 없음")
+        with np.load(p, allow_pickle=False) as z:
+            idx = np.asarray(z["raw_indices"], int).reshape(-1) if "raw_indices" in z.files else \
+                np.arange(int(m.group(1)), int(m.group(2)))
+            sel = [k for k, i in enumerate(idx) if int(i) in want]
+            if not sel:
+                continue
+            D, Cf = _depth_arrays(z, fn)
+            for k in sel:
+                got_n.append(names[int(idx[k])])
+                got_d.append(D[k].astype(np.float16))
+                got_c.append(Cf[k].astype(np.float16))
+    if not got_n:
+        raise ExternalPoseError(f"{d}: 깊이가 든 npz 가 없음")
+    wh = tuple(int(v) for v in image_wh) if image_wh else None
+    if wh is None:
+        for cand in ([Path(frames_dir) / names[0]] if frames_dir else []) + [Path(paths[0])]:
+            wh = image_size(cand)
+            if wh:
+                break
+    order = sorted(range(len(got_n)), key=lambda i: names.index(got_n[i]))
+    D = np.stack([got_d[i] for i in order])
+    if not np.isfinite(D.astype(np.float32)).all():
+        D = np.where(np.isfinite(D), D, np.float16(0))
+    info = {"dir": str(d), "stride": int(stride), "frames": len(names), "kept": len(got_n),
+            "order": names, "depth_wh": [int(D.shape[2]), int(D.shape[1])], "dtype": "float16"}
+    if in_wh[0] > 0 and (D.shape[2], D.shape[1]) != in_wh:
+        info["note"] = f"깊이 크기 {D.shape[2]}x{D.shape[1]} != input_wh {in_wh[0]}x{in_wh[1]} (비율로 맞춤)"
+    return DepthSet([got_n[i] for i in order], D, np.stack([got_c[i] for i in order]),
+                    in_wh if in_wh[0] > 0 else (int(D.shape[2]), int(D.shape[1])), wh, info)
+
+
+def depth_to_image_px(u, v, image_wh: tuple[int, int], input_wh: tuple[int, int],
+                      depth_wh: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """깊이 화소 번호 (u, v) (처리 크기, 정수 = 화소) -> 원래 사진 좌표 (COLMAP: 화소 모서리 기준, 화소 가운데 = i + 0.5).
+    덮기 크기 바꿈 + 가운데 자르기를 되돌림: 원래 x = (처리 x + left) / sx, 처리 x = u + 0.5.
+    (LingBot 의 자체 역투영은 u 를 그대로 쓰고 cx = W/2: 처리 화소 반 칸 차이 = 4K 에서 약 3.75 px, 0.1° 미만)"""
+    sx, sy, left, top = cover_crop(image_wh, input_wh)
+    u = np.asarray(u, float)
+    v = np.asarray(v, float)
+    if depth_wh and tuple(depth_wh) != tuple(input_wh):
+        u = (u + 0.5) * input_wh[0] / depth_wh[0] - 0.5
+        v = (v + 0.5) * input_wh[1] / depth_wh[1] - 0.5
+    return (u + 0.5 + left) / sx, (v + 0.5 + top) / sy
+
+
+def image_to_depth_px(x, y, image_wh: tuple[int, int], input_wh: tuple[int, int],
+                      depth_wh: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """depth_to_image_px 의 반대: 원래 사진 좌표 -> 깊이 화소 번호 (실수, 쌍선형 보간용)."""
+    sx, sy, left, top = cover_crop(image_wh, input_wh)
+    u = np.asarray(x, float) * sx - left - 0.5
+    v = np.asarray(y, float) * sy - top - 0.5
+    if depth_wh and tuple(depth_wh) != tuple(input_wh):
+        u = (u + 0.5) * depth_wh[0] / input_wh[0] - 0.5
+        v = (v + 0.5) * depth_wh[1] / input_wh[1] - 0.5
+    return u, v

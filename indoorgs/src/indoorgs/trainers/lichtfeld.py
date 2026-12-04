@@ -56,7 +56,7 @@ class LichtFeld(TrainerAdapter):
                       key=lambda p: int(p.stem.split("_")[-1]))
         return plys[-1] if plys else None
 
-    def evaluate(self, run_dir: Path, data_dir: Path) -> dict | None:
+    def evaluate(self, run_dir: Path, data_dir: Path, only: set[str] | None = None) -> dict | None:
         """<out>/metrics.csv 의 마지막(가장 큰 iteration) 줄.
         열 이름은 v0.5.4.3 소스 src/training/metrics/metrics.hpp EvalMetrics::to_csv_header 로 확인:
         iteration,psnr,ssim,lpips,time_per_image,num_gaussians,... (평가 장수는 csv 에 없음)"""
@@ -74,5 +74,8 @@ class LichtFeld(TrainerAdapter):
                         best = (it, ps, ss)
         if best is None:
             return None
-        return {"psnr": round(best[1], 3), "ssim": round(best[2], 4), "n_eval": None,
-                "eval_every": EVAL_EVERY, "iteration": best[0]}
+        out = {"psnr": round(best[1], 3), "ssim": round(best[2], 4), "n_eval": None,
+               "eval_every": EVAL_EVERY, "iteration": best[0]}
+        if only is not None:   # metrics.csv 는 평균만 -> 고정 목록 밖(eval_extra) 몇 장이 섞인 값 (train.eval_list 문서)
+            out["note"] = "LichtFeld metrics.csv 평균: 고정 목록 밖 평가 사진(split.json eval_extra)도 섞임"
+        return out

@@ -255,6 +255,13 @@ class Finetune(Stage):
         preset = presets[cfg.train.preset]
         # 사진·카메라만 쓰므로 data_clean (data_seed 는 같은 사진·카메라에 점만 더한 것; init.ply 가 시작 스플랫을 대신함)
         data_src = next((d for d in (p.data_clean, p.data) if (d / "sparse" / "0").exists()), None)
+        only = None
+        if cfg.train.eval_split and cfg.train.eval_list is not None and (p.data_eval / "split.json").exists():
+            # train.eval_list: 원래 학습과 같은 평가 나누기 (이름 바꾼 링크 폴더, trainers/evalsplit.py)
+            data_src = p.data_eval
+            sp = schemas.read_json(p.data_eval / "split.json")
+            stable = set(sp.get("eval_stable", []))
+            only = {Path(new).stem for new, old in sp.get("rename", {}).items() if old in stable}
         if data_src is None:
             return StageResult(False, "학습 데이터 없음: data_clean/sparse/0, data/sparse/0 (register 먼저)")
         dup = _has_init_ply(data_src)
@@ -299,7 +306,7 @@ class Finetune(Stage):
         if see is not None:
             stats["wall_seethrough"] = see
         schemas.write_json(d / "stats.json", stats)
-        ev = ad.evaluate(d, data_src) if es else None
+        ev = ad.evaluate(d, data_src, only=only) if es else None
         if ev is None:
             if es:
                 ctx.log("경고: 평가 결과 없음 (eval.json 에 psnr=null)")

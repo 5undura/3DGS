@@ -68,8 +68,9 @@ class TrainerAdapter:
         """data_dir 안의 init.ply 에서 시작해 start_iter -> start_iter + iters 반복. 밀도 조절 없음, 학습률 고정."""
         raise NotImplementedError(self.finetune_unsupported)
 
-    def evaluate(self, run_dir: Path, data_dir: Path) -> dict | None:
-        """학습 결과 평가 -> eval.json 내용 (psnr, ssim, n_eval, eval_every). 평가가 없으면 None."""
+    def evaluate(self, run_dir: Path, data_dir: Path, only: set[str] | None = None) -> dict | None:
+        """학습 결과 평가 -> eval.json 내용 (psnr, ssim, n_eval, eval_every). 평가가 없으면 None.
+        only: 이 이름(확장자 뺀 것)의 평가 사진만 평균 (train.eval_list 의 고정 목록, 사진별 점수를 아는 학습기만)."""
         return None
 
     def help_text(self, exe: str) -> str:

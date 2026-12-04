@@ -174,3 +174,17 @@
 - 12-04 LingBot 정합 3차: `register.finish_guard` (기본 켬, external·anchored 의 ba/windowed/none) — 관측 부족으로 뺀 사진을 예측(처음 자세를 모델에 맞춤/앞뒤 보간) 근처 짝만 남긴 db_pre/db_final 로 붙이고 0.3 m·10° 넘게 벗어나면 뺌, BA 전에도 먼저 붙여 빈틈 메움, BA 마다 덩어리 1 m 흐름이면 그 BA 안 씀. 합성 seed 1 흐름(#108~#201 최대 2.9 m)의 원인은 빈틈+2번째 BA 였음 → 3번 모두 마무리 뒤 틀림 0, 최종 276장 1~2 cm, 깨끗한 경우 등록 수 그대로. `stages/register.py`, `colmap/excursion.py`, `experiments/lingbot/RESULTS_fix.md` 3차, README 9절, tests/test_w_finish_guard.py
 
 - 12-04 train.extra_args: 학습기 명령 끝에 옵션 덧붙이기 (같은 이름 --x= 기본 옵션은 빠짐). LichtFeld --bg-mode=random 비침 시험용
+- 12-05 LingBot 깊이 (REVIEW N2·N3·N4, 합성만, `experiments/lingbot/RESULTS_depth.md`): `register.lingbot_depth`(기본 끔) — poses 가 `--no-depth` 를 빼고 4장마다
+  깊이를 float16 으로 간추림(`indoorgs_depth.npz`), register 끝 `depth_step` 이 깊이 화소 → 원래 사진 좌표 → 모델 카메라 광선 x 프레임 축척(정합 점 기준, 모자라면 둘레 자세 축척)
+  → `colmap/depth_points.npz` + 바닥·천장 RANSAC → register.json `depth_planes` (`ceiling_height_model`, merge 축척엔 아직 안 씀). 덮임 지도 `coverage.py` +
+  `experiments/coverage/new_views.py` (면 칸 x 시점 칸, 추가 사진의 새 덮임 %, 구멍 예상 그림). `walls.depth_seed`(기본 끔) — 면과 4 cm 안·SfM 적은 칸에만, SfM 의 20% 까지.
+  합성 v4 복도 (축척 흐름 6%, 잡음 1~3%, 반사 바닥): 바닥·천장 0.02~0.03 cm, 천장 높이 0.05 cm, 카메라 높이 0.4 cm (전체 축척 하나면 2.1 cm·1.3 cm), 거울상 후보 −2.68 m 는 안 고름.
+  사진 4장마다 → 8장마다: 구멍 예상 7 → 31%. 깊이 초기 점 759개 (SfM 20%) 면 거리 중앙 0.4 cm·최대 2.2 cm, SfM 2개 이상 칸·바닥 아래 0. tests/test_x_depth.py (18개)
+- 12-04 N1 VR 시점 비침 (`walls/vrview.py`, REVIEW 2-2): 막힘 = 면 ±5 cm 만 (면 맞춤 오차는 중심을 ±10 cm 까지 옮김), 면 뒤 5~50 cm 는 '뒤쪽 안개가 가림'(바닥 '바닥 아래 거울상') 으로 따로,
+  시점 = 동선 둘레 1 m 격자 눈높이 1.6·1.2 m 에서 벽 정면·바닥 수직 아래·천장·8방향. 덮임<0.5·<0.9, 면 종류별, 최악 면. 합성: 벽 <0.9 Bh 59.5% 대 B 8.1% (예전 39.8 대 6.0),
+  seed 없는 A 는 예전 15.5% → 65.4% (벽이 면 뒤 안개로 그려짐, 한 눈 렌더로는 안 보임). 300만 개 6면 47초. stats.json `wall_seethrough.vr`, 보고서 'VR 시점 비침' 열,
+  `measure.py --vr` (그림 = VR 시점 전체 | 면 ±5 cm 만), `walls.vr_seethrough`·`vr_band`. 실제 PLY·사용자 눈 검증은 아직 (PC_CHECKLIST 1¹⁹⁄₃₂). experiments/seethrough/RESULTS_vr.md, tests/test_x_vrview.py
+- 12-04 N5 크기·평가: `scale.known_length` (줄자 복도 폭·천장 높이·문 높이·두 점, 있으면 merge 크기를 이것만으로, 항목별 남은 차이 기록, 없으면 예전 그대로) +
+  merge 뒤 구간끼리 천장 높이·복도 폭 2% 일치 검사 (`layout.json scale.consistency`, 보고서 빨간 경고). `colmap/known_length.py`, tests/test_x_known_length.py.
+  `train.eval_list` (기본 null = 예전, "auto" = 프레임 순번 8의 배수 / 목록): 학습기(Brush·LichtFeld 모두 이름순 i % 8, 목록 옵션 없음 — 소스 확인)가 고정 사진을 고르게
+  `data_eval/` (이름 앞 순번 붙인 사진 링크 + 같은 자세) 로 학습, Brush PSNR 은 고정 목록만 평균. LichtFeld 는 metrics.csv 평균이라 목록 밖 몇 장 섞임. `trainers/evalsplit.py`, tests/test_x_evalsplit.py

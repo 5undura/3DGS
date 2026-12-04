@@ -34,6 +34,8 @@ class SectionPaths:
     @property
     def data_clean(self) -> Path: return self.root / "data_clean"
     @property
+    def data_eval(self) -> Path: return self.root / "data_eval"      # train.eval_list: 평가 사진 고정용 링크 폴더
+    @property
     def walls(self) -> Path: return self.root / "walls"
     @property
     def planes_json(self) -> Path: return self.walls / "planes.json"

@@ -209,15 +209,112 @@ def crop_mask(P: np.ndarray, plan, rooms, margin: float, door_m: float) -> tuple
     return keep, doors
 
 
+def section_geometry(secs, layout: dict) -> tuple[dict, dict]:
+    """구간마다 맞춘 면(walls/planes.json, source fit·fit_scaled)과 카메라 중심 중앙 xy 를 지금 배치(layout 행렬)로 옮김.
+    돌려줌 ({구간: [Plane]}, {구간: (x, y)}). planes.json·모델이 없는 구간은 빠짐 (known_length·일치 검사용)."""
+    from ..colmap import known_length as kl
+    from ..colmap import model as cm
+    from ..walls.plan_align import apply_to_plane
+    sp, ref = {}, {}
+    for sec, paths in secs:
+        if sec.name not in layout:
+            continue
+        M = np.asarray(layout[sec.name]["matrix"], float)
+        try:
+            if paths.planes_json.exists():
+                d = schemas.read_json(paths.planes_json)
+                fit = {f["id"]: f for f in d.get("fit", [])}
+                pl = [planes.plane_from_json(q) for q in d["planes"]
+                      if (fit.get(q["id"]) or {}).get("source") in kl.MEASURE_SOURCES]
+                if pl:
+                    sp[sec.name] = [apply_to_plane(M, q) for q in pl]
+            mdir = next((dd / "sparse" / "0" for dd in (paths.data_clean, paths.data)
+                         if (dd / "sparse" / "0" / "images.bin").exists()), None)
+            if mdir is not None:
+                ims = cm._read_images_bin(mdir / "images.bin")
+                if ims:
+                    C = np.array([im.center for im in ims.values()]) @ M[:3, :3].T + M[:3, 3]
+                    ref[sec.name] = (float(np.median(C[:, 0])), float(np.median(C[:, 1])))
+            if sec.name not in ref and sec.name in sp:        # 모델이 없으면 바닥 면 가운데 (없으면 면 원점 평균)
+                fl = [q for q in sp[sec.name] if q.kind == "floor"]
+                c = (fl[0].point(fl[0].size[0] / 2, fl[0].size[1] / 2) if fl
+                     else np.mean([q.point(q.size[0] / 2, q.size[1] / 2) for q in sp[sec.name]], 0))
+                ref[sec.name] = (float(c[0]), float(c[1]))
+        except Exception:  # noqa: BLE001  (기록용 측정이라 merge 를 멈추지 않음)
+            continue
+    return sp, ref
+
+
+def _scaled(sp: dict, ref: dict, f: float) -> tuple[dict, dict]:
+    from ..walls.plan_align import apply_to_plane
+    if f == 1.0:
+        return sp, ref
+    S = np.diag([f, f, f, 1.0])
+    return ({k: [apply_to_plane(S, q) for q in v] for k, v in sp.items()},
+            {k: (v[0] * f, v[1] * f) for k, v in ref.items()})
+
+
 def scale_correction(project, secs, on_plan: list[str], layout: dict, log=lambda m: None) -> dict:
-    """실제 크기 자동 (colmap/scale_cue.py). 도면 축척이 추정(plan.json source.scale)이고 scale.auto 면
-    구간별 카메라 높이 단서(register.json scale_cue.cue.k = 모델/실제)에 구간 변환 축척(plan_align·ICP)을 곱해
-    도면 좌표/실제 k_i 를 모으고 도면 추정 사전과 합쳐(scale_cue.combine) factor = 1/k 를 구함.
-    돌려줌 layout.json "scale" 기록. "applied" 면 모든 구간 변환 앞에 원점 기준 factor 배 (바닥 z = 0 은 그대로)."""
+    """실제 크기 (colmap/scale_cue.py, colmap/known_length.py). 돌려줌 layout.json "scale" 기록.
+    "applied" 면 모든 구간 변환 앞에 원점 기준 factor 배 (바닥 z = 0 은 그대로).
+    1. scale.known_length (줄자 실측) 가 있으면 그것만으로 (가장 먼저, 도면 출처·scale.auto 와 무관). 항목별 남은 차이 기록.
+    2. 없으면 예전 그대로: 도면 축척이 추정(plan.json source.scale)이고 scale.auto 면 구간별 카메라 높이 단서
+       (register.json scale_cue.cue.k = 모델/실제)에 구간 변환 축척(plan_align·ICP)을 곱해 도면 좌표/실제 k_i 를 모으고
+       도면 추정 사전과 합쳐(scale_cue.combine) factor = 1/k.
+    늘: 최종 배치에서 구간끼리 천장 높이·복도 폭 일치 검사 ("consistency", 2% 넘게 다르면 warn)."""
+    sp, ref = section_geometry(secs, layout)
+    rec = _scale_correction(project, secs, on_plan, layout, log, sp, ref)
+    f = float(rec.get("factor") or 1.0) if rec.get("applied") else 1.0
+    from ..colmap import known_length as kl
+    con = kl.consistency(*_scaled(sp, ref, f), tol=project.cfg.scale.consistency_tol)
+    rec["consistency"] = con
+    if con.get("warn"):
+        log("경고: " + con["warn"])
+    elif con.get("message"):
+        log(con["message"])
+    return rec
+
+
+def _known(project, sp: dict, ref: dict, log) -> dict | None:
+    from ..colmap import known_length as kl
+    entries = project.cfg.scale.known_length or []
+    if not entries:
+        return None
+    cur = 1.0
+    if project.layout_json.exists():          # 지난 merge 결과 (building_factor 를 안 적은 항목용)
+        try:
+            ps = schemas.read_json(project.layout_json).get("scale") or {}
+            cur = float(ps.get("factor") or 1.0) if ps.get("applied") else 1.0
+        except Exception:  # noqa: BLE001
+            cur = 1.0
+    items = [kl.measure(e, sp, ref, cur) for e in entries]
+    for it in items:
+        if it.get("error"):
+            log(f"경고: 줄자 {it['kind']} {it['value_m']} m: {it['error']}")
+        elif it.get("warn"):
+            log(f"참고: 줄자 {it['kind']}: {it['warn']}")
+    comb = kl.combine(items)
+    return {"items": items, **(comb or {"used": 0})}
+
+
+def _scale_correction(project, secs, on_plan: list[str], layout: dict, log, sp: dict, ref: dict) -> dict:
     from ..colmap import scale_cue
     from ..space import plan_scale
+    known = _known(project, sp, ref, log)
+    if known and known.get("used"):
+        out = {"applied": True, "source": "known_length", "factor": known["factor"], "k": known["k"],
+               "message": known["message"], "known_length": known}
+        log(known["message"])
+        for it in known["items"]:
+            if it.get("k"):
+                log(f"  {it['kind']} 실측 {it['value_m']} m, 보정 뒤 {it['after_m']} m ({it['resid_pct']:+.1f}%) [{it['how']}]")
+        return out
     if not (project.has_space and on_plan):
-        return {"applied": False, "reason": "도면 좌표 구간 없음"}
+        out = {"applied": False, "reason": "도면 좌표 구간 없음"}
+        if known:
+            out["known_length"] = known
+            out["warn"] = "줄자 실측이 있지만 하나도 못 잼 (layout.json scale.known_length 의 error 참고) -> 크기 그대로"
+        return out
     plan = schemas.load_plan(project.plan_json)
     pinfo = plan_scale.plan_scale_info(plan.source)
     cues, per = [], {}
@@ -237,6 +334,10 @@ def scale_correction(project, secs, on_plan: list[str], layout: dict, log=lambda
                          "rel_sigma": cue["rel_sigma"], "h_model": cue.get("h_model"), "h_assumed": cue.get("h_assumed")}
     comb = scale_cue.combine(pinfo["rel_sigma"], cues)
     out = {"plan_scale": pinfo, "sections": per, **{k: (round(v, 5) if isinstance(v, float) else v) for k, v in comb.items()}}
+    if known:          # 줄자 항목이 있었지만 하나도 못 잼 -> 기록하고 예전 방식
+        out["known_length"] = known
+        out["known_warn"] = "줄자 실측을 하나도 못 잼 (layout.json scale.known_length.items 의 error) -> 카메라 높이·도면 방식"
+        log("경고: " + out["known_warn"])
     if pinfo["source"] == "measured":
         out.update(applied=False, factor=1.0, reason="도면이 실측 크기 (예전 그대로, 카메라 높이는 확인용)")
         if cues and abs(math.log(comb.get("k_cues", 1.0))) > 0.15:
@@ -681,6 +782,10 @@ class Merge(Stage):
             notes.append(scale_rec["message"])
         elif scale_rec.get("warn"):
             notes.append(scale_rec["warn"])
+        if scale_rec.get("known_warn"):
+            notes.append(scale_rec["known_warn"])
+        if (scale_rec.get("consistency") or {}).get("warn"):
+            notes.append(scale_rec["consistency"]["warn"])
         # 합치기
         items = [(plys[n], None if np.allclose(layout[n]["matrix"], np.eye(4)) else layout[n]["matrix"]) for n in names]
         with warnings.catch_warnings(record=True) as caught:

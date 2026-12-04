@@ -563,7 +563,8 @@ def _ray_coverage(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
 
 
 def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, vis: np.ndarray, cams: np.ndarray,
-                  *, behind: float, front: float, n_cams: int, max_search: float = 0.3
+                  *, behind: float, front: float, n_cams: int, max_search: float = 0.3,
+                  windows: list[tuple[float, float]] | None = None
                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """학습 카메라 광선으로 본 덮임 (11-28 wall_ab 버그 5). targets (M,3) 면 위 점마다 그 점을 보는 카메라(vis 행렬)
     중 최대 n_cams 개(고르게)에서 점까지 쏜 광선이 면 앞 front ~ 면 뒤 behind (법선 방향 부호 거리) 구간에서 지나는
@@ -572,13 +573,20 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     뒤 가우시안이나 법선 방향으로 길쭉한 가우시안으로도 그리는데, 면에 수직으로 잰 덮임(coverage_map)은 비스듬한
     학습 시점에서 실제로 불투명한 칸을 구멍으로 봄 (wall_ab A: ±30 cm 로 재도 '구멍' 인 칸의 렌더 alpha 중앙값 1.0).
     g: 후보 가우시안 번호 (면 근처로 미리 거른 것). 돌려줌 (광선의 점 번호, 카메라 번호, 덮임) 각 (R,).
-    후보 가우시안이 없으면 덮임 0 (비어 있음)."""
+    후보 가우시안이 없으면 덮임 0 (비어 있음).
+    windows (12-04 N1, walls/vrview): [(front_i, behind_i), ...] 를 주면 front·behind 대신 구간마다 따로 덮임 -> 덮임 (R, W).
+    front_i 가 음수면 면 뒤 -front_i 부터 (예: (-0.04, 0.5) = 면 뒤 4 cm ~ 50 cm '뒤쪽 안개'). 후보는 가장 넓은 구간으로 한 번만 모음."""
     from scipy.spatial import cKDTree
 
     M = len(targets)
-    empty = (np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0))
+    wins = None if windows is None else [(float(a), float(b)) for a, b in windows]
+    W = 1 if wins is None else len(wins)
+    empty = (np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0) if wins is None else np.zeros((0, W)))
     if M == 0 or len(cams) == 0:
         return empty
+    if wins is not None:                                        # 후보 모으기는 가장 넓은 구간으로
+        front = max(a for a, _ in wins)
+        behind = max(b for _, b in wins)
     mu = np.stack([d["x"][g], d["y"][g], d["z"][g]], 1).astype(np.float64)
     q = np.stack([d[f"rot_{i}"][g] for i in range(4)], 1).astype(np.float64)
     qn = np.linalg.norm(q, axis=1)
@@ -606,7 +614,7 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     rt = np.array(rays_t)
     rcam = np.array(rays_c)
     if len(g) == 0:
-        return rt, rcam, np.zeros(len(rt))
+        return rt, rcam, np.zeros(len(rt)) if wins is None else np.zeros((len(rt), W))
     C = cams[rcam]
     T = targets[rt]
     D = T - C
@@ -615,7 +623,11 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     cos_in = np.maximum(-(D @ pl.n), 1e-3)                     # 광선이 면 안쪽에서 들어감 (n 은 방 안쪽)
     t0 = L - front / cos_in                                     # 면 앞 front 지점
     t1 = L + behind / cos_in                                    # 면 뒤 behind 지점
-    tau = np.zeros(len(rt))
+    tau = np.zeros((len(rt), W))
+    if wins is None:
+        lims = [(t0, t1)]
+    else:
+        lims = [(L - a / cos_in, L + b / cos_in) for a, b in wins]
     pairs_r, pairs_g = [], []
     if tree is not None:
         step = max_search
@@ -644,13 +656,16 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
             Sd = np.einsum("nij,nj->ni", Si, dd)
             a = np.einsum("ni,ni->n", dd, Sd)
             b = np.einsum("ni,ni->n", dm, Sd)
-            t = np.clip(b / np.maximum(a, 1e-30), t0[r_], t1[r_])
-            x = o + t[:, None] * dd - mu[g_]
-            qf = np.einsum("ni,nij,nj->n", x, Si, x)
-            al = np.minimum(op[g_] * np.exp(-0.5 * qf), ALPHA_MAX)
-            keep = al > 1e-4
-            tau += np.bincount(r_[keep], weights=-np.log1p(-al[keep]), minlength=len(rt))
-    return rt, rcam, 1.0 - np.exp(-tau)
+            tstar = b / np.maximum(a, 1e-30)
+            for w, (ta, tb) in enumerate(lims):
+                t = np.clip(tstar, ta[r_], tb[r_])
+                x = o + t[:, None] * dd - mu[g_]
+                qf = np.einsum("ni,nij,nj->n", x, Si, x)
+                al = np.minimum(op[g_] * np.exp(-0.5 * qf), ALPHA_MAX)
+                keep = al > 1e-4
+                tau[:, w] += np.bincount(r_[keep], weights=-np.log1p(-al[keep]), minlength=len(rt))
+    cov = 1.0 - np.exp(-tau)
+    return rt, rcam, cov[:, 0] if wins is None else cov
 
 
 # ---------------- 채우기 도움 (splat-repair 에서 고쳐 옮김) ----------------

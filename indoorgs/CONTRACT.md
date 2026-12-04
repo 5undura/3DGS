@@ -23,6 +23,8 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/excursion.py        갔다가 돌아오는 자세 구간 찾기·바깥 자세 고치기 (A, 12-04, register external·recover·diagnose)
     colmap/seam_register.py    합치기 이음부 사진 맞춤 (C, 12-04, merge.seam_image_align)
     lingbot.py                 LingBot-Map 2.0 찾기·점검·실행 명령 (A, 12-04, poses 단계·check·init·GUI)   stages/poses.py  (A)
+    depth_cues.py              LingBot 깊이 -> 모델 좌표 점·바닥/천장 면·깊이 초기 점 (A, 12-05, register depth_step·walls depth_seed)
+    coverage.py                덮임 지도: 면 칸마다 본 사진·시점 칸 수, 추가 사진의 새 덮임 (A, 12-05, experiments/coverage/new_views.py)
     trainers/base.py, brush.py, lichtfeld.py                 (A)
     space/                     박스 편집·도면 불러오기          (B, 새로 만듦)
     gui/                       로컬 웹 UI                      (D, 새로 만듦)
@@ -54,6 +56,8 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/external_pairs.txt db_external.db external/   register (mode external: 바깥 자세 짝 후보, 짝 정리한 DB 사본, init·tri·kept·ba*·external.json)
     external/                  (선택, 사용자) mode external 의 바깥 자세 기본 위치 (LingBot-Map 2.0 출력 폴더 또는 poses.json). 있으면 poses 단계 안 돎
     external/lingbot/          poses (mode external + 위 둘 다 없을 때 LingBot 자동 실행 출력, 완료 표시 indoorgs_poses.json. 다시 돌리면 lingbot_prev_<시각>, 끊긴 것 lingbot_failed_<시각>)
+    external/lingbot/indoorgs_depth.npz   poses (register.lingbot_depth: k 장마다 깊이·신뢰도 float16 간추림)
+    colmap/depth_points.npz depth_planes.json   register (register.lingbot_depth: 모델 좌표 깊이 점, 바닥·천장 = register.json depth_planes)
     data/images  data/sparse/0         register (왜곡 보정 사진, 학습 입력)
     diagnose.json  data_clean/         diagnose
     walls/planes.json  data_seed/      walls (도면 좌표일 때만: 면 다시 맞추기 + 초기 점 심기)
@@ -121,6 +125,14 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   모든 구간 변환 앞에 원점 기준 `factor` = 1/k 배 (자르기 뒤, 바닥 z = 0 그대로). `layout.json scale`: `{"applied", "factor", "k", "rel_sigma",
   "prior_dropped", "used", "k_cues", "plan_scale", "sections": {<구간>: {"used", "k_model", "section_scale", "k_plan", ...}}, "message", "reason", "warn"}`.
   실측 도면이면 `applied: false`, 카메라 높이로 15% 넘게 다르면 `warn`.
+- 줄자 실측 (12-04 N5, `scale.known_length`, `colmap/known_length.py`): 있으면 **가장 먼저**, 도면 출처·`scale.auto` 와 무관하게 그것만으로 크기.
+  항목마다 보정 전 재구성 길이 (복도 폭 = 그 자리를 사이에 둔 마주 보는 맞춘 벽 쌍, 천장 높이 = 맞춘 바닥-천장 면, 면은 planes.json
+  source `fit`·`fit_scaled` x 구간 배치; `points`·`model_m` = building.ply 에서 잰 값 / `building_factor`) / 실측 = k_i, k = exp(평균 log k_i).
+  `layout.json scale`: `{"applied": true, "source": "known_length", "factor", "k", "message", "known_length": {"items": [{항목 + "model_m", "how",
+  "k", "after_m", "resid_m", "resid_pct", "error"?, "warn"?}], "used", "max_resid_pct"}}`. 하나도 못 재면 예전 방식 + `known_warn`.
+- 구간끼리 크기 일치 (12-04 N5, 늘): 최종 배치 맞춘 면으로 구간마다 천장 높이, 이름에 corr·복도·hall 이 든 구간은 복도 폭 (카메라 중앙 자리).
+  `layout.json scale.consistency`: `{"ceiling_height": {구간: m}, "corridor_width": {..}, "spread_pct", "tol_pct", "warn" | null, "message"?}`.
+  가장 큰 / 가장 작은 - 1 > `scale.consistency_tol`(0.02) 이면 `warn` (notes·보고서에 빨간 글씨).
 
 ## 4. 파일 형식
 
@@ -131,6 +143,9 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 [`examples/demo/project.yaml`](examples/demo/project.yaml) 참고. 필드와 기본값은 `config.py`의 데이터클래스가 기준이다.
 첫 실제 실행은 [`examples/first_run/project.yaml`](examples/first_run/project.yaml) (Brush 기준선, 학습에 영향 주는 벽 기능·정리·재학습 끔, 사다리 주석).
 `scale: {auto: true, camera_height_sigma: 0.12, min_floor_points: 150}` (11-29): 도면 크기가 추정일 때 영상(카메라 높이)으로 최종 크기 고침.
+12-04 (N1·N5): `scale.known_length: []` (줄자 실측 `{kind: corridor_width|ceiling_height|door_height|points, value_m, section?, where?, model_m?,
+building_factor?}`, 비면 예전 그대로), `scale.consistency_tol: 0.02`, `train.eval_list: null` (`"auto"` | 이름 목록 | 목록 파일),
+`walls.vr_seethrough: true`, `walls.vr_band: 0.05`.
 `register` 12-01 추가 (실제 영상 복도 1·2 고침): `verify_unknown: loose`, `verify_loose_gap: 12`, `verify_unknown_max_m: 0`, `refine_revisits: true`, `refine_max_offset_m: 0.6`,
 `refine_epi_keep_px: 8`, `refine_schedule: [80, 40, 20, 10, 4]`, `fold_retries: null`(자동, 예전 2), `fold_far_sigma: 3`.
 `diagnose: {revisit_check: true, revisit_min_gap: 30, revisit_warn_px: 5, revisit_warn_m: 0.08}` (새 항목, `DiagnoseCfg`).
@@ -140,10 +155,16 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 PSNR 잴 때만 true).
 12-04 LingBot 자동 실행 (`stages/poses.py`, `lingbot.py`): `tools.lingbot_python`·`lingbot_repo`·`lingbot_checkpoint`(가중치 폴더 또는 model_weights.pt)·`lingbot_config`(없으면 가중치 옆 config.json),
 `register.lingbot_compile: null`(자동: Windows 끔 = `--no-compile`), `lingbot_args: []`, `lingbot_timeout_min: 180`. **기본 `register.mode` 는 그대로 `two_pass`** (CC BY-NC·검증 남음).
+12-05 LingBot 깊이 (`depth_cues.py`, 모두 기본 끔): `register.lingbot_depth: false`, `lingbot_depth_stride: 4`, `depth_conf_q: 0.5`(프레임 안 신뢰도 분위수),
+`depth_px_step: 4`, `depth_max_dist: 8.0`; `walls.depth_seed: false`, `depth_seed_cell: 0.10`, `depth_seed_min_sfm: 2`, `depth_seed_max_frac: 0.2`,
+`depth_seed_plane_tol: 0.04`, `depth_seed_min_frames: 2`.
 
 ### poses: sections/<s>/external/lingbot/ (poses가 씀, register가 읽음)
 `register.mode: external` 이고 `register.external_poses` 가 비었고 `sections/<s>/external/` 에 `manifest.json`·`poses.json` 이 없을 때만 돈다.
 `<lingbot_python> <repo>/infer.py --checkpoint <가중치> --config <config.json> --images frames/ --output external/lingbot --no-depth [--no-compile] [lingbot_args]`
+(`register.lingbot_depth` 면 `--no-depth` 를 빼고(LingBot `--depth` 기본 켬, BooleanOptionalAction) 끝난 뒤 `lingbot_depth_stride` 장마다(0, k, 2k, …, 마지막) depth [N,h,w,1]·
+depth_conf [N,h,w] 를 float16 으로 `indoorgs_depth.npz` `{names, depth (M,h,w), conf (M,h,w), input_wh, image_wh, info (json: stride, order, depth_wh)}` 에 간추림.
+원래 npz 는 그대로, 실패는 경고만. `settings.no_depth` 가 바뀌면 알림만)
 (cwd = repo, runner.run: `lingbot_timeout_min`, `logs/<s>_poses_lingbot.log`, 취소 때 자식까지 끝냄). Windows 또는 그 python 에서 진짜 flashinfer 가 안 읽히면
 `PYTHONPATH` 앞에 `experiments/lingbot/flashinfer_shim`. 추론은 내려받기를 안 함 (truststore 는 설치·가중치 받을 때만).
 출력은 LingBot 형식 그대로(`manifest.json` + npz, `colmap/external_poses.py`). 끝나면 읽어 보고 입력 순서 = 사진 이름 순서(f_<순번>_… 자연 순서)인지 확인한 뒤 완료 표시
@@ -325,6 +346,10 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 `uncertain`(`images`, `where`, `registered`(마무리에서 붙은 수)), `db_check`(`pairs`, `bad`, `tol_deg`, `median_deg`, `bad_steps`) — 고치기를 끄면 셋 다 없음,
 `to_plan`(`how`: priors|level_only, 맞춤 통계), `transform`, `pairs`, `focal`, `pair_check`, `weak_removed`, `finish`, `python_seconds`), `external_finish`(실제 쓴 것),
 `external_settings`(바뀌면 초기 모델부터 다시, `external_clean`·`external_clean_db` 포함; 고치기 설정은 짝 후보 지문엔 안 넣음 = 매칭은 다시 안 함). 도면 좌표 판정은 `aligned` 로만. LingBot-Map 2.0 은 CC BY-NC 4.0 (비상업).
+`register.lingbot_depth`(12-05, mode external + LingBot 출력일 때만): undistort 뒤 `depth_step` — 깊이(간추림 또는 npz 를 k 장마다) 화소 → 원래 사진 좌표(덮기·자르기 되돌림,
+화소 가운데 = u + 0.5) → 최종 모델(`model`, 왜곡 포함 카메라) 광선 x z 깊이 x 프레임 축척 s_f (그 사진 정합 점 모델 z / LingBot 깊이 중앙값, 점 20개 미만이면 앞뒤 8장
+바깥 자세 → 모델 축척 x 점/자세 축척 비, 없으면 앞뒤 값) → `colmap/depth_points.npz` `{xyz f32, nrm f16, conf f16 (프레임 문턱 대비), frame i32, rgb u8, names, cam_C, scale, meta}`
+→ 수직 법선 점 RANSAC 바닥·천장 → register.json·`colmap/depth_planes.json` `depth_planes`. 실패는 경고만 (`{"ok": false, "reason"}`), 정합 결과는 그대로. 다시 돌리면 둘 다 옆으로.
 
 ### diagnose.json (diagnose가 씀)
 
@@ -387,7 +412,11 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
   그 구간 PLY 에 곱함 (layout.json `source: "floorplan+walls"`, `plan_align` 에 이유). 학습·snap·repair 는 모델 좌표 그대로.
 - 도면 크기가 추정(plan.json `source.scale`)이면 `scale_check` 는 `z` 축을, `plan_align` 은 천장 면을 뺌 (천장 높이는 짐작한 m 인데 모델은 도면 좌표라 비교가 안 됨).
 - `data_seed/`: `data_clean/`과 같은 사진(링크) + `sparse/0`에 면 위 초기 점(색은 사진에서, 트랙 없음)을 더한 모델. 초기 점은 맞춘 면(`fit[].source` 가 `"fit"` 또는 `"infer"`, `walls.seed_scaled` 면 `"fit_scaled"` 도)에만.
-  train은 `data_seed` > `data_clean` > `data` 순으로 읽되, `data_seed`는 walls 가 이 구간에 적용(`walls.enabled`, 도면 좌표)되고 `walls.seed`가 켜져 있고
+  `walls.depth_seed`(12-05, 기본 끔)면 `colmap/depth_points.npz` 에서 깊이 초기 점도 더함 (`depth_cues.seed_from_depth`): 맞춘 면(`fit`·`infer`·`fit_scaled`)과 `colmap/depth_planes.json`
+  바닥·천장(방 다각형) 마다 ±0.5 m 깊이 점(카메라 4 m 안, data_clean 에 남은 사진만, 법선 30° 안)을 면 위 `depth_seed_cell` 칸으로 묶어 점 5개 이상·부호 거리 중앙값 ≤ `depth_seed_plane_tol`·
+  프레임 `depth_seed_min_frames` 장 이상인 칸 → 그 3D 칸에 SfM + 면 초기 점이 `depth_seed_min_sfm` 개 미만일 때만 1개(칸 중앙 위치·색) → 상한 SfM 점 x `depth_seed_max_frac`.
+  planes.json `depth_seed` `{n_added, cap, cells_on_plane, cells_off_plane, cells_few_frames, cells_dense_skipped, capped_away, too_far, planes, horizontal, reason?}`.
+  train은 `data_seed` > `data_clean` > `data` 순으로 읽되, `data_seed`는 walls 가 이 구간에 적용(`walls.enabled`, 도면 좌표)되고 `walls.seed`·`walls.depth_seed` 중 하나가 켜져 있고
   `source_identity`(`{"n_images", "images_bin_sha1"}`, 만든 원본 모델)가 지금 `data_clean`(없으면 `data`) 모델과 같을 때만 쓴다.
 - snap·repair 는 맞춘 면(`fit`/`infer`)만 쓴다 (도면 그대로인 면은 실제 위치를 모름). repair 는 기본 꺼짐 (`walls.repair`, snap 필요).
   `walls.snap`·`walls.flatten` 은 기본 끔, 적은 값 그대로 (11-29 전에는 finetune+brush+seed 면 자동으로 켰음).
@@ -430,8 +459,14 @@ merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mti
  "wall_seethrough": {"walls_pct": 4.2, "all_pct": 3.1, "cell": 0.1, "min_cover": 0.5, "faces": {"<면 id>": {"kind", "seen_m2", "seethrough_m2", "pct"}},
    "novel": {"walls_pct": 18.0, "floor_pct": 25.1, "ceiling_pct": 3.0, "all_pct": 16.2, "walls_pct_strict": 55.0, "floor_pct_strict": 61.0,
              "ceiling_pct_strict": 9.0, "all_pct_strict": 48.0, "views": 192, "cell": 0.2, "min_cover": 0.5, "strict_cover": 0.9,
-             "rays_per_cell": 3, "max_cells": 600, "faces": {"<면 id>": {"kind", "seen_m2", "seethrough_m2", "pct", "pct_strict", "rays"}}, "seconds"}}}
+             "rays_per_cell": 3, "max_cells": 600, "faces": {"<면 id>": {"kind", "seen_m2", "seethrough_m2", "pct", "pct_strict", "rays"}}, "seconds"},
+   "vr": {"walls_pct_5": 9.0, "walls_pct_9": 40.0, "walls_fog_9": 20.0, "walls_old_9": 25.0, "floor_pct_5": .., "floor_fog_9": .., "...": ..,
+          "worst": {"wall": {"id", "pct_5", "pct_9", "rays"}, "floor": {..}}, "views", "cell", "band": 0.05, "behind": 0.5, "edge": 0.1,
+          "recenter": 0.1, "thresholds": [0.5, 0.9], "old_window": [0.06, 0.5],
+          "faces": {"<면 id>": {"kind", "seen_m2", "rays", "offset_m", "pct_5", "fog_5", "old_5", "pct_9", "fog_9", "old_9"}}, "seconds"}}}
 ```
+`train.eval_list` 이 있으면 eval.json 에 `"eval_list": {"spec", "stable": [원래 이름], "extra": [..], "dropped": [..]}`, Brush 는 `psnr` = 고정 목록만,
+`psnr_all`·`n_eval_all` = 학습기가 뺀 평가 사진 전부 (`worst` 는 원래 이름). LichtFeld 는 metrics.csv 평균이라 `note` (목록 밖 몇 장 섞임).
 
 `eval_split` = `train.eval_split` (**12-03 기본 false**: 그 옵션을 빼고 모든 사진으로 학습, `psnr` null = 최종 결과물용. true: Brush
 `--eval-split-every 8 --eval-every <N> --eval-save-to-disk`, LichtFeld `--eval --test-every=8` = 설정 비교·PSNR 잴 때, 예전 기본). finetune 도 같은 값을 따름.
@@ -443,6 +478,12 @@ report 는 `eval_split: false` 이고 psnr 이 없으면 "없음 (사진 전부 
 면을 넘거나 면 0.15 m 안이면 줄이거나 버림, 화각 80x50도). 맞춘 면을 20 cm 칸으로 (면마다 최대 600칸 무작위), 새 시점이 보는 칸마다
 최대 3개 시점에서 칸 중심으로 쏜 광선 덮임 (학습 시점과 같은 식: 면 앞 6 cm ~ 뒤 50 cm 가우시안 1 - Π(1 - α)).
 `pct` = 칸마다 덮임 < 0.5 광선 비율의 평균 %, `pct_strict` = < 0.9. `walls/floor/ceiling/all_pct` = 본 넓이 가중. 계산 실패면 키 없음.
+`wall_seethrough.vr` (12-04 N1, `walls.vr_seethrough`, 보고서 "VR 시점 비침 (벽 / 바닥)"): `walls/vrview.py`. 시점 = 카메라 동선 수평 1.5 m 안
+1 m 격자의 눈높이 1.6·1.2 m (바닥 = 맞춘 바닥 면; 면 0.3 m 안·카메라->눈 선분이 면을 지나면 버림, 최대 40곳 무작위)에서 벽 정면(숙임 0·-25도),
+바닥 수직 아래·-50도 4방향, 천장 위, 수평 -15도 8방향, 화각 90x90. 칸·광선 고르기는 novel 과 같음 (가장자리·문 10 cm 안 칸 뺌).
+광선마다 덮임 세 구간: 면 위 = 면 ±`vr_band` (중심은 면 안쪽 스플랫 불투명도 가중 중앙값으로 ±10 cm 까지 옮김 = `offset_m`), 뒤 = band ~ 50 cm,
+예전 = 앞 6 cm ~ 뒤 50 cm. `pct_<t>` = 면 위 덮임 < t 광선 비율 (t = 5: 0.5, 9: 0.9), `fog_<t>` = 그중 면 위+뒤로는 >= t (뒤쪽 안개·바닥은 바닥 아래
+거울상이 가림), `old_<t>` = 같은 광선의 예전 구간 < t. `worst` = 광선 30개 이상인 면 중 `pct_9` 최대.
 
 `translucent_ratio` = 불투명도 0.5 미만 비율, `needle_ratio` = 가장 긴 축 / **중간 축** > 10 비율 (`tools/ply_stats.py` 코드와 같은 정의. 복도 1 기록 16.3% 등도 이 기준).
 
@@ -474,6 +515,13 @@ report 는 `eval_split: false` 이고 psnr 이 없으면 "없음 (사진 전부 
   "before"/"after": {"pairs", "median_px", "p90_px", "over_10px_frac", "off_median_m", ...} (같은 곳 짝 에피폴라 오차·3D 거리), "blocks_before"/"blocks_after", "moved": {"scale", "common", "moved_median",
   "moved_p95", "moved_max"} (모델 단위), "images", "points", "applied", "rejected"|"failed", "input"(보정 전 model), "settings", "seconds"}`.
   `candidates`: 후보 짝 통계 (`method` spatial|strata|exhaustive, `seconds`; strata 면 `pairs`, `per_band`, `candidates_per_band`, 설정값).
+- `depth_planes` (12-05, `register.lingbot_depth`, 모델 단위 = 도면 좌표 단위): `{"ok", "floor_z_model", "ceiling_z_model", "ceiling_height_model", "camera_height_model",
+  "section"/"rooms": {<방 id>: {"floor": {"z", "n_inliers", "frac", "tilt_deg", "rms", "normal", "d", "candidates": [{"z", "frac", "tilt_deg"}]}, "ceiling": {…},
+  "floor_z", "ceiling_z", "ceiling_height", "camera_height", "camera_height_p10_p90", "camera_height_chunks", "points", "cameras"}},
+  "scale": {"frames", "frames_with_scale", "sim3", "median", "frame_rel_mad", "frames_off_5pct", "within_frame_mad_median", "points_median", "depth_pose_ratio",
+  "chunks_rel", "drift_rel", "pose_local_vs_points_rel_mad", "from_pose_local", "filled_frames", "message", "points"}, "frames", "stride", "points", "settings",
+  "model", "vs_scale_cue": {"floor_z_diff", "camera_height_ratio", "ceiling_height_ratio"}?, "seconds", "note"}`. 방은 카메라가 든 방 중 점 200개·카메라 3장 이상.
+  **`ceiling_height_model` 은 손 높이 가정과 무관한 크기 단서. merge 축척(`scale_correction`)은 아직 안 씀 (기록만)**.
 - `recover` (앞뒤 프레임 재정합, 12-03): `{"registered_before", "frames", "unregistered", "suspects", "bad_pose", "suspect_ok", "suspect_unknown", "targets",
   "predicted", "recovered", "recovered_unregistered", "recovered_bad", "removed_bad", "rejected": {이유: 장수} (no_prediction, not_registered, far, rotation,
   reprojection, few_points, after_ba), "pairs": {"deleted", "restored", "restored_temporal", "restored_spatial", "targets_without_pairs", "model_db"},

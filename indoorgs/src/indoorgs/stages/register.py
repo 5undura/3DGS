@@ -73,6 +73,8 @@
      -> 관측 anchored_min_obs 미만 사진 빼기 -> 마무리 external_finish (ba | prior_mapper | none, anchored 와 같은 명령)
      -> colmap/sparse/0 -> 동선이 있으면 수평·제약 맞춤 sparse_aligned/0 -> 바닥 (scale_cue) -> 재방문 보정 (7) 과 같음)
      -> image_undistorter  (mapper.done, register.json external·external_settings, 바뀌면 3) 부터)
+  4) register.lingbot_depth (12-05): undistort 뒤 LingBot 깊이 -> 프레임별 축척(정합 점) -> 모델 좌표 점 colmap/depth_points.npz
+     + 바닥·천장 면 register.json depth_planes (depth_cues.py). 기록만, 실패는 경고만. merge 축척은 안 바꿈
 
 확인한 버전·출처 (2026-11-27)
 - COLMAP 4.2.1 (태그 4.2.1, 커밋 bd1fcf6 = 사용자 PC 버전과 같음) 소스 github.com/colmap/colmap
@@ -440,7 +442,8 @@ class Register(Stage):
         return [p.db, p.sparse, p.data, c / INFO, c / SPARSE_PASS1, c / DB_VERIFIED, c / SPARSE_ALIGNED,
                 c / DB_GLOBAL, c / PASS1_LIST, c / ANCH_DIR, c / ANCH_PAIRS, c / DB_ANCHORED, c / STRATA_PAIRS,
                 c / CAND_INFO, c / DB_REFINE, c / REFINE_DIR, c / SPARSE_REFINED, c / EXT_DIR, c / EXT_PAIRS,
-                c / DB_EXTERNAL, c / DB_RECOVER, c / RECOVER_DIR, c / SPARSE_RECOVERED]
+                c / DB_EXTERNAL, c / DB_RECOVER, c / RECOVER_DIR, c / SPARSE_RECOVERED,
+                c / "depth_points.npz", c / "depth_planes.json"]
 
     def verify_mode(self, ctx: StageContext) -> bool:
         rc, p = ctx.project.cfg.register, ctx.paths
@@ -702,6 +705,7 @@ class Register(Stage):
         for f in [f for f in dsp.iterdir() if f.is_file()]:
             shutil.move(str(f), str(tmp / f.name))
         tmp.rename(p.data_model)
+        info = self._depth_step(ctx, info, best, ext_poses)
         pv = info.get("pair_verify") or {}
         extra = f", 짝 검증 {pv['dropped']}개 삭제" if "dropped" in pv else ""
         rf = info.get("refine") or {}
@@ -711,7 +715,47 @@ class Register(Stage):
         rv = info.get("recover") or {}
         if rv.get("applied"):
             extra += f", 앞뒤 프레임으로 {rv.get('recovered', 0)}장 되살림"
+        dpl = info.get("depth_planes") or {}
+        if dpl.get("ceiling_height_model"):
+            extra += f", 깊이 천장 높이 {dpl['ceiling_height_model']:.2f}"
         return StageResult(True, f"{n}/{len(frames)} 장 등록 ({used}{extra})", [p.data_model])
+
+    def _depth_step(self, ctx, info: dict, best: Path, ep) -> dict:
+        """register.lingbot_depth (12-05): LingBot 깊이 -> 모델 좌표 점 (colmap/depth_points.npz) + 바닥·천장
+        (register.json depth_planes, colmap/depth_planes.json). 실패는 경고만 (정합 결과는 그대로)."""
+        rc, p = ctx.project.cfg.register, ctx.paths
+        if not rc.lingbot_depth:
+            return info
+        col = p.colmap
+        if ep is None or ep.source != "lingbot":
+            ctx.log("참고: register.lingbot_depth 는 mode external + LingBot 출력일 때만 (깊이 바닥·천장 건너뜀)")
+            return info
+        from .. import depth_cues as dc
+        from ..colmap import external_poses as xp
+        try:
+            ds = xp.read_lingbot_depth(external_path(ctx), stride=rc.lingbot_depth_stride, frames_dir=p.frames)
+            plan = schemas.load_plan(ctx.project.plan_json) if (ctx.project.has_space and info.get("aligned")) else None
+            cfg = dc.DepthCfg(conf_q=rc.depth_conf_q, px_step=rc.depth_px_step, max_dist=rc.depth_max_dist)
+            rec, dp = dc.section_depth_cues(cmodel.read_model(best), ds, ep=ep, frames_dir=p.frames, cfg=cfg,
+                                            plan=plan, log=ctx.log)
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"경고: LingBot 깊이 바닥·천장 실패 ({e})")
+            info["depth_planes"] = {"ok": False, "reason": str(e)[:300]}
+            schemas.write_json(col / INFO, info)
+            return info
+        rec["model"] = str(best.relative_to(col))
+        cmp_ = dc.scale_cue_compare(rec, info.get("scale_cue"))
+        if cmp_:
+            rec["vs_scale_cue"] = cmp_
+        dc.save_points(col / dc.DEPTH_POINTS, dp, {"model": rec["model"], "stride": rec["stride"]})
+        schemas.write_json(col / dc.DEPTH_PLANES, rec)
+        info["depth_planes"] = rec
+        schemas.write_json(col / INFO, info)
+        sr = rec.get("scale", {})
+        ctx.log(f"LingBot 깊이 {rec['frames']}장 -> 점 {rec['points']:,}개: {sr.get('message', '')}")
+        ctx.log(f"깊이 바닥 z {rec.get('floor_z_model')}, 천장 z {rec.get('ceiling_z_model')}, "
+                f"천장 높이 {rec.get('ceiling_height_model')}, 카메라 높이 {rec.get('camera_height_model')} (모델 단위)")
+        return info
 
     # ---------------------------------------------------------------- 두 번 정합 + 짝 검증
     def _map_verified(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:

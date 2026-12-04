@@ -94,6 +94,19 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 - 실제 길이를 알면 (선택): 불러오기 "실제 길이를 아시면 (선택)" 에서 도면 가로·세로를 넣거나, 초안에서 **두 점 재기**(대피도의 "20m" 화살표도 쓸 수 있음).
   그러면 `"measured"` → 영상으로 고치지 않음 (예전 그대로, 카메라 높이는 확인용으로만 기록)
 - 끄기: `project.yaml` 에 `scale: {auto: false}`. 원리·숫자: `experiments/scale_auto/RESULTS.md`
+- **줄자로 잰 길이가 있으면 (선택, 가장 정확)**: `project.yaml` 에 적으면 합치기가 카메라 높이·도면 추정 대신 그것으로 크기를 맞춤.
+  ```yaml
+  scale:
+    known_length:
+      - {kind: ceiling_height, value_m: 2.65}                          # 바닥-천장 (맞춘 바닥·천장 면으로 잼)
+      - {kind: corridor_width, value_m: 2.41, section: corridor1, where: [12.0, 3.5]}   # where = 도면 좌표 (없으면 카메라 가운데 자리)
+      - {kind: door_height, value_m: 2.05, model_m: 1.93, building_factor: 0.95}        # 문 높이는 뷰어로 building.ply 에서 잰 값이 있어야
+  ```
+  `model_m`·`points` 는 building.ply 에서 잰 값이라 그때 `merged\layout.json` `scale.factor` (크기 보정이 없었으면 1) 를 `building_factor` 로 같이 적음.
+  `--rerun merge` 만 다시 돌리면 됨 (학습 다시 안 함). 결과: 로그 "줄자 실측 n개로 크기 맞춤: x…", `layout.json` `scale.known_length.items` 에
+  항목마다 보정 전 길이(`model_m`)·보정 뒤(`after_m`)·남은 차이(`resid_pct`). 못 잰 항목은 `error` (그 자리 맞춘 벽 쌍이 없음 등) → 나머지로, 하나도 못 재면 예전 방식.
+- 구간끼리 크기 검사 (늘): 합치기 뒤 구간마다 천장 높이(와 이름에 corridor 가 든 구간의 복도 폭)를 재 2% 넘게 다르면 보고서에 빨간 경고
+  (`layout.json` `scale.consistency`). 같은 건물 지하라 천장 높이는 거의 같아야 함 → 다르면 이음부 맞춤·크기 단서 문제.
 
 ## 6. 동선 그리기 (선택)
 
@@ -213,6 +226,14 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   Windows 는 `--no-compile` + `experiments\lingbot\flashinfer_shim` 을 자동으로 씀. 1,100장: LingBot 약 5분 + 정합 약 40분 (RTX 5090, COLMAP 기본 약 3시간).
   **기본값은 여전히 `two_pass`** (라이선스·검증 남음). 직접 돌린 결과를 쓰려면 예전처럼 `external_poses`(그러면 poses 단계는 안 돎).
   다시 돌리기: `--rerun poses` (이전 출력은 `lingbot_prev_<시각>`). 시간 제한 `register.lingbot_timeout_min: 180`, 8 GB GPU 는 메모리가 모자랄 수 있음
+  **LingBot 깊이 (12-05, 실험용, 기본 끔, `experiments/lingbot/RESULTS_depth.md`)**: `register: {mode: external, lingbot_depth: true}` 면 LingBot 을
+  `--no-depth` 없이 돌려 4장마다(`lingbot_depth_stride`) 깊이를 `external\lingbot\indoorgs_depth.npz` 에 간추리고(1,100장 약 160 MB), 정합 끝에
+  깊이를 프레임마다 정합 점에 맞춘 축척으로 모델 좌표에 옮겨 **바닥·천장 높이**를 잼 → `colmap\register.json` `depth_planes`
+  (`ceiling_height_model` = 손 높이 가정과 무관한 천장 높이, 로그 "깊이 바닥 z …, 천장 높이 …"). 기록만, 최종 크기 고침에는 아직 안 씀.
+  이미 정합한 구간은 정합을 다시 안 돌리고 `python experiments\lingbot\depth_planes.py --project <사본> --section <구간> --lingbot <깊이 있는 LingBot 출력> --out <새 폴더>`.
+  `walls: {depth_seed: true}` (기본 끔) 면 그 깊이로 흰 벽·바닥 중 SfM 점이 적은 칸에 초기 점을 더함 (맞춘 면·깊이 바닥/천장에서 4 cm 안, SfM 점의 20% 까지, `data_seed`).
+  **덮임 지도 (12-05)**: `python experiments\coverage\new_views.py --project <사본> --section <구간> --out <새 폴더> [--extra-lingbot <LingBot 출력>]`
+  → 면 칸마다 본 사진 수·시점 수, 구멍 예상 자리(3장 미만) 그림, 추가 사진(예: 2,499장 LingBot 자세)이 새로 덮는 면적 % (정합 없이 "사진을 늘릴 가치" 판단).
 - 끝난 단계는 다시 안 돌림. 중간에 꺼도 다음에 이어서 실행
 - 기록(로그)은 메뉴 > 고급 > 단계별 실행·기록, 파일은 `logs\<구간>_<단계>.log`
 - 학습 시간(3060 Ti, 복도 1): Brush default 약 36분, LichtFeld default 약 1.5시간. 추출·정합은 따로
@@ -221,6 +242,13 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
   **설정을 비교하거나 PSNR 을 잴 때만 `train: {eval_split: true}`** (8장마다 1장을 빼고 잼, 복도 1 기록들과 같은 조건·같은 명령).
   두 번(점수용 + 최종) 자동으로 학습하지 않는 이유: LichtFeld 46~90분, Brush 25~36분이 두 배가 됨. 실험 단계에서 true 로 고른 뒤 최종은 false 로 한 번.
   `--rerun train` 은 새 번호 폴더(`_2`)에 학습하고 합치기는 최신 폴더를 쓰므로, 점수용 학습을 최신으로 두고 합치지 말 것 (보고서 "사진 수" 의 "평가로 뺌" 칸 확인)
+- **평가 사진 고정 (12-04, `train: {eval_split: true, eval_list: auto}`)**: 학습기는 '등록된 사진 이름순 8장마다' 를 평가로 빼서, 등록 장수가
+  하나만 달라도 평가 사진이 밀림 (지금까지 PSNR 비교 대부분이 다른 사진으로 잰 값). `auto` = 프레임 순번(파일 이름 `f_<순번>_…`)이 8의 배수인
+  사진으로 고정 → 같은 frames 폴더에서 나온 실행끼리 등록 장수가 달라도 같은 사진으로 잼. 목록으로도 됨 (`eval_list: [f_00008_000123, …]` 또는
+  `eval_list: eval.txt`). 학습기에 목록 옵션이 없어서 `data_eval\` (사진 이름 앞에 `s00000_` 순번을 붙인 링크 + 같은 자세) 로 학습해
+  학습기의 8장마다 규칙이 그 사진들을 고르게 함 (원본 사진·data_clean 은 그대로). eval.json `eval_list.stable` 이 고정 목록.
+  남는 칸 때문에 목록 밖 사진 몇 장(`extra`)이 평가로 빠지거나 목록 사진 몇 장(`dropped`)이 빠질 수 있음 (보통 0~2장).
+  Brush 는 PSNR 을 고정 목록만으로 평균 (`psnr_all` = 전부), LichtFeld 는 metrics.csv 평균이라 `extra` 가 섞임. 기준선과 비교할 때는 기준선도 같은 설정으로.
 
 ### 첫 실제 실행: 기준선 먼저 (`examples\first_run\project.yaml`)
 처음엔 Brush 기준선(1920 / 300만 / SH2 / 30,000)만 돌리고 벽 기능(초기 점·붙이기·정리·재학습)은 끔 → `--until train` →
@@ -230,6 +258,9 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
 3. + `walls: {snap: true, flatten: true}`, `finetune: {enabled: true}` — 붙이고 납작하게 + 1000 반복 재학습 (Brush 만)
 4. `train: {trainer: lichtfeld}` + `walls: {seed: true}` (snap·finetune 끔) — LichtFeld MRNF (복도 1 최고 26.79 / 49.4%)
 비교 숫자: PSNR, 반투명 비율, **새 시점 비침 % (벽 / 바닥)** (보고서 표. 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 시점에서 본 맞춘 면 중 덮임 0.5 미만 넓이, 괄호 = 0.9 미만. 낮을수록 좋음. 도면 좌표 구간만). '벽 비침 (학습 시점)' 은 예전 값 — 겹친 반투명 스플랫이 학습 시점에서는 불투명해 보여 실제보다 낮게 나옴 (복도 1·2: 0.0% 인데 뷰어에서 비침). 이미 있는 PLY 는 `python experiments\seethrough\measure.py <ply> <planes.json> <data_clean>` (CPU, 그림 포함)
+**VR 시점 비침 % (12-04, 보고서 표 마지막 열)**: 걸어 다닌 길 둘레 눈높이 1.6·1.2 m 에서 벽을 정면으로·바닥을 아래로 본 광선 중 면 ±5 cm 안 스플랫만으로
+덮임 0.5 미만 (괄호 0.9 미만 + 가장 비치는 벽). 면 뒤 안개·바닥 아래 거울상이 가린 것은 '막힘'으로 안 셈 (VR 은 두 눈·움직임이 있어 깊이가 틀린 안개가 비쳐 보임).
+새 시점 비침보다 높게 나오는 것이 정상. 이미 있는 PLY 는 `measure.py … --vr` (PC_CHECKLIST 1¹⁹⁄₃₂, 결과 해석 `experiments\seethrough\RESULTS_vr.md`).
 
 ## 8. 결과 확인
 보고서 `report.html` **"사진 수"** 표: 추출 → 정합됨 → 앞뒤 프레임으로 되살림 → 진단이 뺌 → 최종 모델 → 평가로 뺌 → **학습에 씀**.

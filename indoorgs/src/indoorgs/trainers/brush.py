@@ -90,7 +90,7 @@ class Brush(TrainerAdapter):
                       key=lambda p: int(p.stem.split("_")[-1]))
         return plys[-1] if plys else None
 
-    def evaluate(self, run_dir: Path, data_dir: Path) -> dict | None:
+    def evaluate(self, run_dir: Path, data_dir: Path, only: set[str] | None = None) -> dict | None:
         """Brush CLI 는 점수를 안 냄 -> --eval-save-to-disk 가 남긴 eval_<iter>/*.png 를 원본과 비교
         (저장소 tools/eval_renders.py 방식). 폴더 이름은 3_train/brush_eval.ps1 기준.
         TODO(PC에서 확인): Brush 0.3.0 의 평가 렌더 폴더·파일 이름 (eval_<iter>/<사진이름>.png)"""
@@ -102,7 +102,13 @@ class Brush(TrainerAdapter):
         rows = compare_dir(last, data_dir / "images")
         if not rows:
             return None
+        out = {}
+        if only is not None:              # train.eval_list: 고정 목록만 평균, 전체는 따로
+            out = {"psnr_all": round(sum(r[1] for r in rows) / len(rows), 3), "n_eval_all": len(rows)}
+            rows = [r for r in rows if r[0] in only]
+            if not rows:
+                return None
         return {"psnr": round(sum(r[1] for r in rows) / len(rows), 3),
                 "ssim": round(sum(r[2] for r in rows) / len(rows), 4),
                 "n_eval": len(rows), "eval_every": EVAL_EVERY, "iteration": int(last.name.split("_")[-1]),
-                "worst": [r[0] for r in sorted(rows, key=lambda r: r[1])[:8]]}
+                "worst": [r[0] for r in sorted(rows, key=lambda r: r[1])[:8]], **out}

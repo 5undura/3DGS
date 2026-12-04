@@ -12,6 +12,9 @@
    학습·snap 은 모델 좌표 그대로, merge 가 walls.plan_align 이면 구간 PLY 에 곱함 (원본은 그대로).
    planes.json source_identity (사진 수 + images.bin sha1) 로 train 이 data_seed 가 지금 모델에서 나왔는지 확인.
    학습기는 data_seed/ 가 있으면 그걸 읽음 (stages/train.py). 원본 data/, data_clean/ 은 그대로.
+4) walls.depth_seed (12-05, 기본 끔): register.lingbot_depth 가 만든 colmap/depth_points.npz 에서 맞춘 면(fit·infer·fit_scaled)
+   또는 깊이 바닥·천장(colmap/depth_planes.json)에서 depth_seed_plane_tol 안인 점만, SfM·면 초기 점이 적은 칸에 하나씩
+   (depth_cues.seed_from_depth) -> data_seed 에 같이 넣음. planes.json depth_seed 에 수·이유
 학습 뒤 벽에 붙이기는 stages/snap.py.
 """
 from __future__ import annotations
@@ -67,8 +70,8 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
         return False, "data_seed 없음"
     if not walls_apply(ctx):
         return False, "벽 기능이 이 구간에 적용 안 됨 (walls.enabled 꺼짐 또는 도면 좌표 아님)"
-    if not ctx.project.cfg.walls.seed:
-        return False, "walls.seed 꺼짐"
+    if not (ctx.project.cfg.walls.seed or ctx.project.cfg.walls.depth_seed):
+        return False, "walls.seed·depth_seed 꺼짐"
     if not p.planes_json.exists():
         return False, "walls/planes.json 없음"
     try:
@@ -84,7 +87,9 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
 def seethrough_stats(ctx: StageContext, ply_path: Path) -> dict | None:
     """학습 결과 PLY 의 '벽 비침 %' (walls/repair.wall_seethrough, 맞춘 면만, 학습 카메라 광선 확인 = '학습 시점')
     + "novel": '새 시점 비침 %' (repair.novel_seethrough: 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린
-    새 시점 광선, 면 종류별. 12-04: 학습 시점만으로는 복도 1·2 가 0.0% 인데 뷰어에서 벽·바닥이 비쳤음).
+    새 시점 광선, 면 종류별. 12-04: 학습 시점만으로는 복도 1·2 가 0.0% 인데 뷰어에서 벽·바닥이 비쳤음)
+    + "vr" (walls.vr_seethrough, walls/vrview.vr_seethrough): 동선 둘레 눈높이 1.6·1.2 m 에서 벽 정면·바닥 아래를 본 광선 중
+    면 ±walls.vr_band 안 덮임 < 0.5 / < 0.9 비율, 뒤쪽 안개·바닥 아래 거울상이 가린 비율, 최악 면.
     도면 좌표 구간이고 walls/planes.json 이 지금 모델에서 나왔을 때만 (아니면 None). 실패해도 학습은 안 멈춤."""
     p = ctx.paths
     if not walls_apply(ctx) or not p.planes_json.exists():
@@ -114,6 +119,14 @@ def seethrough_stats(ctx: StageContext, ply_path: Path) -> dict | None:
                 out["novel"] = repair.novel_seethrough(ply, planes, views)
             except Exception as e:  # noqa: BLE001
                 ctx.log(f"경고: 새 시점 비침 % 계산 실패 {e}")
+            wc = ctx.project.cfg.walls
+            if wc.vr_seethrough:      # 12-04 N1: VR 눈높이 시점 + 면 ±vr_band 만 막힘 (walls/vrview.py)
+                try:
+                    from ..walls import vrview
+                    vv = vrview.vr_views(planes, cams, np.array([im.R for im in ims]))
+                    out["vr"] = vrview.vr_seethrough(ply, planes, vv, band=wc.vr_band)
+                except Exception as e:  # noqa: BLE001
+                    ctx.log(f"경고: VR 시점 비침 % 계산 실패 {e}")
         return out
     except Exception as e:  # noqa: BLE001
         ctx.log(f"경고: 벽 비침 % 계산 실패 {e}")
@@ -130,7 +143,7 @@ class Walls(Stage):
     def outputs(self, ctx: StageContext) -> list[Path]:
         p = ctx.paths
         outs = [p.planes_json]
-        if ctx.project.cfg.walls.seed:
+        if ctx.project.cfg.walls.seed or ctx.project.cfg.walls.depth_seed:
             outs.append(p.data_seed / "sparse" / "0")
         return outs
 
@@ -208,18 +221,27 @@ class Walls(Stage):
         msg = f"면 {len(planes)}개 (맞춤 {n_fit})"
         if sc["warn"]:
             msg += f", 축척 경고 {sc['scale']:.3f}"
-        if wc.seed:
+        if wc.seed or wc.depth_seed:
             seed_dir = p.data_seed
             if seed_dir.exists():
                 ctx.log(f"끝나지 않은 data_seed -> {move_aside(seed_dir).name}")
             try:
-                if trusted:
+                if not wc.seed:
+                    sxyz, srgb = np.zeros((0, 3)), np.zeros((0, 3), np.uint8)
+                    sinfo = {"n_added": 0, "reason": "walls.seed 꺼짐"}
+                elif trusted:
                     sxyz, srgb, sinfo = seed.seed_points(trusted, m, src / "images", spacing=wc.seed_spacing)
                 else:
                     sxyz, srgb = np.zeros((0, 3)), np.zeros((0, 3), np.uint8)
                     sinfo = {"n_added": 0, "reason": "맞춘 면 없음"}
                 sinfo["planes"] = [q.id for q in trusted]
-                seed.write_seeded_model(m, sxyz, srgb, seed_dir / "sparse" / "0_tmp")
+                dxyz, drgb = np.zeros((0, 3)), np.zeros((0, 3), np.uint8)
+                if wc.depth_seed:
+                    dxyz, drgb, dinfo = self._depth_seed(ctx, m, plan, rooms, fitted, info, xyz, sxyz)
+                    out["depth_seed"] = dinfo
+                    msg += f", 깊이 초기 점 {len(dxyz):,}개"
+                seed.write_seeded_model(m, np.concatenate([sxyz, dxyz]), np.concatenate([srgb, drgb]),
+                                        seed_dir / "sparse" / "0_tmp")
                 link_images(src / "images", seed_dir / "images")
                 (seed_dir / "sparse" / "0_tmp").rename(seed_dir / "sparse" / "0")
             except Exception as e:  # noqa: BLE001
@@ -229,3 +251,43 @@ class Walls(Stage):
             msg += f", 초기 점 {len(sxyz):,}개 추가 (기존 {len(m.points):,})"
         schemas.write_json(p.planes_json, out)
         return StageResult(True, msg, self.outputs(ctx))
+
+    @staticmethod
+    def _depth_seed(ctx: StageContext, m, plan, rooms, fitted, info, sfm_xyz, plane_seed_xyz):
+        """walls.depth_seed: colmap/depth_points.npz -> 초기 점 (xyz, rgb, 기록). 없거나 실패하면 0개 + 이유 (단계는 안 멈춤)."""
+        from .. import depth_cues as dc
+        p, wc = ctx.paths, ctx.project.cfg.walls
+        none = np.zeros((0, 3)), np.zeros((0, 3), np.uint8)
+        f = p.colmap / dc.DEPTH_POINTS
+        if not f.exists():
+            ctx.log("경고: walls.depth_seed 인데 colmap/depth_points.npz 없음 (register.lingbot_depth: true 로 register 먼저)")
+            return (*none, {"n_added": 0, "reason": "depth_points.npz 없음"})
+        try:
+            dp = dc.load_points(f)
+            planes_ok = [q for q, i in zip(fitted, info) if i.get("source") in ("fit", "infer", "fit_scaled")]
+            horiz = []
+            fp = p.colmap / dc.DEPTH_PLANES
+            if fp.exists():
+                rec = schemas.read_json(fp)
+                polys = {r.id: [tuple(map(float, q)) for q in r.floor] for r in plan.rooms}
+                groups = [(rid, g) for rid, g in (rec.get("rooms") or {}).items() if rid in rooms]
+                if not groups and rec.get("section"):
+                    groups = [(None, rec["section"])]
+                for rid, g in groups:
+                    for kind in ("floor", "ceiling"):
+                        if g.get(f"{kind}_z") is not None:
+                            horiz.append({"kind": kind, "z": float(g[f"{kind}_z"]), "polygon": polys.get(rid)})
+            names = {im.name for im in m.images.values()}
+            dxyz, drgb, dinfo = dc.seed_from_depth(
+                dp, planes_ok, sfm_xyz, plane_seed_xyz, horizontal=horiz, cell=wc.depth_seed_cell,
+                min_sfm=wc.depth_seed_min_sfm, max_frac=wc.depth_seed_max_frac, plane_tol=wc.depth_seed_plane_tol,
+                min_frames=wc.depth_seed_min_frames, names=names)
+            dinfo["planes"] = [q.id for q in planes_ok]
+            dinfo["horizontal"] = horiz and [{k: h[k] for k in ("kind", "z")} for h in horiz]
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"경고: 깊이 초기 점 실패 ({e}) -> 0개")
+            return (*none, {"n_added": 0, "reason": str(e)[:300]})
+        ctx.log(f"깊이 초기 점 {dinfo['n_added']:,}개 (면에 맞는 칸 {dinfo.get('cells_on_plane', 0):,}, 면과 안 맞아 뺀 칸 "
+                f"{dinfo.get('cells_off_plane', 0):,}, SfM 많아 건너뛴 칸 {dinfo.get('cells_dense_skipped', 0):,}, "
+                f"상한 {dinfo.get('cap', 0):,})")
+        return dxyz, drgb, dinfo
