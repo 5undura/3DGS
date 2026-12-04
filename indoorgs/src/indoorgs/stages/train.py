@@ -153,6 +153,12 @@ class Train(Stage):
         run.mkdir(parents=True)
         es = cfg.train.eval_split
         cmd = ad.command(exe, data_dir, run, preset, cfg.gpu_profile, eval_split=es)
+        extra = [str(a) for a in (cfg.train.extra_args or [])]
+        if extra:
+            keys = {a.split("=", 1)[0] for a in extra if a.startswith("--") and "=" in a}
+            cmd = [c for c in cmd if not (isinstance(c, str) and c.startswith("--") and "=" in c
+                                          and c.split("=", 1)[0] in keys)] + extra
+            ctx.log(f"train.extra_args: {' '.join(extra)}")
         ctx.log(f"{ad.name} {info.version or ''} 프리셋 {cfg.train.preset}: {preset.note}")
         if not es:
             ctx.log("train.eval_split: false -> 모든 사진으로 학습 (최종용). 평가 사진이 없어 PSNR 은 안 나옴")

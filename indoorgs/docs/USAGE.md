@@ -38,6 +38,8 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 저장하고 메모장을 닫으면 `indoorgs check` 결과가 나옵니다 (도구·영상 있음/없음, 자동으로 찾은 다른 후보).
 화면(아래 4절)에 영상 파일을 끌어다 놓아도 구간이 생깁니다 (영상은 프로젝트 `videos\` 에 복사, 원본은 그대로. 복사 없이 쓰려면 메뉴 > 고급 > 영상을 경로로 추가).
 
+학습기 옵션 덧붙이기 (`train.extra_args`, 이름은 `--help` 로 확인한 것만): 예 `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — 같은 이름 기본 옵션(`--bg-mode=modulation`)은 빠지고 이게 씀.
+
 학습 프리셋:
 - Brush `default` = 기준선(1920, 300만, SH2, 30,000회, 복도 1 약 36분), `fast` = 점검용 5,000회
 - LichtFeld `default` = 복도 1 최고 설정(MRNF + 자세 보정, 80,000회, 약 91분), `quick` = 30,000회(약 42분), `fast` = 점검용

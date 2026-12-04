@@ -206,3 +206,31 @@ def test_first_run_example_is_baseline():
     w = c.walls
     assert (w.seed, w.snap, w.flatten, w.repair, w.remove_behind) == (False,) * 5
     assert not c.cleanup.enabled and not c.finetune.enabled
+
+
+def test_train_extra_args_appended(tmp_path, monkeypatch):
+    """train.extra_args 는 학습 명령 끝에 붙음 (LichtFeld --bg-mode=random 시험용, 같은 이름 기본 옵션은 빠짐)."""
+    root = make_project(tmp_path / "p", extra_yaml="train: {trainer: brush, preset: fast, extra_args: ['--foo=1', '--bar']}\n")
+    p = Project(root)
+    sec, paths = p.sections()[0]
+    cm.write_model(make_model(10), paths.data_clean / "sparse" / "0")
+    (paths.data_clean / "images").mkdir()
+    logs, seen = [], {}
+
+    def brush(cmd):
+        if "--help" in cmd:
+            return ToolResult(0, [BRUSH_HELP])
+        seen["cmd"] = cmd
+        write_brush_ply(Path(arg(cmd, "--export-path")) / "export_5000.ply", 20, opacity_logit=2.0)
+        return 0
+
+    fake = FakeRunner()
+    fake.key = lambda cmd: "brush"
+    fake.handlers = {"brush": brush}
+    monkeypatch.setattr(runner, "run", fake)
+    assert Train().run(StageContext(p, sec, paths, logs.append)).ok
+    assert seen["cmd"][-2:] == ["--foo=1", "--bar"]
+    from indoorgs.trainers.lichtfeld import LichtFeld
+    lf = LichtFeld()
+    cmd = lf.command("lfs.exe", Path("d"), Path("o"), lf.presets()["fast"], "12gb")
+    assert "--bg-mode=modulation" in cmd     # 기본. extra_args 의 --bg-mode=random 이 오면 train.py 가 이걸 뺌

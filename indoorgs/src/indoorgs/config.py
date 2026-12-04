@@ -209,6 +209,9 @@ class TrainCfg:
     # 12-03 기본 false (최종 = merge 로 가는 학습은 모든 사진, PSNR 없음). 복도 1 은 평가로 118장(11%)이 학습에서 빠져 구멍이 남.
     # 두 번 학습(점수용 + 최종)은 LichtFeld 46~90분이 두 배라 기본으로 안 함. 기준선 PSNR 비교는 true 로 (명령은 예전과 같음)
     eval_split: bool = False
+    # 학습기 명령 끝에 그대로 덧붙일 옵션 (이름은 --help 로 확인한 것만). 예: LichtFeld ["--bg-mode=random"] (12-04 비침 시험).
+    # 같은 이름 옵션(--x=... 꼴)이 기본 명령에 있으면 기본 쪽을 빼고 이걸 씀
+    extra_args: list[str] = field(default_factory=list)
 
 
 @dataclass
