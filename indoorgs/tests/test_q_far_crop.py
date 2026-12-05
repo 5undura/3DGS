@@ -72,14 +72,15 @@ def test_split_keeps_splats_other_section_lacks(monkeypatch):
     A = np.array([[1, 0, 1.0],      # A 카메라 쪽 -> A 것
                   [9, 0, 1.0],      # B 쪽, B 에도 같은 자리 스플랫 있음 -> 뺌
                   [9, 3, 1.0],      # B 쪽, B 에는 없는 자리 (벽 뒤) -> 남김
-                  [9.5, 0.3, 1.0]]) # B 쪽, B 에 없지만 걸어간 길 0.8 m 안 공중 -> 뺌
+                  [9.5, 0.3, 1.0],  # B 쪽, B 에 없지만 걸어간 길 0.8 m 안 공중 -> 뺌
+                  [9.5, 0.3, -0.2]]) # 같은 자리 바닥 밑 (카메라에서 1.6 m) -> 남김
     B = np.array([[9, 0.05, 1.0], [8, 0, 1.0]])
     plys = {"a": "a.ply", "b": "b.ply"}
     monkeypatch.setattr(merge.plyio, "read_xyz", lambda p: (A if p == "a.ply" else B).copy())
     cam = {"a": (np.array([[0, 0, 1.4]]), np.array([[1, 0, 0]])), "b": (np.array([[10, 0, 1.4]]), np.array([[-1, 0, 0]]))}
     monkeypatch.setattr(merge.seams, "section_cameras", lambda paths: cam[paths])
     secmap = {"a": (None, "a"), "b": (None, "b")}
-    for cover, want in ((0.15, [True, False, True, False]), (0.0, [True, False, False, False])):
+    for cover, want in ((0.15, [True, False, True, False, True]), (0.0, [True, False, False, False, False])):
         layout = {"a": {"matrix": np.eye(4)}, "b": {"matrix": np.eye(4)}}
         masks, notes = {}, []
         merge.split_sections(["a", "b"], plys, layout, secmap, masks, MergeCfg(split_cover=cover), notes)
