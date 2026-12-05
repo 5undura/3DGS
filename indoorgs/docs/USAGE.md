@@ -40,6 +40,15 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 
 학습기 옵션 덧붙이기 (`train.extra_args`, 이름은 `--help` 로 확인한 것만): 예 `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — 같은 이름 기본 옵션(`--bg-mode=modulation`)은 빠지고 이게 씀.
 
+LichtFeld 설정 키 바꾸기 (`train.lichtfeld_overrides`, 12-05): 예 `train: {trainer: lichtfeld, lichtfeld_overrides: {opacity_decay: 0}}`.
+CLI 옵션이 없는 키(`opacity_decay` 등)는 `--config` json 으로만 바뀌는데, json 에 필수 12키가 없으면 "key 'iterations' not found" 로 멈춤.
+그래서 바탕 = `train.lichtfeld_template` (training_config.json 또는 그 폴더, 프로젝트 기준) 또는 이 구간(없으면 다른 구간)의 가장 최근 LichtFeld 실행의
+`training_config.json` (평가 켠 실행 = `eval_split: true` 만 남음, overrides 로 돌린 실행은 바탕에서 뺌) 에서 적은 키만 바꿔 run 폴더 `lichtfeld_config.json` 에 쓰고 `--config=` 로 줌.
+바탕에 없는 키는 오류, 명령 옵션이 정하는 키(`iterations` `max_cap` `sh_degree` `strategy` `bg_mode` `pose_opt` `enable_eval` 등)는 프리셋·`extra_args` 로.
+명령줄 값 옵션이 json 보다 앞서고(v0.5.4.3 소스·PC 100회 시험), 켜기만 하는 옵션(`--pose-opt` `--eval` 등)은 만든 json 에서 명령과 맞춤. 바탕 설정이 없으면 학습 전에 멈춤 (설정만 뽑는 dry run 옵션 없음).
+eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 그대로.
+`opacity_decay: 0` 은 복도 1 (B3) 에서 PSNR −0.04, 반투명 46.9 → 45.0%, VR 벽 비침 <0.9 2.02 → 0.50%. **아직 기본 아님 — 복도 2 에서 한 번 더 확인 권장** (PC_CHECKLIST 1¹⁹⁄₃₂).
+
 학습 프리셋:
 - Brush `default` = 기준선(1920, 300만, SH2, 30,000회, 복도 1 약 36분), `fast` = 점검용 5,000회
 - LichtFeld `default` = 복도 1 최고 설정(MRNF + 자세 보정, 80,000회, 약 91분), `quick` = 30,000회(약 42분), `fast` = 점검용
@@ -114,6 +123,26 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 체크포인트 사이는 일정한 속도로 걸었다고 보고 시간 비율로 선 위 위치를 나눕니다. 45° 넘게 꺾인 곳에 체크포인트가 없으면 `prior` 단계가 멈춥니다 (꺾임은 선을 0.5 m 로 단순화한 뒤 셈, 1 m 안 꺾임은 유턴처럼 하나로).
 공간과 동선이 둘 다 있으면 프레임별 예상 위치를 COLMAP 에 함께 줘서 흰 벽·어두운 복도에서 정합이 덜 틀어집니다.
 영상이 화면에서 재생되지 않으면 아래 문제 해결 참고.
+
+### 길 없이 진행 (12-05): 예전 정합 가져오기 · LingBot
+길을 안 그려도 되는 경우가 둘 있습니다. GUI 구간 속성에 **"가져온 정합으로 진행 (길 필요 없음)"** 또는 **"길 없이 진행 (LingBot)"** 이 보이고,
+길 대신 **"이 영상은 어느 방? (방 누르기)"** 로 방을 한 번 누르면 됩니다 (할 일 3단계도 길 대신 이것).
+1. **예전 정합 가져오기** — 이미 잘 정합된 COLMAP 결과(4차 방 3~6 등)를 다시 정합하지 않고 씀:
+   ```yaml
+   sections:
+     - {name: corridor1, video: D:/capture/5차/1.MP4}      # 복도 먼저 (이음부 맞춤 기준)
+     - {name: corridor2, video: D:/capture/5차/2.MP4}
+     - {name: room3, import_model: "F:/Sample/4차/2_정합데이터/3b/data"}   # images + sparse/0 이 든 폴더 (영상 없어도 됨)
+     - {name: room4, import_model: "F:/Sample/4차/2_정합데이터/4b/data"}
+   ```
+   extract·prior 를 건너뛰고 register 가 그 모델을 `sections\room3\data` 로 가져옴 (사진은 복사, 원본은 그대로. 디스크를 아끼려면 `register.import_hardlink: true`). 진단·학습·정리·채우기는 그대로,
+   벽 단계는 도면 좌표가 아니라 건너뜀 (채우기는 점으로 바닥·천장).
+   배치: `tools\layout_v4.json` 을 `merged\layout.json` 으로 복사하고 맨 위에 `"section_keys": {"room3": "3", "room4": "4", "room5": "5", "room6": "6"}` 를 넣음.
+   merge 가 y-down(예전 Brush·Unity) -> z-up 으로 바꾸고, 방마다 **찍은 방**을 눌러 두면 예전 건물 좌표 -> 도면 좌표를 방 중심으로 맞춘 뒤
+   이음부 사진 맞춤이 옆 복도에 붙여 다듬음. layout_v4 에 없는 구간도 찍은 방만 누르면 그 방에 대충 놓음 (방 힌트).
+   어긋나면 "위치 손보기". 결과 `merged\layout.json` `layout_input`·`sections.<구간>.seam_image_align`·`room_hint`.
+2. **LingBot 길 없이** — `register.mode: external` 인데 길(또는 꺾인 곳 체크포인트)이 없으면 prior 를 건너뛰고 바깥 자세를 수평만 맞춰 정합,
+   merge 가 찍은 방 힌트로 놓음 (실험용, 합성만 확인).
 
 ### 촬영 범위 (구간이 찍은 방)
 도면은 하나, 영상은 구간마다 하나라서 영상 하나가 방 하나·복도 하나만 찍을 수 있습니다. 구간마다 **찍은 방**을 정합니다.

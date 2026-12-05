@@ -396,3 +396,17 @@ def path_warnings(path: CameraPath, plan=None, video_duration: float | None = No
     if video_duration is not None:
         w += check_duration(path, video_duration)
     return w
+
+
+def has_checkpoints(path_json) -> bool:
+    """동선이 prior 에 쓸 만큼 갖춰졌는지 (12-05, 길 없이 진행 판정): path.json 이 있고 읽히고(고정점 2개 이상)
+    45° 넘게 꺾인 곳마다 체크포인트 시간이 있음. register.mode external 이면 아니면 prior 를 건너뛰고 길 없이 진행."""
+    from pathlib import Path as _P
+    from . import schemas
+    if not _P(path_json).exists():
+        return False
+    try:
+        cam = schemas.load_path(path_json)
+    except Exception:  # noqa: BLE001
+        return False
+    return not missing_bend_checkpoints(cam)

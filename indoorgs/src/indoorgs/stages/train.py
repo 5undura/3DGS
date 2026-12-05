@@ -13,12 +13,14 @@
   (눈높이 격자에서 벽 정면·바닥 아래, 면 ±5 cm 만 막힘, walls/vrview.py, walls.vr_seethrough),
   needle_ratio = 가장 긴 축 / 중간 축 > 10 비율 (ply_stats.py 의 needle10. CONTRACT 문구는 '가장 짧은 축'이지만
   같은 정의라고 했으므로 실제 도구를 따름)
+- train.lichtfeld_overrides (12-05): 이전 실행 training_config.json + 바꿀 키 -> run/lichtfeld_config.json, --config= (trainers/lichtfeld.py)
 - 실패하면 run 폴더를 <이름>_failed_<시각> 으로 옆으로
 - 다시 돌리기(--rerun train): 최신 폴더가 끝났으면 덮어쓰지 않고 <trainer>_<preset>_2, _3 ... 새 폴더
   (SectionPaths.latest_train_run / new_train_run). fill·merge·report 는 최신 폴더를 씀
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -128,6 +130,37 @@ class Train(Stage):
             return ctx.paths.new_train_run(t.trainer, t.preset)
         return run
 
+    @staticmethod
+    def _lichtfeld_config(ctx: StageContext, run: Path, cmd: list) -> tuple[list, dict]:
+        """train.lichtfeld_overrides -> run/lichtfeld_config.json + --config=. (명령, 기록) 돌려줌."""
+        from ..trainers import lichtfeld as lf
+        t = ctx.project.cfg.train
+        if any(isinstance(c, str) and (c == "--config" or c.startswith("--config=")) for c in cmd):
+            raise ValueError("train.extra_args 의 --config 와 같이 못 씀 (하나만)")
+        if t.lichtfeld_template:
+            src = Path(t.lichtfeld_template)
+            src = src if src.is_absolute() else ctx.project.root / src
+            if src.is_dir():
+                found = sorted(src.rglob("training_config.json"), key=lambda f: f.stat().st_mtime)
+                if not found:
+                    raise ValueError(f"lichtfeld_template 폴더에 training_config.json 없음: {src}")
+                src = found[-1]
+            elif not src.is_file():
+                raise ValueError(f"lichtfeld_template 없음: {src}")
+        else:
+            dirs = [ctx.paths.train] + [sp.train for _, sp in ctx.project.sections() if sp.train != ctx.paths.train]
+            src = lf.find_template(dirs, skip=run)
+            if src is None:
+                raise ValueError("바탕 설정(training_config.json)이 없음. LichtFeld 는 설정만 뽑는 옵션이 없어, "
+                                 "먼저 overrides 없이 train.eval_split: true 로 LichtFeld 학습을 한 번 하거나 "
+                                 "train.lichtfeld_template 에 training_config.json 경로를 적어 주세요")
+        opt = lf.build_config(lf.read_optimization(src), dict(t.lichtfeld_overrides), cmd)
+        out = run / lf.CONFIG_NAME
+        out.write_text(json.dumps(opt, indent=2, ensure_ascii=False), encoding="utf-8")
+        ctx.log(f"train.lichtfeld_overrides {t.lichtfeld_overrides} (바탕 {src}, 키 {len(opt)}개) -> --config={out.name}")
+        rec = {"keys": dict(t.lichtfeld_overrides), "template": str(src), "config": lf.CONFIG_NAME}
+        return [*cmd, f"--config={out}"], rec
+
     def run(self, ctx: StageContext) -> StageResult:
         cfg, p = ctx.project.cfg, ctx.paths
         ad = REGISTRY[cfg.train.trainer]
@@ -178,6 +211,13 @@ class Train(Stage):
             cmd = [c for c in cmd if not (isinstance(c, str) and c.startswith("--") and "=" in c
                                           and c.split("=", 1)[0] in keys)] + extra
             ctx.log(f"train.extra_args: {' '.join(extra)}")
+        lfo = None
+        if cfg.train.lichtfeld_overrides:
+            try:
+                cmd, lfo = self._lichtfeld_config(ctx, run, cmd)
+            except (OSError, ValueError) as e:
+                old = move_aside(run)
+                return StageResult(False, f"train.lichtfeld_overrides: {e} -> {old.name if old else '-'}")
         ctx.log(f"{ad.name} {info.version or ''} 프리셋 {cfg.train.preset}: {preset.note}")
         if not es:
             ctx.log("train.eval_split: false -> 모든 사진으로 학습 (최종용). 평가 사진이 없어 PSNR 은 안 나옴")
@@ -207,6 +247,8 @@ class Train(Stage):
             if vr:
                 ctx.log(f"VR 시점 비침 (면 ±{vr.get('band', 0) * 100:.0f} cm 만): 벽 {vr.get('walls_pct_5')}% 바닥 "
                         f"{vr.get('floor_pct_5')}% (덮임 < 0.9: 벽 {vr.get('walls_pct_9')}% 바닥 {vr.get('floor_pct_9')}%)")
+        if lfo is not None:
+            stats["lichtfeld_overrides"] = lfo
         schemas.write_json(run / "stats.json", stats)
         only = None
         if split is not None:
@@ -222,6 +264,8 @@ class Train(Stage):
                 ev["worst"] = [evalsplit.original_name(split, w) or w for w in ev["worst"]]
             ev["eval_list"] = {"spec": split["spec"], "stable": split["eval_stable"], "extra": split["eval_extra"],
                                "dropped": split["eval_dropped"]}
+        if lfo is not None:
+            ev["lichtfeld_overrides"] = lfo
         schemas.write_json(run / "eval.json", {"version": schemas.VERSION, **ev, "eval_split": es})
         msg = (f"{stats['count']:,}개, 반투명 {stats['translucent_ratio'] * 100:.1f}%, "
                f"PSNR {ev['psnr'] if ev['psnr'] is not None else '-'}")

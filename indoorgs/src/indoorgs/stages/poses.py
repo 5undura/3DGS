@@ -92,7 +92,9 @@ class Poses(Stage):
     invalidate_when_skipped = True     # 앞 단계를 다시 돌리면 예전 LingBot 출력도 낡음
 
     def applies(self, ctx: StageContext) -> bool:
-        return ctx.project.cfg.register.mode == "external" and user_external(ctx) is None
+        from .register import import_spec
+        return (ctx.project.cfg.register.mode == "external" and user_external(ctx) is None
+                and not import_spec(ctx))                  # 예전 정합 가져오기 구간은 자세가 이미 있음
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [out_dir(ctx.paths) / DONE]
