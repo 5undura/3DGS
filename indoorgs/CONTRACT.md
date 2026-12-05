@@ -465,6 +465,8 @@ merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mti
           "recenter": 0.1, "thresholds": [0.5, 0.9], "old_window": [0.06, 0.5],
           "faces": {"<면 id>": {"kind", "seen_m2", "rays", "offset_m", "pct_5", "fog_5", "old_5", "pct_9", "fog_9", "old_9"}}, "seconds"}}}
 ```
+`train.lichtfeld_overrides` 가 있으면 eval.json·stats.json 에 `"lichtfeld_overrides": {"keys": {"opacity_decay": 0}, "template": "<바탕 training_config.json>", "config": "lichtfeld_config.json"}`
+(run 폴더의 `lichtfeld_config.json` = `--config` 로 준 optimization 표).
 `train.eval_list` 이 있으면 eval.json 에 `"eval_list": {"spec", "stable": [원래 이름], "extra": [..], "dropped": [..]}`, Brush 는 `psnr` = 고정 목록만,
 `psnr_all`·`n_eval_all` = 학습기가 뺀 평가 사진 전부 (`worst` 는 원래 이름). LichtFeld 는 metrics.csv 평균이라 `note` (목록 밖 몇 장 섞임).
 

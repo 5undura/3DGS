@@ -102,7 +102,8 @@ LichtFeld Studio v0.5.4.3 (tag v0.5.4.3, 06c9a04 소스):
   반투명이 다시 생길 수 있음. `random` = 픽셀마다 무작위 색을 반복마다 끝까지 (`get_random_background_for_camera`). 사진에 알파가 없으면
   렌더의 (1−alpha) 만큼 잡음이 섞여 손실이 커지므로 불투명을 강하게 요구함 (다만 학습 시점 광선만 — 새 시점 비침을 직접 막지는 않음).
 - MRNF (기본 전략) 는 refine 마다 `opacity_decay`(0.004) × (1 − 진행률) 만큼 불투명도를 뺌 (`mrnf_kernels.cu`, `opacity_decay_rendered_only` 기본 true).
-  CLI 옵션 없음, `--config <json>` 의 `"opacity_decay"` 로만 (json 에 없는 키는 전략 기본값, `parameters.cpp read_optim_params_from_json`).
+  CLI 옵션 없음, `--config <json>` 의 `"opacity_decay"` 로만 (json 에 없는 키는 전략 기본값, `parameters.cpp read_optim_params_from_json`.
+  12-05 고침: 필수 12키(iterations 등, `optimization_properties.cpp .json_required`)는 꼭 있어야 함 -> `train.lichtfeld_overrides` 가 이전 실행 설정으로 채움).
 - `opacity_reg` 는 MRNF 기본 0, 올리면 불투명도를 낮추는 L1 → 비침엔 반대. `--min-opacity` 는 지우는 문턱 (올리면 반투명 스플랫을 지워 구멍).
 - 해 볼 것 (한 번에 하나, 기준선 결과 남기고 3_train/README.md 표에): ① `--bg-mode=random` ② `--config` 로 `opacity_decay: 0`.
   각각 반투명 비율·PSNR·`measure.py` 새 시점 % (<0.5, <0.9) 비교.

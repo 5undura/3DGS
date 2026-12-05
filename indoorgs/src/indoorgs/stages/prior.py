@@ -33,8 +33,10 @@ class Prior(Stage):
     name = "prior"
 
     def applies(self, ctx: StageContext) -> bool:
+        # 길 없이 진행 (12-05): 예전 정합 가져오기 구간, 또는 mode external 인데 동선 체크포인트가 없으면 안 돎
+        from .register import route_free
         return (ctx.project.cfg.register.use_floorplan_prior
-                and ctx.project.has_space and ctx.paths.path_json.exists())
+                and ctx.project.has_space and ctx.paths.path_json.exists() and route_free(ctx) is None)
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.priors]

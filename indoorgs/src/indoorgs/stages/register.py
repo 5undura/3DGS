@@ -421,6 +421,25 @@ def pass1_image_list(names: list[str], stride: int) -> list[str]:
         out.append(names[-1])
     return out
 
+def import_spec(ctx) -> str | None:
+    """sections[].import_model (예전 정합 가져오기, colmap/import_model.py). 없으면 None."""
+    sec = ctx.section
+    v = getattr(sec, "import_model", None) if sec is not None else None
+    return str(v) if v and str(v).strip() else None
+
+
+def route_free(ctx) -> str | None:
+    """동선 없이 진행하는 구간인지: "import" (예전 정합 가져오기) | "external" (mode external 인데 동선 체크포인트가 없음) | None.
+    GUI 가 길 그리기 대신 "이 영상은 어느 방?" 을 보여 주고, prior 는 건너뜀."""
+    if import_spec(ctx):
+        return "import"
+    if ctx.project.cfg.register.mode == "external":
+        from ..pathing import has_checkpoints
+        if not has_checkpoints(ctx.paths.path_json):
+            return "external"
+    return None
+
+
 def _read_priors(path: Path) -> dict | None:
     try:
         d = schemas.read_json(path)
@@ -454,6 +473,8 @@ class Register(Stage):
         return bool(rc.mode == "anchored" and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors))
 
     def run(self, ctx: StageContext) -> StageResult:
+        if import_spec(ctx):
+            return self._run_import(ctx)
         p = ctx.paths
         exe = colmap_exe(ctx)
         if not exe or not Path(exe).exists():
@@ -719,6 +740,26 @@ class Register(Stage):
         if dpl.get("ceiling_height_model"):
             extra += f", 깊이 천장 높이 {dpl['ceiling_height_model']:.2f}"
         return StageResult(True, f"{n}/{len(frames)} 장 등록 ({used}{extra})", [p.data_model])
+
+    def _run_import(self, ctx) -> StageResult:
+        """예전 정합 가져오기 (sections[].import_model): 다시 정합하지 않고 data/ 를 만듦. register.json mode import.
+        도면 좌표 아님 (aligned false) -> walls·snap 은 건너뛰고, fill 은 점으로 바닥·천장, merge 는 layout.json 배치."""
+        from ..colmap import import_model as im
+        p = ctx.paths
+        p.colmap.mkdir(parents=True, exist_ok=True)
+        if p.data.exists():
+            ctx.log(f"끝나지 않은 data -> {move_aside(p.data).name}")
+        spec = import_spec(ctx)
+        try:
+            rec = im.import_model(spec, ctx.project.root, ctx.section.name, p.data, colmap_exe(ctx), ctx.log,
+                                  ctx.project.logs / f"{ctx.section.name}_register_colmap.log")
+        except (im.ImportError_, OSError, ValueError) as e:
+            return StageResult(False, f"예전 정합 가져오기 실패: {e}")
+        info = {"version": schemas.VERSION, "mode": "import", "mapper": "import", "pair_verify": None, "aligned": False,
+                "model": None, "import": rec}
+        schemas.write_json(p.colmap / INFO, info)
+        return StageResult(True, f"{rec['registered']}장 가져옴 (다시 정합 안 함, 모델 좌표 그대로 -> 배치는 merge layout.json)",
+                           [p.data_model])
 
     def _depth_step(self, ctx, info: dict, best: Path, ep) -> dict:
         """register.lingbot_depth (12-05): LingBot 깊이 -> 모델 좌표 점 (colmap/depth_points.npz) + 바닥·천장

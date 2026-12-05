@@ -188,3 +188,8 @@
   merge 뒤 구간끼리 천장 높이·복도 폭 2% 일치 검사 (`layout.json scale.consistency`, 보고서 빨간 경고). `colmap/known_length.py`, tests/test_x_known_length.py.
   `train.eval_list` (기본 null = 예전, "auto" = 프레임 순번 8의 배수 / 목록): 학습기(Brush·LichtFeld 모두 이름순 i % 8, 목록 옵션 없음 — 소스 확인)가 고정 사진을 고르게
   `data_eval/` (이름 앞 순번 붙인 사진 링크 + 같은 자세) 로 학습, Brush PSNR 은 고정 목록만 평균. LichtFeld 는 metrics.csv 평균이라 목록 밖 몇 장 섞임. `trainers/evalsplit.py`, tests/test_x_evalsplit.py
+- 12-05 `train.lichtfeld_overrides` (기본 {} = 예전): B3 의 손 작업("key 'iterations' not found" → 이전 training_config.json optimization 139키에서 opacity_decay 만 0)을 자동으로.
+  바탕 = `train.lichtfeld_template` > 이 구간(→ 다른 구간) 최근 LichtFeld 실행 training_config.json (overrides 실행 제외), 아는 키만·형식 같게, 명령이 정하는 키는 거부,
+  켜기만 하는 옵션(--pose-opt --eval --headless --enable-mip --gut --ppisp --bilateral-grid) 키는 명령과 맞춤, strategy 다르면 거부 → run/lichtfeld_config.json + `--config=`.
+  v0.5.4.3 소스 확인: 필수 12키(.json_required), json 다음 명령줄 값 옵션이 덮음, dry run 없음(training_config.json 은 --eval 실행만). eval/stats.json 기록.
+  복도 2 에서 opacity_decay 0 재확인 권장 (아직 기본 아님). `trainers/lichtfeld.py`, `stages/train.py`, tests/test_y_lichtfeld_config.py

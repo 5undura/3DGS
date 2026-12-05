@@ -29,10 +29,14 @@ class Tools:
 @dataclass
 class Section:
     name: str
-    video: str
+    video: str = ""
     # 촬영 범위: 이 영상이 찍은 plan.json 방 id. 비면 자동(카메라가 들어 있는 방). GUI 는 sections/<name>/scope.json 에 씀
     # (둘 다 적고 다르면 오류, scope.py). walls 가 면을 만들 방, merge 가 자를 범위
     rooms: list[str] = field(default_factory=list)
+    # 예전 정합 가져오기 (12-05, colmap/import_model.py): 이미 정합된 COLMAP 폴더 (data = images + sparse/0, 또는 sparse/0 하나).
+    # 있으면 extract·prior·poses 를 건너뛰고 register 가 그 모델을 data/ 로 가져옴 (다시 정합 안 함). video 는 비어도 됨.
+    # 상대 경로는 프로젝트 기준, {section} 은 구간 이름. 배치는 merged/layout.json (layout_v4 형식 + section_keys)
+    import_model: str | None = None
 
 
 @dataclass
@@ -224,6 +228,12 @@ class TrainCfg:
     # 학습기 명령 끝에 그대로 덧붙일 옵션 (이름은 --help 로 확인한 것만). 예: LichtFeld ["--bg-mode=random"] (12-04 비침 시험).
     # 같은 이름 옵션(--x=... 꼴)이 기본 명령에 있으면 기본 쪽을 빼고 이걸 씀
     extra_args: list[str] = field(default_factory=list)
+    # LichtFeld --config 로 바꿀 학습 설정 (12-05, 예 {opacity_decay: 0}). 비면(기본) 예전 명령 그대로.
+    # 바탕 = lichtfeld_template (training_config.json 또는 그 폴더, 프로젝트 기준) > 이 구간(없으면 다른 구간)의 가장 최근
+    # LichtFeld 실행 training_config.json (평가 켠 실행만 생김). 아는 키만, 명령 옵션이 정하는 키(iterations 등)는 안 됨.
+    # run 폴더 lichtfeld_config.json -> --config=. trainers/lichtfeld.py build_config
+    lichtfeld_overrides: dict = field(default_factory=dict)
+    lichtfeld_template: str | None = None
 
 
 @dataclass
@@ -359,6 +369,16 @@ class MergeCfg:
     far_z: float = 0.5
     far_cam_m: float = 8.0
     far_cam_z: float = 3.0
+    # 입력 layout.json 이 layout_v4 형식(예전 Unity·Brush 배치, "_convention" y-down)일 때 (12-05, placement.py):
+    # layout_axes: auto = 도면(plan.json)이 있으면 y-down -> z-up(도면 좌표: x=X, y=Z, z=-Y)으로 바꿈, 없으면 그대로(예전 그대로)
+    #              | z_up = 늘 바꿈 | keep = 안 바꿈
+    # layout_to_plan: auto = 입력의 to_plan_4x4·to_plan 이 없으면 찍은 방(scope.json)이 있는 layout 구간 카메라 중심 -> 방 중심으로
+    #                 수평 회전·이동 추정 (방 2개 이상, 1개면 이동만) | off = 안 함 (to_plan 을 주면 그것만)
+    layout_axes: str = "auto"
+    layout_to_plan: str = "auto"
+    # 배치 없는 구간(도면 좌표 아님·layout.json 에 없음)이 찍은 방을 고르면 그 방에 대충 놓기 (placement.room_hint):
+    # 수평(짐벌) + 카메라 높이로 축척 + 방 중심 + 벽 맞춤 방향 4개 중 가장 나은 것. 그 뒤 이음부 사진 맞춤이 다듬음
+    room_hint: bool = True
     write_parts: bool = True         # 구간별 결과도 merged/parts/<구간>.ply 로 (같은 자르기·건물 좌표, 디스크 약 2배)
     door_icp: bool = True            # 문 근처 ICP 미세 정렬. 결과에서 수평 회전·수평 이동만 씀 (겹침 적을 때 높이를 12 cm 틀어 놓은 일)
     # 이음부 사진 맞춤 (12-04, colmap/seam_register.py): 카메라가 가까운 두 구간의 이음부 사진을 뒤 구간(B) -> 앞 구간(A)
@@ -416,6 +436,8 @@ _ENUMS = {
     ("register", "pass2_mapper"): {"incremental", "global"},
     ("register", "candidates"): {"spatial", "strata"},
     ("register", "mode"): {"two_pass", "anchored", "external"},
+    ("merge", "layout_axes"): {"auto", "z_up", "keep"},
+    ("merge", "layout_to_plan"): {"auto", "off"},
     ("register", "external_finish"): {"ba", "prior_mapper", "none"},
     ("register", "external_clean_long"): {"db", "warn", "always"},
     ("register", "anchored_finish"): {"prior_mapper", "ba", "windowed", "none"},
@@ -452,6 +474,12 @@ def parse(data: dict) -> ProjectConfig:
             raise ConfigError(f"sections[{i}].name '{sec.name}': 영문·숫자·_·- 만 (폴더 이름이 됨)")
         if sec.name in names:
             raise ConfigError(f"구간 이름 중복: {sec.name}")
+        if sec.video is None:
+            sec.video = ""
+        if not isinstance(sec.video, str):
+            raise ConfigError(f"sections[{i}].video: 영상 경로 (글자, 비면 자리 표시 구간)")
+        if sec.import_model is not None and (not isinstance(sec.import_model, str) or not sec.import_model.strip()):
+            raise ConfigError(f"sections[{i}].import_model: 정합 폴더 경로 (글자)")
         names.add(sec.name)
         sections.append(sec)
     cfg = ProjectConfig(
@@ -629,6 +657,13 @@ def _check_n1_n5(cfg: ProjectConfig) -> None:
     if not (el is None or el == "auto" or (isinstance(el, str) and el.strip())
             or (isinstance(el, list) and el and all(isinstance(x, str) and x for x in el))):
         raise ConfigError(f"train.eval_list = {el!r}: null, \"auto\", 사진 이름 목록, 또는 목록 파일 경로")
+    lo, lt = cfg.train.lichtfeld_overrides, cfg.train.lichtfeld_template
+    if not isinstance(lo, dict) or not all(isinstance(k, str) and k and not isinstance(v, dict) for k, v in lo.items()):
+        raise ConfigError(f"train.lichtfeld_overrides = {lo!r}: {{키: 값}} 표 (예: {{opacity_decay: 0}})")
+    if lo and cfg.train.trainer != "lichtfeld":
+        raise ConfigError("train.lichtfeld_overrides 는 trainer: lichtfeld 일 때만")
+    if not (lt is None or (isinstance(lt, str) and lt.strip())):
+        raise ConfigError(f"train.lichtfeld_template = {lt!r}: null 또는 training_config.json (폴더) 경로")
     sc = cfg.scale
     from .colmap import known_length
     errs = known_length.validate(sc.known_length, {s.name for s in cfg.sections})

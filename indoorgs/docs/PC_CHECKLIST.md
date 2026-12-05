@@ -130,6 +130,7 @@
   1. `--bg-mode=random` (나머지 그대로) -> 반투명 비율, PSNR, measure.py 새 시점 %.
   2. `--config opacity.json` (내용 `{"strategy": "mrnf", "opacity_decay": 0.0}`): MRNF 가 refine 마다 불투명도를 빼는 것을 끔. 
      --config 를 주면 json 이 최적화 설정을 통째로 정함(빠진 키는 전략 기본값) -> 나머지 CLI 옵션(--iter, --max-cap 등)이 그대로 먹는지 로그로 확인.
+     (12-05: 이 json 은 "key 'iterations' not found" 로 실패함, 필수 12키. 이제 `train: {lichtfeld_overrides: {opacity_decay: 0}}` 로 — USAGE 3절)
   `opacity_reg` 는 MRNF 기본 0 (올리면 더 투명해지는 L1) -> 건드리지 않음.
 - [ ] Brush: `brush_app.exe --help` 에 background/opac 관련 옵션 확인. 0.3.0 소스로는 배경이 검정 고정이고 옵션 없음,
   `--opac-loss-weight` (기본 1e-9) 는 불투명도를 낮추는 쪽이라 비침엔 도움 안 됨 -> Brush 는 바탕층(fill)으로만.
@@ -149,6 +150,9 @@
   (구간 이름은 layout.json `sections` 키 그대로. 로그 첫 줄 "면 근처 스플랫 15% 미만" 경고면 좌표가 안 맞은 것 -> 구간 학습 PLY
   `sections\<구간>\train\<run>\splat.ply` 로 `--layout` 없이 다시. parts 가 없으면 building.ply + `--layout --section` 도 됨.)
 - [ ] 같은 방법으로 `merge_v3_c09` (A4), `lichtfeld_default_4`·`_5` (bg random, PC B), B3 (`opacity_decay 0`) — PLY 하나에 5~30분.
+- [ ] **복도 2 에서 `opacity_decay: 0` 다시 확인** (B3 는 복도 1 만: PSNR −0.04, 반투명 46.9 → 45.0%, VR 벽 <0.9 2.02 → 0.50%). 기본값으로 바꾸기 전에:
+  복도 2 기준 LichtFeld 실행(평가 켬, training_config.json 있음) 옆에 `train: {trainer: lichtfeld, eval_split: true, lichtfeld_overrides: {opacity_decay: 0}}`
+  + `indoorgs run --rerun train` (새 번호 폴더). 같은 평가 사진(`eval_list`)·같은 data 로, PSNR −0.1 안 + VR 비침이 줄면 기본 후보. 3_train/README.md 표에.
 - [ ] 기록 (3_train/README.md 표, PLY 마다): 로그 끝 "VR 시점 비침" 줄의 벽·바닥 덮임<0.5 / <0.9 %, 그중 "뒤쪽 안개가 가림"·"바닥 아래 거울상이 가림" %,
   "최악" 면 id 와 %, 예전 새 시점 % (같은 로그 위쪽). `<ply>_vr_crops.png` = 행마다 VR 시점, 열 = 전체 | 면 ±5 cm 만 (분홍 = 비침).
 - [ ] 눈 판정 (W1 을 했으면): 비침 10곳·멀쩡한 10곳이 crops·최악 면과 맞는지. 맞으면 이 값으로 bg random·c09·opd0 효과를 다시 판정.

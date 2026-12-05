@@ -40,6 +40,15 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 
 학습기 옵션 덧붙이기 (`train.extra_args`, 이름은 `--help` 로 확인한 것만): 예 `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — 같은 이름 기본 옵션(`--bg-mode=modulation`)은 빠지고 이게 씀.
 
+LichtFeld 설정 키 바꾸기 (`train.lichtfeld_overrides`, 12-05): 예 `train: {trainer: lichtfeld, lichtfeld_overrides: {opacity_decay: 0}}`.
+CLI 옵션이 없는 키(`opacity_decay` 등)는 `--config` json 으로만 바뀌는데, json 에 필수 12키가 없으면 "key 'iterations' not found" 로 멈춤.
+그래서 바탕 = `train.lichtfeld_template` (training_config.json 또는 그 폴더, 프로젝트 기준) 또는 이 구간(없으면 다른 구간)의 가장 최근 LichtFeld 실행의
+`training_config.json` (평가 켠 실행 = `eval_split: true` 만 남음, overrides 로 돌린 실행은 바탕에서 뺌) 에서 적은 키만 바꿔 run 폴더 `lichtfeld_config.json` 에 쓰고 `--config=` 로 줌.
+바탕에 없는 키는 오류, 명령 옵션이 정하는 키(`iterations` `max_cap` `sh_degree` `strategy` `bg_mode` `pose_opt` `enable_eval` 등)는 프리셋·`extra_args` 로.
+명령줄 값 옵션이 json 보다 앞서고(v0.5.4.3 소스·PC 100회 시험), 켜기만 하는 옵션(`--pose-opt` `--eval` 등)은 만든 json 에서 명령과 맞춤. 바탕 설정이 없으면 학습 전에 멈춤 (설정만 뽑는 dry run 옵션 없음).
+eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 그대로.
+`opacity_decay: 0` 은 복도 1 (B3) 에서 PSNR −0.04, 반투명 46.9 → 45.0%, VR 벽 비침 <0.9 2.02 → 0.50%. **아직 기본 아님 — 복도 2 에서 한 번 더 확인 권장** (PC_CHECKLIST 1¹⁹⁄₃₂).
+
 학습 프리셋:
 - Brush `default` = 기준선(1920, 300만, SH2, 30,000회, 복도 1 약 36분), `fast` = 점검용 5,000회
 - LichtFeld `default` = 복도 1 최고 설정(MRNF + 자세 보정, 80,000회, 약 91분), `quick` = 30,000회(약 42분), `fast` = 점검용
