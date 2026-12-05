@@ -78,3 +78,14 @@ def test_join_refuses_existing_out(tmp_path):
     import pytest
     with pytest.raises(FileExistsError):
         joint.join_models([("c1", tmp_path / "a", np.eye(4))], tmp_path / "out")
+
+
+def test_import_of_joint_bundle_is_plan_coords(tmp_path):
+    """build_joint 묶음을 import_model 로 가져오면 plan_coords (register.json aligned -> walls·fill 도면 기준)."""
+    from indoorgs.colmap import import_model as im
+    _section(tmp_path / "a")
+    joint.join_models([("c1", tmp_path / "a", np.eye(4))], tmp_path / "bundle")
+    rec = im.import_model(str(tmp_path / "bundle"), tmp_path, "c12", tmp_path / "data")
+    assert rec["plan_coords"] is True
+    rec2 = im.import_model(str(tmp_path / "a"), tmp_path, "a", tmp_path / "data2")
+    assert not rec2.get("plan_coords")
