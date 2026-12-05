@@ -587,9 +587,13 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
     # 2차 (12-05 구멍 진단): 남 몫으로 넘긴 스플랫은 그 주인 구간이 그 자리(split_cover m 안)에 실제로 남긴 스플랫이
     # 있을 때만 뺌. 벽 뒤 '배경막'처럼 다른 구간에는 없는 스플랫을 빼면 반투명 면 뒤가 비침 (복도 2: 27만 개 뺌).
     cover = float(getattr(mc, "split_cover", 0.0) or 0.0)
-    trees = {}
+    # 걸어간 길(모든 구간 카메라)에서 수평 split_cover_cam_m 안은 복도 안 공중 -> 남기지 않음 (merge_v4: 이음부 뜬 덩어리 되살아남)
+    near_m = float(getattr(mc, "split_cover_cam_m", 0.0) or 0.0)
+    trees, camtree = {}, None
     if cover > 0:
         from scipy.spatial import cKDTree
+        if near_m > 0:
+            camtree = cKDTree(np.concatenate([c[0][:, :2] for c in cams if c is not None]))
         for i, n in enumerate(names):
             if n in owners:
                 own = owners[n] == i
@@ -610,11 +614,18 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
                 if not len(cand):
                     continue
                 if t is None:
-                    keep[cand] = True
-                    rescued += len(cand)
+                    lone = cand
+                    if camtree is not None:
+                        dc, _ = camtree.query(P[lone, :2], k=1)
+                        lone = lone[dc > near_m]
+                    keep[lone] = True
+                    rescued += len(lone)
                     continue
                 d, _ = t.query(P[cand], k=1, distance_upper_bound=cover)
                 lone = cand[~np.isfinite(d)]
+                if camtree is not None and len(lone):
+                    dc, _ = camtree.query(P[lone, :2], k=1)
+                    lone = lone[dc > near_m]
                 keep[lone] = True
                 rescued += len(lone)
         if n in masks:

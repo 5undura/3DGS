@@ -351,6 +351,8 @@ class MergeCfg:
     split_bias: dict = field(default_factory=dict)   # {구간: m} 그 구간 거리에 더함 (음수 = 그 구간이 더 가짐, 손 보정)
     # 남 몫으로 판정된 스플랫도 그 구간이 이 거리(m) 안에 남긴 스플랫이 없으면 남김 (벽 뒤 배경막 보호, 12-05). 0 = 예전 (다 뺌)
     split_cover: float = 0.15
+    # 위 남김은 모든 구간 카메라(걸어간 길)에서 수평 이 거리(m)보다 먼 것만 = 벽 뒤 배경막. 길 가까운 공중의 뜬 덩어리는 예전처럼 뺌
+    split_cover_cam_m: float = 0.8
     crop_to_scope: bool = False      # 예전 방식: 구간 촬영 범위 방 밖 스플랫을 뺌. 12-01 기본 끔 (벽 색 만들던 방 밖 스플랫까지 버려 검은 구멍)
     crop_margin: float = 0.3         # crop_to_scope: 방 다각형 바깥으로 이만큼(m)은 남김 (벽 두께·도면 오차)
     crop_door: float = 1.0           # crop_to_scope: 범위 방의 문 중심에서 문 폭/2 + 이 거리(m) 안은 늘 남김 (문 이음매)
@@ -370,13 +372,13 @@ class MergeCfg:
     # 또는 모든 구간 카메라에서 수평 far_cam_m 넘게 먼 스플랫을 뺌 (안 찍은 방 자리에 뜬 것도).
     # 도면 없는 구간: 카메라에서 수평 far_cam_m 넘게, 또는 카메라 높이 범위 ± far_cam_z 밖이면 뺌.
     far_crop: bool = True
-    far_margin: float = 1.0
-    far_z: float = 0.5
+    far_margin: float = 3.0          # 12-05 merge_v4: 1 m 는 벽 뒤 배경막까지 지움, 3 m 밖 뜬 것은 2,410개뿐
+    far_z: float = 2.0
     far_cam_m: float = 8.0
     far_cam_z: float = 3.0
     # 도면 방 다각형 + far_margin / 높이 far_z 로도 자르기. 12-05 구멍 진단(복도 2): 벽·바닥 뒤 큰 '배경막' 스플랫을 지워
-    # 반투명 면이 비침 (도면 축척이 실제와 몇 % 달라 1 m 여유로는 모자람) -> 기본 끔 = 카메라 거리(far_cam_m·far_cam_z)만
-    far_plan: bool = False
+    # 반투명 면이 비침 (도면 축척이 실제와 몇 % 달라 1 m 여유로는 모자람). 끄면 카메라 거리(far_cam_m·far_cam_z)만
+    far_plan: bool = True            # merge_v4(끔): 둘레 8 m 안 뜬 것이 다시 생김 -> 켜되 여유를 넓힘 (far_margin 3, far_z 2)
     # 입력 layout.json 이 layout_v4 형식(예전 Unity·Brush 배치, "_convention" y-down)일 때 (12-05, placement.py):
     # layout_axes: auto = 도면(plan.json)이 있으면 y-down -> z-up(도면 좌표: x=X, y=Z, z=-Y)으로 바꿈, 없으면 그대로(예전 그대로)
     #              | z_up = 늘 바꿈 | keep = 안 바꿈

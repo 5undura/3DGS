@@ -51,10 +51,15 @@ def test_far_crop_uses_captured_rooms_and_camera_distance(monkeypatch):
                    _plan(), ["c"], MergeCfg(far_plan=True), notes)
     assert masks["c"].tolist() == [True, True, False, False]
     assert layout["c"]["far_crop"]["dropped"] == 2 and "찍은 방" in layout["c"]["far_crop"]["basis"]
-    # 기본 (far_plan 끔, 12-05 구멍 진단): 도면 방 다각형으로는 안 자르고 카메라 거리만 -> 안 찍은 방 자리(7, 6)는 남음
+    # 기본 (far_plan 켬, 여유 3 m): 안 찍은 방 자리(7, 6)는 복도에서 3.5 m 라 뺌
+    m0 = {}
+    merge.far_crop(["c"], {"c": "x.ply"}, layout, {"c": (SimpleNamespace(), SimpleNamespace())}, m0,
+                   _plan(), ["c"], MergeCfg(), [])
+    assert m0["c"].tolist() == [True, True, False, False]
+    # far_plan 끔: 도면 방 다각형으로는 안 자르고 카메라 거리만 -> (7, 6) 남음
     masks2, notes2 = {}, []
     merge.far_crop(["c"], {"c": "x.ply"}, layout, {"c": (SimpleNamespace(), SimpleNamespace())}, masks2,
-                   _plan(), ["c"], MergeCfg(), notes2)
+                   _plan(), ["c"], MergeCfg(far_plan=False), notes2)
     assert masks2["c"].tolist() == [True, True, True, False]
     assert "카메라" in layout["c"]["far_crop"]["basis"]
 
@@ -66,14 +71,15 @@ def test_split_keeps_splats_other_section_lacks(monkeypatch):
     from indoorgs.stages import merge
     A = np.array([[1, 0, 1.0],      # A 카메라 쪽 -> A 것
                   [9, 0, 1.0],      # B 쪽, B 에도 같은 자리 스플랫 있음 -> 뺌
-                  [9, 3, 1.0]])     # B 쪽, B 에는 없는 자리 (벽 뒤) -> 남김
+                  [9, 3, 1.0],      # B 쪽, B 에는 없는 자리 (벽 뒤) -> 남김
+                  [9.5, 0.3, 1.0]]) # B 쪽, B 에 없지만 걸어간 길 0.8 m 안 공중 -> 뺌
     B = np.array([[9, 0.05, 1.0], [8, 0, 1.0]])
     plys = {"a": "a.ply", "b": "b.ply"}
     monkeypatch.setattr(merge.plyio, "read_xyz", lambda p: (A if p == "a.ply" else B).copy())
     cam = {"a": (np.array([[0, 0, 1.4]]), np.array([[1, 0, 0]])), "b": (np.array([[10, 0, 1.4]]), np.array([[-1, 0, 0]]))}
     monkeypatch.setattr(merge.seams, "section_cameras", lambda paths: cam[paths])
     secmap = {"a": (None, "a"), "b": (None, "b")}
-    for cover, want in ((0.15, [True, False, True]), (0.0, [True, False, False])):
+    for cover, want in ((0.15, [True, False, True, False]), (0.0, [True, False, False, False])):
         layout = {"a": {"matrix": np.eye(4)}, "b": {"matrix": np.eye(4)}}
         masks, notes = {}, []
         merge.split_sections(["a", "b"], plys, layout, secmap, masks, MergeCfg(split_cover=cover), notes)
