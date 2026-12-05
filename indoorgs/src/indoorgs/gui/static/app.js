@@ -121,15 +121,17 @@ app.refreshGuide = () => {
   const E = app.editor, el = $('#guide'); if (!E) return;
   const secs = app.project.sections.filter(s => !s.placeholder);
   const hasPlan = E.model.rooms.length > 0, hasVideo = secs.length > 0;
-  const routes = secs.filter(s => E.paths[s.name]?.stroke).length;
-  const needBends = secs.reduce((n, s) => n + E.missingBends(s.name).length, 0);
+  // 길 없이 진행 구간 (예전 정합 가져오기·LingBot 동선 없음)은 길 그리기 대신 찍은 방 한 번 (merge 가 그 방에 놓음)
+  const free = s => s.route_free && !E.paths[s.name]?.stroke;
+  const routes = secs.filter(s => E.paths[s.name]?.stroke || free(s)).length;
+  const needBends = secs.reduce((n, s) => n + (free(s) ? 0 : E.missingBends(s.name).length), 0);
   const st = app.status?.rows || [];
   const made = app.project.has_building || (st.length && st.filter(r => r.section !== '*').every(r => r.state === 'done' || r.state === 'skip'));
   const running = !!app.runState?.running;
   const steps = [
     { done: hasPlan, t: '대피도 사진을 끌어다 놓기', sub: app.importer?.active() ? '초안이 맞으면 위의 "이대로 쓰기"' : '사진을 화면 가운데로. 방은 알아서 찾아요', btn: ['사진 고르기', () => $('#file-plan').click()] },
     { done: hasVideo, t: '찍은 영상 넣기', sub: '영상 파일을 끌어다 놓으면 구간이 생겨요', btn: ['영상 고르기', () => $('#file-video').click()] },
-    { done: hasVideo && routes === secs.length && !needBends, t: '걸어간 길 그리기 + 꺾인 곳 체크포인트', sub: !hasVideo ? '' : routes < secs.length ? `구간마다 하나 (${routes}/${secs.length}). 왼쪽 "걸어간 길"(P)`
+    { done: hasVideo && routes === secs.length && !needBends, t: secs.length && secs.every(free) ? '이 영상은 어느 방? (구간마다 방 한 번 누르기)' : '걸어간 길 그리기 + 꺾인 곳 체크포인트', sub: !hasVideo ? '' : routes < secs.length ? `구간마다 하나 (${routes}/${secs.length}). 왼쪽 "걸어간 길"(P)`
       : `45° 넘게 꺾인 곳 ${needBends}군데에 시간이 없어요. 영상을 그 장면에 두고 빨간 "시간 필요" 자리를 체크포인트(M)로 누르세요`,
       btn: !hasVideo ? null : routes < secs.length ? ['길 그리기', () => E.setTool('path')] : ['체크포인트 찍기', () => E.setTool('mark')], opt: true },
     { done: made, t: '만들기 ▶ 누르기', sub: running ? '만드는 중… 기다리면 돼요' : '오래 걸려요 (구간당 30분~1시간)', btn: !running && hasVideo ? ['만들기', () => startMake()] : null },

@@ -333,6 +333,10 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
 class Extract(Stage):
     name = "extract"
 
+    def applies(self, ctx: StageContext) -> bool:
+        # 예전 정합 가져오기 구간 (sections[].import_model): 사진은 그 폴더 것을 씀 -> 영상에서 안 뽑음
+        return not getattr(ctx.section, "import_model", None)
+
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.frames_done]
 

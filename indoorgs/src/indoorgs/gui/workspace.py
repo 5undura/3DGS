@@ -76,7 +76,7 @@ def unique_path(d: Path, name: str) -> Path:
 
 
 def is_placeholder(sec) -> bool:
-    return not str(sec.video or "").strip()
+    return not str(sec.video or "").strip() and not getattr(sec, "import_model", None)
 
 
 # ---------- project.yaml 에 구간 더하기 ----------
