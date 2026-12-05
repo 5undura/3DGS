@@ -11,8 +11,8 @@ Z = [
     (['2_정합데이터/5차_LingBot/1/1_external입력_small.zip'], '2_정합데이터/5차_LingBot/1_external입력_small', '1_external입력_small.zip'),
     (['2_정합데이터/5차_LingBot/2/2_LingBot_깊이샘플.zip'], '2_정합데이터/5차_LingBot/2_LingBot_깊이샘플', '2_LingBot_깊이샘플.zip'),
     (['4_실험/사진절반_510장/1_사진절반_정합.zip'], '2_정합데이터/5차_사진절반_510장', '1_사진절반_정합.zip'),
-    (['4_게임빌드/NoClip_AfterSchool_VR.zip'], '4_게임빌드/NoClip_AfterSchool_VR', 'NoClip_AfterSchool_VR.zip'),
-    (['4_게임빌드/RTX 50시리즈용 LichtFeld/LichtFeld-Studio-v0.5.4.3-sm120.zip'], '4_게임빌드/RTX 50시리즈용 LichtFeld/LichtFeld-Studio-v0.5.4.3-sm120', 'LichtFeld-Studio-v0.5.4.3-sm120.zip'),
+    (['5_게임빌드/NoClip_AfterSchool_VR.zip'], '5_게임빌드/NoClip_AfterSchool_VR', 'NoClip_AfterSchool_VR.zip'),
+    (['5_게임빌드/RTX 50시리즈용 LichtFeld/LichtFeld-Studio-v0.5.4.3-sm120.zip'], '5_게임빌드/RTX 50시리즈용 LichtFeld/LichtFeld-Studio-v0.5.4.3-sm120', 'LichtFeld-Studio-v0.5.4.3-sm120.zip'),
     (['1_촬영영상/3차/3.zip'], '1_촬영영상/3차', '3차_촬영_3.zip'),
 ]
 log = open('C:/3DGS/drive_unzip.log', 'a', encoding='utf-8')

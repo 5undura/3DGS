@@ -104,7 +104,8 @@ zip 은 풀어서 제자리에 두고 원본 zip 은 `_zip/`.
 | `3_학습결과/5차_사진절반_510장` | `1_LichtFeld_default_510장.ply` |
 | `3_학습결과/5차_LingBot` | `1_v1·v2·v3·v3b_LichtFeld_default/`(학습 폴더), `2_LichtFeld_default_v3(b).ply`, `합침_LichtFeld_default_v3(_c09).ply` |
 | `3_학습결과/5차_배경_random`, `5차_opacity_decay_0` | 복도 1 학습 옵션 하나만 바꾼 실험 (학습 폴더 + 비침 측정) |
-| `4_게임빌드` | Unity VR 빌드, RTX 50 시리즈용 LichtFeld |
+| `3_학습결과/5차_깊이초기점_깊이손실` | 복도 1 v3b + 깊이 초기 점 + LichtFeld 깊이 손실 (d12): PLY, 학습 기록, VR 비침, SuperSplat 비교 그림 |
+| `5_게임빌드` | Unity VR 빌드, RTX 50 시리즈용 LichtFeld |
 | `_zip` | 푼 zip 원본 |
 
 ## 작업 PC 폴더 구조 (`F:\Sample`, `tools/fill/reorganize.ps1` 로 정리)

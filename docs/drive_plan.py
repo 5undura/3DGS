@@ -69,7 +69,7 @@ for v, d, sp, nm in [('ext_c1_bgrand', '5차_배경_random', 'lichtfeld_default_
 mv(f'{B}/ext_c1_rs2', f'{R4}/5차_재방문보정_10_4')
 mv(f'{B}/depth_c1', f'{R4}/5차_LingBot/깊이_천장높이/1')
 mv(f'{B}/depth_c2', f'{R4}/5차_LingBot/깊이_천장높이/2_20장')
-# 게임빌드는 이름 그대로 (4_게임빌드)
+# 게임빌드는 이름 그대로 (5_게임빌드)
 
 if __name__ == '__main__':
     import collections
