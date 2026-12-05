@@ -577,25 +577,58 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
         notes.append(f"나누지 않음: 카메라(정합 모델)가 있는 구간이 둘 미만 ({have})")
         return
     bias = [float(mc.split_bias.get(n, 0.0)) for n in names]
+    # 1차: 구간마다 주인 판정 (배치 곱한 좌표)
+    pts, owners, recs = {}, {}, {}
+    for i, n in enumerate(names):
+        if cams[i] is None:
+            continue
+        pts[n] = align.apply(layout[n]["matrix"], plyio.read_xyz(plys[n]))
+        owners[n], recs[n] = seams.split_owner(pts[n], cams, mc.split_band, bias)
+    # 2차 (12-05 구멍 진단): 남 몫으로 넘긴 스플랫은 그 주인 구간이 그 자리(split_cover m 안)에 실제로 남긴 스플랫이
+    # 있을 때만 뺌. 벽 뒤 '배경막'처럼 다른 구간에는 없는 스플랫을 빼면 반투명 면 뒤가 비침 (복도 2: 27만 개 뺌).
+    cover = float(getattr(mc, "split_cover", 0.0) or 0.0)
+    trees = {}
+    if cover > 0:
+        from scipy.spatial import cKDTree
+        for i, n in enumerate(names):
+            if n in owners:
+                own = owners[n] == i
+                trees[i] = cKDTree(pts[n][own]) if own.any() else None
     for i, n in enumerate(names):
         if cams[i] is None:
             layout[n]["split"] = {"applied": False, "reason": "정합 모델 없음 (다 남김)"}
             notes.append(f"{n}: 나누지 않음 (정합 모델 없음)")
             continue
-        P = align.apply(layout[n]["matrix"], plyio.read_xyz(plys[n]))
-        owner, rec = seams.split_owner(P, cams, mc.split_band, bias)
+        owner, rec, P = owners[n], recs[n], pts[n]
         keep = owner == i
+        rescued = 0
+        if cover > 0:
+            for j, t in trees.items():
+                if j == i:
+                    continue
+                cand = np.flatnonzero(owner == j)
+                if not len(cand):
+                    continue
+                if t is None:
+                    keep[cand] = True
+                    rescued += len(cand)
+                    continue
+                d, _ = t.query(P[cand], k=1, distance_upper_bound=cover)
+                lone = cand[~np.isfinite(d)]
+                keep[lone] = True
+                rescued += len(lone)
         if n in masks:
             keep &= masks[n]
         k = int(keep.sum())
         masks[n] = keep
         layout[n]["split"] = {"applied": True, "kept": k, "dropped": int(len(keep) - k), "cameras": int(len(cams[i][0])),
-                              "bias_m": bias[i], **rec}
+                              "bias_m": bias[i], "cover_m": cover, "kept_no_cover": int(rescued), **rec}
         msg = (f"{n}: 촬영 위치 기준 나누기 {k:,}개 남김, {len(keep) - k:,}개 뺌 "
-               f"(이음부 {rec['seam_points']:,}개 중 본 카메라 수로 바꾼 것 {rec['seam_by_views']:,})")
+               f"(이음부 {rec['seam_points']:,}개 중 본 카메라 수로 바꾼 것 {rec['seam_by_views']:,}"
+               + (f", 남의 몫이지만 그 구간에 {cover} m 안 스플랫이 없어 남김 {rescued:,}" if cover > 0 else "") + ")")
         notes.append(msg)
         log(msg)
-        del P
+    del pts, trees
 
 
 def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin: float = 1.0, z_pad: float = 0.5,
@@ -656,7 +689,7 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
         M = layout[n]["matrix"]
         if not np.allclose(M, np.eye(4)):
             P = align.apply(M, P)
-        use_plan = sub if (n in on_plan and sub is not None) else None
+        use_plan = sub if (n in on_plan and sub is not None and getattr(mc, "far_plan", False)) else None
         keep, how = far_mask(P, use_plan, None if use_plan is not None else allcams, margin=mc.far_margin,
                              z_pad=mc.far_z, cam_m=mc.far_cam_m, cam_z=mc.far_cam_z)
         if keep is not None and use_plan is not None and allcams is not None:

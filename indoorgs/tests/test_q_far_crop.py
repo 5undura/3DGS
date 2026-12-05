@@ -48,6 +48,34 @@ def test_far_crop_uses_captured_rooms_and_camera_distance(monkeypatch):
     layout = {"c": {"matrix": np.eye(4)}}
     masks, notes = {}, []
     merge.far_crop(["c"], {"c": "x.ply"}, layout, {"c": (SimpleNamespace(), SimpleNamespace())}, masks,
-                   _plan(), ["c"], MergeCfg(), notes)
+                   _plan(), ["c"], MergeCfg(far_plan=True), notes)
     assert masks["c"].tolist() == [True, True, False, False]
     assert layout["c"]["far_crop"]["dropped"] == 2 and "찍은 방" in layout["c"]["far_crop"]["basis"]
+    # 기본 (far_plan 끔, 12-05 구멍 진단): 도면 방 다각형으로는 안 자르고 카메라 거리만 -> 안 찍은 방 자리(7, 6)는 남음
+    masks2, notes2 = {}, []
+    merge.far_crop(["c"], {"c": "x.ply"}, layout, {"c": (SimpleNamespace(), SimpleNamespace())}, masks2,
+                   _plan(), ["c"], MergeCfg(), notes2)
+    assert masks2["c"].tolist() == [True, True, True, False]
+    assert "카메라" in layout["c"]["far_crop"]["basis"]
+
+
+def test_split_keeps_splats_other_section_lacks(monkeypatch):
+    """남 몫으로 판정돼도 그 구간이 split_cover 안에 스플랫을 안 남긴 자리(벽 뒤 배경막)는 남김 (12-05)."""
+    from types import SimpleNamespace
+    from indoorgs.config import MergeCfg
+    from indoorgs.stages import merge
+    A = np.array([[1, 0, 1.0],      # A 카메라 쪽 -> A 것
+                  [9, 0, 1.0],      # B 쪽, B 에도 같은 자리 스플랫 있음 -> 뺌
+                  [9, 3, 1.0]])     # B 쪽, B 에는 없는 자리 (벽 뒤) -> 남김
+    B = np.array([[9, 0.05, 1.0], [8, 0, 1.0]])
+    plys = {"a": "a.ply", "b": "b.ply"}
+    monkeypatch.setattr(merge.plyio, "read_xyz", lambda p: (A if p == "a.ply" else B).copy())
+    cam = {"a": (np.array([[0, 0, 1.4]]), np.array([[1, 0, 0]])), "b": (np.array([[10, 0, 1.4]]), np.array([[-1, 0, 0]]))}
+    monkeypatch.setattr(merge.seams, "section_cameras", lambda paths: cam[paths])
+    secmap = {"a": (None, "a"), "b": (None, "b")}
+    for cover, want in ((0.15, [True, False, True]), (0.0, [True, False, False])):
+        layout = {"a": {"matrix": np.eye(4)}, "b": {"matrix": np.eye(4)}}
+        masks, notes = {}, []
+        merge.split_sections(["a", "b"], plys, layout, secmap, masks, MergeCfg(split_cover=cover), notes)
+        assert masks["a"].tolist() == want
+        assert masks["b"].tolist() == [True, True]

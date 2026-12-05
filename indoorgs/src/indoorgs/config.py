@@ -349,6 +349,8 @@ class MergeCfg:
     split: str = "trajectory"        # trajectory: 스플랫마다 카메라 중심이 수평으로 더 가까운 구간 것만 남김 (구간 둘 이상, 카메라 있는 구간) | off
     split_band: float = 0.5          # 가까운 구간과 거리 차이가 이 안(m)인 이음부는 그 자리를 본 카메라가 많은 구간이 가짐
     split_bias: dict = field(default_factory=dict)   # {구간: m} 그 구간 거리에 더함 (음수 = 그 구간이 더 가짐, 손 보정)
+    # 남 몫으로 판정된 스플랫도 그 구간이 이 거리(m) 안에 남긴 스플랫이 없으면 남김 (벽 뒤 배경막 보호, 12-05). 0 = 예전 (다 뺌)
+    split_cover: float = 0.15
     crop_to_scope: bool = False      # 예전 방식: 구간 촬영 범위 방 밖 스플랫을 뺌. 12-01 기본 끔 (벽 색 만들던 방 밖 스플랫까지 버려 검은 구멍)
     crop_margin: float = 0.3         # crop_to_scope: 방 다각형 바깥으로 이만큼(m)은 남김 (벽 두께·도면 오차)
     crop_door: float = 1.0           # crop_to_scope: 범위 방의 문 중심에서 문 폭/2 + 이 거리(m) 안은 늘 남김 (문 이음매)
@@ -372,6 +374,9 @@ class MergeCfg:
     far_z: float = 0.5
     far_cam_m: float = 8.0
     far_cam_z: float = 3.0
+    # 도면 방 다각형 + far_margin / 높이 far_z 로도 자르기. 12-05 구멍 진단(복도 2): 벽·바닥 뒤 큰 '배경막' 스플랫을 지워
+    # 반투명 면이 비침 (도면 축척이 실제와 몇 % 달라 1 m 여유로는 모자람) -> 기본 끔 = 카메라 거리(far_cam_m·far_cam_z)만
+    far_plan: bool = False
     # 입력 layout.json 이 layout_v4 형식(예전 Unity·Brush 배치, "_convention" y-down)일 때 (12-05, placement.py):
     # layout_axes: auto = 도면(plan.json)이 있으면 y-down -> z-up(도면 좌표: x=X, y=Z, z=-Y)으로 바꿈, 없으면 그대로(예전 그대로)
     #              | z_up = 늘 바꿈 | keep = 안 바꿈
@@ -635,6 +640,8 @@ def parse(data: dict) -> ProjectConfig:
                           "seam_image_dist·max_resid·max_change 는 0 보다 큰 수")
     if mg.split not in MERGE_SPLITS:
         raise ConfigError(f"merge.split = {mg.split!r}: {list(MERGE_SPLITS)} 중 하나")
+    if isinstance(mg.split_cover, bool) or not isinstance(mg.split_cover, (int, float)) or mg.split_cover < 0:
+        raise ConfigError(f"merge.split_cover = {mg.split_cover!r}: 0 이상 m (0 = 남 몫이면 다 뺌)")
     if not isinstance(mg.split_bias, dict) or not all(
             isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) for k, v in mg.split_bias.items()):
         raise ConfigError(f"merge.split_bias = {mg.split_bias!r}: {{구간 이름: m}} (음수 = 그 구간이 더 가짐)")
