@@ -124,6 +124,26 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 공간과 동선이 둘 다 있으면 프레임별 예상 위치를 COLMAP 에 함께 줘서 흰 벽·어두운 복도에서 정합이 덜 틀어집니다.
 영상이 화면에서 재생되지 않으면 아래 문제 해결 참고.
 
+### 길 없이 진행 (12-05): 예전 정합 가져오기 · LingBot
+길을 안 그려도 되는 경우가 둘 있습니다. GUI 구간 속성에 **"가져온 정합으로 진행 (길 필요 없음)"** 또는 **"길 없이 진행 (LingBot)"** 이 보이고,
+길 대신 **"이 영상은 어느 방? (방 누르기)"** 로 방을 한 번 누르면 됩니다 (할 일 3단계도 길 대신 이것).
+1. **예전 정합 가져오기** — 이미 잘 정합된 COLMAP 결과(4차 방 3~6 등)를 다시 정합하지 않고 씀:
+   ```yaml
+   sections:
+     - {name: corridor1, video: D:/capture/5차/1.MP4}      # 복도 먼저 (이음부 맞춤 기준)
+     - {name: corridor2, video: D:/capture/5차/2.MP4}
+     - {name: room3, import_model: "F:/Sample/4차/2_정합데이터/3b/data"}   # images + sparse/0 이 든 폴더 (영상 없어도 됨)
+     - {name: room4, import_model: "F:/Sample/4차/2_정합데이터/4b/data"}
+   ```
+   extract·prior 를 건너뛰고 register 가 그 모델을 `sectionsoom3\data` 로 가져옴 (사진은 하드 링크, 원본은 그대로). 진단·학습·정리·채우기는 그대로,
+   벽 단계는 도면 좌표가 아니라 건너뜀 (채우기는 점으로 바닥·천장).
+   배치: `tools\layout_v4.json` 을 `merged\layout.json` 으로 복사하고 맨 위에 `"section_keys": {"room3": "3", "room4": "4", "room5": "5", "room6": "6"}` 를 넣음.
+   merge 가 y-down(예전 Brush·Unity) -> z-up 으로 바꾸고, 방마다 **찍은 방**을 눌러 두면 예전 건물 좌표 -> 도면 좌표를 방 중심으로 맞춘 뒤
+   이음부 사진 맞춤이 옆 복도에 붙여 다듬음. layout_v4 에 없는 구간도 찍은 방만 누르면 그 방에 대충 놓음 (방 힌트).
+   어긋나면 "위치 손보기". 결과 `merged\layout.json` `layout_input`·`sections.<구간>.seam_image_align`·`room_hint`.
+2. **LingBot 길 없이** — `register.mode: external` 인데 길(또는 꺾인 곳 체크포인트)이 없으면 prior 를 건너뛰고 바깥 자세를 수평만 맞춰 정합,
+   merge 가 찍은 방 힌트로 놓음 (실험용, 합성만 확인).
+
 ### 촬영 범위 (구간이 찍은 방)
 도면은 하나, 영상은 구간마다 하나라서 영상 하나가 방 하나·복도 하나만 찍을 수 있습니다. 구간마다 **찍은 방**을 정합니다.
 - 기본은 **자동**: 정합된 카메라가 들어 있는 방 (정합 전에는 동선 선이 지나는 방을 미리 보여 줌).

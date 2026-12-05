@@ -104,6 +104,25 @@ def corridor_cameras(rng, n=120):
     return np.array(C), np.array(R)
 
 
+CLUTTER = 0.0     # 방 안 물건 점 비율 (벽 점 수 대비). run.py 가 바꿈
+
+
+def clutter_points(poly, n, rng) -> np.ndarray:
+    """방 안 상자 물건 (책상·선반 높이 0.4~1.8 m) 겉면 점. 벽 띠(0.4~1.9 m)에 섞여 방향 찾기를 방해."""
+    lo, hi = poly.min(0) + 0.3, poly.max(0) - 0.3
+    out = []
+    for _ in range(4):
+        c = rng.uniform(lo, hi)
+        sz = rng.uniform([0.4, 0.4, 0.4], [1.2, 0.8, 1.8])
+        a = rng.uniform(0, np.pi)
+        P = rng.uniform(-0.5, 0.5, (n // 4, 3)) * sz
+        k = rng.integers(0, 3, len(P))
+        P[np.arange(len(P)), k] = np.sign(P[np.arange(len(P)), k]) * sz[k] / 2
+        R2 = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+        out.append(np.c_[P[:, :2] @ R2.T + c, P[:, 2] + sz[2] / 2])
+    return np.concatenate(out)
+
+
 def section_scene(rid, rng):
     if rid == "corr":
         poly = _box_poly(CORR["box"]["center"], CORR["box"]["size"])
@@ -113,7 +132,10 @@ def section_scene(rid, rng):
         poly = _box_poly(*ROOMS[rid])
         C, R = room_cameras(rid, rng)
         doors = [DOORS[rid]]
-    return C, R, wall_points(poly, doors, rng)
+    X = wall_points(poly, doors, rng)
+    if CLUTTER > 0 and rid != "corr":
+        X = np.concatenate([X, clutter_points(poly, int(CLUTTER * len(X)), rng)])
+    return C, R, X
 
 
 def transform(C, R, X, T):

@@ -687,9 +687,9 @@ class Merge(Stage):
     def is_done(self, ctx: StageContext) -> bool:
         if not super().is_done(ctx):
             return False
-        t = ctx.project.building_ply.stat().st_mtime      # 손 위치를 바꿨으면 다시
-        return not any((p.root / MANUAL_OFFSET).exists() and (p.root / MANUAL_OFFSET).stat().st_mtime > t
-                       for _, p in ctx.project.sections())
+        t = ctx.project.building_ply.stat().st_mtime      # 손 위치·찍은 방(방 힌트·예전 배치 -> 도면)을 바꿨으면 다시
+        return not any(f.exists() and f.stat().st_mtime > t
+                       for _, p in ctx.project.sections() for f in (p.root / MANUAL_OFFSET, p.scope_json))
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         # layout.json 은 다음 merge 의 입력이기도 함 -> 그대로 두고 run 이 layout_input_<시각>.json 으로 보존

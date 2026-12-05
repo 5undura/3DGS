@@ -24,6 +24,8 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/seam_register.py    합치기 이음부 사진 맞춤 (C, 12-04, merge.seam_image_align)
     lingbot.py                 LingBot-Map 2.0 찾기·점검·실행 명령 (A, 12-04, poses 단계·check·init·GUI)   stages/poses.py  (A)
     depth_cues.py              LingBot 깊이 -> 모델 좌표 점·바닥/천장 면·깊이 초기 점 (A, 12-05, register depth_step·walls depth_seed)
+    colmap/import_model.py     예전 정합 가져오기 (sections[].import_model -> data/, register mode import, 12-05)
+    placement.py               layout_v4 y-down -> z-up·예전 건물 -> 도면(찍은 방 중심), 방 힌트 배치 (merge, 12-05)
     coverage.py                덮임 지도: 면 칸마다 본 사진·시점 칸 수, 추가 사진의 새 덮임 (A, 12-05, experiments/coverage/new_views.py)
     trainers/base.py, brush.py, lichtfeld.py                 (A)
     space/                     박스 편집·도면 불러오기          (B, 새로 만듦)
@@ -43,7 +45,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   floorplan/plan.json          공간 (방·문). 없으면 공간 기능 꺼짐
   floorplan/plan.png           도면 이미지 (선택)
   sections/<name>/
-    path.json                  동선 (선택)
+    path.json                  동선 (선택. 예전 정합 가져오기·mode external 이면 없어도 됨 = 길 없이 진행)
     manual_offset.json         손 위치 (선택, GUI "위치 손보기", merge 가 자동 맞춤 앞에 곱함)
     scope.json                 촬영 범위 (선택, GUI 가 씀): 이 영상이 찍은 방
     frames/  frames/done.json  extract
@@ -97,6 +99,25 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   `layout.json sections.<구간>`: `level` `{"applied", "cells", "tilt_deg", "dz_m", "rms_m", "one_line", "reason"}`, `seam` `{"yaw": {"applied", "wall_deg",
   "plan_deg", "yaw_deg", "pivot", "reason"}, "shift": {"applied", "shift_m", "shift_uv", "ratio_uv", "used_uv", "at_limit_uv", "near_5cm", "reason"}}`,
   `seam_correction_4x4`, ICP 면 `icp_planar`, `icp_dropped_z_m`. source 에 `+seam`·`+icp`.
+- 예전 배치 입력 (12-05, `placement.py`): 사용자가 둔 `merged/layout.json` 이 layout_v4 형식(tools/layout_v4.json + `section_keys`)이면
+  행렬 = 모델 -> 예전 건물 좌표(Brush y-down, 바닥 y = 0, 위 = -y, 1 = 1 m, `_convention` 또는 최상위 `up_axis` "-y"|"y"|"z").
+  `merge.layout_axes` auto(도면 있을 때만)·z_up 이면 AX = [x=X, y=Z, z=-Y] (행렬식 +1) 를 앞에 곱하고, 예전 건물 -> 도면 G 를
+  최상위 `to_plan_4x4` 또는 `to_plan: {yaw_deg, shift: [x, y(, z)], scale}` 로, 없고 `merge.layout_to_plan: auto` 면 찍은 방(scope.json·project.yaml
+  rooms, 수동만)이 있는 layout 구간마다 카메라 중심 평균(AX M_v4 로 옮긴 것) -> 방 바닥 넓이 중심으로 2D 회전·이동 (방 2개 이상, 1개면 이동만,
+  축척 1, 3개 이상이면 잔차 > max(2.5 x 중앙, 1 m) 인 하나 빼고 다시, 높이 = 방 floor_z 평균). 시작 배치 M = G AX M_v4.
+  `layout.json layout_input`: `{"format", "up_axis", "axes_mode", "axes_applied", "axes_note"?, "to_plan": {"how": given|rooms|rooms_shift_only|none,
+  "applied", "n", "yaw_deg", "scale", "shift", "resid_m": {구간: m}, "dropped", "rms_m", "matrix_4x4", "reason"?}}`. 도면 없는 프로젝트는 auto 면 예전 그대로(y-down).
+  이어서 이음부 사진 맞춤이 앞 구간(복도 등)에 붙여 다듬음 (시작 배치 3 m·20° 안이면). project.yaml 구간 순서 = 복도 먼저.
+  merge 가 쓰는 layout.json (IndoorGS 형식) 의 layout.json 출처 구간에 `input_matrix_4x4` (손 위치·자동 맞춤 전 시작 배치) 를 남기고, 다음 merge 는
+  그것을 시작 배치로 읽음 (손 위치를 두 번 곱하지 않음, 없으면 예전처럼 matrix_4x4). source 가 room_hint 인 항목은 안 읽고 다시 구함.
+- 방 힌트 배치 (12-05, `merge.room_hint` 기본 켬, `placement.room_hint`): 도면 좌표 아님 + layout.json 에도 없는 구간이 찍은 방(수동)을 고르면
+  짐벌 수평(`pair_verify.level_rotation`) -> 카메라 높이(`scale_cue.measure_floor`, `register.route_free_camera_height` 1.4 m)로 축척, 바닥 = 방 floor_z
+  -> 벽 띠(바닥 + 0.4~1.9 m) 점 수평 주 방향(1°·0.1° 히스토그램 뾰족함)을 방 가장 긴 변 방향에 맞춘 4방향마다 카메라 평균 = 방 중심에서 시작해
+  점 -> 방 벽 선분 이동만 다듬기 -> 점수 = 벽 0.15 m 안 점 비율 - 방 밖 카메라 비율 + 0.15 x exp(-문까지 m) (영상 처음·끝 5% 카메라 평균이 방 문 근처).
+  못 재면 1 단위 = 1 m. `layout.json sections.<구간>`: source `room_hint`, `room_hint` `{"applied", "rooms", "level", "scale_from", "scale", "wall_points",
+  "model_wall_deg", "room_edge_deg", "yaw_deg", "fit", "cameras_outside", "ambiguous" (2등 점수가 0.05 안), "candidates": [{yaw_deg, fit, cameras_outside,
+  door_bonus, score, shift}], "register_mode"}`. 그 뒤 이음부 사진 맞춤. 찍은 방이 없으면 예전처럼 "배치가 없는 구간" 실패.
+  scope.json 이 building.ply 보다 새것이면 merge 가 안 끝난 것 (손 위치와 같음).
 - merge 손 위치 (12-02, GUI "위치 손보기"): `sections/<구간>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
   (도면 좌표, GUI 가 0.1 m·1° 로 반올림해 씀) 이 있으면 구간 변환(plan_align·layout.json) **뒤**, 바닥 수평·이음부 맞춤 **앞**에
   x' = R(yaw)(x - pivot) + pivot + (dx, dy) 를 곱함 (`merge.manual_matrix`). 모두 0 이면 안 곱함. `layout.json sections.<구간>.manual`, source 에 `+manual`.
@@ -158,6 +179,8 @@ PSNR 잴 때만 true).
 12-05 LingBot 깊이 (`depth_cues.py`, 모두 기본 끔): `register.lingbot_depth: false`, `lingbot_depth_stride: 4`, `depth_conf_q: 0.5`(프레임 안 신뢰도 분위수),
 `depth_px_step: 4`, `depth_max_dist: 8.0`; `walls.depth_seed: false`, `depth_seed_cell: 0.10`, `depth_seed_min_sfm: 2`, `depth_seed_max_frac: 0.2`,
 `depth_seed_plane_tol: 0.04`, `depth_seed_min_frames: 2`.
+12-05 길 없이 진행: `sections[].import_model` (예전 정합 폴더, 있으면 video 는 비어도 됨, `{section}`, 상대 경로는 프로젝트 기준),
+`register.route_free_camera_height: 1.4`, `merge.layout_axes: auto` (auto|z_up|keep), `merge.layout_to_plan: auto` (auto|off), `merge.room_hint: true`.
 
 ### poses: sections/<s>/external/lingbot/ (poses가 씀, register가 읽음)
 `register.mode: external` 이고 `register.external_poses` 가 비었고 `sections/<s>/external/` 에 `manifest.json`·`poses.json` 이 없을 때만 돈다.
@@ -326,6 +349,13 @@ register.json: `mode: anchored`, `mapper`(`pose_prior_mapper` 또는 `anchored`)
 → k 차이가 `anchored_timing_warn`(8%) 넘으면 경고 + `anchored_retime` 이면 고정점의 선 위 거리를 다시 나눈 `colmap/priors_retimed.json` 으로 그래프부터 한 번 더 (반대 방향 짝 넣음, 1차는 `colmap/anchored/pass1_*`).
 register.json `anchored_timing`: `intervals`(구간 `t0 t1 k`), `segments`, `links`, `spread`, `warn`, `message`(한국어), `anchor_shift_s`(고정점별 추정 시간 오차), `retime_s`, `retimed`, `priors`, `after`.
 diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed` 면 `far_from_prior` 를 `priors_retimed.json` 과 비교. report 진단 줄에 표시.
+
+예전 정합 가져오기 (12-05, `sections[].import_model`, `colmap/import_model.py`): 다른 흐름 대신 그 폴더(images + sparse/0, 또는 모델 폴더 +
+근처 images)의 모델을 data/ 로. 카메라가 모두 PINHOLE·SIMPLE_PINHOLE 이면 모델 파일 복사(txt·빠진 사진이 있으면 bin 으로 다시 씀), 사진은 모델에 있는 것만
+하드 링크(안 되면 복사), 왜곡 카메라면 COLMAP `image_undistorter` (없으면 실패). 모델 사진의 90% 미만만 있으면 실패, 없는 사진은 모델에서 뺌.
+register.json `{"mode": "import", "mapper": "import", "pair_verify": null, "aligned": false, "model": null, "import": {"source", "model_dir", "image_dir",
+"images", "missing", "missing_examples", "points", "camera_models", "cameras", "undistorted", "linked", "copied", "registered", "seconds"}}`.
+도면 좌표 아님 -> walls·snap·repair 건너뜀, fill 은 점으로 바닥·천장 (축 무관), merge 는 layout.json 배치 또는 방 힌트.
 
 `register.mode: external`(실험용 12-02, `experiments/lingbot/README.md`, `colmap/external_poses.py`·`colmap/pose_compare.py`)면 바깥 자세를 초기 자세로 (위치 제약 없어도 됨):
 `register.external_poses`(LingBot-Map 2.0 `infer.py --output` 폴더 = `manifest.json` + `<시작>_<끝>.npz`, 또는 일반 `poses.json`
@@ -567,6 +597,9 @@ class TrainerAdapter:
 
 `ctx`는 `StageContext(project, section, cfg, log)`. 단계 순서: extract → prior → poses → register → diagnose → walls → train → snap → cleanup → repair → fill → finetune → (모든 구간 후) merge → report. `walls`·`snap`·`repair`는 도면 좌표 구간에서만, `cleanup`은 모든 구간에서 돈다 (`config.cleanup_on`: 기본 Brush 만).
 `finetune`은 `finetune.enabled` 이고 학습기가 지원할 때 (`TrainerAdapter.finetune_unsupported == ""`, `finetune_options`·`finetune_command`). `prior`는 `plan.json`과 `path.json`이 둘 다 있을 때만 돈다. `poses`는 `register.mode: external` 이고 직접 준 바깥 자세가 없을 때만.
+길 없이 진행 (12-05, `stages.register.route_free` = "import" | "external" | None): `sections[].import_model` 이면 extract·prior·poses 안 돎 (register 가 가져옴);
+`register.mode: external` 인데 path.json 이 없거나 못 읽거나 45° 꺾인 곳 체크포인트가 빠졌으면(`pathing.has_checkpoints`) prior 안 돎 (바깥 자세 수평만 정합, 배치는 merge 방 힌트).
+GUI `/api/project` sections[] 에 `route_free`·`import_model` (길 대신 "이 영상은 어느 방?" 방 한 번 누르기, 할 일 3단계가 길을 안 요구).
 
 ## 6. 작업 규칙
 
