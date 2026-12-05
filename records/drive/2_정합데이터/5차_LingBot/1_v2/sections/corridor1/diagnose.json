@@ -1,0 +1,161 @@
+{
+ "version": 1,
+ "registered": 910,
+ "total": 1100,
+ "reproj_error_px": 1.05,
+ "teleports": [
+  {
+   "from": "f_00598_030279.jpg",
+   "to": "f_00599_030318.jpg",
+   "speed_x_median": 5.3,
+   "frames": 39
+  }
+ ],
+ "outside_space": [
+  "f_00004_000233.jpg",
+  "f_00005_000289.jpg",
+  "f_00006_000340.jpg",
+  "f_00007_000413.jpg",
+  "f_00008_000418.jpg",
+  "f_00009_000510.jpg",
+  "f_00010_000570.jpg",
+  "f_00011_000630.jpg",
+  "f_00012_000723.jpg",
+  "f_00013_000769.jpg",
+  "f_00014_000830.jpg",
+  "f_00015_000876.jpg",
+  "f_00016_000902.jpg",
+  "f_00017_000990.jpg",
+  "f_00018_001050.jpg",
+  "f_00019_001110.jpg",
+  "f_00020_001185.jpg",
+  "f_00021_001260.jpg",
+  "f_00022_001320.jpg",
+  "f_00023_001377.jpg",
+  "f_00024_001402.jpg",
+  "f_00025_001449.jpg",
+  "f_00026_001510.jpg",
+  "f_00027_001627.jpg",
+  "f_00028_001705.jpg",
+  "f_00029_001767.jpg",
+  "f_00030_001824.jpg",
+  "f_00031_001868.jpg",
+  "f_00032_001894.jpg",
+  "f_00033_001980.jpg",
+  "f_00039_002430.jpg",
+  "f_00040_002493.jpg",
+  "f_00041_002502.jpg",
+  "f_00042_002603.jpg",
+  "f_00046_002861.jpg",
+  "f_00047_002918.jpg",
+  "f_00048_002956.jpg",
+  "f_00049_002979.jpg",
+  "f_00050_003081.jpg",
+  "f_00053_003296.jpg",
+  "f_00054_003355.jpg",
+  "f_00055_003412.jpg",
+  "f_00056_003457.jpg",
+  "f_00057_003466.jpg",
+  "f_00058_003518.jpg",
+  "f_00059_003591.jpg",
+  "f_00060_003640.jpg",
+  "f_00061_003743.jpg",
+  "f_00062_003809.jpg",
+  "f_00063_003857.jpg",
+  "f_00064_003908.jpg",
+  "f_00065_003975.jpg",
+  "f_00066_003981.jpg",
+  "f_00067_004078.jpg",
+  "f_00068_004102.jpg",
+  "f_00069_004172.jpg",
+  "f_00070_004233.jpg",
+  "f_00071_004291.jpg",
+  "f_00072_004384.jpg",
+  "f_00073_004418.jpg"
+ ],
+ "far_from_prior": [],
+ "rotation_jumps": {
+  "spikes": [],
+  "jumps": []
+ },
+ "low_observations": [],
+ "excursions": {
+  "short": [],
+  "long": [
+   {
+    "first": "f_00675_033919.jpg",
+    "last": "f_00746_036952.jpg",
+    "n": 72,
+    "kind": "rot",
+    "enter_ratio": 1.7,
+    "leave_ratio": 5.4,
+    "enter_deg": 48.1,
+    "leave_deg": 56.6,
+    "offset": 0.1331,
+    "offset_deg": 48.1
+   }
+  ],
+  "images": []
+ },
+ "high_reproj_error": [],
+ "quality_thresholds": {
+  "obs": 30,
+  "obs_median": 3000.5,
+  "reproj_px": 3.716,
+  "reproj_median_px": 1.239
+ },
+ "far_from_prior_threshold": {
+  "m": 2.0,
+  "basis": "align_resid",
+  "resid_median_m": 0.6936,
+  "k": 5.0,
+  "min_m": 1.0,
+  "cap_m": 2.0
+ },
+ "orientation": {
+  "n": 910,
+  "up_z_median": 0.955,
+  "up_down_frac": 0.0,
+  "flipped": false,
+  "mirrored": false,
+  "tilted": false,
+  "message": ""
+ },
+ "excluded": [
+  "f_00598_030279.jpg",
+  "f_00599_030318.jpg"
+ ],
+ "warnings": [
+  "동선·도면에서 먼 사진 60장 (#4~#33, #39~#42, #46~#50, #53~#73): 대충 그린 동선이면 정상일 수 있어 빼지 않음 (동선에서 2.0 m 넘음 0, 방 밖 60). 3D 로 그 구간이 맞는지 확인 (예전처럼 빼려면 diagnose.exclude_by_position: true)",
+  "갔다가 돌아오는 긴 구간 1곳 (f_00675_033919.jpg~f_00746_036952.jpg 72장): 빼지 않음. 3D 로 그 구간 방향이 맞는지 확인"
+ ],
+ "exclude_by_position": "auto",
+ "excluded_position": false,
+ "excluded_by": {
+  "teleports": 2
+ },
+ "position_warnings": 60,
+ "route_timing": null,
+ "revisit": {
+  "model": "sparse_recovered/0",
+  "min_gap": 30,
+  "warn_px": 5.0,
+  "warn_m": 0.08,
+  "kinds": {
+   "missing": 394,
+   "same": 5927,
+   "unknown": 182,
+   "lookalike": 234
+  },
+  "pairs": 5927,
+  "median_px": 0.96,
+  "p90_px": 1.79,
+  "over_10px_frac": 0.0029,
+  "over_warn_frac": 0.0067,
+  "off_median_m": 0.0,
+  "off_p90_m": 0.0028,
+  "blocks": [],
+  "warn": false,
+  "message": "재방문 일관성 통과: 같은 곳 짝 5927개, 3D 어긋남 중앙 0 cm, 에피폴라 오차 중앙 0.96 px, 10 px 넘는 짝 0% (닮은 다른 곳 234개 뺌)"
+ }
+}

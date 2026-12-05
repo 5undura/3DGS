@@ -1,0 +1,41 @@
+{
+ "version": 1,
+ "video": "C:/3DGS/videos/1.MP4",
+ "fps": 59.94005994005994,
+ "total_frames": 54052,
+ "count": 1100,
+ "forced": 114,
+ "candidates": 12037,
+ "forced_candidates": 358,
+ "thin": {
+  "method": "time_motion_bins",
+  "budget": 1100,
+  "candidates": 12037,
+  "forced_candidates": 358,
+  "applied": true,
+  "kept": 1100,
+  "forced_kept": 114,
+  "bins": 1184,
+  "time_weight": 0.5,
+  "gap_limit_s": 2.049,
+  "max_gap_s": 2.035,
+  "cand_max_gap_s": 1.001,
+  "filled": 18,
+  "removed": 14,
+  "over_budget": false,
+  "motion": true,
+  "read_seconds": 673.2
+ },
+ "args": {
+  "min_diff": 4,
+  "sharp_ratio": 0.8,
+  "max_gap": 1.0,
+  "min_gap": 3,
+  "abs_floor_pct": 0.0,
+  "sharp_res": 960,
+  "jpeg_quality": 95,
+  "max_frames": 1100,
+  "thin_time_weight": 0.5,
+  "thin_gap_s": 0.0
+ }
+}

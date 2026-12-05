@@ -1,0 +1,24 @@
+Sat Dec  5 01:34:24     2026
+C:\3DGS\indoorgs\src\indoorgs\walls\repair.py:650: RuntimeWarning: overflow encountered in exp
+  al = np.minimum(op[g_] * np.exp(-0.5 * qf), ALPHA_MAX)
+할 단계 0개: 없음
+[0/0 +00:00:00] [01:34:31] extract: 이미 끝남 (건너뜀)
+[0/0 +00:00:00] [01:34:31] prior: 이미 끝남 (건너뜀)
+[0/0 +00:00:00] [01:34:31] register: 이미 끝남 (건너뜀)
+[0/0 +00:00:00] [01:34:31] diagnose: 이미 끝남 (건너뜀)
+[0/0 +00:00:00] [01:34:31] walls: 이미 끝남 (건너뜀)
+[0/0 +00:00:00] [01:34:31] train: 다시 돌림 (--rerun)
+[1/0 +00:00:00] [01:34:31] train: 시작
+[1/0 +00:00:03] [01:34:35] data_seed (벽 면 초기 점 포함) 로 학습
+[1/0 +00:00:03] [01:34:35] train.extra_args: --bg-mode=random
+[1/0 +00:00:03] [01:34:35] lichtfeld 0.5.4.3 프리셋 default: 복도 1 최고 L7: 26.79 / 반투명 49.4%, 91분
+[1/0 +00:28:58] [02:03:29] 벽 비침 학습 시점 0.0% / 새 시점 벽 0.02% 바닥 0.0% (보이는 면 중 덮임 < 0.5; 덮임 < 0.9 이면 벽 0.09% 바닥 0.0%)
+[1/0 +00:28:58] [02:03:29] train: 끝 lichtfeld_default_5: 3,000,000개, 반투명 46.7%, PSNR 26.988
+
+구간            extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     report    
+corridor1     끝         끝         건너뜀       끝         끝         끝         끝         건너뜀       건너뜀       건너뜀       -         건너뜀                           
+corridor2     -         건너뜀       건너뜀       -         -         건너뜀       -         건너뜀       건너뜀       건너뜀       -         건너뜀                           
+*                                                                                                                                     -         -         
+결과: 성공
+exit 0
+Sat Dec  5 02:03:30     2026

@@ -1,0 +1,397 @@
+{
+ "ply": "ext_c1_opd0\\sections\\corridor1\\train\\lichtfeld_default\\splat.ply",
+ "planes": "ext_c1_opd0/sections/corridor1/walls/planes.json",
+ "model": "ext_c1_opd0\\sections\\corridor1\\data_clean\\sparse\\0",
+ "planes_used": "맞춘 면 5/6 (source fit/infer/fit_scaled)",
+ "layout": null,
+ "section": null,
+ "count": 3000000,
+ "translucent_ratio": 0.45,
+ "near_plane_fraction": 0.5933,
+ "train_view": {
+  "walls_pct": 0.0,
+  "all_pct": 0.0,
+  "faces": {
+   "corr1_1:w0": {
+    "kind": "wall",
+    "seen_m2": 41.45,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 5.67,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 7.0,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 58.69,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:ceiling": {
+    "kind": "ceiling",
+    "seen_m2": 57.45,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   }
+  },
+  "cell": 0.1,
+  "min_cover": 0.5,
+  "cameras": 1071
+ },
+ "novel_view": {
+  "faces": {
+   "corr1_1:w0": {
+    "kind": "wall",
+    "seen_m2": 41.8,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 1794
+   },
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 5.96,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 439
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 7.04,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 528
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 60.68,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 1775
+   },
+   "corr1_1:ceiling": {
+    "kind": "ceiling",
+    "seen_m2": 59.2,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 1694
+   }
+  },
+  "views": 192,
+  "cell": 0.2,
+  "min_cover": 0.5,
+  "strict_cover": 0.9,
+  "rays_per_cell": 3,
+  "max_cells": 600,
+  "walls_pct": 0.0,
+  "walls_pct_strict": 0.0,
+  "floor_pct": 0.0,
+  "floor_pct_strict": 0.0,
+  "ceiling_pct": 0.0,
+  "ceiling_pct_strict": 0.0,
+  "all_pct": 0.0,
+  "all_pct_strict": 0.0,
+  "seconds": 19.14
+ },
+ "crops": {
+  "png": "ext_c1_bgrand\\seethrough_vr\\opd0_default\\splat_crops.png",
+  "views": [
+   182,
+   173,
+   180,
+   186
+  ]
+ },
+ "vr_view": {
+  "faces": {
+   "corr1_1:w0": {
+    "kind": "wall",
+    "seen_m2": 41.36,
+    "rays": 1800,
+    "offset_m": 0.0304,
+    "pct_5": 0.0,
+    "fog_5": 0.0,
+    "old_5": 0.0,
+    "pct_9": 0.17,
+    "fog_9": 0.17,
+    "old_9": 0.0
+   },
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 5.48,
+    "rays": 411,
+    "offset_m": -0.0001,
+    "pct_5": 0.24,
+    "fog_5": 0.24,
+    "old_5": 0.0,
+    "pct_9": 3.16,
+    "fog_9": 3.16,
+    "old_9": 0.0
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 7.04,
+    "rays": 528,
+    "offset_m": 0.056,
+    "pct_5": 0.0,
+    "fog_5": 0.0,
+    "old_5": 0.0,
+    "pct_9": 0.38,
+    "fog_9": 0.38,
+    "old_9": 0.0
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 56.4,
+    "rays": 1800,
+    "offset_m": -0.0011,
+    "pct_5": 0.0,
+    "fog_5": 0.0,
+    "old_5": 0.0,
+    "pct_9": 0.06,
+    "fog_9": 0.06,
+    "old_9": 0.0
+   },
+   "corr1_1:ceiling": {
+    "kind": "ceiling",
+    "seen_m2": 51.52,
+    "rays": 1800,
+    "offset_m": 0.0443,
+    "pct_5": 0.44,
+    "fog_5": 0.44,
+    "old_5": 0.0,
+    "pct_9": 0.61,
+    "fog_9": 0.61,
+    "old_9": 0.0
+   }
+  },
+  "views": 668,
+  "cell": 0.2,
+  "band": 0.05,
+  "behind": 0.5,
+  "edge": 0.1,
+  "recenter": 0.1,
+  "thresholds": [
+   0.5,
+   0.9
+  ],
+  "rays_per_cell": 3,
+  "max_cells": 600,
+  "old_window": [
+   0.06,
+   0.5
+  ],
+  "walls_pct_5": 0.02,
+  "walls_fog_5": 0.02,
+  "walls_old_5": 0.0,
+  "walls_pct_9": 0.5,
+  "walls_fog_9": 0.5,
+  "walls_old_9": 0.0,
+  "floor_pct_5": 0.0,
+  "floor_fog_5": 0.0,
+  "floor_old_5": 0.0,
+  "floor_pct_9": 0.06,
+  "floor_fog_9": 0.06,
+  "floor_old_9": 0.0,
+  "ceiling_pct_5": 0.44,
+  "ceiling_fog_5": 0.44,
+  "ceiling_old_5": 0.0,
+  "ceiling_pct_9": 0.61,
+  "ceiling_fog_9": 0.61,
+  "ceiling_old_9": 0.0,
+  "all_pct_5": 0.15,
+  "all_fog_5": 0.15,
+  "all_old_5": 0.0,
+  "all_pct_9": 0.38,
+  "all_fog_9": 0.38,
+  "all_old_9": 0.0,
+  "worst": {
+   "wall": {
+    "id": "corr1_1:w1",
+    "pct_5": 0.24,
+    "pct_9": 3.16,
+    "rays": 411
+   },
+   "floor": {
+    "id": "corr1_1:floor",
+    "pct_5": 0.0,
+    "pct_9": 0.06,
+    "rays": 1800
+   },
+   "ceiling": {
+    "id": "corr1_1:ceiling",
+    "pct_5": 0.44,
+    "pct_9": 0.61,
+    "rays": 1800
+   }
+  },
+  "seconds": 29.73,
+  "eye_points": 40,
+  "view_kinds": {
+   "ceiling": 40,
+   "floor": 200,
+   "ring": 320,
+   "wall": 108
+  },
+  "culled": {
+   "면 가까움": 40,
+   "벽 너머·방 밖": 0,
+   "줄임": 90
+  },
+  "heights": [
+   1.6,
+   1.2
+  ],
+  "grid": 1.0
+ },
+ "vr_jitter": {
+  "faces": {
+   "corr1_1:w0": {
+    "kind": "wall",
+    "seen_m2": 41.36,
+    "rays": 1791,
+    "offset_m": 0.0304,
+    "pct_5": 0.0,
+    "fog_5": 0.0,
+    "old_5": 0.0,
+    "pct_9": 0.22,
+    "fog_9": 0.22,
+    "old_9": 0.0
+   },
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 5.48,
+    "rays": 406,
+    "offset_m": -0.0001,
+    "pct_5": 0.24,
+    "fog_5": 0.24,
+    "old_5": 0.0,
+    "pct_9": 1.95,
+    "fog_9": 1.95,
+    "old_9": 0.0
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 7.04,
+    "rays": 528,
+    "offset_m": 0.056,
+    "pct_5": 0.0,
+    "fog_5": 0.0,
+    "old_5": 0.0,
+    "pct_9": 0.0,
+    "fog_9": 0.0,
+    "old_9": 0.0
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 56.28,
+    "rays": 1778,
+    "offset_m": -0.0011,
+    "pct_5": 0.0,
+    "fog_5": 0.0,
+    "old_5": 0.0,
+    "pct_9": 0.0,
+    "fog_9": 0.0,
+    "old_9": 0.0
+   },
+   "corr1_1:ceiling": {
+    "kind": "ceiling",
+    "seen_m2": 51.2,
+    "rays": 1687,
+    "offset_m": 0.0443,
+    "pct_5": 0.0,
+    "fog_5": 0.0,
+    "old_5": 0.0,
+    "pct_9": 0.06,
+    "fog_9": 0.06,
+    "old_9": 0.0
+   }
+  },
+  "views": 192,
+  "cell": 0.2,
+  "band": 0.05,
+  "behind": 0.5,
+  "edge": 0.1,
+  "recenter": 0.1,
+  "thresholds": [
+   0.5,
+   0.9
+  ],
+  "rays_per_cell": 3,
+  "max_cells": 600,
+  "old_window": [
+   0.06,
+   0.5
+  ],
+  "walls_pct_5": 0.02,
+  "walls_fog_5": 0.02,
+  "walls_old_5": 0.0,
+  "walls_pct_9": 0.37,
+  "walls_fog_9": 0.37,
+  "walls_old_9": 0.0,
+  "floor_pct_5": 0.0,
+  "floor_fog_5": 0.0,
+  "floor_old_5": 0.0,
+  "floor_pct_9": 0.0,
+  "floor_fog_9": 0.0,
+  "floor_old_9": 0.0,
+  "ceiling_pct_5": 0.0,
+  "ceiling_fog_5": 0.0,
+  "ceiling_old_5": 0.0,
+  "ceiling_pct_9": 0.06,
+  "ceiling_fog_9": 0.06,
+  "ceiling_old_9": 0.0,
+  "all_pct_5": 0.01,
+  "all_fog_5": 0.01,
+  "all_old_5": 0.0,
+  "all_pct_9": 0.14,
+  "all_fog_9": 0.14,
+  "all_old_9": 0.0,
+  "worst": {
+   "wall": {
+    "id": "corr1_1:w1",
+    "pct_5": 0.24,
+    "pct_9": 1.95,
+    "rays": 406
+   },
+   "floor": {
+    "id": "corr1_1:floor",
+    "pct_5": 0.0,
+    "pct_9": 0.0,
+    "rays": 1778
+   },
+   "ceiling": {
+    "id": "corr1_1:ceiling",
+    "pct_5": 0.0,
+    "pct_9": 0.06,
+    "rays": 1687
+   }
+  },
+  "seconds": 32.12
+ },
+ "vr_crops": {
+  "png": "ext_c1_bgrand\\seethrough_vr\\opd0_default\\splat_vr_crops.png",
+  "views": [
+   648,
+   252,
+   174,
+   118,
+   103,
+   617
+  ]
+ },
+ "seconds": 180.4
+}

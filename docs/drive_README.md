@@ -9,6 +9,7 @@
 - 파일: `<구간>_<학습기>_<설정>.ply`. 예: `1_Brush_기본.ply`, `2_LichtFeld_default_v3b.ply`, `합침_LichtFeld_default_v3.ply`.
   - 학습기 = Brush / LichtFeld.
   - 설정 = 기본·default(기준선), E설정, fill(빈 곳 채움), fill_부유물제거, 4K, 600만, v1→v2→v3→v3b(정합 판, 뒤가 나중) 등.
+- log·json 같은 글자 기록은 GitHub `5undura/3DGS` 의 `records/drive/` (같은 경로). `3_학습결과` 에는 결과 PLY 와 그림만.
 - zip 은 풀어서 그 자리에 둠. 원본 zip 은 `_zip/`. 예외: 촬영영상·게임빌드·사진 묶음 zip 은 풀지 않고 zip 그대로.
 
 ## 구간 번호
@@ -36,9 +37,9 @@
 | `3_학습결과/5차_LingBot` | LingBot 정합으로 학습 (복도 1 v1~v3b, 복도 2 v3·v3b, 합침 v3). 5차 중 가장 나중 |
 | `3_학습결과/5차_배경_random`, `5차_opacity_decay_0`, `5차_사진절반_510장` | 복도 1 에서 한 가지만 바꾼 학습 실험 |
 | `3_학습결과/5차_깊이초기점_깊이손실` | 복도 1 v3b + 깊이 초기 점 + LichtFeld 깊이 손실 (d12). 비교 그림 포함 |
-| `5_게임빌드` | Unity VR 빌드, RTX 50 시리즈용 LichtFeld |
+| `4_빌드` | Unity VR 빌드, RTX 50 시리즈용 LichtFeld |
 | `_zip` | 푼 zip 원본 |
 
 ## 지운 것
 `3_학습결과/4차_Brush_fill_clean` (6개): `4차_Brush_fill/floater_removed` 와 MD5 가 같은 중복이라 휴지통으로 보냄 (30일 안 복구 가능). 같은 파일은 `4차_Brush/N_Brush_fill_부유물제거.ply`.
-`2_정합데이터/4차_COLMAP/6/colab사본` 은 `6` 과 같은 데이터로 보이지만 확인 전이라 그대로 둠.
+12-05 정리 2차 (휴지통): `2_정합데이터/4차_COLMAP/6/colab사본` (`6` 과 475개 같음), 학습 폴더의 `eval_step_*` 렌더·`cameras_refined`·`project.licht`·글자 파일, `5차_LingBot` 의 `splat_80000.ply` (최종 PLY 와 MD5 같음), colab 중간 체크포인트·중간 단계 새 시점 렌더·gs2d 중간 PLY. 약 26.5 GB.

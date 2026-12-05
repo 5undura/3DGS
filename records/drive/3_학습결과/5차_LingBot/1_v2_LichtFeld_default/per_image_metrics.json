@@ -1,0 +1,6290 @@
+{
+  "f_00004_000233.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.28138867020606995,
+        "lpips_aligned": 0.28002670407295227,
+        "masked": false,
+        "psnr": 29.276458740234375,
+        "psnr_aligned": 30.149728775024414,
+        "split": "test",
+        "ssim": 0.894029438495636,
+        "ssim_aligned": 0.9004929661750793,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2532259225845337,
+        "lpips_aligned": 0.25134342908859253,
+        "masked": false,
+        "psnr": 34.17324447631836,
+        "psnr_aligned": 34.75877380371094,
+        "split": "test",
+        "ssim": 0.9322570562362671,
+        "ssim_aligned": 0.9380989670753479,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24299484491348267,
+        "lpips_aligned": 0.24015861749649048,
+        "masked": false,
+        "psnr": 35.59483337402344,
+        "psnr_aligned": 36.33256530761719,
+        "split": "test",
+        "ssim": 0.9349105358123779,
+        "ssim_aligned": 0.9407485127449036,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00012_000723.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.25295713543891907,
+        "lpips_aligned": 0.24730941653251648,
+        "masked": false,
+        "psnr": 29.297557830810547,
+        "psnr_aligned": 31.031457901000977,
+        "split": "test",
+        "ssim": 0.9421679973602295,
+        "ssim_aligned": 0.951850175857544,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22971436381340027,
+        "lpips_aligned": 0.22921320796012878,
+        "masked": false,
+        "psnr": 35.62657165527344,
+        "psnr_aligned": 36.59364318847656,
+        "split": "test",
+        "ssim": 0.9645480513572693,
+        "ssim_aligned": 0.9664010405540466,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2240084558725357,
+        "lpips_aligned": 0.2235402762889862,
+        "masked": false,
+        "psnr": 37.754093170166016,
+        "psnr_aligned": 38.21954345703125,
+        "split": "test",
+        "ssim": 0.9687385559082031,
+        "ssim_aligned": 0.9702610373497009,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00021_001260.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.31641286611557007,
+        "lpips_aligned": 0.3147784471511841,
+        "masked": false,
+        "psnr": 32.88597106933594,
+        "psnr_aligned": 33.21921920776367,
+        "split": "test",
+        "ssim": 0.9067721366882324,
+        "ssim_aligned": 0.9127387404441833,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2791540324687958,
+        "lpips_aligned": 0.27679499983787537,
+        "masked": false,
+        "psnr": 35.385963439941406,
+        "psnr_aligned": 35.961360931396484,
+        "split": "test",
+        "ssim": 0.9304152727127075,
+        "ssim_aligned": 0.9389981627464294,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2681616544723511,
+        "lpips_aligned": 0.2649605870246887,
+        "masked": false,
+        "psnr": 36.1596565246582,
+        "psnr_aligned": 36.91230392456055,
+        "split": "test",
+        "ssim": 0.9343522191047668,
+        "ssim_aligned": 0.9444783926010132,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00029_001767.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21816878020763397,
+        "lpips_aligned": 0.2152482271194458,
+        "masked": false,
+        "psnr": 29.64834976196289,
+        "psnr_aligned": 30.287612915039063,
+        "split": "test",
+        "ssim": 0.9139655232429504,
+        "ssim_aligned": 0.9264914393424988,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1788262277841568,
+        "lpips_aligned": 0.17400038242340088,
+        "masked": false,
+        "psnr": 31.957666397094727,
+        "psnr_aligned": 33.31290817260742,
+        "split": "test",
+        "ssim": 0.9356646537780762,
+        "ssim_aligned": 0.9522620439529419,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17199309170246124,
+        "lpips_aligned": 0.16698570549488068,
+        "masked": false,
+        "psnr": 32.06734848022461,
+        "psnr_aligned": 33.45351028442383,
+        "split": "test",
+        "ssim": 0.9367752075195313,
+        "ssim_aligned": 0.9538813233375549,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00042_002603.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.34156370162963867,
+        "lpips_aligned": 0.34482866525650024,
+        "masked": false,
+        "psnr": 19.009132385253906,
+        "psnr_aligned": 19.580875396728516,
+        "split": "test",
+        "ssim": 0.868642270565033,
+        "ssim_aligned": 0.8729647397994995,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.3072280287742615,
+        "lpips_aligned": 0.3065796494483948,
+        "masked": false,
+        "psnr": 21.022720336914063,
+        "psnr_aligned": 21.454837799072266,
+        "split": "test",
+        "ssim": 0.9013444781303406,
+        "ssim_aligned": 0.9060031175613403,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.30826282501220703,
+        "lpips_aligned": 0.3070771098136902,
+        "masked": false,
+        "psnr": 20.892621994018555,
+        "psnr_aligned": 21.286861419677734,
+        "split": "test",
+        "ssim": 0.8985153436660767,
+        "ssim_aligned": 0.9020100831985474,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00055_003412.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2753005623817444,
+        "lpips_aligned": 0.27157914638519287,
+        "masked": false,
+        "psnr": 27.97653579711914,
+        "psnr_aligned": 28.76956558227539,
+        "split": "test",
+        "ssim": 0.7960482835769653,
+        "ssim_aligned": 0.8247026801109314,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2078925222158432,
+        "lpips_aligned": 0.20120567083358765,
+        "masked": false,
+        "psnr": 28.845691680908203,
+        "psnr_aligned": 30.521194458007813,
+        "split": "test",
+        "ssim": 0.8328061699867249,
+        "ssim_aligned": 0.881462037563324,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19800956547260284,
+        "lpips_aligned": 0.190757155418396,
+        "masked": false,
+        "psnr": 28.967815399169922,
+        "psnr_aligned": 30.755943298339844,
+        "split": "test",
+        "ssim": 0.8349277973175049,
+        "ssim_aligned": 0.8858947157859802,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00063_003857.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24806863069534302,
+        "lpips_aligned": 0.2408769130706787,
+        "masked": false,
+        "psnr": 26.27735137939453,
+        "psnr_aligned": 26.937225341796875,
+        "split": "test",
+        "ssim": 0.9130417704582214,
+        "ssim_aligned": 0.9298580288887024,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21935483813285828,
+        "lpips_aligned": 0.2093421220779419,
+        "masked": false,
+        "psnr": 28.227569580078125,
+        "psnr_aligned": 29.554553985595703,
+        "split": "test",
+        "ssim": 0.9286513328552246,
+        "ssim_aligned": 0.9533467292785645,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21444211900234222,
+        "lpips_aligned": 0.204426109790802,
+        "masked": false,
+        "psnr": 29.067201614379883,
+        "psnr_aligned": 30.643356323242188,
+        "split": "test",
+        "ssim": 0.9326708316802979,
+        "ssim_aligned": 0.9574165344238281,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00071_004291.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2969350814819336,
+        "lpips_aligned": 0.2979778051376343,
+        "masked": false,
+        "psnr": 25.301864624023438,
+        "psnr_aligned": 26.549118041992188,
+        "split": "test",
+        "ssim": 0.9151418805122375,
+        "ssim_aligned": 0.9220520853996277,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2770935595035553,
+        "lpips_aligned": 0.28051772713661194,
+        "masked": false,
+        "psnr": 25.6964111328125,
+        "psnr_aligned": 26.764087677001953,
+        "split": "test",
+        "ssim": 0.9319590330123901,
+        "ssim_aligned": 0.9322956800460815,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.27689895033836365,
+        "lpips_aligned": 0.2818606197834015,
+        "masked": false,
+        "psnr": 23.956092834472656,
+        "psnr_aligned": 24.795692443847656,
+        "split": "test",
+        "ssim": 0.9235016703605652,
+        "ssim_aligned": 0.9224949479103088,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00083_005094.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24416784942150116,
+        "lpips_aligned": 0.24942782521247864,
+        "masked": false,
+        "psnr": 26.472183227539063,
+        "psnr_aligned": 26.214141845703125,
+        "split": "test",
+        "ssim": 0.8901746273040771,
+        "ssim_aligned": 0.8668908476829529,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.217660054564476,
+        "lpips_aligned": 0.22237536311149597,
+        "masked": false,
+        "psnr": 25.826324462890625,
+        "psnr_aligned": 25.881441116333008,
+        "split": "test",
+        "ssim": 0.8945644497871399,
+        "ssim_aligned": 0.886349081993103,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20912401378154755,
+        "lpips_aligned": 0.2055705040693283,
+        "masked": false,
+        "psnr": 27.28213882446289,
+        "psnr_aligned": 27.92110824584961,
+        "split": "test",
+        "ssim": 0.9079485535621643,
+        "ssim_aligned": 0.9294642806053162,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00091_005569.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2234804928302765,
+        "lpips_aligned": 0.2220447063446045,
+        "masked": false,
+        "psnr": 27.169174194335938,
+        "psnr_aligned": 27.508394241333008,
+        "split": "test",
+        "ssim": 0.9558783769607544,
+        "ssim_aligned": 0.9610583186149597,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20173966884613037,
+        "lpips_aligned": 0.19970032572746277,
+        "masked": false,
+        "psnr": 27.98604965209961,
+        "psnr_aligned": 28.402053833007813,
+        "split": "test",
+        "ssim": 0.9632866978645325,
+        "ssim_aligned": 0.9704269170761108,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19298399984836578,
+        "lpips_aligned": 0.1905774176120758,
+        "masked": false,
+        "psnr": 29.825098037719727,
+        "psnr_aligned": 30.460975646972656,
+        "split": "test",
+        "ssim": 0.9671412706375122,
+        "ssim_aligned": 0.9746884703636169,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00099_005991.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20117494463920593,
+        "lpips_aligned": 0.2000492364168167,
+        "masked": false,
+        "psnr": 27.864845275878906,
+        "psnr_aligned": 28.19542694091797,
+        "split": "test",
+        "ssim": 0.9565772414207458,
+        "ssim_aligned": 0.9631509780883789,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18391439318656921,
+        "lpips_aligned": 0.1817948967218399,
+        "masked": false,
+        "psnr": 27.34528350830078,
+        "psnr_aligned": 27.78074073791504,
+        "split": "test",
+        "ssim": 0.9584876298904419,
+        "ssim_aligned": 0.9690310955047607,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1793990433216095,
+        "lpips_aligned": 0.17706187069416046,
+        "masked": false,
+        "psnr": 26.875640869140625,
+        "psnr_aligned": 27.290340423583984,
+        "split": "test",
+        "ssim": 0.9574165344238281,
+        "ssim_aligned": 0.9688236117362976,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00107_006387.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17905548214912415,
+        "lpips_aligned": 0.17191657423973083,
+        "masked": false,
+        "psnr": 23.579296112060547,
+        "psnr_aligned": 24.333179473876953,
+        "split": "test",
+        "ssim": 0.8528891801834106,
+        "ssim_aligned": 0.8893656730651855,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13240233063697815,
+        "lpips_aligned": 0.1236639991402626,
+        "masked": false,
+        "psnr": 25.052072525024414,
+        "psnr_aligned": 26.360870361328125,
+        "split": "test",
+        "ssim": 0.8863494396209717,
+        "ssim_aligned": 0.9308962225914001,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.12404434382915497,
+        "lpips_aligned": 0.11508426070213318,
+        "masked": false,
+        "psnr": 25.130126953125,
+        "psnr_aligned": 26.55297088623047,
+        "split": "test",
+        "ssim": 0.8876397013664246,
+        "ssim_aligned": 0.9337392449378967,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00115_006861.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.25054818391799927,
+        "lpips_aligned": 0.24640770256519318,
+        "masked": false,
+        "psnr": 22.75188446044922,
+        "psnr_aligned": 23.22464370727539,
+        "split": "test",
+        "ssim": 0.7798720002174377,
+        "ssim_aligned": 0.8033021688461304,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17777933180332184,
+        "lpips_aligned": 0.17049142718315125,
+        "masked": false,
+        "psnr": 24.204879760742188,
+        "psnr_aligned": 25.64607810974121,
+        "split": "test",
+        "ssim": 0.8430197238922119,
+        "ssim_aligned": 0.8878272175788879,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15510064363479614,
+        "lpips_aligned": 0.14806008338928223,
+        "masked": false,
+        "psnr": 25.280517578125,
+        "psnr_aligned": 27.27760124206543,
+        "split": "test",
+        "ssim": 0.8696897029876709,
+        "ssim_aligned": 0.9142035841941833,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00123_007197.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.26643136143684387,
+        "lpips_aligned": 0.2652689814567566,
+        "masked": false,
+        "psnr": 24.672109603881836,
+        "psnr_aligned": 25.1268310546875,
+        "split": "test",
+        "ssim": 0.9419569373130798,
+        "ssim_aligned": 0.9440018534660339,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24484428763389587,
+        "lpips_aligned": 0.24527160823345184,
+        "masked": false,
+        "psnr": 26.327993392944336,
+        "psnr_aligned": 26.684101104736328,
+        "split": "test",
+        "ssim": 0.9496579766273499,
+        "ssim_aligned": 0.9503874182701111,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.23675912618637085,
+        "lpips_aligned": 0.2373349666595459,
+        "masked": false,
+        "psnr": 27.067737579345703,
+        "psnr_aligned": 27.294919967651367,
+        "split": "test",
+        "ssim": 0.9536575675010681,
+        "ssim_aligned": 0.9546790719032288,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00131_007605.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20600003004074097,
+        "lpips_aligned": 0.20375174283981323,
+        "masked": false,
+        "psnr": 26.85101318359375,
+        "psnr_aligned": 27.392024993896484,
+        "split": "test",
+        "ssim": 0.9028607606887817,
+        "ssim_aligned": 0.9146795272827148,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1652728021144867,
+        "lpips_aligned": 0.1603844165802002,
+        "masked": false,
+        "psnr": 27.724506378173828,
+        "psnr_aligned": 29.394664764404297,
+        "split": "test",
+        "ssim": 0.9207298159599304,
+        "ssim_aligned": 0.9465903043746948,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15314847230911255,
+        "lpips_aligned": 0.14775818586349487,
+        "masked": false,
+        "psnr": 28.679946899414063,
+        "psnr_aligned": 31.109819412231445,
+        "split": "test",
+        "ssim": 0.9280045032501221,
+        "ssim_aligned": 0.9563202261924744,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00139_008033.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.23364800214767456,
+        "lpips_aligned": 0.22947248816490173,
+        "masked": false,
+        "psnr": 25.401836395263672,
+        "psnr_aligned": 26.074813842773438,
+        "split": "test",
+        "ssim": 0.8812243938446045,
+        "ssim_aligned": 0.8999927043914795,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19293707609176636,
+        "lpips_aligned": 0.18775135278701782,
+        "masked": false,
+        "psnr": 26.073970794677734,
+        "psnr_aligned": 27.190160751342773,
+        "split": "test",
+        "ssim": 0.9095805883407593,
+        "ssim_aligned": 0.9361291527748108,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18319949507713318,
+        "lpips_aligned": 0.17818184196949005,
+        "masked": false,
+        "psnr": 26.497936248779297,
+        "psnr_aligned": 27.782997131347656,
+        "split": "test",
+        "ssim": 0.9144646525382996,
+        "ssim_aligned": 0.9419233798980713,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00147_008394.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1956501305103302,
+        "lpips_aligned": 0.1910165250301361,
+        "masked": false,
+        "psnr": 25.63319969177246,
+        "psnr_aligned": 26.882001876831055,
+        "split": "test",
+        "ssim": 0.9241183996200562,
+        "ssim_aligned": 0.9446435570716858,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16103404760360718,
+        "lpips_aligned": 0.15412397682666779,
+        "masked": false,
+        "psnr": 26.16463851928711,
+        "psnr_aligned": 27.91048240661621,
+        "split": "test",
+        "ssim": 0.9377663135528564,
+        "ssim_aligned": 0.9636563658714294,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15197017788887024,
+        "lpips_aligned": 0.14449137449264526,
+        "masked": false,
+        "psnr": 26.115562438964844,
+        "psnr_aligned": 27.9157657623291,
+        "split": "test",
+        "ssim": 0.9390018582344055,
+        "ssim_aligned": 0.9662121534347534,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00155_008769.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24453946948051453,
+        "lpips_aligned": 0.24179589748382568,
+        "masked": false,
+        "psnr": 24.943038940429688,
+        "psnr_aligned": 25.590106964111328,
+        "split": "test",
+        "ssim": 0.916754424571991,
+        "ssim_aligned": 0.9282846450805664,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2110329121351242,
+        "lpips_aligned": 0.20649677515029907,
+        "masked": false,
+        "psnr": 25.32556915283203,
+        "psnr_aligned": 26.258018493652344,
+        "split": "test",
+        "ssim": 0.9237563610076904,
+        "ssim_aligned": 0.9428925514221191,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2015756368637085,
+        "lpips_aligned": 0.1967063993215561,
+        "masked": false,
+        "psnr": 25.97555160522461,
+        "psnr_aligned": 27.089540481567383,
+        "split": "test",
+        "ssim": 0.931744396686554,
+        "ssim_aligned": 0.9525555372238159,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00163_009149.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2529764175415039,
+        "lpips_aligned": 0.2523699700832367,
+        "masked": false,
+        "psnr": 25.948331832885742,
+        "psnr_aligned": 26.520708084106445,
+        "split": "test",
+        "ssim": 0.923142671585083,
+        "ssim_aligned": 0.9287644028663635,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21525579690933228,
+        "lpips_aligned": 0.2150556445121765,
+        "masked": false,
+        "psnr": 27.134624481201172,
+        "psnr_aligned": 27.641984939575195,
+        "split": "test",
+        "ssim": 0.9441184997558594,
+        "ssim_aligned": 0.9496705532073975,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20644685626029968,
+        "lpips_aligned": 0.20599642395973206,
+        "masked": false,
+        "psnr": 27.868196487426758,
+        "psnr_aligned": 28.38424301147461,
+        "split": "test",
+        "ssim": 0.9521403908729553,
+        "ssim_aligned": 0.9574906229972839,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00171_009524.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.31257930397987366,
+        "lpips_aligned": 0.30841636657714844,
+        "masked": false,
+        "psnr": 23.685596466064453,
+        "psnr_aligned": 24.62201690673828,
+        "split": "test",
+        "ssim": 0.7999746799468994,
+        "ssim_aligned": 0.8266997337341309,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.25551050901412964,
+        "lpips_aligned": 0.24836333096027374,
+        "masked": false,
+        "psnr": 25.0388126373291,
+        "psnr_aligned": 26.879981994628906,
+        "split": "test",
+        "ssim": 0.8537942171096802,
+        "ssim_aligned": 0.8931880593299866,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.23945581912994385,
+        "lpips_aligned": 0.2312934845685959,
+        "masked": false,
+        "psnr": 25.245140075683594,
+        "psnr_aligned": 27.423538208007813,
+        "split": "test",
+        "ssim": 0.8635212182998657,
+        "ssim_aligned": 0.907355010509491,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00179_009838.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19097821414470673,
+        "lpips_aligned": 0.18823401629924774,
+        "masked": false,
+        "psnr": 25.36160659790039,
+        "psnr_aligned": 26.031646728515625,
+        "split": "test",
+        "ssim": 0.9257014989852905,
+        "ssim_aligned": 0.9402451515197754,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1484851986169815,
+        "lpips_aligned": 0.14596742391586304,
+        "masked": false,
+        "psnr": 27.200172424316406,
+        "psnr_aligned": 28.139753341674805,
+        "split": "test",
+        "ssim": 0.947578489780426,
+        "ssim_aligned": 0.96371990442276,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13958369195461273,
+        "lpips_aligned": 0.1365419328212738,
+        "masked": false,
+        "psnr": 27.78874969482422,
+        "psnr_aligned": 28.993358612060547,
+        "split": "test",
+        "ssim": 0.9517133235931396,
+        "ssim_aligned": 0.9697184562683105,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00187_010261.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2680090069770813,
+        "lpips_aligned": 0.26406729221343994,
+        "masked": false,
+        "psnr": 25.782047271728516,
+        "psnr_aligned": 26.691925048828125,
+        "split": "test",
+        "ssim": 0.8578935861587524,
+        "ssim_aligned": 0.879012942314148,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21974825859069824,
+        "lpips_aligned": 0.2140292078256607,
+        "masked": false,
+        "psnr": 26.863941192626953,
+        "psnr_aligned": 28.803546905517578,
+        "split": "test",
+        "ssim": 0.8946190476417542,
+        "ssim_aligned": 0.9274399876594543,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20765134692192078,
+        "lpips_aligned": 0.20115222036838531,
+        "masked": false,
+        "psnr": 27.349510192871094,
+        "psnr_aligned": 29.781972885131836,
+        "split": "test",
+        "ssim": 0.9024413228034973,
+        "ssim_aligned": 0.9378482103347778,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00195_010688.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15583093464374542,
+        "lpips_aligned": 0.15317502617835999,
+        "masked": false,
+        "psnr": 25.85496711730957,
+        "psnr_aligned": 26.390506744384766,
+        "split": "test",
+        "ssim": 0.9380412697792053,
+        "ssim_aligned": 0.9511998295783997,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1363525390625,
+        "lpips_aligned": 0.13328595459461212,
+        "masked": false,
+        "psnr": 26.542095184326172,
+        "psnr_aligned": 27.272933959960938,
+        "split": "test",
+        "ssim": 0.9465141296386719,
+        "ssim_aligned": 0.9628410935401917,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13168080151081085,
+        "lpips_aligned": 0.12825004756450653,
+        "masked": false,
+        "psnr": 27.416040420532227,
+        "psnr_aligned": 28.34101676940918,
+        "split": "test",
+        "ssim": 0.9491757750511169,
+        "ssim_aligned": 0.9663774967193604,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00203_011020.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18101471662521362,
+        "lpips_aligned": 0.17871272563934326,
+        "masked": false,
+        "psnr": 26.773338317871094,
+        "psnr_aligned": 27.410472869873047,
+        "split": "test",
+        "ssim": 0.9416501522064209,
+        "ssim_aligned": 0.9547107219696045,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16350707411766052,
+        "lpips_aligned": 0.1600624918937683,
+        "masked": false,
+        "psnr": 27.301937103271484,
+        "psnr_aligned": 28.16663360595703,
+        "split": "test",
+        "ssim": 0.9467725157737732,
+        "ssim_aligned": 0.9632695317268372,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15968593955039978,
+        "lpips_aligned": 0.15572500228881836,
+        "masked": false,
+        "psnr": 26.983535766601563,
+        "psnr_aligned": 27.808250427246094,
+        "split": "test",
+        "ssim": 0.9464282989501953,
+        "ssim_aligned": 0.964057981967926,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00211_011405.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.25773727893829346,
+        "lpips_aligned": 0.2525847852230072,
+        "masked": false,
+        "psnr": 24.76372528076172,
+        "psnr_aligned": 25.638988494873047,
+        "split": "test",
+        "ssim": 0.8458462953567505,
+        "ssim_aligned": 0.8743185997009277,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21584486961364746,
+        "lpips_aligned": 0.2088061273097992,
+        "masked": false,
+        "psnr": 25.774028778076172,
+        "psnr_aligned": 27.35499382019043,
+        "split": "test",
+        "ssim": 0.8767960071563721,
+        "ssim_aligned": 0.9171450138092041,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20764514803886414,
+        "lpips_aligned": 0.2000945806503296,
+        "masked": false,
+        "psnr": 25.86327362060547,
+        "psnr_aligned": 27.560808181762695,
+        "split": "test",
+        "ssim": 0.8789612650871277,
+        "ssim_aligned": 0.9216216206550598,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00219_011790.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22191131114959717,
+        "lpips_aligned": 0.21806666254997253,
+        "masked": false,
+        "psnr": 28.86470603942871,
+        "psnr_aligned": 29.910629272460938,
+        "split": "test",
+        "ssim": 0.9269993901252747,
+        "ssim_aligned": 0.9419077038764954,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2047353833913803,
+        "lpips_aligned": 0.19926586747169495,
+        "masked": false,
+        "psnr": 29.926158905029297,
+        "psnr_aligned": 31.762664794921875,
+        "split": "test",
+        "ssim": 0.9320753216743469,
+        "ssim_aligned": 0.9531683921813965,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1998700201511383,
+        "lpips_aligned": 0.19348184764385223,
+        "masked": false,
+        "psnr": 30.235504150390625,
+        "psnr_aligned": 32.37546920776367,
+        "split": "test",
+        "ssim": 0.9339878559112549,
+        "ssim_aligned": 0.9561017155647278,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00227_012150.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21230590343475342,
+        "lpips_aligned": 0.21055381000041962,
+        "masked": false,
+        "psnr": 27.974164962768555,
+        "psnr_aligned": 28.504274368286133,
+        "split": "test",
+        "ssim": 0.9361275434494019,
+        "ssim_aligned": 0.946535050868988,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19681507349014282,
+        "lpips_aligned": 0.19362488389015198,
+        "masked": false,
+        "psnr": 27.483341217041016,
+        "psnr_aligned": 28.132131576538086,
+        "split": "test",
+        "ssim": 0.9403720498085022,
+        "ssim_aligned": 0.9548788070678711,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19256874918937683,
+        "lpips_aligned": 0.18921031057834625,
+        "masked": false,
+        "psnr": 28.128507614135742,
+        "psnr_aligned": 28.88397979736328,
+        "split": "test",
+        "ssim": 0.9418779611587524,
+        "ssim_aligned": 0.9569441676139832,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00235_012514.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2626264989376068,
+        "lpips_aligned": 0.258602112531662,
+        "masked": false,
+        "psnr": 24.661911010742188,
+        "psnr_aligned": 25.468008041381836,
+        "split": "test",
+        "ssim": 0.806100606918335,
+        "ssim_aligned": 0.8348920941352844,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19544555246829987,
+        "lpips_aligned": 0.18815644085407257,
+        "masked": false,
+        "psnr": 25.969295501708984,
+        "psnr_aligned": 27.78519630432129,
+        "split": "test",
+        "ssim": 0.865309476852417,
+        "ssim_aligned": 0.909863293170929,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17985959351062775,
+        "lpips_aligned": 0.1715286374092102,
+        "masked": false,
+        "psnr": 26.080108642578125,
+        "psnr_aligned": 28.143808364868164,
+        "split": "test",
+        "ssim": 0.8708770275115967,
+        "ssim_aligned": 0.9197538495063782,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00243_012951.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.268785685300827,
+        "lpips_aligned": 0.26663172245025635,
+        "masked": false,
+        "psnr": 26.77923011779785,
+        "psnr_aligned": 27.237035751342773,
+        "split": "test",
+        "ssim": 0.894259512424469,
+        "ssim_aligned": 0.9083123803138733,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22630861401557922,
+        "lpips_aligned": 0.22122874855995178,
+        "masked": false,
+        "psnr": 28.12427520751953,
+        "psnr_aligned": 28.995513916015625,
+        "split": "test",
+        "ssim": 0.9166465401649475,
+        "ssim_aligned": 0.938217282295227,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2165931612253189,
+        "lpips_aligned": 0.21060030162334442,
+        "masked": false,
+        "psnr": 28.581825256347656,
+        "psnr_aligned": 29.679405212402344,
+        "split": "test",
+        "ssim": 0.9212693572044373,
+        "ssim_aligned": 0.9452841877937317,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00251_013409.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20026876032352448,
+        "lpips_aligned": 0.19766463339328766,
+        "masked": false,
+        "psnr": 28.107454299926758,
+        "psnr_aligned": 28.517473220825195,
+        "split": "test",
+        "ssim": 0.9364591240882874,
+        "ssim_aligned": 0.9454072117805481,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18478910624980927,
+        "lpips_aligned": 0.18026959896087646,
+        "masked": false,
+        "psnr": 28.279205322265625,
+        "psnr_aligned": 28.907215118408203,
+        "split": "test",
+        "ssim": 0.9404828548431396,
+        "ssim_aligned": 0.9521170258522034,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1796836107969284,
+        "lpips_aligned": 0.17435002326965332,
+        "masked": false,
+        "psnr": 29.46729278564453,
+        "psnr_aligned": 30.34243392944336,
+        "split": "test",
+        "ssim": 0.9426007866859436,
+        "ssim_aligned": 0.956031084060669,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00259_013947.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17129597067832947,
+        "lpips_aligned": 0.16911670565605164,
+        "masked": false,
+        "psnr": 27.565229415893555,
+        "psnr_aligned": 28.1583309173584,
+        "split": "test",
+        "ssim": 0.9429630637168884,
+        "ssim_aligned": 0.9537043571472168,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1530647724866867,
+        "lpips_aligned": 0.15077485144138336,
+        "masked": false,
+        "psnr": 28.328556060791016,
+        "psnr_aligned": 29.122573852539063,
+        "split": "test",
+        "ssim": 0.9497588872909546,
+        "ssim_aligned": 0.9621507525444031,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14677388966083527,
+        "lpips_aligned": 0.14448674023151398,
+        "masked": false,
+        "psnr": 28.78070831298828,
+        "psnr_aligned": 29.698638916015625,
+        "split": "test",
+        "ssim": 0.9509142637252808,
+        "ssim_aligned": 0.9637687802314758,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00267_014313.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21633318066596985,
+        "lpips_aligned": 0.21126753091812134,
+        "masked": false,
+        "psnr": 24.812135696411133,
+        "psnr_aligned": 25.7200927734375,
+        "split": "test",
+        "ssim": 0.8273981809616089,
+        "ssim_aligned": 0.8588694334030151,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15042231976985931,
+        "lpips_aligned": 0.1425004005432129,
+        "masked": false,
+        "psnr": 26.30703353881836,
+        "psnr_aligned": 28.353376388549805,
+        "split": "test",
+        "ssim": 0.8754292726516724,
+        "ssim_aligned": 0.9238242506980896,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.139985591173172,
+        "lpips_aligned": 0.13108445703983307,
+        "masked": false,
+        "psnr": 26.25006675720215,
+        "psnr_aligned": 28.54035186767578,
+        "split": "test",
+        "ssim": 0.8753941059112549,
+        "ssim_aligned": 0.9283048510551453,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00275_014698.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1922871470451355,
+        "lpips_aligned": 0.18822145462036133,
+        "masked": false,
+        "psnr": 25.938724517822266,
+        "psnr_aligned": 26.722911834716797,
+        "split": "test",
+        "ssim": 0.8974840044975281,
+        "ssim_aligned": 0.9235948920249939,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16016194224357605,
+        "lpips_aligned": 0.1533241868019104,
+        "masked": false,
+        "psnr": 27.636371612548828,
+        "psnr_aligned": 29.22600746154785,
+        "split": "test",
+        "ssim": 0.9117718935012817,
+        "ssim_aligned": 0.9502655267715454,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15241065621376038,
+        "lpips_aligned": 0.14516481757164001,
+        "masked": false,
+        "psnr": 27.738554000854492,
+        "psnr_aligned": 29.4831485748291,
+        "split": "test",
+        "ssim": 0.912697434425354,
+        "ssim_aligned": 0.9529742002487183,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00283_015044.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2989364564418793,
+        "lpips_aligned": 0.2939537763595581,
+        "masked": false,
+        "psnr": 21.404993057250977,
+        "psnr_aligned": 21.933305740356445,
+        "split": "test",
+        "ssim": 0.6674880385398865,
+        "ssim_aligned": 0.701719343662262,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21207231283187866,
+        "lpips_aligned": 0.20414139330387115,
+        "masked": false,
+        "psnr": 22.991865158081055,
+        "psnr_aligned": 24.32817840576172,
+        "split": "test",
+        "ssim": 0.773749589920044,
+        "ssim_aligned": 0.8310840129852295,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1915995180606842,
+        "lpips_aligned": 0.18346624076366425,
+        "masked": false,
+        "psnr": 23.29637336730957,
+        "psnr_aligned": 24.83595085144043,
+        "split": "test",
+        "ssim": 0.7894660234451294,
+        "ssim_aligned": 0.8502521514892578,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00291_015472.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17314940690994263,
+        "lpips_aligned": 0.1710692197084427,
+        "masked": false,
+        "psnr": 26.263830184936523,
+        "psnr_aligned": 26.892698287963867,
+        "split": "test",
+        "ssim": 0.9439626336097717,
+        "ssim_aligned": 0.9536600112915039,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14726579189300537,
+        "lpips_aligned": 0.1455788016319275,
+        "masked": false,
+        "psnr": 27.467220306396484,
+        "psnr_aligned": 28.26858139038086,
+        "split": "test",
+        "ssim": 0.9532085657119751,
+        "ssim_aligned": 0.9650245308876038,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14025695621967316,
+        "lpips_aligned": 0.13821065425872803,
+        "masked": false,
+        "psnr": 28.13915252685547,
+        "psnr_aligned": 29.090213775634766,
+        "split": "test",
+        "ssim": 0.9559524655342102,
+        "ssim_aligned": 0.9685095548629761,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00299_015847.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1988353431224823,
+        "lpips_aligned": 0.19111312925815582,
+        "masked": false,
+        "psnr": 25.8457088470459,
+        "psnr_aligned": 27.105466842651367,
+        "split": "test",
+        "ssim": 0.8434087634086609,
+        "ssim_aligned": 0.8809465169906616,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15217982232570648,
+        "lpips_aligned": 0.1397908627986908,
+        "masked": false,
+        "psnr": 26.73917579650879,
+        "psnr_aligned": 29.481693267822266,
+        "split": "test",
+        "ssim": 0.8734795451164246,
+        "ssim_aligned": 0.931029200553894,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13823354244232178,
+        "lpips_aligned": 0.12611904740333557,
+        "masked": false,
+        "psnr": 27.13029670715332,
+        "psnr_aligned": 30.242366790771484,
+        "split": "test",
+        "ssim": 0.8821374773979187,
+        "ssim_aligned": 0.9406268000602722,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00307_016368.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2272374927997589,
+        "lpips_aligned": 0.22582700848579407,
+        "masked": false,
+        "psnr": 25.344974517822266,
+        "psnr_aligned": 25.711069107055664,
+        "split": "test",
+        "ssim": 0.9274373650550842,
+        "ssim_aligned": 0.9366673231124878,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19791948795318604,
+        "lpips_aligned": 0.19486698508262634,
+        "masked": false,
+        "psnr": 26.986093521118164,
+        "psnr_aligned": 27.712614059448242,
+        "split": "test",
+        "ssim": 0.9398214221000671,
+        "ssim_aligned": 0.9542235136032104,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1879655420780182,
+        "lpips_aligned": 0.18453532457351685,
+        "masked": false,
+        "psnr": 27.735275268554688,
+        "psnr_aligned": 28.685789108276367,
+        "split": "test",
+        "ssim": 0.9429610967636108,
+        "ssim_aligned": 0.9585812091827393,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00315_016772.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18779653310775757,
+        "lpips_aligned": 0.1855907440185547,
+        "masked": false,
+        "psnr": 25.710987091064453,
+        "psnr_aligned": 26.13458251953125,
+        "split": "test",
+        "ssim": 0.9352593421936035,
+        "ssim_aligned": 0.9467127919197083,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.164117693901062,
+        "lpips_aligned": 0.1603483259677887,
+        "masked": false,
+        "psnr": 27.12040901184082,
+        "psnr_aligned": 27.928773880004883,
+        "split": "test",
+        "ssim": 0.9437745213508606,
+        "ssim_aligned": 0.9612064361572266,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1559249311685562,
+        "lpips_aligned": 0.15129554271697998,
+        "masked": false,
+        "psnr": 27.382678985595703,
+        "psnr_aligned": 28.37999153137207,
+        "split": "test",
+        "ssim": 0.9438901543617249,
+        "ssim_aligned": 0.9638322591781616,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00323_017176.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2442774623632431,
+        "lpips_aligned": 0.24112068116664886,
+        "masked": false,
+        "psnr": 23.977458953857422,
+        "psnr_aligned": 24.46042251586914,
+        "split": "test",
+        "ssim": 0.9067561626434326,
+        "ssim_aligned": 0.9217450618743896,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2188175916671753,
+        "lpips_aligned": 0.21466606855392456,
+        "masked": false,
+        "psnr": 24.261512756347656,
+        "psnr_aligned": 24.854331970214844,
+        "split": "test",
+        "ssim": 0.9183295965194702,
+        "ssim_aligned": 0.9373724460601807,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2131708264350891,
+        "lpips_aligned": 0.20848284661769867,
+        "masked": false,
+        "psnr": 24.752321243286133,
+        "psnr_aligned": 25.406143188476563,
+        "split": "test",
+        "ssim": 0.9206242561340332,
+        "ssim_aligned": 0.9411684274673462,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00331_017425.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20661377906799316,
+        "lpips_aligned": 0.19847910106182098,
+        "masked": false,
+        "psnr": 24.56194305419922,
+        "psnr_aligned": 25.598928451538086,
+        "split": "test",
+        "ssim": 0.8035646677017212,
+        "ssim_aligned": 0.8497436046600342,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1482289731502533,
+        "lpips_aligned": 0.13654059171676636,
+        "masked": false,
+        "psnr": 25.856304168701172,
+        "psnr_aligned": 28.146717071533203,
+        "split": "test",
+        "ssim": 0.8423920273780823,
+        "ssim_aligned": 0.9107511043548584,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13577674329280853,
+        "lpips_aligned": 0.12381339073181152,
+        "masked": false,
+        "psnr": 26.12264633178711,
+        "psnr_aligned": 28.732067108154297,
+        "split": "test",
+        "ssim": 0.8515608310699463,
+        "ssim_aligned": 0.9221754670143127,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00339_017887.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19976523518562317,
+        "lpips_aligned": 0.19864359498023987,
+        "masked": false,
+        "psnr": 24.044086456298828,
+        "psnr_aligned": 24.3393611907959,
+        "split": "test",
+        "ssim": 0.9211422204971313,
+        "ssim_aligned": 0.9291274547576904,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18559274077415466,
+        "lpips_aligned": 0.18381395936012268,
+        "masked": false,
+        "psnr": 25.994054794311523,
+        "psnr_aligned": 26.404077529907227,
+        "split": "test",
+        "ssim": 0.94785475730896,
+        "ssim_aligned": 0.9579309225082397,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1802617460489273,
+        "lpips_aligned": 0.17792701721191406,
+        "masked": false,
+        "psnr": 27.06932258605957,
+        "psnr_aligned": 27.56089973449707,
+        "split": "test",
+        "ssim": 0.955781877040863,
+        "ssim_aligned": 0.9662472009658813,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00347_018225.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19313393533229828,
+        "lpips_aligned": 0.18920332193374634,
+        "masked": false,
+        "psnr": 25.444108963012695,
+        "psnr_aligned": 25.788545608520508,
+        "split": "test",
+        "ssim": 0.9226897954940796,
+        "ssim_aligned": 0.936731219291687,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17743858695030212,
+        "lpips_aligned": 0.17256006598472595,
+        "masked": false,
+        "psnr": 26.897560119628906,
+        "psnr_aligned": 27.43684959411621,
+        "split": "test",
+        "ssim": 0.938177227973938,
+        "ssim_aligned": 0.9564720392227173,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17349326610565186,
+        "lpips_aligned": 0.1687627136707306,
+        "masked": false,
+        "psnr": 27.028697967529297,
+        "psnr_aligned": 27.569093704223633,
+        "split": "test",
+        "ssim": 0.9396786093711853,
+        "ssim_aligned": 0.9573593735694885,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00355_018610.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22416186332702637,
+        "lpips_aligned": 0.221854567527771,
+        "masked": false,
+        "psnr": 26.26012420654297,
+        "psnr_aligned": 26.90232276916504,
+        "split": "test",
+        "ssim": 0.8615358471870422,
+        "ssim_aligned": 0.8759027123451233,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1746360957622528,
+        "lpips_aligned": 0.1683039665222168,
+        "masked": false,
+        "psnr": 26.248451232910156,
+        "psnr_aligned": 28.39674186706543,
+        "split": "test",
+        "ssim": 0.8774610757827759,
+        "ssim_aligned": 0.9197493195533752,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16363492608070374,
+        "lpips_aligned": 0.15730488300323486,
+        "masked": false,
+        "psnr": 26.54633331298828,
+        "psnr_aligned": 29.082298278808594,
+        "split": "test",
+        "ssim": 0.8835328221321106,
+        "ssim_aligned": 0.9282752275466919,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00363_019040.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20098289847373962,
+        "lpips_aligned": 0.19840703904628754,
+        "masked": false,
+        "psnr": 26.08005142211914,
+        "psnr_aligned": 26.469341278076172,
+        "split": "test",
+        "ssim": 0.9387034773826599,
+        "ssim_aligned": 0.9511412382125854,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19606436789035797,
+        "lpips_aligned": 0.19174529612064362,
+        "masked": false,
+        "psnr": 26.015602111816406,
+        "psnr_aligned": 26.565811157226563,
+        "split": "test",
+        "ssim": 0.9370970129966736,
+        "ssim_aligned": 0.955171525478363,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1923753172159195,
+        "lpips_aligned": 0.18837770819664001,
+        "masked": false,
+        "psnr": 26.973159790039063,
+        "psnr_aligned": 27.6144962310791,
+        "split": "test",
+        "ssim": 0.9407371878623962,
+        "ssim_aligned": 0.9587451219558716,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00371_019433.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22034800052642822,
+        "lpips_aligned": 0.22385431826114655,
+        "masked": false,
+        "psnr": 25.161828994750977,
+        "psnr_aligned": 25.4267520904541,
+        "split": "test",
+        "ssim": 0.9313201904296875,
+        "ssim_aligned": 0.9291620850563049,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2077111452817917,
+        "lpips_aligned": 0.20813000202178955,
+        "masked": false,
+        "psnr": 25.766345977783203,
+        "psnr_aligned": 26.139680862426758,
+        "split": "test",
+        "ssim": 0.9365103840827942,
+        "ssim_aligned": 0.9429131150245667,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2038620114326477,
+        "lpips_aligned": 0.2032945603132248,
+        "masked": false,
+        "psnr": 26.400047302246094,
+        "psnr_aligned": 26.852914810180664,
+        "split": "test",
+        "ssim": 0.9386926889419556,
+        "ssim_aligned": 0.9475197792053223,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00379_019871.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.26921945810317993,
+        "lpips_aligned": 0.2660253643989563,
+        "masked": false,
+        "psnr": 24.153385162353516,
+        "psnr_aligned": 24.88835906982422,
+        "split": "test",
+        "ssim": 0.8336786031723022,
+        "ssim_aligned": 0.8547604084014893,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20853286981582642,
+        "lpips_aligned": 0.20423737168312073,
+        "masked": false,
+        "psnr": 25.664947509765625,
+        "psnr_aligned": 27.26198387145996,
+        "split": "test",
+        "ssim": 0.8848018050193787,
+        "ssim_aligned": 0.9159561395645142,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19216307997703552,
+        "lpips_aligned": 0.18821988999843597,
+        "masked": false,
+        "psnr": 26.484668731689453,
+        "psnr_aligned": 28.390823364257813,
+        "split": "test",
+        "ssim": 0.9034984111785889,
+        "ssim_aligned": 0.9329870343208313,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00387_020349.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.23796552419662476,
+        "lpips_aligned": 0.23328562080860138,
+        "masked": false,
+        "psnr": 25.00191879272461,
+        "psnr_aligned": 26.14086151123047,
+        "split": "test",
+        "ssim": 0.8608442544937134,
+        "ssim_aligned": 0.8889893889427185,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18742020428180695,
+        "lpips_aligned": 0.17949964106082916,
+        "masked": false,
+        "psnr": 26.218969345092773,
+        "psnr_aligned": 28.71973991394043,
+        "split": "test",
+        "ssim": 0.8958115577697754,
+        "ssim_aligned": 0.937951385974884,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1760888248682022,
+        "lpips_aligned": 0.1676495522260666,
+        "masked": false,
+        "psnr": 26.425125122070313,
+        "psnr_aligned": 29.454910278320313,
+        "split": "test",
+        "ssim": 0.9014649987220764,
+        "ssim_aligned": 0.9477672576904297,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00395_020811.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1806977242231369,
+        "lpips_aligned": 0.16412463784217834,
+        "masked": false,
+        "psnr": 24.840879440307617,
+        "psnr_aligned": 26.261775970458984,
+        "split": "test",
+        "ssim": 0.8936118483543396,
+        "ssim_aligned": 0.940854012966156,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1677660495042801,
+        "lpips_aligned": 0.14954769611358643,
+        "masked": false,
+        "psnr": 25.678804397583008,
+        "psnr_aligned": 27.716691970825195,
+        "split": "test",
+        "ssim": 0.8962700366973877,
+        "ssim_aligned": 0.9537073373794556,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1645565629005432,
+        "lpips_aligned": 0.14557740092277527,
+        "masked": false,
+        "psnr": 25.9146671295166,
+        "psnr_aligned": 28.16131591796875,
+        "split": "test",
+        "ssim": 0.8977758288383484,
+        "ssim_aligned": 0.9572983980178833,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00406_021364.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.35338327288627625,
+        "lpips_aligned": 0.3525696396827698,
+        "masked": false,
+        "psnr": 26.444843292236328,
+        "psnr_aligned": 26.626575469970703,
+        "split": "test",
+        "ssim": 0.8923215270042419,
+        "ssim_aligned": 0.8959640264511108,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.31977006793022156,
+        "lpips_aligned": 0.3183397650718689,
+        "masked": false,
+        "psnr": 27.906352996826172,
+        "psnr_aligned": 28.32263946533203,
+        "split": "test",
+        "ssim": 0.9162928462028503,
+        "ssim_aligned": 0.9245516657829285,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.31356334686279297,
+        "lpips_aligned": 0.3120357394218445,
+        "masked": false,
+        "psnr": 27.741382598876953,
+        "psnr_aligned": 28.264970779418945,
+        "split": "test",
+        "ssim": 0.9177182912826538,
+        "ssim_aligned": 0.927968442440033,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00414_021801.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2810613811016083,
+        "lpips_aligned": 0.27663588523864746,
+        "masked": false,
+        "psnr": 24.574663162231445,
+        "psnr_aligned": 25.548194885253906,
+        "split": "test",
+        "ssim": 0.8557149171829224,
+        "ssim_aligned": 0.8825324773788452,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2314426600933075,
+        "lpips_aligned": 0.22376711666584015,
+        "masked": false,
+        "psnr": 25.02271842956543,
+        "psnr_aligned": 26.846126556396484,
+        "split": "test",
+        "ssim": 0.8801788091659546,
+        "ssim_aligned": 0.9253838062286377,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2204379439353943,
+        "lpips_aligned": 0.21195057034492493,
+        "masked": false,
+        "psnr": 25.156368255615234,
+        "psnr_aligned": 27.236446380615234,
+        "split": "test",
+        "ssim": 0.8880221843719482,
+        "ssim_aligned": 0.9362195730209351,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00422_022166.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21351219713687897,
+        "lpips_aligned": 0.21209898591041565,
+        "masked": false,
+        "psnr": 26.28288459777832,
+        "psnr_aligned": 26.57151222229004,
+        "split": "test",
+        "ssim": 0.9369663596153259,
+        "ssim_aligned": 0.9428650736808777,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1800479143857956,
+        "lpips_aligned": 0.17844320833683014,
+        "masked": false,
+        "psnr": 26.874156951904297,
+        "psnr_aligned": 27.29627227783203,
+        "split": "test",
+        "ssim": 0.9475729465484619,
+        "ssim_aligned": 0.9561142921447754,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1736166775226593,
+        "lpips_aligned": 0.17202676832675934,
+        "masked": false,
+        "psnr": 27.353628158569336,
+        "psnr_aligned": 27.773597717285156,
+        "split": "test",
+        "ssim": 0.9485971331596375,
+        "ssim_aligned": 0.9570946097373962,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00430_022485.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.30126771330833435,
+        "lpips_aligned": 0.2941780090332031,
+        "masked": false,
+        "psnr": 22.0633544921875,
+        "psnr_aligned": 22.75606346130371,
+        "split": "test",
+        "ssim": 0.685055673122406,
+        "ssim_aligned": 0.7321915626525879,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.23295548558235168,
+        "lpips_aligned": 0.221988245844841,
+        "masked": false,
+        "psnr": 22.783166885375977,
+        "psnr_aligned": 24.317913055419922,
+        "split": "test",
+        "ssim": 0.7508922815322876,
+        "ssim_aligned": 0.8259000182151794,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21936795115470886,
+        "lpips_aligned": 0.2071196436882019,
+        "masked": false,
+        "psnr": 22.811275482177734,
+        "psnr_aligned": 24.727174758911133,
+        "split": "test",
+        "ssim": 0.7702099084854126,
+        "ssim_aligned": 0.8532436490058899,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00438_022953.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2729472815990448,
+        "lpips_aligned": 0.265727162361145,
+        "masked": false,
+        "psnr": 23.371068954467773,
+        "psnr_aligned": 24.73432159423828,
+        "split": "test",
+        "ssim": 0.8198236227035522,
+        "ssim_aligned": 0.8644626140594482,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21773561835289001,
+        "lpips_aligned": 0.20523285865783691,
+        "masked": false,
+        "psnr": 23.781158447265625,
+        "psnr_aligned": 26.218521118164063,
+        "split": "test",
+        "ssim": 0.862091064453125,
+        "ssim_aligned": 0.9281567335128784,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20384588837623596,
+        "lpips_aligned": 0.18973717093467712,
+        "masked": false,
+        "psnr": 24.469148635864258,
+        "psnr_aligned": 27.772823333740234,
+        "split": "test",
+        "ssim": 0.8718168139457703,
+        "ssim_aligned": 0.9421517848968506,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00446_023332.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1911695897579193,
+        "lpips_aligned": 0.18971507251262665,
+        "masked": false,
+        "psnr": 27.083301544189453,
+        "psnr_aligned": 27.59021759033203,
+        "split": "test",
+        "ssim": 0.9370672702789307,
+        "ssim_aligned": 0.9439558386802673,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1667579859495163,
+        "lpips_aligned": 0.16506026685237885,
+        "masked": false,
+        "psnr": 27.689380645751953,
+        "psnr_aligned": 28.39461326599121,
+        "split": "test",
+        "ssim": 0.9482908844947815,
+        "ssim_aligned": 0.9571729302406311,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1599903702735901,
+        "lpips_aligned": 0.15789295732975006,
+        "masked": false,
+        "psnr": 28.601158142089844,
+        "psnr_aligned": 29.598403930664063,
+        "split": "test",
+        "ssim": 0.9534357786178589,
+        "ssim_aligned": 0.9639814496040344,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00454_023584.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.32909661531448364,
+        "lpips_aligned": 0.3233106732368469,
+        "masked": false,
+        "psnr": 20.14156150817871,
+        "psnr_aligned": 20.726154327392578,
+        "split": "test",
+        "ssim": 0.7041916847229004,
+        "ssim_aligned": 0.7402231693267822,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2448166310787201,
+        "lpips_aligned": 0.2353801429271698,
+        "masked": false,
+        "psnr": 22.503604888916016,
+        "psnr_aligned": 23.951749801635742,
+        "split": "test",
+        "ssim": 0.812489926815033,
+        "ssim_aligned": 0.8631328344345093,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22601361572742462,
+        "lpips_aligned": 0.21597376465797424,
+        "masked": false,
+        "psnr": 22.576438903808594,
+        "psnr_aligned": 24.320518493652344,
+        "split": "test",
+        "ssim": 0.8268294334411621,
+        "ssim_aligned": 0.8841668367385864,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00462_023958.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17844083905220032,
+        "lpips_aligned": 0.17294277250766754,
+        "masked": false,
+        "psnr": 25.231178283691406,
+        "psnr_aligned": 26.182540893554688,
+        "split": "test",
+        "ssim": 0.9271553158760071,
+        "ssim_aligned": 0.9475687742233276,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15619313716888428,
+        "lpips_aligned": 0.14888016879558563,
+        "masked": false,
+        "psnr": 24.552030563354492,
+        "psnr_aligned": 25.450340270996094,
+        "split": "test",
+        "ssim": 0.933424174785614,
+        "ssim_aligned": 0.9580382108688354,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1512676179409027,
+        "lpips_aligned": 0.14316608011722565,
+        "masked": false,
+        "psnr": 24.780052185058594,
+        "psnr_aligned": 25.790874481201172,
+        "split": "test",
+        "ssim": 0.9350242614746094,
+        "ssim_aligned": 0.9613733887672424,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00470_024247.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20100261270999908,
+        "lpips_aligned": 0.19577813148498535,
+        "masked": false,
+        "psnr": 24.87276840209961,
+        "psnr_aligned": 25.88188362121582,
+        "split": "test",
+        "ssim": 0.9402201771736145,
+        "ssim_aligned": 0.9573935270309448,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1889791190624237,
+        "lpips_aligned": 0.17981749773025513,
+        "masked": false,
+        "psnr": 25.232858657836914,
+        "psnr_aligned": 26.506938934326172,
+        "split": "test",
+        "ssim": 0.9423134326934814,
+        "ssim_aligned": 0.967500627040863,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1861315220594406,
+        "lpips_aligned": 0.17676711082458496,
+        "masked": false,
+        "psnr": 25.623817443847656,
+        "psnr_aligned": 27.104246139526367,
+        "split": "test",
+        "ssim": 0.9425376057624817,
+        "ssim_aligned": 0.9690969586372375,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00478_024570.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.23941883444786072,
+        "lpips_aligned": 0.23657763004302979,
+        "masked": false,
+        "psnr": 26.851608276367188,
+        "psnr_aligned": 27.57803726196289,
+        "split": "test",
+        "ssim": 0.9291149973869324,
+        "ssim_aligned": 0.9425130486488342,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22033318877220154,
+        "lpips_aligned": 0.21664482355117798,
+        "masked": false,
+        "psnr": 29.201391220092773,
+        "psnr_aligned": 30.56360626220703,
+        "split": "test",
+        "ssim": 0.9421136379241943,
+        "ssim_aligned": 0.9578403830528259,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21549421548843384,
+        "lpips_aligned": 0.2112199366092682,
+        "masked": false,
+        "psnr": 29.781858444213867,
+        "psnr_aligned": 31.599464416503906,
+        "split": "test",
+        "ssim": 0.9423075914382935,
+        "ssim_aligned": 0.9597075581550598,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00486_024822.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20059603452682495,
+        "lpips_aligned": 0.19002178311347961,
+        "masked": false,
+        "psnr": 23.394229888916016,
+        "psnr_aligned": 24.480783462524414,
+        "split": "test",
+        "ssim": 0.8096586465835571,
+        "ssim_aligned": 0.8612564206123352,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15201407670974731,
+        "lpips_aligned": 0.13780468702316284,
+        "masked": false,
+        "psnr": 24.51343536376953,
+        "psnr_aligned": 26.840465545654297,
+        "split": "test",
+        "ssim": 0.8446357250213623,
+        "ssim_aligned": 0.916238009929657,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1388225108385086,
+        "lpips_aligned": 0.1240871399641037,
+        "masked": false,
+        "psnr": 24.80960464477539,
+        "psnr_aligned": 27.72026252746582,
+        "split": "test",
+        "ssim": 0.8528199195861816,
+        "ssim_aligned": 0.9290376305580139,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00494_025168.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1632867008447647,
+        "lpips_aligned": 0.1590183526277542,
+        "masked": false,
+        "psnr": 25.163753509521484,
+        "psnr_aligned": 25.82756233215332,
+        "split": "test",
+        "ssim": 0.9219495058059692,
+        "ssim_aligned": 0.9383944869041443,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14239954948425293,
+        "lpips_aligned": 0.13664662837982178,
+        "masked": false,
+        "psnr": 25.63514518737793,
+        "psnr_aligned": 26.48223114013672,
+        "split": "test",
+        "ssim": 0.9314019680023193,
+        "ssim_aligned": 0.9541254043579102,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13689301908016205,
+        "lpips_aligned": 0.13141511380672455,
+        "masked": false,
+        "psnr": 25.753616333007813,
+        "psnr_aligned": 26.601770401000977,
+        "split": "test",
+        "ssim": 0.9336235523223877,
+        "ssim_aligned": 0.9564853310585022,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00502_025636.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1851567029953003,
+        "lpips_aligned": 0.1840524673461914,
+        "masked": false,
+        "psnr": 26.55921745300293,
+        "psnr_aligned": 27.199695587158203,
+        "split": "test",
+        "ssim": 0.9463787078857422,
+        "ssim_aligned": 0.9548551440238953,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16923663020133972,
+        "lpips_aligned": 0.16771142184734344,
+        "masked": false,
+        "psnr": 26.602481842041016,
+        "psnr_aligned": 27.329809188842773,
+        "split": "test",
+        "ssim": 0.9501261115074158,
+        "ssim_aligned": 0.9603865146636963,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16542428731918335,
+        "lpips_aligned": 0.16415178775787354,
+        "masked": false,
+        "psnr": 26.703636169433594,
+        "psnr_aligned": 27.452808380126953,
+        "split": "test",
+        "ssim": 0.9512729048728943,
+        "ssim_aligned": 0.9613633751869202,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00510_025991.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17319360375404358,
+        "lpips_aligned": 0.1722528040409088,
+        "masked": false,
+        "psnr": 28.54201889038086,
+        "psnr_aligned": 28.909934997558594,
+        "split": "test",
+        "ssim": 0.939972460269928,
+        "ssim_aligned": 0.9452694654464722,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14175784587860107,
+        "lpips_aligned": 0.14009204506874084,
+        "masked": false,
+        "psnr": 29.208114624023438,
+        "psnr_aligned": 29.809524536132813,
+        "split": "test",
+        "ssim": 0.9523594379425049,
+        "ssim_aligned": 0.960157036781311,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13522210717201233,
+        "lpips_aligned": 0.1338195651769638,
+        "masked": false,
+        "psnr": 29.750158309936523,
+        "psnr_aligned": 30.39545249938965,
+        "split": "test",
+        "ssim": 0.956366777420044,
+        "ssim_aligned": 0.9641556143760681,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00518_026303.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17469757795333862,
+        "lpips_aligned": 0.1735803633928299,
+        "masked": false,
+        "psnr": 24.504487991333008,
+        "psnr_aligned": 25.005786895751953,
+        "split": "test",
+        "ssim": 0.9494114518165588,
+        "ssim_aligned": 0.9575340747833252,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16245689988136292,
+        "lpips_aligned": 0.15948587656021118,
+        "masked": false,
+        "psnr": 25.480878829956055,
+        "psnr_aligned": 26.160480499267578,
+        "split": "test",
+        "ssim": 0.9544135332107544,
+        "ssim_aligned": 0.9666802287101746,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16074663400650024,
+        "lpips_aligned": 0.1583225429058075,
+        "masked": false,
+        "psnr": 25.471336364746094,
+        "psnr_aligned": 26.120946884155273,
+        "split": "test",
+        "ssim": 0.955440878868103,
+        "ssim_aligned": 0.9668267965316772,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00526_026692.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16576923429965973,
+        "lpips_aligned": 0.16428105533123016,
+        "masked": false,
+        "psnr": 25.96451187133789,
+        "psnr_aligned": 26.57393455505371,
+        "split": "test",
+        "ssim": 0.9514192938804626,
+        "ssim_aligned": 0.9606831073760986,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15269076824188232,
+        "lpips_aligned": 0.1501769721508026,
+        "masked": false,
+        "psnr": 27.141559600830078,
+        "psnr_aligned": 27.99725341796875,
+        "split": "test",
+        "ssim": 0.956292450428009,
+        "ssim_aligned": 0.9690660834312439,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15117527544498444,
+        "lpips_aligned": 0.148717999458313,
+        "masked": false,
+        "psnr": 27.13231086730957,
+        "psnr_aligned": 27.96686363220215,
+        "split": "test",
+        "ssim": 0.9570150971412659,
+        "ssim_aligned": 0.9691992998123169,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00534_027053.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18908368051052094,
+        "lpips_aligned": 0.187714084982872,
+        "masked": false,
+        "psnr": 25.400964736938477,
+        "psnr_aligned": 25.83315658569336,
+        "split": "test",
+        "ssim": 0.9590886831283569,
+        "ssim_aligned": 0.9638488292694092,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17497892677783966,
+        "lpips_aligned": 0.1724989116191864,
+        "masked": false,
+        "psnr": 25.876436233520508,
+        "psnr_aligned": 26.467350006103516,
+        "split": "test",
+        "ssim": 0.9640713930130005,
+        "ssim_aligned": 0.972812831401825,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17173905670642853,
+        "lpips_aligned": 0.16897881031036377,
+        "masked": false,
+        "psnr": 26.152589797973633,
+        "psnr_aligned": 26.804027557373047,
+        "split": "test",
+        "ssim": 0.9648197293281555,
+        "ssim_aligned": 0.9744669198989868,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00544_027593.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1844867467880249,
+        "lpips_aligned": 0.18264669179916382,
+        "masked": false,
+        "psnr": 26.203716278076172,
+        "psnr_aligned": 26.579296112060547,
+        "split": "test",
+        "ssim": 0.9490294456481934,
+        "ssim_aligned": 0.9560191035270691,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16723333299160004,
+        "lpips_aligned": 0.16351623833179474,
+        "masked": false,
+        "psnr": 26.069181442260742,
+        "psnr_aligned": 26.58534049987793,
+        "split": "test",
+        "ssim": 0.9531860947608948,
+        "ssim_aligned": 0.9650102853775024,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16314037144184113,
+        "lpips_aligned": 0.15879319608211517,
+        "masked": false,
+        "psnr": 26.71460723876953,
+        "psnr_aligned": 27.345592498779297,
+        "split": "test",
+        "ssim": 0.9562253355979919,
+        "ssim_aligned": 0.9699891209602356,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00552_028108.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21512643992900848,
+        "lpips_aligned": 0.21324178576469421,
+        "masked": false,
+        "psnr": 25.92740821838379,
+        "psnr_aligned": 26.43165397644043,
+        "split": "test",
+        "ssim": 0.92414790391922,
+        "ssim_aligned": 0.9326311349868774,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18796858191490173,
+        "lpips_aligned": 0.1839662492275238,
+        "masked": false,
+        "psnr": 26.97026824951172,
+        "psnr_aligned": 27.726795196533203,
+        "split": "test",
+        "ssim": 0.9411010146141052,
+        "ssim_aligned": 0.9546682834625244,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18451569974422455,
+        "lpips_aligned": 0.18016350269317627,
+        "masked": false,
+        "psnr": 26.801372528076172,
+        "psnr_aligned": 27.555112838745117,
+        "split": "test",
+        "ssim": 0.9400668740272522,
+        "ssim_aligned": 0.9554072618484497,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00560_028501.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18811720609664917,
+        "lpips_aligned": 0.18440920114517212,
+        "masked": false,
+        "psnr": 25.528528213500977,
+        "psnr_aligned": 26.194034576416016,
+        "split": "test",
+        "ssim": 0.9262438416481018,
+        "ssim_aligned": 0.9400250315666199,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15920734405517578,
+        "lpips_aligned": 0.15427884459495544,
+        "masked": false,
+        "psnr": 26.278606414794922,
+        "psnr_aligned": 27.182640075683594,
+        "split": "test",
+        "ssim": 0.9379246830940247,
+        "ssim_aligned": 0.9558186531066895,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15420521795749664,
+        "lpips_aligned": 0.14911575615406036,
+        "masked": false,
+        "psnr": 26.749372482299805,
+        "psnr_aligned": 27.790918350219727,
+        "split": "test",
+        "ssim": 0.9400482773780823,
+        "ssim_aligned": 0.9584980607032776,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00568_028827.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15569758415222168,
+        "lpips_aligned": 0.142851322889328,
+        "masked": false,
+        "psnr": 25.197559356689453,
+        "psnr_aligned": 26.419776916503906,
+        "split": "test",
+        "ssim": 0.8730271458625793,
+        "ssim_aligned": 0.9231123924255371,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13006725907325745,
+        "lpips_aligned": 0.115984708070755,
+        "masked": false,
+        "psnr": 25.288433074951172,
+        "psnr_aligned": 26.662261962890625,
+        "split": "test",
+        "ssim": 0.8878281712532043,
+        "ssim_aligned": 0.9429575800895691,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1234808936715126,
+        "lpips_aligned": 0.10851466655731201,
+        "masked": false,
+        "psnr": 25.8480167388916,
+        "psnr_aligned": 27.419206619262695,
+        "split": "test",
+        "ssim": 0.8917757272720337,
+        "ssim_aligned": 0.9476483464241028,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00576_029255.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.23966827988624573,
+        "lpips_aligned": 0.243226557970047,
+        "masked": false,
+        "psnr": 24.816944122314453,
+        "psnr_aligned": 25.027063369750977,
+        "split": "test",
+        "ssim": 0.9521549940109253,
+        "ssim_aligned": 0.9465577602386475,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22794592380523682,
+        "lpips_aligned": 0.2292695939540863,
+        "masked": false,
+        "psnr": 25.442852020263672,
+        "psnr_aligned": 25.685894012451172,
+        "split": "test",
+        "ssim": 0.9585166573524475,
+        "ssim_aligned": 0.9585424065589905,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22435501217842102,
+        "lpips_aligned": 0.22555303573608398,
+        "masked": false,
+        "psnr": 25.664674758911133,
+        "psnr_aligned": 25.921642303466797,
+        "split": "test",
+        "ssim": 0.9588654637336731,
+        "ssim_aligned": 0.9597713351249695,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00584_029611.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2538757622241974,
+        "lpips_aligned": 0.25693607330322266,
+        "masked": false,
+        "psnr": 25.081401824951172,
+        "psnr_aligned": 25.784452438354492,
+        "split": "test",
+        "ssim": 0.9429040551185608,
+        "ssim_aligned": 0.9425559043884277,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24293965101242065,
+        "lpips_aligned": 0.24344244599342346,
+        "masked": false,
+        "psnr": 26.1807918548584,
+        "psnr_aligned": 26.866073608398438,
+        "split": "test",
+        "ssim": 0.9441806077957153,
+        "ssim_aligned": 0.945756733417511,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24639427661895752,
+        "lpips_aligned": 0.24566656351089478,
+        "masked": false,
+        "psnr": 26.30807876586914,
+        "psnr_aligned": 26.971540451049805,
+        "split": "test",
+        "ssim": 0.9429358243942261,
+        "ssim_aligned": 0.9453811049461365,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00595_030080.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1375133991241455,
+        "lpips_aligned": 0.12792788445949554,
+        "masked": false,
+        "psnr": 23.15673065185547,
+        "psnr_aligned": 24.106884002685547,
+        "split": "test",
+        "ssim": 0.8977461457252502,
+        "ssim_aligned": 0.9404444098472595,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.11593672633171082,
+        "lpips_aligned": 0.10354232788085938,
+        "masked": false,
+        "psnr": 23.849716186523438,
+        "psnr_aligned": 25.191238403320313,
+        "split": "test",
+        "ssim": 0.9071999192237854,
+        "ssim_aligned": 0.9553915858268738,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1129852682352066,
+        "lpips_aligned": 0.10084036737680435,
+        "masked": false,
+        "psnr": 23.88669204711914,
+        "psnr_aligned": 25.208724975585938,
+        "split": "test",
+        "ssim": 0.9094703197479248,
+        "ssim_aligned": 0.9571585059165955,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00603_030479.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.26049938797950745,
+        "lpips_aligned": 0.25746020674705505,
+        "masked": false,
+        "psnr": 24.41783905029297,
+        "psnr_aligned": 24.856510162353516,
+        "split": "test",
+        "ssim": 0.8448584079742432,
+        "ssim_aligned": 0.8562402129173279,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20604991912841797,
+        "lpips_aligned": 0.19999980926513672,
+        "masked": false,
+        "psnr": 25.396764755249023,
+        "psnr_aligned": 26.31626319885254,
+        "split": "test",
+        "ssim": 0.8780155181884766,
+        "ssim_aligned": 0.9024658203125,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19859819114208221,
+        "lpips_aligned": 0.19159939885139465,
+        "masked": false,
+        "psnr": 25.265079498291016,
+        "psnr_aligned": 26.287582397460938,
+        "split": "test",
+        "ssim": 0.8743234872817993,
+        "ssim_aligned": 0.9021850824356079,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00612_030994.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.42571502923965454,
+        "lpips_aligned": 0.4180701971054077,
+        "masked": false,
+        "psnr": 14.443519592285156,
+        "psnr_aligned": 14.987486839294434,
+        "split": "test",
+        "ssim": 0.7139783501625061,
+        "ssim_aligned": 0.7275605797767639,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.40860244631767273,
+        "lpips_aligned": 0.3999604880809784,
+        "masked": false,
+        "psnr": 16.014606475830078,
+        "psnr_aligned": 16.668397903442383,
+        "split": "test",
+        "ssim": 0.753382682800293,
+        "ssim_aligned": 0.7669293284416199,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.3756778836250305,
+        "lpips_aligned": 0.36381372809410095,
+        "masked": false,
+        "psnr": 17.247215270996094,
+        "psnr_aligned": 18.146583557128906,
+        "split": "test",
+        "ssim": 0.8193483352661133,
+        "ssim_aligned": 0.8352125287055969,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00623_031503.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2937535345554352,
+        "lpips_aligned": 0.2855973243713379,
+        "masked": false,
+        "psnr": 23.36208152770996,
+        "psnr_aligned": 23.96118927001953,
+        "split": "test",
+        "ssim": 0.7102577686309814,
+        "ssim_aligned": 0.7466440796852112,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2172916829586029,
+        "lpips_aligned": 0.2073346972465515,
+        "masked": false,
+        "psnr": 24.57568359375,
+        "psnr_aligned": 25.6053466796875,
+        "split": "test",
+        "ssim": 0.7850918173789978,
+        "ssim_aligned": 0.8328868746757507,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19314812123775482,
+        "lpips_aligned": 0.18226443231105804,
+        "masked": false,
+        "psnr": 25.16486167907715,
+        "psnr_aligned": 26.47395133972168,
+        "split": "test",
+        "ssim": 0.8088024854660034,
+        "ssim_aligned": 0.8611313700675964,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00631_031901.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21369096636772156,
+        "lpips_aligned": 0.21183589100837708,
+        "masked": false,
+        "psnr": 29.10839080810547,
+        "psnr_aligned": 29.596174240112305,
+        "split": "test",
+        "ssim": 0.9407829642295837,
+        "ssim_aligned": 0.9481449723243713,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.188264399766922,
+        "lpips_aligned": 0.18583428859710693,
+        "masked": false,
+        "psnr": 29.38392448425293,
+        "psnr_aligned": 30.127796173095703,
+        "split": "test",
+        "ssim": 0.946575939655304,
+        "ssim_aligned": 0.9571641087532043,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18162092566490173,
+        "lpips_aligned": 0.178676575422287,
+        "masked": false,
+        "psnr": 29.687007904052734,
+        "psnr_aligned": 30.536678314208984,
+        "split": "test",
+        "ssim": 0.9481461048126221,
+        "ssim_aligned": 0.9600099921226501,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00639_032312.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.32989513874053955,
+        "lpips_aligned": 0.32696831226348877,
+        "masked": false,
+        "psnr": 24.55872344970703,
+        "psnr_aligned": 25.13751220703125,
+        "split": "test",
+        "ssim": 0.8291530013084412,
+        "ssim_aligned": 0.8489265441894531,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2859308421611786,
+        "lpips_aligned": 0.2819463312625885,
+        "masked": false,
+        "psnr": 25.2585391998291,
+        "psnr_aligned": 26.056079864501953,
+        "split": "test",
+        "ssim": 0.8602731227874756,
+        "ssim_aligned": 0.8865800499916077,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2740466594696045,
+        "lpips_aligned": 0.26955628395080566,
+        "masked": false,
+        "psnr": 25.690401077270508,
+        "psnr_aligned": 26.67443084716797,
+        "split": "test",
+        "ssim": 0.8643657565116882,
+        "ssim_aligned": 0.8943001627922058,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00647_032685.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.26693564653396606,
+        "lpips_aligned": 0.2630652189254761,
+        "masked": false,
+        "psnr": 25.258224487304688,
+        "psnr_aligned": 25.976972579956055,
+        "split": "test",
+        "ssim": 0.8679687976837158,
+        "ssim_aligned": 0.8913149833679199,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22325581312179565,
+        "lpips_aligned": 0.21609771251678467,
+        "masked": false,
+        "psnr": 26.094200134277344,
+        "psnr_aligned": 27.556459426879883,
+        "split": "test",
+        "ssim": 0.8955080509185791,
+        "ssim_aligned": 0.933177649974823,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21536597609519958,
+        "lpips_aligned": 0.20688390731811523,
+        "masked": false,
+        "psnr": 25.50655746459961,
+        "psnr_aligned": 27.093984603881836,
+        "split": "test",
+        "ssim": 0.8906858563423157,
+        "ssim_aligned": 0.9351580142974854,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00657_033086.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2261374145746231,
+        "lpips_aligned": 0.2242928147315979,
+        "masked": false,
+        "psnr": 27.628829956054688,
+        "psnr_aligned": 28.581161499023438,
+        "split": "test",
+        "ssim": 0.9400728344917297,
+        "ssim_aligned": 0.9529608488082886,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2110368013381958,
+        "lpips_aligned": 0.20805494487285614,
+        "masked": false,
+        "psnr": 28.01956558227539,
+        "psnr_aligned": 29.400894165039063,
+        "split": "test",
+        "ssim": 0.9435499310493469,
+        "ssim_aligned": 0.9614085555076599,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20684508979320526,
+        "lpips_aligned": 0.2035970687866211,
+        "masked": false,
+        "psnr": 28.28509521484375,
+        "psnr_aligned": 29.757129669189453,
+        "split": "test",
+        "ssim": 0.9453692436218262,
+        "ssim_aligned": 0.9635154604911804,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00665_033415.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18720434606075287,
+        "lpips_aligned": 0.18617060780525208,
+        "masked": false,
+        "psnr": 27.248022079467773,
+        "psnr_aligned": 27.95233154296875,
+        "split": "test",
+        "ssim": 0.9448280930519104,
+        "ssim_aligned": 0.9554970264434814,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16875645518302917,
+        "lpips_aligned": 0.167342409491539,
+        "masked": false,
+        "psnr": 27.417695999145508,
+        "psnr_aligned": 28.23009490966797,
+        "split": "test",
+        "ssim": 0.9536998867988586,
+        "ssim_aligned": 0.9663128852844238,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1639147698879242,
+        "lpips_aligned": 0.16236545145511627,
+        "masked": false,
+        "psnr": 27.629032135009766,
+        "psnr_aligned": 28.553730010986328,
+        "split": "test",
+        "ssim": 0.9559169411659241,
+        "ssim_aligned": 0.9691120386123657,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00673_033781.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22288009524345398,
+        "lpips_aligned": 0.2203499674797058,
+        "masked": false,
+        "psnr": 27.715526580810547,
+        "psnr_aligned": 28.760059356689453,
+        "split": "test",
+        "ssim": 0.9322459697723389,
+        "ssim_aligned": 0.9457516670227051,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1952989101409912,
+        "lpips_aligned": 0.19167840480804443,
+        "masked": false,
+        "psnr": 29.545936584472656,
+        "psnr_aligned": 31.183149337768555,
+        "split": "test",
+        "ssim": 0.9440808296203613,
+        "ssim_aligned": 0.9608161449432373,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1895020604133606,
+        "lpips_aligned": 0.18593379855155945,
+        "masked": false,
+        "psnr": 30.065292358398438,
+        "psnr_aligned": 32.18032455444336,
+        "split": "test",
+        "ssim": 0.9462535977363586,
+        "ssim_aligned": 0.9641122221946716,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00681_034156.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22388038039207458,
+        "lpips_aligned": 0.21581090986728668,
+        "masked": false,
+        "psnr": 23.89946746826172,
+        "psnr_aligned": 24.529739379882813,
+        "split": "test",
+        "ssim": 0.8353379964828491,
+        "ssim_aligned": 0.8716509938240051,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18535473942756653,
+        "lpips_aligned": 0.17351512610912323,
+        "masked": false,
+        "psnr": 24.85795021057129,
+        "psnr_aligned": 25.976871490478516,
+        "split": "test",
+        "ssim": 0.8607737421989441,
+        "ssim_aligned": 0.9124032258987427,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17898374795913696,
+        "lpips_aligned": 0.16568177938461304,
+        "masked": false,
+        "psnr": 24.85762596130371,
+        "psnr_aligned": 26.1121826171875,
+        "split": "test",
+        "ssim": 0.8631221055984497,
+        "ssim_aligned": 0.9191691875457764,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00689_034594.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1977028250694275,
+        "lpips_aligned": 0.19385716319084167,
+        "masked": false,
+        "psnr": 26.070768356323242,
+        "psnr_aligned": 26.62647247314453,
+        "split": "test",
+        "ssim": 0.9184212684631348,
+        "ssim_aligned": 0.9310290813446045,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1750698983669281,
+        "lpips_aligned": 0.17009718716144562,
+        "masked": false,
+        "psnr": 26.819355010986328,
+        "psnr_aligned": 27.467987060546875,
+        "split": "test",
+        "ssim": 0.9296032190322876,
+        "ssim_aligned": 0.945203959941864,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.172578826546669,
+        "lpips_aligned": 0.16762547194957733,
+        "masked": false,
+        "psnr": 26.481504440307617,
+        "psnr_aligned": 27.112560272216797,
+        "split": "test",
+        "ssim": 0.9308318495750427,
+        "ssim_aligned": 0.9477137327194214,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00697_034939.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2017735242843628,
+        "lpips_aligned": 0.1987876296043396,
+        "masked": false,
+        "psnr": 23.892948150634766,
+        "psnr_aligned": 24.424917221069336,
+        "split": "test",
+        "ssim": 0.9081270694732666,
+        "ssim_aligned": 0.9224175810813904,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17709623277187347,
+        "lpips_aligned": 0.17106029391288757,
+        "masked": false,
+        "psnr": 24.4188232421875,
+        "psnr_aligned": 25.24562644958496,
+        "split": "test",
+        "ssim": 0.9128231406211853,
+        "ssim_aligned": 0.9371262788772583,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16926519572734833,
+        "lpips_aligned": 0.16405144333839417,
+        "masked": false,
+        "psnr": 24.79375648498535,
+        "psnr_aligned": 25.68901252746582,
+        "split": "test",
+        "ssim": 0.9189749360084534,
+        "ssim_aligned": 0.939862072467804,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00705_035265.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20771291851997375,
+        "lpips_aligned": 0.20179925858974457,
+        "masked": false,
+        "psnr": 23.99337387084961,
+        "psnr_aligned": 24.779844284057617,
+        "split": "test",
+        "ssim": 0.895757257938385,
+        "ssim_aligned": 0.9183182120323181,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18637460470199585,
+        "lpips_aligned": 0.17733542621135712,
+        "masked": false,
+        "psnr": 24.220489501953125,
+        "psnr_aligned": 25.243305206298828,
+        "split": "test",
+        "ssim": 0.9021850228309631,
+        "ssim_aligned": 0.9301854372024536,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17931228876113892,
+        "lpips_aligned": 0.16902203857898712,
+        "masked": false,
+        "psnr": 25.24750518798828,
+        "psnr_aligned": 26.62257957458496,
+        "split": "test",
+        "ssim": 0.9071685671806335,
+        "ssim_aligned": 0.9376652836799622,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00713_035604.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.260087251663208,
+        "lpips_aligned": 0.25705206394195557,
+        "masked": false,
+        "psnr": 24.191171646118164,
+        "psnr_aligned": 24.76607322692871,
+        "split": "test",
+        "ssim": 0.8667808771133423,
+        "ssim_aligned": 0.8852491974830627,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21438920497894287,
+        "lpips_aligned": 0.21041622757911682,
+        "masked": false,
+        "psnr": 25.01244354248047,
+        "psnr_aligned": 26.028079986572266,
+        "split": "test",
+        "ssim": 0.8955811858177185,
+        "ssim_aligned": 0.9236011505126953,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20458412170410156,
+        "lpips_aligned": 0.20048224925994873,
+        "masked": false,
+        "psnr": 25.52769660949707,
+        "psnr_aligned": 26.761600494384766,
+        "split": "test",
+        "ssim": 0.8986654281616211,
+        "ssim_aligned": 0.9283496737480164,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00721_035990.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.177582785487175,
+        "lpips_aligned": 0.17384442687034607,
+        "masked": false,
+        "psnr": 26.95630645751953,
+        "psnr_aligned": 27.91775131225586,
+        "split": "test",
+        "ssim": 0.9168745279312134,
+        "ssim_aligned": 0.9357012510299683,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15258657932281494,
+        "lpips_aligned": 0.14768175780773163,
+        "masked": false,
+        "psnr": 27.697525024414063,
+        "psnr_aligned": 29.00721549987793,
+        "split": "test",
+        "ssim": 0.9244834780693054,
+        "ssim_aligned": 0.9490240812301636,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14476799964904785,
+        "lpips_aligned": 0.13933904469013214,
+        "masked": false,
+        "psnr": 28.746997833251953,
+        "psnr_aligned": 30.501323699951172,
+        "split": "test",
+        "ssim": 0.9276878833770752,
+        "ssim_aligned": 0.9540610909461975,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00729_036361.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19404616951942444,
+        "lpips_aligned": 0.19177624583244324,
+        "masked": false,
+        "psnr": 27.279203414916992,
+        "psnr_aligned": 28.020954132080078,
+        "split": "test",
+        "ssim": 0.9349693655967712,
+        "ssim_aligned": 0.9474334716796875,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17498236894607544,
+        "lpips_aligned": 0.17221751809120178,
+        "masked": false,
+        "psnr": 26.907489776611328,
+        "psnr_aligned": 27.630340576171875,
+        "split": "test",
+        "ssim": 0.9405686259269714,
+        "ssim_aligned": 0.9559049010276794,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16901636123657227,
+        "lpips_aligned": 0.16563525795936584,
+        "masked": false,
+        "psnr": 26.668912887573242,
+        "psnr_aligned": 27.402069091796875,
+        "split": "test",
+        "ssim": 0.9409432411193848,
+        "ssim_aligned": 0.9577497839927673,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00737_036693.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17740605771541595,
+        "lpips_aligned": 0.1659611314535141,
+        "masked": false,
+        "psnr": 25.124683380126953,
+        "psnr_aligned": 26.29115104675293,
+        "split": "test",
+        "ssim": 0.8555511832237244,
+        "ssim_aligned": 0.8955877423286438,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1460394710302353,
+        "lpips_aligned": 0.13031244277954102,
+        "masked": false,
+        "psnr": 25.355335235595703,
+        "psnr_aligned": 27.189924240112305,
+        "split": "test",
+        "ssim": 0.8646178245544434,
+        "ssim_aligned": 0.9246644377708435,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13916845619678497,
+        "lpips_aligned": 0.12167610228061676,
+        "masked": false,
+        "psnr": 25.370943069458008,
+        "psnr_aligned": 27.353837966918945,
+        "split": "test",
+        "ssim": 0.8641682863235474,
+        "ssim_aligned": 0.929813027381897,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00745_036913.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2256183922290802,
+        "lpips_aligned": 0.22295409440994263,
+        "masked": false,
+        "psnr": 25.662986755371094,
+        "psnr_aligned": 26.093122482299805,
+        "split": "test",
+        "ssim": 0.8698605298995972,
+        "ssim_aligned": 0.8811755180358887,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.193579763174057,
+        "lpips_aligned": 0.1895972639322281,
+        "masked": false,
+        "psnr": 27.153413772583008,
+        "psnr_aligned": 27.961029052734375,
+        "split": "test",
+        "ssim": 0.9114993810653687,
+        "ssim_aligned": 0.9270092248916626,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18673288822174072,
+        "lpips_aligned": 0.18242663145065308,
+        "masked": false,
+        "psnr": 27.575214385986328,
+        "psnr_aligned": 28.648216247558594,
+        "split": "test",
+        "ssim": 0.9179843664169312,
+        "ssim_aligned": 0.9360004663467407,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00753_037247.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.225953608751297,
+        "lpips_aligned": 0.22346600890159607,
+        "masked": false,
+        "psnr": 25.967329025268555,
+        "psnr_aligned": 26.729280471801758,
+        "split": "test",
+        "ssim": 0.9110627174377441,
+        "ssim_aligned": 0.9252903461456299,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19321264326572418,
+        "lpips_aligned": 0.18981701135635376,
+        "masked": false,
+        "psnr": 27.561336517333984,
+        "psnr_aligned": 29.097301483154297,
+        "split": "test",
+        "ssim": 0.9305405020713806,
+        "ssim_aligned": 0.9501301646232605,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1836753785610199,
+        "lpips_aligned": 0.18050086498260498,
+        "masked": false,
+        "psnr": 28.122617721557617,
+        "psnr_aligned": 29.85682487487793,
+        "split": "test",
+        "ssim": 0.9365634322166443,
+        "ssim_aligned": 0.955755889415741,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00761_037619.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2336595058441162,
+        "lpips_aligned": 0.2283399999141693,
+        "masked": false,
+        "psnr": 23.9521484375,
+        "psnr_aligned": 24.84555435180664,
+        "split": "test",
+        "ssim": 0.8767607808113098,
+        "ssim_aligned": 0.8948180079460144,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18108431994915009,
+        "lpips_aligned": 0.17781978845596313,
+        "masked": false,
+        "psnr": 25.279844284057617,
+        "psnr_aligned": 25.971820831298828,
+        "split": "test",
+        "ssim": 0.921823263168335,
+        "ssim_aligned": 0.9394381642341614,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16773109138011932,
+        "lpips_aligned": 0.16417133808135986,
+        "masked": false,
+        "psnr": 26.01630210876465,
+        "psnr_aligned": 26.943166732788086,
+        "split": "test",
+        "ssim": 0.9305267930030823,
+        "ssim_aligned": 0.9511950016021729,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00769_037956.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24804607033729553,
+        "lpips_aligned": 0.2468833476305008,
+        "masked": false,
+        "psnr": 24.56385040283203,
+        "psnr_aligned": 24.850290298461914,
+        "split": "test",
+        "ssim": 0.9011912941932678,
+        "ssim_aligned": 0.9065176248550415,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1974053680896759,
+        "lpips_aligned": 0.19602523744106293,
+        "masked": false,
+        "psnr": 26.966360092163086,
+        "psnr_aligned": 27.46595573425293,
+        "split": "test",
+        "ssim": 0.9378955364227295,
+        "ssim_aligned": 0.9468251466751099,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18572750687599182,
+        "lpips_aligned": 0.18454724550247192,
+        "masked": false,
+        "psnr": 28.270462036132813,
+        "psnr_aligned": 28.900663375854492,
+        "split": "test",
+        "ssim": 0.946520209312439,
+        "ssim_aligned": 0.9548894166946411,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00781_038509.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.29411134123802185,
+        "lpips_aligned": 0.2924138605594635,
+        "masked": false,
+        "psnr": 25.16666030883789,
+        "psnr_aligned": 25.528953552246094,
+        "split": "test",
+        "ssim": 0.8315404057502747,
+        "ssim_aligned": 0.8428900241851807,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.24157270789146423,
+        "lpips_aligned": 0.23827815055847168,
+        "masked": false,
+        "psnr": 27.334821701049805,
+        "psnr_aligned": 28.335037231445313,
+        "split": "test",
+        "ssim": 0.9010974168777466,
+        "ssim_aligned": 0.9230242371559143,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22754862904548645,
+        "lpips_aligned": 0.22386789321899414,
+        "masked": false,
+        "psnr": 27.79292869567871,
+        "psnr_aligned": 29.09395980834961,
+        "split": "test",
+        "ssim": 0.9137492179870605,
+        "ssim_aligned": 0.9386155605316162,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00789_038836.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20902980864048004,
+        "lpips_aligned": 0.20721322298049927,
+        "masked": false,
+        "psnr": 24.739608764648438,
+        "psnr_aligned": 25.029476165771484,
+        "split": "test",
+        "ssim": 0.920744776725769,
+        "ssim_aligned": 0.9261953234672546,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17063814401626587,
+        "lpips_aligned": 0.16780920326709747,
+        "masked": false,
+        "psnr": 27.832653045654297,
+        "psnr_aligned": 28.43273162841797,
+        "split": "test",
+        "ssim": 0.9432842135429382,
+        "ssim_aligned": 0.9522793889045715,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16310559213161469,
+        "lpips_aligned": 0.16017183661460876,
+        "masked": false,
+        "psnr": 27.98710060119629,
+        "psnr_aligned": 28.568334579467773,
+        "split": "test",
+        "ssim": 0.9467864036560059,
+        "ssim_aligned": 0.9560312032699585,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00797_039100.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19986975193023682,
+        "lpips_aligned": 0.1922130286693573,
+        "masked": false,
+        "psnr": 25.07628631591797,
+        "psnr_aligned": 26.101491928100586,
+        "split": "test",
+        "ssim": 0.8468663692474365,
+        "ssim_aligned": 0.8786479830741882,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16652825474739075,
+        "lpips_aligned": 0.15834712982177734,
+        "masked": false,
+        "psnr": 25.376197814941406,
+        "psnr_aligned": 26.580846786499023,
+        "split": "test",
+        "ssim": 0.86441969871521,
+        "ssim_aligned": 0.8998963832855225,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16054962575435638,
+        "lpips_aligned": 0.15155774354934692,
+        "masked": false,
+        "psnr": 25.41370391845703,
+        "psnr_aligned": 26.722930908203125,
+        "split": "test",
+        "ssim": 0.8676356673240662,
+        "ssim_aligned": 0.9054484963417053,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00805_039519.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18804006278514862,
+        "lpips_aligned": 0.18664568662643433,
+        "masked": false,
+        "psnr": 25.643997192382813,
+        "psnr_aligned": 25.962608337402344,
+        "split": "test",
+        "ssim": 0.9449772834777832,
+        "ssim_aligned": 0.9529443383216858,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1743636280298233,
+        "lpips_aligned": 0.1721784770488739,
+        "masked": false,
+        "psnr": 27.43565559387207,
+        "psnr_aligned": 28.003690719604492,
+        "split": "test",
+        "ssim": 0.9488381743431091,
+        "ssim_aligned": 0.9602744579315186,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1707606315612793,
+        "lpips_aligned": 0.1677706241607666,
+        "masked": false,
+        "psnr": 27.445600509643555,
+        "psnr_aligned": 28.100849151611328,
+        "split": "test",
+        "ssim": 0.9498195052146912,
+        "ssim_aligned": 0.9629716873168945,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00813_039826.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18443913757801056,
+        "lpips_aligned": 0.179929718375206,
+        "masked": false,
+        "psnr": 26.84332847595215,
+        "psnr_aligned": 27.582578659057617,
+        "split": "test",
+        "ssim": 0.9332960844039917,
+        "ssim_aligned": 0.9480758309364319,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16758650541305542,
+        "lpips_aligned": 0.16120973229408264,
+        "masked": false,
+        "psnr": 27.401302337646484,
+        "psnr_aligned": 28.45535659790039,
+        "split": "test",
+        "ssim": 0.9371203780174255,
+        "ssim_aligned": 0.9572625756263733,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16389933228492737,
+        "lpips_aligned": 0.15640681982040405,
+        "masked": false,
+        "psnr": 27.60188865661621,
+        "psnr_aligned": 28.774900436401367,
+        "split": "test",
+        "ssim": 0.9383311867713928,
+        "ssim_aligned": 0.9600034356117249,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00821_040242.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19590283930301666,
+        "lpips_aligned": 0.19216135144233704,
+        "masked": false,
+        "psnr": 28.20938491821289,
+        "psnr_aligned": 29.30959701538086,
+        "split": "test",
+        "ssim": 0.9228275418281555,
+        "ssim_aligned": 0.9418200850486755,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1682838350534439,
+        "lpips_aligned": 0.1628137230873108,
+        "masked": false,
+        "psnr": 28.43775177001953,
+        "psnr_aligned": 29.757694244384766,
+        "split": "test",
+        "ssim": 0.9327132105827332,
+        "ssim_aligned": 0.9570380449295044,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16186019778251648,
+        "lpips_aligned": 0.15631864964962006,
+        "masked": false,
+        "psnr": 28.72964859008789,
+        "psnr_aligned": 30.19464874267578,
+        "split": "test",
+        "ssim": 0.9349008798599243,
+        "ssim_aligned": 0.9605662226676941,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00829_040703.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.23623263835906982,
+        "lpips_aligned": 0.23525890707969666,
+        "masked": false,
+        "psnr": 28.841373443603516,
+        "psnr_aligned": 29.223735809326172,
+        "split": "test",
+        "ssim": 0.9371338486671448,
+        "ssim_aligned": 0.9416868090629578,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21802453696727753,
+        "lpips_aligned": 0.21628963947296143,
+        "masked": false,
+        "psnr": 29.02989959716797,
+        "psnr_aligned": 29.509750366210938,
+        "split": "test",
+        "ssim": 0.9449211955070496,
+        "ssim_aligned": 0.9526811838150024,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21131810545921326,
+        "lpips_aligned": 0.2093774825334549,
+        "masked": false,
+        "psnr": 29.67397689819336,
+        "psnr_aligned": 30.29458999633789,
+        "split": "test",
+        "ssim": 0.947918713092804,
+        "ssim_aligned": 0.9566307067871094,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00837_041161.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2227817326784134,
+        "lpips_aligned": 0.21858225762844086,
+        "masked": false,
+        "psnr": 27.388200759887695,
+        "psnr_aligned": 28.038814544677734,
+        "split": "test",
+        "ssim": 0.9129884243011475,
+        "ssim_aligned": 0.9286301732063293,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20064181089401245,
+        "lpips_aligned": 0.19472447037696838,
+        "masked": false,
+        "psnr": 27.9349308013916,
+        "psnr_aligned": 28.744497299194336,
+        "split": "test",
+        "ssim": 0.9239189028739929,
+        "ssim_aligned": 0.944098174571991,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19607850909233093,
+        "lpips_aligned": 0.18962198495864868,
+        "masked": false,
+        "psnr": 28.317861557006836,
+        "psnr_aligned": 29.170013427734375,
+        "split": "test",
+        "ssim": 0.9283379912376404,
+        "ssim_aligned": 0.9484593868255615,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00845_041490.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22689937055110931,
+        "lpips_aligned": 0.22450867295265198,
+        "masked": false,
+        "psnr": 25.752470016479492,
+        "psnr_aligned": 26.20851707458496,
+        "split": "test",
+        "ssim": 0.9287425875663757,
+        "ssim_aligned": 0.9376806020736694,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19120925664901733,
+        "lpips_aligned": 0.18772158026695251,
+        "masked": false,
+        "psnr": 27.193038940429688,
+        "psnr_aligned": 27.972810745239258,
+        "split": "test",
+        "ssim": 0.9442927241325378,
+        "ssim_aligned": 0.95826655626297,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1890777051448822,
+        "lpips_aligned": 0.18538939952850342,
+        "masked": false,
+        "psnr": 26.994400024414063,
+        "psnr_aligned": 27.761201858520508,
+        "split": "test",
+        "ssim": 0.9420645236968994,
+        "ssim_aligned": 0.9564923644065857,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00866_042612.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19130313396453857,
+        "lpips_aligned": 0.18888428807258606,
+        "masked": false,
+        "psnr": 26.196996688842773,
+        "psnr_aligned": 26.762832641601563,
+        "split": "test",
+        "ssim": 0.9081227779388428,
+        "ssim_aligned": 0.9184558987617493,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16223011910915375,
+        "lpips_aligned": 0.15863224864006042,
+        "masked": false,
+        "psnr": 26.592601776123047,
+        "psnr_aligned": 27.128360748291016,
+        "split": "test",
+        "ssim": 0.9296651482582092,
+        "ssim_aligned": 0.9454706311225891,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15309418737888336,
+        "lpips_aligned": 0.1489417403936386,
+        "masked": false,
+        "psnr": 26.863292694091797,
+        "psnr_aligned": 27.516254425048828,
+        "split": "test",
+        "ssim": 0.9358342885971069,
+        "ssim_aligned": 0.9535247087478638,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00883_043426.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2280329018831253,
+        "lpips_aligned": 0.22394786775112152,
+        "masked": false,
+        "psnr": 23.943058013916016,
+        "psnr_aligned": 24.26487922668457,
+        "split": "test",
+        "ssim": 0.8081279397010803,
+        "ssim_aligned": 0.8238677978515625,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18121156096458435,
+        "lpips_aligned": 0.17612671852111816,
+        "masked": false,
+        "psnr": 25.455581665039063,
+        "psnr_aligned": 26.046070098876953,
+        "split": "test",
+        "ssim": 0.8609341382980347,
+        "ssim_aligned": 0.8867086172103882,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16871853172779083,
+        "lpips_aligned": 0.16298624873161316,
+        "masked": false,
+        "psnr": 25.781633377075195,
+        "psnr_aligned": 26.50214958190918,
+        "split": "test",
+        "ssim": 0.8697956800460815,
+        "ssim_aligned": 0.8985208868980408,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00891_043750.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1770729124546051,
+        "lpips_aligned": 0.16938699781894684,
+        "masked": false,
+        "psnr": 23.678401947021484,
+        "psnr_aligned": 24.429718017578125,
+        "split": "test",
+        "ssim": 0.828646183013916,
+        "ssim_aligned": 0.8626481890678406,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14067265391349792,
+        "lpips_aligned": 0.1303146481513977,
+        "masked": false,
+        "psnr": 24.843894958496094,
+        "psnr_aligned": 26.128080368041992,
+        "split": "test",
+        "ssim": 0.8612671494483948,
+        "ssim_aligned": 0.9071589708328247,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13642838597297668,
+        "lpips_aligned": 0.1239069327712059,
+        "masked": false,
+        "psnr": 24.554166793823242,
+        "psnr_aligned": 26.162595748901367,
+        "split": "test",
+        "ssim": 0.8544016480445862,
+        "ssim_aligned": 0.908320426940918,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00899_044174.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2310488522052765,
+        "lpips_aligned": 0.22793787717819214,
+        "masked": false,
+        "psnr": 26.971710205078125,
+        "psnr_aligned": 27.70005226135254,
+        "split": "test",
+        "ssim": 0.9350348114967346,
+        "ssim_aligned": 0.9463833570480347,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2124996781349182,
+        "lpips_aligned": 0.20748776197433472,
+        "masked": false,
+        "psnr": 26.89362335205078,
+        "psnr_aligned": 27.833173751831055,
+        "split": "test",
+        "ssim": 0.937950074672699,
+        "ssim_aligned": 0.9551340341567993,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20857122540473938,
+        "lpips_aligned": 0.20361199975013733,
+        "masked": false,
+        "psnr": 26.666309356689453,
+        "psnr_aligned": 27.55801010131836,
+        "split": "test",
+        "ssim": 0.936037540435791,
+        "ssim_aligned": 0.9535174369812012,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00907_044608.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21964094042778015,
+        "lpips_aligned": 0.21901613473892212,
+        "masked": false,
+        "psnr": 28.633407592773438,
+        "psnr_aligned": 28.98004150390625,
+        "split": "test",
+        "ssim": 0.946169376373291,
+        "ssim_aligned": 0.9498666524887085,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19657474756240845,
+        "lpips_aligned": 0.19544117152690887,
+        "masked": false,
+        "psnr": 29.197986602783203,
+        "psnr_aligned": 29.537078857421875,
+        "split": "test",
+        "ssim": 0.9564903378486633,
+        "ssim_aligned": 0.9611157774925232,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19159866869449615,
+        "lpips_aligned": 0.19040486216545105,
+        "masked": false,
+        "psnr": 29.810640335083008,
+        "psnr_aligned": 30.186384201049805,
+        "split": "test",
+        "ssim": 0.9593256115913391,
+        "ssim_aligned": 0.9641353487968445,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00915_044924.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21276283264160156,
+        "lpips_aligned": 0.21117541193962097,
+        "masked": false,
+        "psnr": 25.632322311401367,
+        "psnr_aligned": 25.91838836669922,
+        "split": "test",
+        "ssim": 0.9300402998924255,
+        "ssim_aligned": 0.9379865527153015,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1880103051662445,
+        "lpips_aligned": 0.18567302823066711,
+        "masked": false,
+        "psnr": 27.78250503540039,
+        "psnr_aligned": 28.316877365112305,
+        "split": "test",
+        "ssim": 0.9466661214828491,
+        "ssim_aligned": 0.9580202102661133,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18393778800964355,
+        "lpips_aligned": 0.18176811933517456,
+        "masked": false,
+        "psnr": 28.113191604614258,
+        "psnr_aligned": 28.690488815307617,
+        "split": "test",
+        "ssim": 0.9478512406349182,
+        "ssim_aligned": 0.9592879414558411,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00923_045245.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22090807557106018,
+        "lpips_aligned": 0.2152247130870819,
+        "masked": false,
+        "psnr": 25.769765853881836,
+        "psnr_aligned": 26.303224563598633,
+        "split": "test",
+        "ssim": 0.892839252948761,
+        "ssim_aligned": 0.908751368522644,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17742055654525757,
+        "lpips_aligned": 0.170140340924263,
+        "masked": false,
+        "psnr": 27.050445556640625,
+        "psnr_aligned": 27.846508026123047,
+        "split": "test",
+        "ssim": 0.9102290868759155,
+        "ssim_aligned": 0.9313725233078003,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1685948371887207,
+        "lpips_aligned": 0.16116029024124146,
+        "masked": false,
+        "psnr": 27.49466323852539,
+        "psnr_aligned": 28.42650604248047,
+        "split": "test",
+        "ssim": 0.9146588444709778,
+        "ssim_aligned": 0.936954915523529,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00931_045618.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.3054009974002838,
+        "lpips_aligned": 0.30375319719314575,
+        "masked": false,
+        "psnr": 22.889272689819336,
+        "psnr_aligned": 23.174074172973633,
+        "split": "test",
+        "ssim": 0.8626062870025635,
+        "ssim_aligned": 0.8685427308082581,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2369489073753357,
+        "lpips_aligned": 0.23517903685569763,
+        "masked": false,
+        "psnr": 24.7185115814209,
+        "psnr_aligned": 25.077856063842773,
+        "split": "test",
+        "ssim": 0.8968101143836975,
+        "ssim_aligned": 0.9053982496261597,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2214360386133194,
+        "lpips_aligned": 0.21941575407981873,
+        "masked": false,
+        "psnr": 25.36578941345215,
+        "psnr_aligned": 25.773868560791016,
+        "split": "test",
+        "ssim": 0.9062833786010742,
+        "ssim_aligned": 0.9155790209770203,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00939_045995.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22536244988441467,
+        "lpips_aligned": 0.2201981246471405,
+        "masked": false,
+        "psnr": 25.3438777923584,
+        "psnr_aligned": 26.170001983642578,
+        "split": "test",
+        "ssim": 0.903499186038971,
+        "ssim_aligned": 0.9205726981163025,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18800562620162964,
+        "lpips_aligned": 0.18086084723472595,
+        "masked": false,
+        "psnr": 26.286617279052734,
+        "psnr_aligned": 27.581274032592773,
+        "split": "test",
+        "ssim": 0.9204038977622986,
+        "ssim_aligned": 0.9437425136566162,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1802423894405365,
+        "lpips_aligned": 0.17270800471305847,
+        "masked": false,
+        "psnr": 26.398273468017578,
+        "psnr_aligned": 27.79254150390625,
+        "split": "test",
+        "ssim": 0.9220073223114014,
+        "ssim_aligned": 0.9466701149940491,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00947_046322.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1842978298664093,
+        "lpips_aligned": 0.1797119528055191,
+        "masked": false,
+        "psnr": 24.652881622314453,
+        "psnr_aligned": 25.42009735107422,
+        "split": "test",
+        "ssim": 0.8368135690689087,
+        "ssim_aligned": 0.8639490008354187,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1444946974515915,
+        "lpips_aligned": 0.13834382593631744,
+        "masked": false,
+        "psnr": 25.369815826416016,
+        "psnr_aligned": 26.57905387878418,
+        "split": "test",
+        "ssim": 0.8711097240447998,
+        "ssim_aligned": 0.9069559574127197,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13802744448184967,
+        "lpips_aligned": 0.13170987367630005,
+        "masked": false,
+        "psnr": 25.488035202026367,
+        "psnr_aligned": 26.805574417114258,
+        "split": "test",
+        "ssim": 0.8751931190490723,
+        "ssim_aligned": 0.9132663607597351,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00955_046730.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20443257689476013,
+        "lpips_aligned": 0.20074456930160522,
+        "masked": false,
+        "psnr": 24.235239028930664,
+        "psnr_aligned": 24.60312843322754,
+        "split": "test",
+        "ssim": 0.8455602526664734,
+        "ssim_aligned": 0.8605846166610718,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15844571590423584,
+        "lpips_aligned": 0.15354540944099426,
+        "masked": false,
+        "psnr": 25.740339279174805,
+        "psnr_aligned": 26.696922302246094,
+        "split": "test",
+        "ssim": 0.888716995716095,
+        "ssim_aligned": 0.9147181510925293,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14257073402404785,
+        "lpips_aligned": 0.13784778118133545,
+        "masked": false,
+        "psnr": 26.533218383789063,
+        "psnr_aligned": 27.717727661132813,
+        "split": "test",
+        "ssim": 0.9029019474983215,
+        "ssim_aligned": 0.9293038249015808,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00963_047147.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16708806157112122,
+        "lpips_aligned": 0.15566524863243103,
+        "masked": false,
+        "psnr": 25.129619598388672,
+        "psnr_aligned": 26.593664169311523,
+        "split": "test",
+        "ssim": 0.8665206432342529,
+        "ssim_aligned": 0.9047098755836487,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1274922788143158,
+        "lpips_aligned": 0.113193079829216,
+        "masked": false,
+        "psnr": 26.185009002685547,
+        "psnr_aligned": 28.978553771972656,
+        "split": "test",
+        "ssim": 0.8909903168678284,
+        "ssim_aligned": 0.9430769681930542,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.12268596142530441,
+        "lpips_aligned": 0.1071009486913681,
+        "masked": false,
+        "psnr": 26.06989288330078,
+        "psnr_aligned": 29.06299591064453,
+        "split": "test",
+        "ssim": 0.8882201910018921,
+        "ssim_aligned": 0.9452821612358093,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00971_047458.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16733437776565552,
+        "lpips_aligned": 0.16111649572849274,
+        "masked": false,
+        "psnr": 24.29725456237793,
+        "psnr_aligned": 25.26008415222168,
+        "split": "test",
+        "ssim": 0.8584162592887878,
+        "ssim_aligned": 0.8952019214630127,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.12676724791526794,
+        "lpips_aligned": 0.11989830434322357,
+        "masked": false,
+        "psnr": 25.100385665893555,
+        "psnr_aligned": 26.494844436645508,
+        "split": "test",
+        "ssim": 0.8877695798873901,
+        "ssim_aligned": 0.9302101135253906,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.11969806253910065,
+        "lpips_aligned": 0.11344669759273529,
+        "masked": false,
+        "psnr": 24.52861976623535,
+        "psnr_aligned": 25.582094192504883,
+        "split": "test",
+        "ssim": 0.8886587023735046,
+        "ssim_aligned": 0.9304342865943909,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00979_047835.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15247370302677155,
+        "lpips_aligned": 0.15153318643569946,
+        "masked": false,
+        "psnr": 26.979572296142578,
+        "psnr_aligned": 27.563753128051758,
+        "split": "test",
+        "ssim": 0.9496699571609497,
+        "ssim_aligned": 0.9561397433280945,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.12934377789497375,
+        "lpips_aligned": 0.12757229804992676,
+        "masked": false,
+        "psnr": 28.728723526000977,
+        "psnr_aligned": 29.807451248168945,
+        "split": "test",
+        "ssim": 0.9610428810119629,
+        "ssim_aligned": 0.9713921546936035,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.12358049303293228,
+        "lpips_aligned": 0.12195351719856262,
+        "masked": false,
+        "psnr": 30.077571868896484,
+        "psnr_aligned": 31.5927677154541,
+        "split": "test",
+        "ssim": 0.9636852741241455,
+        "ssim_aligned": 0.974725067615509,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00987_048181.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19677571952342987,
+        "lpips_aligned": 0.1967855542898178,
+        "masked": false,
+        "psnr": 28.803251266479492,
+        "psnr_aligned": 29.357173919677734,
+        "split": "test",
+        "ssim": 0.949126660823822,
+        "ssim_aligned": 0.9540300369262695,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18310469388961792,
+        "lpips_aligned": 0.18328168988227844,
+        "masked": false,
+        "psnr": 28.161170959472656,
+        "psnr_aligned": 28.728857040405273,
+        "split": "test",
+        "ssim": 0.9548290371894836,
+        "ssim_aligned": 0.9599127173423767,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17905005812644958,
+        "lpips_aligned": 0.17915984988212585,
+        "masked": false,
+        "psnr": 28.435466766357422,
+        "psnr_aligned": 29.002187728881836,
+        "split": "test",
+        "ssim": 0.9576750993728638,
+        "ssim_aligned": 0.9627335071563721,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_00995_048562.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18572011590003967,
+        "lpips_aligned": 0.1828920841217041,
+        "masked": false,
+        "psnr": 27.109790802001953,
+        "psnr_aligned": 28.071277618408203,
+        "split": "test",
+        "ssim": 0.9414145946502686,
+        "ssim_aligned": 0.9551182389259338,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1659519076347351,
+        "lpips_aligned": 0.162309467792511,
+        "masked": false,
+        "psnr": 28.876440048217773,
+        "psnr_aligned": 30.569515228271484,
+        "split": "test",
+        "ssim": 0.9504510164260864,
+        "ssim_aligned": 0.9675949811935425,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15984587371349335,
+        "lpips_aligned": 0.15580201148986816,
+        "masked": false,
+        "psnr": 29.158151626586914,
+        "psnr_aligned": 30.99306869506836,
+        "split": "test",
+        "ssim": 0.9518435001373291,
+        "ssim_aligned": 0.9700576066970825,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01003_048870.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17595915496349335,
+        "lpips_aligned": 0.17367520928382874,
+        "masked": false,
+        "psnr": 26.562992095947266,
+        "psnr_aligned": 27.170795440673828,
+        "split": "test",
+        "ssim": 0.9471674561500549,
+        "ssim_aligned": 0.9607923626899719,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16430428624153137,
+        "lpips_aligned": 0.1613747775554657,
+        "masked": false,
+        "psnr": 27.89000701904297,
+        "psnr_aligned": 28.8614444732666,
+        "split": "test",
+        "ssim": 0.9511860609054565,
+        "ssim_aligned": 0.968165934085846,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16137073934078217,
+        "lpips_aligned": 0.15815119445323944,
+        "masked": false,
+        "psnr": 28.5282039642334,
+        "psnr_aligned": 29.671875,
+        "split": "test",
+        "ssim": 0.9534775614738464,
+        "ssim_aligned": 0.9710677862167358,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01011_049171.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21690599620342255,
+        "lpips_aligned": 0.204437255859375,
+        "masked": false,
+        "psnr": 22.884727478027344,
+        "psnr_aligned": 23.773069381713867,
+        "split": "test",
+        "ssim": 0.7787854075431824,
+        "ssim_aligned": 0.8289330005645752,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16900679469108582,
+        "lpips_aligned": 0.1537795066833496,
+        "masked": false,
+        "psnr": 24.179880142211914,
+        "psnr_aligned": 25.7352352142334,
+        "split": "test",
+        "ssim": 0.8229585289955139,
+        "ssim_aligned": 0.8846511244773865,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.152599036693573,
+        "lpips_aligned": 0.1371856927871704,
+        "masked": false,
+        "psnr": 24.685100555419922,
+        "psnr_aligned": 26.466787338256836,
+        "split": "test",
+        "ssim": 0.8369266390800476,
+        "ssim_aligned": 0.8991507291793823,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01019_049551.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2035687267780304,
+        "lpips_aligned": 0.19740474224090576,
+        "masked": false,
+        "psnr": 23.34648323059082,
+        "psnr_aligned": 23.936967849731445,
+        "split": "test",
+        "ssim": 0.7965717315673828,
+        "ssim_aligned": 0.824756920337677,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15672864019870758,
+        "lpips_aligned": 0.14964473247528076,
+        "masked": false,
+        "psnr": 24.474943161010742,
+        "psnr_aligned": 25.395130157470703,
+        "split": "test",
+        "ssim": 0.8415507674217224,
+        "ssim_aligned": 0.8776609301567078,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14267206192016602,
+        "lpips_aligned": 0.13545644283294678,
+        "masked": false,
+        "psnr": 24.63770866394043,
+        "psnr_aligned": 25.624675750732422,
+        "split": "test",
+        "ssim": 0.8515660166740417,
+        "ssim_aligned": 0.8886701464653015,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01027_049950.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2287880927324295,
+        "lpips_aligned": 0.22227607667446136,
+        "masked": false,
+        "psnr": 25.655689239501953,
+        "psnr_aligned": 27.647485733032227,
+        "split": "test",
+        "ssim": 0.9351599216461182,
+        "ssim_aligned": 0.9586265683174133,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.22125396132469177,
+        "lpips_aligned": 0.21337834000587463,
+        "masked": false,
+        "psnr": 25.856178283691406,
+        "psnr_aligned": 28.309825897216797,
+        "split": "test",
+        "ssim": 0.9346657395362854,
+        "ssim_aligned": 0.9602826237678528,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.21867266297340393,
+        "lpips_aligned": 0.21102941036224365,
+        "masked": false,
+        "psnr": 25.845680236816406,
+        "psnr_aligned": 28.03508758544922,
+        "split": "test",
+        "ssim": 0.9363062977790833,
+        "ssim_aligned": 0.96213698387146,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01035_050428.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2452414333820343,
+        "lpips_aligned": 0.24221593141555786,
+        "masked": false,
+        "psnr": 22.969749450683594,
+        "psnr_aligned": 23.23873519897461,
+        "split": "test",
+        "ssim": 0.772102415561676,
+        "ssim_aligned": 0.7859125733375549,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19551831483840942,
+        "lpips_aligned": 0.19051840901374817,
+        "masked": false,
+        "psnr": 23.947038650512695,
+        "psnr_aligned": 24.535686492919922,
+        "split": "test",
+        "ssim": 0.8392962217330933,
+        "ssim_aligned": 0.8640252351760864,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17936116456985474,
+        "lpips_aligned": 0.173615500330925,
+        "masked": false,
+        "psnr": 24.10848617553711,
+        "psnr_aligned": 24.79440689086914,
+        "split": "test",
+        "ssim": 0.8604464530944824,
+        "ssim_aligned": 0.887161135673523,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01043_050757.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.16623881459236145,
+        "lpips_aligned": 0.16414980590343475,
+        "masked": false,
+        "psnr": 26.854188919067383,
+        "psnr_aligned": 27.6754150390625,
+        "split": "test",
+        "ssim": 0.9422233700752258,
+        "ssim_aligned": 0.9524121880531311,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1408264935016632,
+        "lpips_aligned": 0.13814783096313477,
+        "masked": false,
+        "psnr": 27.586524963378906,
+        "psnr_aligned": 28.678508758544922,
+        "split": "test",
+        "ssim": 0.9539628624916077,
+        "ssim_aligned": 0.966245710849762,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13658776879310608,
+        "lpips_aligned": 0.13388735055923462,
+        "masked": false,
+        "psnr": 27.680408477783203,
+        "psnr_aligned": 28.766725540161133,
+        "split": "test",
+        "ssim": 0.9549771547317505,
+        "ssim_aligned": 0.9671465754508972,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01051_051134.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1789170503616333,
+        "lpips_aligned": 0.17764993011951447,
+        "masked": false,
+        "psnr": 25.610523223876953,
+        "psnr_aligned": 26.031152725219727,
+        "split": "test",
+        "ssim": 0.929673969745636,
+        "ssim_aligned": 0.9386398196220398,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13845175504684448,
+        "lpips_aligned": 0.13703975081443787,
+        "masked": false,
+        "psnr": 28.788223266601563,
+        "psnr_aligned": 29.744871139526367,
+        "split": "test",
+        "ssim": 0.9518559575080872,
+        "ssim_aligned": 0.9623415470123291,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13156938552856445,
+        "lpips_aligned": 0.12982356548309326,
+        "masked": false,
+        "psnr": 28.37720489501953,
+        "psnr_aligned": 29.373123168945313,
+        "split": "test",
+        "ssim": 0.9513227939605713,
+        "ssim_aligned": 0.9635843634605408,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01059_051577.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20498313009738922,
+        "lpips_aligned": 0.2031848132610321,
+        "masked": false,
+        "psnr": 24.949705123901367,
+        "psnr_aligned": 25.379507064819336,
+        "split": "test",
+        "ssim": 0.8872175216674805,
+        "ssim_aligned": 0.8998894095420837,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1545516848564148,
+        "lpips_aligned": 0.15190286934375763,
+        "masked": false,
+        "psnr": 29.63886070251465,
+        "psnr_aligned": 30.855329513549805,
+        "split": "test",
+        "ssim": 0.9225488305091858,
+        "ssim_aligned": 0.9409992694854736,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.13997216522693634,
+        "lpips_aligned": 0.13658298552036285,
+        "masked": false,
+        "psnr": 30.564952850341797,
+        "psnr_aligned": 32.24783706665039,
+        "split": "test",
+        "ssim": 0.9312399625778198,
+        "ssim_aligned": 0.9523202180862427,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01067_052049.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2387009561061859,
+        "lpips_aligned": 0.2293882966041565,
+        "masked": false,
+        "psnr": 23.754472732543945,
+        "psnr_aligned": 24.561847686767578,
+        "split": "test",
+        "ssim": 0.8342863917350769,
+        "ssim_aligned": 0.8513652682304382,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.18811146914958954,
+        "lpips_aligned": 0.18049296736717224,
+        "masked": false,
+        "psnr": 25.093841552734375,
+        "psnr_aligned": 25.925073623657227,
+        "split": "test",
+        "ssim": 0.8649322390556335,
+        "ssim_aligned": 0.8887937068939209,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.17685334384441376,
+        "lpips_aligned": 0.16901789605617523,
+        "masked": false,
+        "psnr": 25.218889236450195,
+        "psnr_aligned": 26.144638061523438,
+        "split": "test",
+        "ssim": 0.869408130645752,
+        "ssim_aligned": 0.8957744240760803,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01075_052509.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2517629861831665,
+        "lpips_aligned": 0.2501044273376465,
+        "masked": false,
+        "psnr": 24.446868896484375,
+        "psnr_aligned": 24.78093719482422,
+        "split": "test",
+        "ssim": 0.8665237426757813,
+        "ssim_aligned": 0.8735394477844238,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.19602149724960327,
+        "lpips_aligned": 0.19291751086711884,
+        "masked": false,
+        "psnr": 26.350515365600586,
+        "psnr_aligned": 26.880998611450195,
+        "split": "test",
+        "ssim": 0.8963236212730408,
+        "ssim_aligned": 0.9119457602500916,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1910795122385025,
+        "lpips_aligned": 0.18765945732593536,
+        "masked": false,
+        "psnr": 26.15981674194336,
+        "psnr_aligned": 26.772451400756836,
+        "split": "test",
+        "ssim": 0.8959664106369019,
+        "ssim_aligned": 0.9149973392486572,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01083_053059.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.2018240988254547,
+        "lpips_aligned": 0.2012479156255722,
+        "masked": false,
+        "psnr": 24.36173439025879,
+        "psnr_aligned": 24.555692672729492,
+        "split": "test",
+        "ssim": 0.892135739326477,
+        "ssim_aligned": 0.8983376026153564,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14625230431556702,
+        "lpips_aligned": 0.14404594898223877,
+        "masked": false,
+        "psnr": 26.535842895507813,
+        "psnr_aligned": 27.297704696655273,
+        "split": "test",
+        "ssim": 0.9245994687080383,
+        "ssim_aligned": 0.939418375492096,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.14035573601722717,
+        "lpips_aligned": 0.1368991583585739,
+        "masked": false,
+        "psnr": 26.76398277282715,
+        "psnr_aligned": 27.82272720336914,
+        "split": "test",
+        "ssim": 0.9255792498588562,
+        "ssim_aligned": 0.9435413479804993,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01091_053571.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.15635083615779877,
+        "lpips_aligned": 0.1531638354063034,
+        "masked": false,
+        "psnr": 26.031879425048828,
+        "psnr_aligned": 26.643903732299805,
+        "split": "test",
+        "ssim": 0.892238974571228,
+        "ssim_aligned": 0.9191303849220276,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.12134139984846115,
+        "lpips_aligned": 0.11694833636283875,
+        "masked": false,
+        "psnr": 27.797557830810547,
+        "psnr_aligned": 28.893436431884766,
+        "split": "test",
+        "ssim": 0.9171701073646545,
+        "ssim_aligned": 0.9472501277923584,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.11679434776306152,
+        "lpips_aligned": 0.11250056326389313,
+        "masked": false,
+        "psnr": 27.875032424926758,
+        "psnr_aligned": 28.986770629882813,
+        "split": "test",
+        "ssim": 0.9196491241455078,
+        "ssim_aligned": 0.9486162662506104,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  },
+  "f_01099_053952.jpg": {
+    "evaluations": [
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.20965757966041565,
+        "lpips_aligned": 0.2079482525587082,
+        "masked": false,
+        "psnr": 25.617380142211914,
+        "psnr_aligned": 26.031904220581055,
+        "split": "test",
+        "ssim": 0.9360178709030151,
+        "ssim_aligned": 0.9439899325370789,
+        "step": 7000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1822015345096588,
+        "lpips_aligned": 0.1804511398077011,
+        "masked": false,
+        "psnr": 26.666667938232422,
+        "psnr_aligned": 27.191267013549805,
+        "split": "test",
+        "ssim": 0.9475995898246765,
+        "ssim_aligned": 0.9577156901359558,
+        "step": 30000,
+        "validity_mask_applied": false
+      },
+      {
+        "bit_depth": 8,
+        "evaluated_pixel_fraction": 1.0,
+        "lpips": 0.1768743395805359,
+        "lpips_aligned": 0.17431052029132843,
+        "masked": false,
+        "psnr": 27.106224060058594,
+        "psnr_aligned": 27.71643829345703,
+        "split": "test",
+        "ssim": 0.9488378167152405,
+        "ssim_aligned": 0.9607445597648621,
+        "step": 80000,
+        "validity_mask_applied": false
+      }
+    ],
+    "height": 1078,
+    "width": 1920
+  }
+}

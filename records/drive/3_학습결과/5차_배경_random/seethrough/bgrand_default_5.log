@@ -1,0 +1,22 @@
+02:03:49 PLY 3,000,000개, 맞춘 면 5/6 (source fit/infer/fit_scaled), 사진 1071 (ext_c1_bgrand\sections\corridor1\data\sparse\0)
+02:03:50 면 근처(앞 6 cm ~ 뒤 50 cm) 스플랫 65.3%
+C:\3DGS\indoorgs\src\indoorgs\walls\repair.py:650: RuntimeWarning: overflow encountered in exp
+  al = np.minimum(op[g_] * np.exp(-0.5 * qf), ALPHA_MAX)
+02:04:52 학습 시점 62초
+02:05:17 새 시점 192개, 25초
+02:05:24 그림: 새 시점 182 (학습 카메라 1024) 비치는 광선 0%
+02:05:38 그림: 새 시점 173 (학습 카메라 979) 비치는 광선 0%
+02:05:48 그림: 새 시점 180 (학습 카메라 1024) 비치는 광선 0%
+02:06:19 그림: 새 시점 186 (학습 카메라 1047) 비치는 광선 0%
+[splat.ply]
+  학습 시점 비침 (덮임<0.5): 벽 0.0%, 전체 0.0%
+  새 시점 비침  (덮임<0.5): 벽 0.0%, 바닥 0.0%, 천장 0.0%, 전체 0.0%
+  새 시점 비침  (덮임<0.9): 벽 0.1%, 바닥 0.0%, 천장 0.0%, 전체 0.0%
+  면별 (본 넓이 m² | 학습 시점 % | 새 시점 % | 새 시점 <0.9 %):
+    corr1_1:w0               wall        41.8 |    0.0% |    0.0% |    0.0%
+    corr1_1:w1               wall         6.0 |    0.0% |    0.0% |    0.7%
+    corr1_1:w3               wall         7.0 |    0.0% |    0.0% |    0.2%
+    corr1_1:floor            floor       60.7 |    0.0% |    0.0% |    0.0%
+    corr1_1:ceiling          ceiling     59.2 |    0.0% |    0.0% |    0.0%
+반투명(불투명도<0.5) 46.7% · 결과 ext_c1_bgrand\seethrough\bgrand_default_5\splat_seethrough.json
+exit 0

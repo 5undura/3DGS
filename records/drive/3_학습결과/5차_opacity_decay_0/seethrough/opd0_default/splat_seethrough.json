@@ -1,0 +1,119 @@
+{
+ "ply": "ext_c1_opd0\\sections\\corridor1\\train\\lichtfeld_default\\splat.ply",
+ "planes": "ext_c1_opd0/sections/corridor1/walls/planes.json",
+ "model": "ext_c1_opd0\\sections\\corridor1\\data\\sparse\\0",
+ "planes_used": "맞춘 면 5/6 (source fit/infer/fit_scaled)",
+ "layout": null,
+ "section": null,
+ "count": 3000000,
+ "translucent_ratio": 0.45,
+ "near_plane_fraction": 0.5933,
+ "train_view": {
+  "walls_pct": 0.0,
+  "all_pct": 0.0,
+  "faces": {
+   "corr1_1:w0": {
+    "kind": "wall",
+    "seen_m2": 41.45,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 5.67,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 7.0,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 58.69,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:ceiling": {
+    "kind": "ceiling",
+    "seen_m2": 57.45,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   }
+  },
+  "cell": 0.1,
+  "min_cover": 0.5,
+  "cameras": 1071
+ },
+ "novel_view": {
+  "faces": {
+   "corr1_1:w0": {
+    "kind": "wall",
+    "seen_m2": 41.8,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 1794
+   },
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 5.96,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 439
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 7.04,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 528
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 60.68,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 1775
+   },
+   "corr1_1:ceiling": {
+    "kind": "ceiling",
+    "seen_m2": 59.2,
+    "seethrough_m2": 0.0,
+    "pct": 0.0,
+    "pct_strict": 0.0,
+    "rays": 1694
+   }
+  },
+  "views": 192,
+  "cell": 0.2,
+  "min_cover": 0.5,
+  "strict_cover": 0.9,
+  "rays_per_cell": 3,
+  "max_cells": 600,
+  "walls_pct": 0.0,
+  "walls_pct_strict": 0.0,
+  "floor_pct": 0.0,
+  "floor_pct_strict": 0.0,
+  "ceiling_pct": 0.0,
+  "ceiling_pct_strict": 0.0,
+  "all_pct": 0.0,
+  "all_pct_strict": 0.0,
+  "seconds": 23.68
+ },
+ "crops": {
+  "png": "ext_c1_opd0\\seethrough\\opd0_default\\splat_crops.png",
+  "views": [
+   182,
+   173,
+   180,
+   186
+  ]
+ },
+ "seconds": 100.2
+}

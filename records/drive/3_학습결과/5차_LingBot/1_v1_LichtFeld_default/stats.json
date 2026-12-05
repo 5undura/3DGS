@@ -1,0 +1,33 @@
+{
+ "version": 1,
+ "count": 3000000,
+ "translucent_ratio": 0.4656,
+ "needle_ratio": 0.0172,
+ "wall_seethrough": {
+  "walls_pct": 0.0,
+  "all_pct": 0.0,
+  "cell": 0.1,
+  "min_cover": 0.5,
+  "faces": {
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 6.6,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 7.68,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 60.8,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   }
+  },
+  "seconds": 22.47
+ }
+}

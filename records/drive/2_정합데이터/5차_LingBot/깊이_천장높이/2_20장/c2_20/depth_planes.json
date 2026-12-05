@@ -1,0 +1,117 @@
+{
+ "ok": true,
+ "section": {
+  "points": 118414,
+  "cameras": 27,
+  "floor": {
+   "ok": true,
+   "n_candidates_points": 11081,
+   "z": -0.0055,
+   "n_inliers": 10391,
+   "frac": 0.938,
+   "tilt_deg": 0.2,
+   "rms": 0.0063,
+   "normal": [
+    -0.00312,
+    -0.00174,
+    0.99999
+   ],
+   "d": -0.10894,
+   "candidates": [
+    {
+     "z": -0.0055,
+     "frac": 0.938,
+     "tilt_deg": 0.2
+    }
+   ]
+  },
+  "ceiling": {
+   "ok": true,
+   "n_candidates_points": 5299,
+   "z": 2.5877,
+   "n_inliers": 3299,
+   "frac": 0.623,
+   "tilt_deg": 0.34,
+   "rms": 0.0089,
+   "normal": [
+    -0.0023,
+    -0.00554,
+    0.99998
+   ],
+   "d": 2.44229,
+   "candidates": [
+    {
+     "z": 1.6463,
+     "frac": 0.108,
+     "tilt_deg": 0.08
+    },
+    {
+     "z": 2.2112,
+     "frac": 0.166,
+     "tilt_deg": 0.85
+    },
+    {
+     "z": 2.5877,
+     "frac": 0.623,
+     "tilt_deg": 0.34
+    }
+   ]
+  },
+  "floor_z": -0.0055,
+  "camera_height": 1.2743,
+  "camera_height_p10_p90": [
+   0.9843,
+   1.3886
+  ],
+  "camera_height_chunks": [
+   1.2891,
+   1.2743
+  ],
+  "ceiling_z": 2.5877,
+  "ceiling_height": 2.5932
+ },
+ "rooms": {},
+ "floor_z_model": -0.0055,
+ "ceiling_z_model": 2.5877,
+ "ceiling_height_model": 2.5932,
+ "camera_height_model": 1.2743,
+ "scale": {
+  "frames": 27,
+  "frames_with_scale": 27,
+  "sim3": 4.102462,
+  "median": 4.162693,
+  "frame_rel_mad": 0.0158,
+  "frames_off_5pct": 1,
+  "within_frame_mad_median": 0.0119,
+  "points_median": 488,
+  "depth_pose_ratio": 1.0147,
+  "chunks_rel": [
+   1.0016,
+   1.0082,
+   0.991,
+   0.9875,
+   0.9763
+  ],
+  "drift_rel": 0.0319,
+  "message": "프레임 축척 흩어짐 1.6%, 5% 넘게 다른 프레임 1/27, 깊이/자세 축척 비 1.015, 묶음 흐름 3.2%",
+  "pose_local_vs_points_rel_mad": 0.0249,
+  "from_pose_local": 0,
+  "filled_frames": 0,
+  "points": 118414
+ },
+ "frames": 27,
+ "stride": 1,
+ "points": 118414,
+ "settings": {
+  "conf_q": 0.5,
+  "px_step": 4,
+  "max_dist": 8.0,
+  "plane_tol": 0.03,
+  "max_tilt_deg": 5.0,
+  "normal_vert_deg": 20.0
+ },
+ "units": "model",
+ "seconds": 0.6,
+ "note": "모델 좌표 단위 (도면 좌표). ceiling_height_model 은 손 높이 가정과 무관한 크기 단서, merge 축척에는 아직 안 씀",
+ "model": "C:\\3DGS\\dl\\a1\\x\\a1_depth_corridor2\\sparse_data_clean_0"
+}

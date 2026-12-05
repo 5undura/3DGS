@@ -1,0 +1,17 @@
+# IndoorGS 프로젝트 설정. 형식은 indoorgs/CONTRACT.md
+# 실습실 RTX 5090 32GB. gpu_profile 은 8gb/12gb 만 있어 팀원(5070)과 같은 12gb 로 둠 (비교용)
+tools:
+  colmap: 'C:/3DGS/tools_ext/colmap-4.2.1/bin/colmap.exe'
+  brush: 'C:/tools/brush/brush_app.exe'
+  lichtfeld: 'C:/3DGS/exp_half/LichtFeld/LichtFeld-Studio.exe'
+gpu_profile: 12gb
+sections:
+  - name: corridor1
+    video: C:/3DGS/videos/1.MP4
+  - name: corridor2
+    video: C:/3DGS/videos/2.MP4
+extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # max_frames: 최대 장수 (0 = 제한 없음)
+register: {mode: external, external_poses: C:/3DGS/ext_c1/lingbot/out_corridor1, matcher: sequential, mapper: incremental, use_floorplan_prior: true}
+train: {trainer: lichtfeld, preset: default, eval_split: false, extra_args: ["--use-depth-loss"]}
+walls: {depth_seed: true}
+fill: {holes_only: true}

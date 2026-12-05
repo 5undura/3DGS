@@ -1,0 +1,190 @@
+{
+ "ok": true,
+ "section": {
+  "points": 99611,
+  "cameras": 23,
+  "floor": {
+   "ok": true,
+   "n_candidates_points": 25754,
+   "z": -0.0018,
+   "n_inliers": 20146,
+   "frac": 0.782,
+   "tilt_deg": 0.06,
+   "rms": 0.0086,
+   "normal": [
+    0.0001,
+    0.00109,
+    1.0
+   ],
+   "d": 0.01435,
+   "candidates": [
+    {
+     "z": -0.0018,
+     "frac": 0.782,
+     "tilt_deg": 0.06
+    }
+   ]
+  },
+  "ceiling": {
+   "ok": true,
+   "n_candidates_points": 7990,
+   "z": 2.4301,
+   "n_inliers": 4941,
+   "frac": 0.618,
+   "tilt_deg": 1.8,
+   "rms": 0.0143,
+   "normal": [
+    0.00368,
+    -0.03124,
+    0.99951
+   ],
+   "d": 2.04621,
+   "candidates": [
+    {
+     "z": 2.3378,
+     "frac": 0.111,
+     "tilt_deg": 2.13
+    },
+    {
+     "z": 2.4301,
+     "frac": 0.618,
+     "tilt_deg": 1.8
+    },
+    {
+     "z": 2.4447,
+     "frac": 0.144,
+     "tilt_deg": 4.95
+    }
+   ]
+  },
+  "floor_z": -0.0018,
+  "camera_height": 0.9679,
+  "camera_height_p10_p90": [
+   0.8334,
+   1.244
+  ],
+  "camera_height_chunks": [
+   0.9553,
+   0.9679
+  ],
+  "ceiling_z": 2.4301,
+  "ceiling_height": 2.4319
+ },
+ "rooms": {
+  "corr1_1": {
+   "points": 75098,
+   "cameras": 17,
+   "floor": {
+    "ok": true,
+    "n_candidates_points": 12435,
+    "z": -0.004,
+    "n_inliers": 12021,
+    "frac": 0.967,
+    "tilt_deg": 0.35,
+    "rms": 0.0083,
+    "normal": [
+     0.00011,
+     -0.00614,
+     0.99998
+    ],
+    "d": -0.08444,
+    "candidates": [
+     {
+      "z": -0.004,
+      "frac": 0.967,
+      "tilt_deg": 0.35
+     }
+    ]
+   },
+   "ceiling": {
+    "ok": true,
+    "n_candidates_points": 7969,
+    "z": 2.4152,
+    "n_inliers": 4821,
+    "frac": 0.605,
+    "tilt_deg": 2.01,
+    "rms": 0.0133,
+    "normal": [
+     0.0034,
+     -0.03499,
+     0.99938
+    ],
+    "d": 1.98864,
+    "candidates": [
+     {
+      "z": 2.1937,
+      "frac": 0.105,
+      "tilt_deg": 2.13
+     },
+     {
+      "z": 2.4152,
+      "frac": 0.605,
+      "tilt_deg": 2.01
+     },
+     {
+      "z": 2.4925,
+      "frac": 0.163,
+      "tilt_deg": 4.97
+     }
+    ]
+   },
+   "floor_z": -0.004,
+   "camera_height": 0.9933,
+   "camera_height_p10_p90": [
+    0.8446,
+    1.2559
+   ],
+   "camera_height_chunks": [
+    0.9933
+   ],
+   "ceiling_z": 2.4152,
+   "ceiling_height": 2.4192
+  }
+ },
+ "floor_z_model": -0.0018,
+ "ceiling_z_model": 2.4301,
+ "ceiling_height_model": 2.4319,
+ "camera_height_model": 0.9679,
+ "scale": {
+  "frames": 23,
+  "frames_with_scale": 23,
+  "sim3": 4.147989,
+  "median": 4.040581,
+  "frame_rel_mad": 0.0571,
+  "frames_off_5pct": 7,
+  "within_frame_mad_median": 0.0095,
+  "points_median": 1672,
+  "depth_pose_ratio": 0.9741,
+  "chunks_rel": [
+   1.052,
+   0.9903,
+   1.0127,
+   0.9615
+  ],
+  "drift_rel": 0.0905,
+  "message": "프레임 축척 흩어짐 5.7%, 5% 넘게 다른 프레임 7/23, 깊이/자세 축척 비 0.974, 묶음 흐름 9.0%",
+  "pose_local_vs_points_rel_mad": 0.0485,
+  "from_pose_local": 0,
+  "filled_frames": 0,
+  "points": 99611
+ },
+ "frames": 23,
+ "stride": 1,
+ "points": 99611,
+ "settings": {
+  "conf_q": 0.5,
+  "px_step": 4,
+  "max_dist": 8.0,
+  "plane_tol": 0.03,
+  "max_tilt_deg": 5.0,
+  "normal_vert_deg": 20.0
+ },
+ "units": "model",
+ "seconds": 0.9,
+ "note": "모델 좌표 단위 (도면 좌표). ceiling_height_model 은 손 높이 가정과 무관한 크기 단서, merge 축척에는 아직 안 씀",
+ "model": "C:\\3DGS\\ext_c1_v3b\\sections\\corridor1\\data_clean\\sparse\\0",
+ "vs_scale_cue": {
+  "floor_z_diff": -0.0018,
+  "camera_height_ratio": 0.7883
+ }
+}

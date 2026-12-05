@@ -1,0 +1,437 @@
+{
+ "version": 1,
+ "mapper": "external",
+ "pair_verify": null,
+ "aligned": true,
+ "model": "sparse_recovered/0",
+ "align": {
+  "scale": 1.014369406922288,
+  "yaw_deg": -0.6986261739528139,
+  "resid_median_m": 0.6935752000975242,
+  "n_priors": 915,
+  "leveled_deg": 0.488,
+  "level_method": "right_axes",
+  "level": true,
+  "far_1m": 304,
+  "transform": {
+   "scale": 1.014369406922288,
+   "rotation": [
+    [
+     0.9999202893857556,
+     0.012179915073578707,
+     -0.003326340858534244
+    ],
+    [
+     -0.012205692186839067,
+     0.9998947543786869,
+     -0.007842272899212242
+    ],
+    [
+     0.0032304725578276555,
+     0.00788224807945015,
+     0.9999637164478856
+    ]
+   ],
+   "translation": [
+    -0.3815749353416322,
+    -0.049497844059676055,
+    -0.18315565101929554
+   ]
+  }
+ },
+ "external": {
+  "source": "lingbot",
+  "path": "C:\\3DGS\\ext_c1\\lingbot\\out_corridor1",
+  "poses": 1100,
+  "frames": 1100,
+  "input": {
+   "status": "complete",
+   "input_wh": [
+    512,
+    288
+   ],
+   "image_wh": [
+    3840,
+    2160
+   ],
+   "aspect_cropped": false,
+   "scene_scale": "arbitrary",
+   "keyframe_interval": 4,
+   "license": "CC BY-NC 4.0 (LingBot-Map 2.0, 비상업)"
+  },
+  "teleports_in": 1,
+  "rot_jumps_in": 153,
+  "db_check": {
+   "pairs": 2582,
+   "bad": 220,
+   "tol_deg": 10.0,
+   "median_deg": 2.79,
+   "bad_steps": 8
+  },
+  "cleaned": {
+   "short": 6,
+   "long": 1,
+   "interpolated": 30,
+   "uncertain": 155,
+   "unpaired_jumps": 7,
+   "jumps": 21,
+   "segments": [
+    {
+     "first": "f_00515_026147.jpg",
+     "last": "f_00526_026692.jpg",
+     "n": 12,
+     "kind": "rot",
+     "enter_ratio": 1.1,
+     "leave_ratio": 1.9,
+     "enter_deg": 11.7,
+     "leave_deg": 4.8,
+     "offset": 0.0432,
+     "offset_deg": 11.7,
+     "action": "interpolated"
+    },
+    {
+     "first": "f_00667_033536.jpg",
+     "last": "f_00669_033590.jpg",
+     "n": 3,
+     "kind": "rot",
+     "enter_ratio": 1.0,
+     "leave_ratio": 3.0,
+     "enter_deg": 29.1,
+     "leave_deg": 41.1,
+     "offset": 0.0221,
+     "offset_deg": 29.1,
+     "action": "interpolated"
+    },
+    {
+     "first": "f_00713_035604.jpg",
+     "last": "f_00714_035631.jpg",
+     "n": 2,
+     "kind": "rot",
+     "enter_ratio": 1.4,
+     "leave_ratio": 1.2,
+     "enter_deg": 33.9,
+     "leave_deg": 30.0,
+     "offset": 0.0473,
+     "offset_deg": 33.9,
+     "action": "interpolated"
+    },
+    {
+     "first": "f_00718_035857.jpg",
+     "last": "f_00720_035909.jpg",
+     "n": 3,
+     "kind": "rot",
+     "enter_ratio": 1.3,
+     "leave_ratio": 1.7,
+     "enter_deg": 30.3,
+     "leave_deg": 29.3,
+     "offset": 0.042,
+     "offset_deg": 30.3,
+     "action": "interpolated"
+    },
+    {
+     "first": "f_00743_036880.jpg",
+     "last": "f_00747_037015.jpg",
+     "n": 5,
+     "kind": "rot",
+     "enter_ratio": 1.7,
+     "leave_ratio": 2.9,
+     "enter_deg": 22.4,
+     "leave_deg": 21.4,
+     "offset": 0.0431,
+     "offset_deg": 22.4,
+     "action": "interpolated"
+    },
+    {
+     "first": "f_00828_040693.jpg",
+     "last": "f_00832_040887.jpg",
+     "n": 5,
+     "kind": "rot",
+     "enter_ratio": 3.2,
+     "leave_ratio": 1.7,
+     "enter_deg": 20.7,
+     "leave_deg": 5.1,
+     "offset": 0.095,
+     "offset_deg": 20.7,
+     "action": "interpolated"
+    },
+    {
+     "first": "f_00252_013531.jpg",
+     "last": "f_00406_021364.jpg",
+     "n": 155,
+     "kind": "rot",
+     "enter_ratio": 2.5,
+     "leave_ratio": 4.8,
+     "enter_deg": 57.9,
+     "leave_deg": 48.0,
+     "offset": 0.0745,
+     "offset_deg": 57.9,
+     "action": "uncertain"
+    }
+   ],
+   "where": "#515~#526, #667~#669, #713~#714, #718~#720, #743~#747, #828~#832"
+  },
+  "uncertain": {
+   "images": 155,
+   "where": "#252~#406",
+   "registered": 38
+  },
+  "to_plan": {
+   "how": "priors",
+   "scale": 4.1105,
+   "yaw_deg": 91.3129,
+   "resid_median_m": 0.6816,
+   "n_priors": 945,
+   "leveled_deg": 62.77,
+   "level_method": "right_axes",
+   "resid_p90_m": 1.3838,
+   "far_1m": 273,
+   "n": 945
+  },
+  "transform": {
+   "scale": 4.110485088290053,
+   "rotation": [
+    [
+     -0.027561381779276424,
+     -0.4575839338872946,
+     -0.888739170782207
+    ],
+    [
+     0.9995910318816489,
+     -0.005834365620257977,
+     -0.027995163146323974
+    ],
+    [
+     0.007624907618923243,
+     -0.8891472901752764,
+     0.45755759982516486
+    ]
+   ],
+   "translation": [
+    5.288296329681099,
+    15.62389796613518,
+    1.7679638254363872
+   ]
+  },
+  "pairs": 16269,
+  "focal": 2254.12,
+  "pair_check": {
+   "pairs": 21117,
+   "kept_sequential": 3916,
+   "kept": 13820,
+   "drop_rot": 3381,
+   "drop_dir": 0,
+   "drop_unknown": 0,
+   "drop_no_pose": 0,
+   "ref_poses": 915,
+   "kept_unknown": 2107,
+   "dropped": 3381
+  },
+  "weak_removed": 340,
+  "thin": null,
+  "windows": null,
+  "finish": "ba",
+  "python_seconds": {
+   "clean": 6.7,
+   "pairs_select": 0.06,
+   "pair_check": 36.97,
+   "finish": 343.08
+  }
+ },
+ "external_finish": "ba",
+ "external_settings": {
+  "anchored_verify_rot_deg": 10.0,
+  "anchored_min_obs": 30,
+  "external_finish": "ba",
+  "external_clean": true,
+  "external_clean_db": true,
+  "anchored_prior_sigma_scale": 4.0,
+  "anchored_ba_rounds": 2,
+  "anchored_ba_iters": 100,
+  "anchored_focal": null,
+  "ba_use_gpu": false,
+  "gimbal_level": true,
+  "external_scale": null
+ },
+ "scale_cue": {
+  "ok": false,
+  "n_points": 485947,
+  "reason": "카메라 아래에 바닥 점 봉우리가 없음 (바닥이 안 보였거나 무늬가 없음)",
+  "plan_scale": "estimated",
+  "h_assumed": 1.4,
+  "cue": null,
+  "z_shift_m": 0.0,
+  "applied": false
+ },
+ "matcher": "sequential",
+ "camera_model": "OPENCV",
+ "mode": "external",
+ "refine": {
+  "pairs": {
+   "far_pairs": 13936,
+   "drop_not_registered": 1037,
+   "kept_same_place": 7798,
+   "kept_epipolar": 1411,
+   "drop_unchecked": 3480,
+   "drop_lookalike": 210,
+   "dropped": 4727
+  },
+  "before": {
+   "pairs": 7796,
+   "median_px": 1.65,
+   "p90_px": 6.67,
+   "over_10px_frac": 0.0586,
+   "over_warn_frac": 0.1444,
+   "warn_px": 5.0,
+   "off_median_m": 0.0,
+   "off_p90_m": 0.0676
+  },
+  "after": {
+   "pairs": 7792,
+   "median_px": 0.91,
+   "p90_px": 1.61,
+   "over_10px_frac": 0.0036,
+   "over_warn_frac": 0.0081,
+   "warn_px": 5.0,
+   "off_median_m": 0.0,
+   "off_p90_m": 0.0
+  },
+  "blocks_before": [
+   {
+    "a": "#900~949",
+    "b": "#1000~1049",
+    "pairs": 16,
+    "median_px": 7.6,
+    "off_median_m": 0.047
+   },
+   {
+    "a": "#700~749",
+    "b": "#800~849",
+    "pairs": 128,
+    "median_px": 11.3,
+    "off_median_m": 0.045
+   },
+   {
+    "a": "#600~649",
+    "b": "#700~749",
+    "pairs": 4,
+    "median_px": 8.6,
+    "off_median_m": 0.0
+   }
+  ],
+  "blocks_after": [],
+  "moved": {
+   "scale": 1.00237,
+   "common": 915,
+   "moved_median": 0.0582,
+   "moved_p95": 0.3604,
+   "moved_max": 1.0327
+  },
+  "images": [
+   915,
+   915
+  ],
+  "points": [
+   485947,
+   605857
+  ],
+  "applied": true,
+  "input": "sparse_aligned/0",
+  "settings": {
+   "max_offset_m": 0.6,
+   "epi_keep_px": 8.0,
+   "schedule": [
+    80.0,
+    40.0,
+    20.0,
+    10.0,
+    4.0
+   ],
+   "seq_keep": 10,
+   "ba_use_gpu": false,
+   "auto_start": true,
+   "start_max_px": 640.0
+  },
+  "seconds": 933.4
+ },
+ "recover": {
+  "registered_before": 915,
+  "frames": 1100,
+  "unregistered": 185,
+  "suspects": 41,
+  "bad_pose": 20,
+  "suspect_ok": 14,
+  "suspect_unknown": 7,
+  "targets": 205,
+  "predicted": 104,
+  "recovered": 15,
+  "recovered_unregistered": 8,
+  "recovered_bad": 7,
+  "rejected": {
+   "rotation": 12,
+   "far": 26,
+   "reprojection": 7,
+   "not_registered": 40,
+   "after_ba": 4,
+   "no_prediction": 101
+  },
+  "removed_bad": 13,
+  "applied": true,
+  "pairs": {
+   "deleted": 6640,
+   "restored": 4757,
+   "restored_temporal": 1600,
+   "restored_spatial": 3157,
+   "targets_without_pairs": 0,
+   "model_db": "db_refine.db"
+  },
+  "rounds": [
+   {
+    "registered": 63,
+    "accepted": 18,
+    "rejected": {
+     "rotation": 12,
+     "far": 26,
+     "reprojection": 7
+    },
+    "stray": 0
+   },
+   {
+    "registered": 1,
+    "accepted": 1,
+    "rejected": {},
+    "stray": 0
+   }
+  ],
+  "moved": {
+   "scale": 0.99801,
+   "common": 895,
+   "moved_median": 0.0098,
+   "moved_p95": 0.2928,
+   "moved_max": 0.3342
+  },
+  "moved_good": {
+   "median": 0.0098,
+   "p95": 0.2928,
+   "max": 0.3342
+  },
+  "images": [
+   915,
+   910
+  ],
+  "recovered_where": "#11, #19, #27, #435, #437, #441 외 8곳",
+  "rejected_where": "#1~#3, #34~#38, #43~#45, #51~#52, #77~#80, #286~#296 외 15곳",
+  "input": "sparse_refined/0",
+  "settings": {
+   "recover_max_gap": 12,
+   "recover_extrap": 3,
+   "recover_pos_tol_m": 0.3,
+   "recover_rot_tol_deg": 10.0,
+   "recover_window": 10,
+   "recover_near_m": 1.5,
+   "recover_rounds": 2,
+   "ba_use_gpu": false
+  },
+  "seconds": 371.6,
+  "output": "sparse_recovered/0"
+ }
+}

@@ -1,0 +1,9 @@
+{
+ "version": 1,
+ "psnr": 26.974,
+ "ssim": 0.9116,
+ "n_eval": null,
+ "eval_every": 8,
+ "iteration": 80000,
+ "eval_split": true
+}

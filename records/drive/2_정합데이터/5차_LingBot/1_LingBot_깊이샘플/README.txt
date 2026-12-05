@@ -1,0 +1,23 @@
+B1 LingBot depth (corridor1, ext_c1_v3b frames, --no-depth removed). npz: poses_c2w, intrinsics, depth 288x512, depth_conf.
+20 npz evenly spaced + matching 4K frames. sparse_data_undistorted = v3b data/sparse/0 (training model), sparse_refined_original_cams = v3b colmap/sparse_refined/0.
+npz->frame:
+000000_000008.npz f_00001_000027.jpg
+000064_000065.npz f_00065_003975.jpg
+000122_000123.npz f_00123_007197.jpg
+000179_000180.npz f_00180_009883.jpg
+000237_000238.npz f_00238_012652.jpg
+000294_000295.npz f_00295_015709.jpg
+000352_000353.npz f_00353_018547.jpg
+000409_000410.npz f_00410_021572.jpg
+000467_000468.npz f_00468_024147.jpg
+000524_000525.npz f_00525_026641.jpg
+000582_000583.npz f_00583_029523.jpg
+000639_000640.npz f_00640_032357.jpg
+000697_000698.npz f_00698_035014.jpg
+000754_000755.npz f_00755_037346.jpg
+000812_000813.npz f_00813_039826.jpg
+000869_000870.npz f_00870_042827.jpg
+000927_000928.npz f_00928_045483.jpg
+000984_000985.npz f_00985_048057.jpg
+001042_001043.npz f_01043_050757.jpg
+001099_001100.npz f_01100_054006.jpg

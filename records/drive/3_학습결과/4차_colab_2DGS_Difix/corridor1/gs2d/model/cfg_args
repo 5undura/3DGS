@@ -1,0 +1,1 @@
+Namespace(sh_degree=2, source_path='/content/data/corridor1', model_path='/content/drive/MyDrive/3DGS/colab/out/corridor1/gs2d/model', images='images', resolution=1, white_background=False, data_device='cuda', eval=False, render_items=['RGB', 'Alpha', 'Normal', 'Depth', 'Edge', 'Curvature'])

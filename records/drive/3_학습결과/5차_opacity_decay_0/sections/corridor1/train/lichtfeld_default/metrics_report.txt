@@ -1,0 +1,33 @@
+==============================================
+3D Gaussian Splatting Evaluation Report
+==============================================
+Output Directory: C:\3DGS\ext_c1_opd0\sections\corridor1\train\lichtfeld_default
+JPEG Decoder: nvImageCodec (GPU)
+Generated: 2026-12-05 04:15:42
+
+Summary Statistics:
+------------------
+Best PSNR:  26.9742 (at iteration 80000)
+Best SSIM:  0.9116 (at iteration 80000)
+
+Final Metrics (iteration 80000):
+PSNR:  26.9742
+SSIM:  0.9116
+LPIPS: 0.1825
+Aligned PSNR: 28.1540, SSIM: 0.9382, LPIPS: 0.1767
+Time per image: 0.1273 seconds
+Number of Gaussians: 3000000
+Bias (raw):  (0.0166, 0.0216, 0.0125)
+Bias (corrected):  (-0.0064, -0.0009, -0.0071)
+Depth AbsRel: 0.0375
+
+Detailed Results:
+-----------------
+ Iteration      PSNR      SSIM     LPIPS    Time(s/img)     #Gaussians
+------------------------------------------------------------
+      7000   25.6547    0.8896    0.2193         0.1056        3000000
+Aligned 134 views, displacement median 1.038 px, maximum 53.900 px; aligned PSNR: 26.3533, SSIM: 0.9077, LPIPS: 0.2155
+     30000   26.6344    0.9075    0.1898         0.1222        3000000
+Aligned 134 views, displacement median 0.956 px, maximum 53.337 px; aligned PSNR: 27.6906, SSIM: 0.9324, LPIPS: 0.1845
+     80000   26.9742    0.9116    0.1825         0.1273        3000000
+Aligned 134 views, displacement median 0.962 px, maximum 29.628 px; aligned PSNR: 28.1540, SSIM: 0.9382, LPIPS: 0.1767

@@ -1,0 +1,484 @@
+{
+ "version": 1,
+ "units": "m",
+ "rooms": [
+  {
+   "id": "corr1_1",
+   "name": "복도",
+   "box": {
+    "center": [
+     14.034,
+     13.59
+    ],
+    "size": [
+     18.985,
+     3.21
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "corr1_2",
+   "name": "복도",
+   "box": {
+    "center": [
+     28.409,
+     16.219
+    ],
+    "size": [
+     9.766,
+     3.278
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "corr1_3",
+   "name": "복도",
+   "box": {
+    "center": [
+     22.331,
+     16.526
+    ],
+    "size": [
+     2.39,
+     2.663
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room1",
+   "box": {
+    "center": [
+     22.826,
+     22.417
+    ],
+    "size": [
+     1.878,
+     1.468
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room2",
+   "box": {
+    "center": [
+     25.216,
+     19.326
+    ],
+    "size": [
+     2.424,
+     2.322
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room3",
+   "box": {
+    "center": [
+     29.314,
+     19.326
+    ],
+    "size": [
+     5.224,
+     2.322
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room4",
+   "box": {
+    "center": [
+     34.743,
+     19.292
+    ],
+    "size": [
+     5.088,
+     2.322
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room5",
+   "box": {
+    "center": [
+     9.288,
+     16.663
+    ],
+    "size": [
+     3.073,
+     2.39
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room6",
+   "box": {
+    "center": [
+     11.866,
+     16.97
+    ],
+    "size": [
+     1.4,
+     1.707
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room7",
+   "box": {
+    "center": [
+     14.119,
+     16.663
+    ],
+    "size": [
+     2.493,
+     2.39
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room8",
+   "box": {
+    "center": [
+     18.251,
+     16.68
+    ],
+    "size": [
+     5.224,
+     2.356
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room9",
+   "box": {
+    "center": [
+     35.494,
+     16.236
+    ],
+    "size": [
+     3.38,
+     3.244
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room10",
+   "box": {
+    "center": [
+     3.039,
+     14.683
+    ],
+    "size": [
+     2.458,
+     2.254
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room11",
+   "box": {
+    "center": [
+     25.046,
+     13.112
+    ],
+    "size": [
+     2.424,
+     2.185
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room12",
+   "box": {
+    "center": [
+     29.143,
+     13.112
+    ],
+    "size": [
+     5.156,
+     2.185
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room13",
+   "box": {
+    "center": [
+     5.771,
+     9.202
+    ],
+    "size": [
+     2.458,
+     4.815
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room14",
+   "box": {
+    "center": [
+     8.502,
+     9.219
+    ],
+    "size": [
+     2.458,
+     4.849
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room15",
+   "box": {
+    "center": [
+     11.285,
+     9.202
+    ],
+    "size": [
+     2.493,
+     4.815
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room16",
+   "box": {
+    "center": [
+     14.017,
+     9.219
+    ],
+    "size": [
+     2.424,
+     4.849
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room17",
+   "box": {
+    "center": [
+     16.731,
+     9.219
+    ],
+    "size": [
+     2.458,
+     4.849
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room18",
+   "box": {
+    "center": [
+     19.48,
+     9.219
+    ],
+    "size": [
+     2.424,
+     4.849
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room19",
+   "box": {
+    "center": [
+     22.246,
+     9.236
+    ],
+    "size": [
+     2.424,
+     4.815
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  },
+  {
+   "id": "room20",
+   "box": {
+    "center": [
+     25.046,
+     10.534
+    ],
+    "size": [
+     2.424,
+     2.219
+    ],
+    "yaw_deg": 0
+   },
+   "floor_z": 0,
+   "ceiling_z": 2.7
+  }
+ ],
+ "doors": [
+  {
+   "id": "corr1_1_corr1_2_1",
+   "rooms": [
+    "corr1_1",
+    "corr1_2"
+   ],
+   "center": [
+    23.526,
+    14.887
+   ],
+   "width": 0.615,
+   "height": 2.1
+  },
+  {
+   "id": "corr1_1_corr1_3_1",
+   "rooms": [
+    "corr1_1",
+    "corr1_3"
+   ],
+   "center": [
+    22.331,
+    15.195
+   ],
+   "width": 2.39,
+   "height": 2.1
+  },
+  {
+   "id": "corr1_2_corr1_3_1",
+   "rooms": [
+    "corr1_2",
+    "corr1_3"
+   ],
+   "center": [
+    23.526,
+    16.526
+   ],
+   "width": 2.663,
+   "height": 2.1
+  },
+  {
+   "id": "door1",
+   "rooms": [
+    "room5",
+    "corr1_1"
+   ],
+   "center": [
+    8.195,
+    15.195
+   ],
+   "width": 0.7,
+   "height": 2.1
+  },
+  {
+   "id": "door2",
+   "rooms": [
+    "room7",
+    "corr1_1"
+   ],
+   "center": [
+    13.3,
+    15.195
+   ],
+   "width": 0.7,
+   "height": 2.1
+  }
+ ],
+ "source": {
+  "kind": "image",
+  "px_per_m": 29.286426492783203,
+  "method": "segment",
+  "scale": {
+   "source": "estimated",
+   "basis": "corridors+doors",
+   "px_per_m": 29.2864,
+   "rel_sigma": 0.4,
+   "range": [
+    0.4493,
+    2.2255
+   ],
+   "n_doors": 2,
+   "n_corridors": 1,
+   "iters": [
+    {
+     "ppm_in": 23.383,
+     "ppm_out": 29.247,
+     "n_doors": 2,
+     "n_items": 22
+    },
+    {
+     "ppm_in": 29.247,
+     "ppm_out": 29.286,
+     "n_doors": 2,
+     "n_items": 21
+    }
+   ]
+  },
+  "file": "plan.jpg",
+  "image_align": {
+   "px_per_m": 29.286426492783203,
+   "origin_px": [
+    0,
+    788
+   ],
+   "flip_y": true
+  }
+ }
+}

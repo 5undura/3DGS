@@ -1,0 +1,75 @@
+{
+ "version": 1,
+ "source": "C:\\3DGS\\ext_c1_v3b\\sections\\corridor1\\train\\lichtfeld_default_4\\splat.ply",
+ "model": "C:\\3DGS\\ext_c1_v3b\\sections\\corridor1\\data_clean\\sparse\\0",
+ "mode": "plan",
+ "camera_height": 1.0470941838650165,
+ "rooms": {
+  "corr1_1": [
+   0.0,
+   2.36817
+  ]
+ },
+ "samples": 149000,
+ "added": 34086,
+ "train": 3000000,
+ "holes_only": true,
+ "walls": "fitted",
+ "wall_backdrop": {
+  "mode": "fitted",
+  "behind_m": 0.015,
+  "spacing_m": 0.025,
+  "cell_m": 0.05,
+  "min_cover": 0.5,
+  "dilate": 1,
+  "judge": "novel",
+  "planes_used": [
+   "corr1_1:w0",
+   "corr1_1:w1",
+   "corr1_1:w3",
+   "corr1_1:floor"
+  ],
+  "faces": {
+   "corr1_1:w0": {
+    "kind": "wall",
+    "seen_m2": 39.703,
+    "seethrough_m2": 0.0,
+    "seethrough_train_m2": 0.0,
+    "backdrop_m2": 0.0,
+    "samples": 0
+   },
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 5.413,
+    "seethrough_m2": 0.0,
+    "seethrough_train_m2": 0.0,
+    "backdrop_m2": 0.0,
+    "samples": 0
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 6.533,
+    "seethrough_m2": 0.0,
+    "seethrough_train_m2": 0.0,
+    "backdrop_m2": 0.0,
+    "samples": 0
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 58.63,
+    "seethrough_m2": 0.0,
+    "seethrough_train_m2": 0.0,
+    "backdrop_m2": 0.0,
+    "samples": 0
+   }
+  },
+  "novel_frac": 0.33,
+  "judge_cell_m": 0.1,
+  "novel_edge_m": 0.15,
+  "novel_views": 192,
+  "added": 0,
+  "seethrough_m2": 0.0,
+  "seethrough_train_m2": 0.0,
+  "seen_m2": 110.279
+ }
+}

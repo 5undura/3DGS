@@ -86,11 +86,12 @@ RTX 3060 Ti 기준 exhaustive 정합 전체 약 45시간.
 폴더 이름 = `<차수>_<내용>` (3차 → 4차 → 5차 순으로 정렬, 같은 차수 안은 내용별). 파일 이름 = `<구간>_<학습기>_<설정>.ply`.
 구간은 번호: 4·5차 1~6 (1 서쪽 복도, 2 중앙 홀+동쪽 복도, 3 나무 바닥 방, 4 사다리 방, 5 초록 히터 방, 6 싱크대 방, `tools/layout_v4.json`), 3차 1~7, `합침` = 구간을 건물 좌표로 합친 것.
 zip 은 풀어서 제자리에 두고 원본 zip 은 `_zip/` (촬영영상·게임빌드·사진 묶음 zip 은 풀지 않음).
+`3_학습결과` 에는 결과 PLY 와 그림만 (log·json·학습 중간 단계는 12-05 정리, 글자 기록은 저장소 `records/drive/` 에 같은 경로로).
 
 | 폴더 | 내용 |
 |---|---|
 | `1_촬영영상/3차·4차·5차` | 촬영 원본 (3차 사진·영상, 4차 `DJI_*.MP4` 7개, 5차 `1~6.MP4`) |
-| `2_정합데이터/4차_COLMAP/1~6` | `images` + `sparse` (= PC 의 `Nb\data`). Brush · Colab 학습 입력. `1/fill`(보강 점), `6/colab사본` |
+| `2_정합데이터/4차_COLMAP/1~6` | `images` + `sparse` (= PC 의 `Nb\data`). Brush · Colab 학습 입력. `1/fill`(보강 점) |
 | `2_정합데이터/5차_COLMAP/1~6` | 5차 COLMAP undistort 데이터 |
 | `2_정합데이터/5차_LingBot` | LingBot 자세 → external 정합: `1_v1`·`1_v2`·`1_v3`·`1_v3b`(정합 판), `1_v3_추가`(도면·모델), `1_external입력_small`, `1_LingBot_자세_2499장`, `1_LingBot_깊이_전체`·`1_LingBot_깊이샘플`, `2_LingBot_깊이샘플`, `깊이_천장높이`(깊이로 잰 천장 높이) |
 | `2_정합데이터/5차_사진절반_510장` | 사진 절반 실험 정합 (`1_사진절반_정합.zip`, 풀지 않음) |
@@ -102,10 +103,10 @@ zip 은 풀어서 제자리에 두고 원본 zip 은 `_zip/` (촬영영상·게�
 | `3_학습결과/5차_LichtFeld` | `1~6_LichtFeld_default.ply`, `1~3_LichtFeld_4K.ply` |
 | `3_학습결과/5차_IndoorGS_실행1`·`실행2` | IndoorGS (RTX 5090) `1·2·합침_LichtFeld_default.ply` (실행1 은 `합침_…_fix` 도) |
 | `3_학습결과/5차_사진절반_510장` | `1_LichtFeld_default_510장.ply` |
-| `3_학습결과/5차_LingBot` | `1_v1·v2·v3·v3b_LichtFeld_default/`(학습 폴더), `2_LichtFeld_default_v3(b).ply`, `합침_LichtFeld_default_v3(_c09).ply` |
-| `3_학습결과/5차_배경_random`, `5차_opacity_decay_0` | 복도 1 학습 옵션 하나만 바꾼 실험 (학습 폴더 + 비침 측정) |
-| `3_학습결과/5차_깊이초기점_깊이손실` | 복도 1 v3b + 깊이 초기 점 + LichtFeld 깊이 손실 (d12): PLY, 학습 기록, VR 비침, SuperSplat 비교 그림 |
-| `5_게임빌드` | Unity VR 빌드, RTX 50 시리즈용 LichtFeld |
+| `3_학습결과/5차_LingBot` | `1_v1·v2·v3·v3b_LichtFeld_default/1_LichtFeld_default_<판>.ply`, `2_LichtFeld_default_v3(b).ply`, `합침_LichtFeld_default_v3(_c09).ply` |
+| `3_학습결과/5차_배경_random`, `5차_opacity_decay_0` | 복도 1 학습 옵션 하나만 바꾼 실험 (`sections/corridor1/train/…/1_LichtFeld_{bgrandom,opd0}.ply` + 비침 그림) |
+| `3_학습결과/5차_깊이초기점_깊이손실` | 복도 1 v3b + 깊이 초기 점 + LichtFeld 깊이 손실 (d12): PLY, VR 비침 그림, SuperSplat 비교 그림 |
+| `4_빌드` | Unity VR 빌드, RTX 50 시리즈용 LichtFeld |
 | `_zip` | 푼 zip 원본 |
 
 ## 작업 PC 폴더 구조 (`F:\Sample`, `tools/fill/reorganize.ps1` 로 정리)

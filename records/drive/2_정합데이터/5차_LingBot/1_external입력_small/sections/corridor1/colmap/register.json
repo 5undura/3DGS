@@ -1,0 +1,532 @@
+{
+ "version": 1,
+ "mapper": "pose_prior_mapper",
+ "pair_verify": {
+  "pairs": 43599,
+  "kept_sequential": 7194,
+  "kept": 10631,
+  "drop_rot": 6762,
+  "drop_dir": 521,
+  "drop_unknown": 16705,
+  "drop_no_pose": 0,
+  "ref_poses": 721,
+  "kept_loose": 175,
+  "drop_loose": 1611,
+  "dropped": 25599,
+  "reference": {
+   "models": [
+    70,
+    53,
+    24,
+    23,
+    22,
+    20,
+    17,
+    11,
+    10
+   ],
+   "poses": 721,
+   "far_dropped": 6,
+   "unfit_models": 0,
+   "leveled_deg": [
+    7.63,
+    3.552,
+    12.234,
+    100.31,
+    175.39,
+    16.06,
+    60.011,
+    143.501,
+    75.659
+   ],
+   "interpolated": 482,
+   "interp_far_dropped": 0,
+   "loose_poses": 748
+  },
+  "settings": {
+   "seq_keep": 10,
+   "rot_tol_deg": 30.0,
+   "dir_tol_deg": 45.0,
+   "max_far_m": 1.5,
+   "gimbal_level": true,
+   "pass1_stride": 3,
+   "unknown": "loose",
+   "loose_gap": 12,
+   "unknown_max_m": 0.0
+  }
+ },
+ "aligned": true,
+ "model": "sparse_recovered/0",
+ "pass1_stride": 3,
+ "pass2_mapper": "incremental",
+ "pass2_priors": true,
+ "align": {
+  "scale": 0.9559066026813275,
+  "yaw_deg": 0.9686784534828555,
+  "resid_median_m": 0.7037731878941053,
+  "n_priors": 1017,
+  "leveled_deg": 3.704,
+  "level_method": "right_axes",
+  "level": true,
+  "far_1m": 280,
+  "transform": {
+   "scale": 0.9559066026813275,
+   "rotation": [
+    [
+     0.9998505632519986,
+     -0.016770296346034094,
+     0.004196227487550363
+    ],
+    [
+     0.017006035503823208,
+     0.9977750327213255,
+     -0.06446533048391753
+    ],
+    [
+     -0.0031057883224363658,
+     0.06452705818820659,
+     0.9979111247202689
+    ]
+   ],
+   "translation": [
+    0.9816032230556146,
+    0.4302643935457606,
+    -0.727692606671265
+   ]
+  }
+ },
+ "pass2_attempts": [
+  {
+   "seed": null,
+   "mapper": "pose_prior_mapper",
+   "images": 1017,
+   "aligned": true,
+   "seconds": 7558.4,
+   "fold": {
+    "images": 1017,
+    "n_priors": 1017,
+    "far_1m": 280,
+    "far_frac": 0.0059,
+    "resid_median_m": 0.7038,
+    "teleports": 0,
+    "sigma_xy": 0.5,
+    "sigma_eff": 0.627,
+    "far_m": 1.881,
+    "far_n": 6,
+    "group_yaw_deg": {
+     "0": -3.1,
+     "1": 4.9,
+     "2": -9.1,
+     "3": -2.3,
+     "4": 24.4,
+     "5": 5.1,
+     "6": 15.6,
+     "7": -18.5,
+     "8": -24.5
+    },
+    "rot_bad_raw": 40,
+    "rot_checked": 717,
+    "rot_bad": 25,
+    "rot_frac": 0.0349,
+    "segments": [],
+    "blocks": [
+     [
+      0,
+      49,
+      1.27,
+      0.0
+     ],
+     [
+      50,
+      99,
+      1.07,
+      0.07
+     ],
+     [
+      100,
+      149,
+      0.54,
+      0.0
+     ],
+     [
+      150,
+      199,
+      0.86,
+      0.02
+     ],
+     [
+      200,
+      249,
+      0.97,
+      0.0
+     ],
+     [
+      250,
+      299,
+      1.37,
+      0.0
+     ],
+     [
+      300,
+      349,
+      1.0,
+      0.0
+     ],
+     [
+      350,
+      399,
+      0.76,
+      0.0
+     ],
+     [
+      400,
+      449,
+      0.89,
+      0.0
+     ],
+     [
+      450,
+      499,
+      1.25,
+      0.02
+     ],
+     [
+      500,
+      549,
+      0.77,
+      0.08
+     ],
+     [
+      550,
+      599,
+      0.63,
+      0.06
+     ],
+     [
+      600,
+      649,
+      0.54,
+      0.0
+     ],
+     [
+      650,
+      699,
+      0.62,
+      0.06
+     ],
+     [
+      700,
+      749,
+      0.34,
+      0.02
+     ],
+     [
+      750,
+      799,
+      0.62,
+      0.06
+     ],
+     [
+      800,
+      849,
+      0.42,
+      0.0
+     ],
+     [
+      850,
+      899,
+      0.55,
+      0.0
+     ],
+     [
+      900,
+      949,
+      0.32,
+      0.16
+     ],
+     [
+      950,
+      999,
+      1.1,
+      0.02
+     ],
+     [
+      1000,
+      1049,
+      0.71,
+      0.0
+     ],
+     [
+      1050,
+      1099,
+      1.43,
+      0.06
+     ],
+     [
+      1100,
+      1149,
+      0.47,
+      0.0
+     ]
+    ]
+   },
+   "folded": false,
+   "why": [],
+   "chosen": true
+  }
+ ],
+ "folded": false,
+ "candidates": {
+  "method": "spatial",
+  "seconds": 1745.1
+ },
+ "scale_cue": {
+  "ok": true,
+  "n_points": 628107,
+  "floor_z": 0.344,
+  "cam_height": 1.2519,
+  "cam_height_chunks": [
+   1.2489,
+   1.2292,
+   1.2654,
+   1.2513,
+   1.2675,
+   1.052
+  ],
+  "spread_rel": 0.0194,
+  "n_floor": 169368,
+  "ceiling_z": 2.2115,
+  "room_height": 1.8676,
+  "plan_scale": "estimated",
+  "h_assumed": 1.4,
+  "cue": {
+   "k": 0.8942,
+   "rel_sigma": 0.0879,
+   "h_model": 1.2519,
+   "h_assumed": 1.4
+  },
+  "z_shift_m": -0.344,
+  "applied": true,
+  "source_model": "sparse_aligned/0"
+ },
+ "matcher": "sequential",
+ "camera_model": "OPENCV",
+ "mode": "pair_verify",
+ "refine": {
+  "pairs": {
+   "far_pairs": 36405,
+   "drop_not_registered": 1930,
+   "kept_same_place": 22513,
+   "kept_epipolar": 1445,
+   "drop_unchecked": 1825,
+   "drop_lookalike": 8692,
+   "dropped": 12447
+  },
+  "before": {
+   "pairs": 22508,
+   "median_px": 1.15,
+   "p90_px": 9.6,
+   "over_10px_frac": 0.0945,
+   "over_warn_frac": 0.1795,
+   "warn_px": 5.0,
+   "off_median_m": 0.0,
+   "off_p90_m": 0.0527
+  },
+  "after": {
+   "pairs": 22509,
+   "median_px": 0.93,
+   "p90_px": 1.85,
+   "over_10px_frac": 0.0035,
+   "over_warn_frac": 0.0051,
+   "warn_px": 5.0,
+   "off_median_m": 0.0,
+   "off_p90_m": 0.0
+  },
+  "blocks_before": [
+   {
+    "a": "#750~799",
+    "b": "#900~949",
+    "pairs": 21,
+    "median_px": 15.8,
+    "off_median_m": 0.489
+   },
+   {
+    "a": "#550~599",
+    "b": "#650~699",
+    "pairs": 241,
+    "median_px": 7.3,
+    "off_median_m": 0.29
+   },
+   {
+    "a": "#750~799",
+    "b": "#850~899",
+    "pairs": 189,
+    "median_px": 21.8,
+    "off_median_m": 0.249
+   },
+   {
+    "a": "#700~749",
+    "b": "#850~899",
+    "pairs": 65,
+    "median_px": 8.6,
+    "off_median_m": 0.196
+   },
+   {
+    "a": "#550~599",
+    "b": "#550~599",
+    "pairs": 106,
+    "median_px": 15.2,
+    "off_median_m": 0.181
+   },
+   {
+    "a": "#850~899",
+    "b": "#900~949",
+    "pairs": 248,
+    "median_px": 5.7,
+    "off_median_m": 0.165
+   },
+   {
+    "a": "#50~99",
+    "b": "#200~249",
+    "pairs": 69,
+    "median_px": 20.2,
+    "off_median_m": 0.141
+   },
+   {
+    "a": "#250~299",
+    "b": "#400~449",
+    "pairs": 183,
+    "median_px": 8.1,
+    "off_median_m": 0.138
+   },
+   {
+    "a": "#50~99",
+    "b": "#150~199",
+    "pairs": 176,
+    "median_px": 19.8,
+    "off_median_m": 0.133
+   },
+   {
+    "a": "#650~699",
+    "b": "#800~849",
+    "pairs": 22,
+    "median_px": 14.3,
+    "off_median_m": 0.124
+   }
+  ],
+  "blocks_after": [],
+  "moved": {
+   "scale": 0.78374,
+   "common": 1017,
+   "moved_median": 0.0121,
+   "moved_p95": 0.0421,
+   "moved_max": 0.0746
+  },
+  "images": [
+   1017,
+   1017
+  ],
+  "points": [
+   628107,
+   681488
+  ],
+  "applied": true,
+  "input": "sparse_floor/0",
+  "settings": {
+   "max_offset_m": 0.6,
+   "epi_keep_px": 8.0,
+   "schedule": [
+    80.0,
+    40.0,
+    20.0,
+    10.0,
+    4.0
+   ],
+   "seq_keep": 10,
+   "ba_use_gpu": false,
+   "auto_start": true,
+   "start_max_px": 640.0
+  },
+  "seconds": 1409.0
+ },
+ "recover": {
+  "registered_before": 1017,
+  "frames": 1100,
+  "unregistered": 83,
+  "suspects": 0,
+  "bad_pose": 0,
+  "suspect_ok": 0,
+  "suspect_unknown": 0,
+  "targets": 83,
+  "predicted": 39,
+  "recovered": 3,
+  "recovered_unregistered": 3,
+  "recovered_bad": 0,
+  "rejected": {
+   "reprojection": 5,
+   "far": 13,
+   "rotation": 2,
+   "not_registered": 16,
+   "no_prediction": 44
+  },
+  "removed_bad": 0,
+  "applied": true,
+  "pairs": {
+   "deleted": 23476,
+   "restored": 4479,
+   "restored_temporal": 543,
+   "restored_spatial": 3936,
+   "targets_without_pairs": 0,
+   "model_db": "db_refine.db"
+  },
+  "rounds": [
+   {
+    "registered": 23,
+    "accepted": 3,
+    "rejected": {
+     "reprojection": 5,
+     "far": 13,
+     "rotation": 2
+    },
+    "stray": 0
+   },
+   {
+    "registered": 0,
+    "accepted": 0,
+    "rejected": {},
+    "stray": 0
+   }
+  ],
+  "moved": {
+   "scale": 0.99901,
+   "common": 1017,
+   "moved_median": 0.0005,
+   "moved_p95": 0.0015,
+   "moved_max": 0.0069
+  },
+  "moved_good": {
+   "median": 0.0005,
+   "p95": 0.0015,
+   "max": 0.0069
+  },
+  "images": [
+   1017,
+   1020
+  ],
+  "recovered_where": "#584, #840, #869",
+  "rejected_where": "#1~#38, #70~#72, #77~#80, #402~#406, #838~#839, #841~#852 외 4곳",
+  "input": "sparse_refined/0",
+  "settings": {
+   "recover_max_gap": 12,
+   "recover_extrap": 3,
+   "recover_pos_tol_m": 0.3,
+   "recover_rot_tol_deg": 10.0,
+   "recover_window": 10,
+   "recover_near_m": 1.5,
+   "recover_rounds": 2,
+   "ba_use_gpu": false
+  },
+  "seconds": 214.5,
+  "output": "sparse_recovered/0"
+ }
+}

@@ -1,0 +1,90 @@
+{
+ "version": 1,
+ "count": 3000000,
+ "translucent_ratio": 0.4672,
+ "needle_ratio": 0.0182,
+ "wall_seethrough": {
+  "walls_pct": 0.0,
+  "all_pct": 0.0,
+  "cell": 0.1,
+  "min_cover": 0.5,
+  "faces": {
+   "corr1_1:w0": {
+    "kind": "wall",
+    "seen_m2": 45.36,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:w1": {
+    "kind": "wall",
+    "seen_m2": 6.36,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 7.58,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 58.69,
+    "seethrough_m2": 0.0,
+    "pct": 0.0
+   }
+  },
+  "seconds": 40.39,
+  "novel": {
+   "faces": {
+    "corr1_1:w0": {
+     "kind": "wall",
+     "seen_m2": 45.6,
+     "seethrough_m2": 0.0,
+     "pct": 0.0,
+     "pct_strict": 0.0,
+     "rays": 1796
+    },
+    "corr1_1:w1": {
+     "kind": "wall",
+     "seen_m2": 6.6,
+     "seethrough_m2": 0.0,
+     "pct": 0.0,
+     "pct_strict": 0.61,
+     "rays": 479
+    },
+    "corr1_1:w3": {
+     "kind": "wall",
+     "seen_m2": 7.68,
+     "seethrough_m2": 0.013,
+     "pct": 0.17,
+     "pct_strict": 0.17,
+     "rays": 576
+    },
+    "corr1_1:floor": {
+     "kind": "floor",
+     "seen_m2": 60.68,
+     "seethrough_m2": 0.0,
+     "pct": 0.0,
+     "pct_strict": 0.0,
+     "rays": 1780
+    }
+   },
+   "views": 192,
+   "cell": 0.2,
+   "min_cover": 0.5,
+   "strict_cover": 0.9,
+   "rays_per_cell": 3,
+   "max_cells": 600,
+   "walls_pct": 0.02,
+   "walls_pct_strict": 0.09,
+   "floor_pct": 0.0,
+   "floor_pct_strict": 0.0,
+   "ceiling_pct": null,
+   "ceiling_pct_strict": null,
+   "all_pct": 0.01,
+   "all_pct_strict": 0.04,
+   "seconds": 33.5
+  }
+ }
+}
