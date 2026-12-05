@@ -9,14 +9,14 @@ LingBot 은 비상업 라이선스(CC BY-NC 4.0): 학교 연구만.
 > (`external_poses` 는 비워 둘 것. 적으면 그 결과를 쓰고 자동 실행은 안 함). 아래 3번의 `external_poses` 는 그 전 방식. `indoorgs check` 로 LingBot 점검.
 
 ## 0. 준비 (12-04 끝남)
-- PC A(2,500장 실행 중)는 작은 파일만: 드라이브 `3DGS/2_정합데이터/5차_IndoorGS_5090/ext_c1_small.zip` (162 MB) —
+- PC A(2,500장 실행 중)는 작은 파일만: 드라이브 `3DGS/2_정합데이터/5차_LingBot/1_external입력_small/` (162 MB) —
   project.yaml, floorplan, `sections\corridor1` 의 path.json·priors.json·frames\done.json, 비교용 colmap\register.json·data\sparse\0.
 - 사진(1,100장)과 LingBot 결과는 PC B 가 직접 만듦: 영상 드라이브 `1_촬영영상/5차/1.MP4` → 같은 설정으로 추출(약 15분, 받은 done.json 과 비교) → LingBot(약 5분).
 
 ## 할 일 (두 번째 PC 의 Claude Code 용)
 답변은 한국어로 짧게. 원본·받은 파일은 지우지 않는다. 시스템 설치는 먼저 물어본다.
 
-1. **받기.** 드라이브 `3DGS/2_정합데이터/5차_IndoorGS_5090/ext_c1.zip`. 직접 못 받으면 사용자에게 브라우저로 받아 달라고 하고 기다린다.
+1. **받기.** 드라이브 `3DGS/2_정합데이터/5차_LingBot/` 의 `ext_c1.zip` (지금은 드라이브에 없음, 작은 사본 `1_external입력_small/` 만 있음). 직접 못 받으면 사용자에게 브라우저로 받아 달라고 하고 기다린다.
    `C:\3DGS\ext_c1` 에 푼다 (이미 있으면 물어본다).
 2. **도구.** 저장소 `indoorgs` 브랜치 `git pull` → `indoorgs\windows\install.bat`. COLMAP 4.2.1 CUDA 가 없으면 받아서 압축만 풀기,
    LichtFeld 는 `exp_half` zip 에 든 것 사용. pip 가 SSL 인증서 오류면 **검사를 끄지 말고** `python -m pip install --use-feature=truststore ...`
@@ -40,7 +40,7 @@ LingBot 은 비상업 라이선스(CC BY-NC 4.0): 학교 연구만.
 ### PC A (2,500장 실행은 건드리지 않음)
 `C:\3DGS\hall_c12_run2` 에서 복도 2 도 같은 구성으로 `C:\3DGS\ext_c2_small.zip`
 (project.yaml, floorplan\, `sections\corridor2\` 의 path.json·priors.json·scope.json·frames\done.json, colmap\register.json, data\sparse\0)
-→ 드라이브 `3DGS/2_정합데이터/5차_IndoorGS_5090/` 에 (Drive 앱이 있으면 복사, 없으면 사용자가 올림).
+→ 드라이브 `3DGS/2_정합데이터/5차_LingBot/` 에 (Drive 앱이 있으면 복사, 없으면 사용자가 올림).
 
 ### PC B
 1. `git pull`. **복도 1 다시**: `C:\3DGS\ext_c1` 은 그대로 두고 사본 `C:\3DGS\ext_c1_v2` 에서 `indoorgs run ... --section corridor1 --rerun register --until diagnose`

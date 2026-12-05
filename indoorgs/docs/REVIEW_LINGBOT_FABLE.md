@@ -104,7 +104,7 @@ external 합격 기준(공통): 등록 ≥ 95%, `guard_finish`·`recover.guard` 
 
 ### 사용자 (GPU 없이, 먼저)
 - **W1** merge_v3 `building.ply` 를 LichtFeld 뷰어와 Unity 로 같은 자리에서 봄. 비치는 자리 10곳·멀쩡한 자리 10곳을 스크린샷 + 대략 위치(도면 위)로 기록. Unity 에서만 비치면 AVT 렌더러 문제.
-- **W2** `exp_half\out_half\splat_80000.ply` (PC B) 를 드라이브에 `1_half.ply` 로 올림 (예전 할 일).
+- **W2** `exp_half\out_half\splat_80000.ply` (PC B) 를 드라이브에 `1_half.ply` 로 올림 (지금 `3_학습결과/5차_사진절반_510장/1_LichtFeld_default_510장.ply`) (예전 할 일).
 - **W3** 줄자로 복도 폭·천장 높이·문 높이·카메라를 든 높이를 잼. 뷰어에서 merge_v3 의 같은 길이를 재어 적음 (축척 실제 오차가 처음으로 나옴).
 - **W4** 3~6 구간 동선·체크포인트를 GUI 로 그림 (A5·B5 의 선행).
 

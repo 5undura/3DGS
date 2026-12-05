@@ -82,19 +82,30 @@ RTX 3060 Ti 기준 exhaustive 정합 전체 약 45시간.
 - **마커:** 단색 벽에는 번호를 서로 다르게 적은 빨간 A4 종이를 2~3m 간격으로 붙이기
 
 ## 구글 드라이브 `3DGS` 폴더 구조
-영상·정합 데이터·PLY 는 저장소 대신 팀 공유 드라이브 폴더에 둠.
+영상·정합 데이터·PLY 는 저장소 대신 팀 공유 드라이브 폴더에 둠 (12-05 정리: `docs/drive_plan.md`, 드라이브 맨 위 `README.md`).
+폴더 이름 = `<차수>_<내용>` (3차 → 4차 → 5차 순으로 정렬, 같은 차수 안은 내용별). 파일 이름 = `<구간>_<학습기>_<설정>.ply`.
+구간은 번호: 4·5차 1~6 (1 서쪽 복도, 2 중앙 홀+동쪽 복도, 3 나무 바닥 방, 4 사다리 방, 5 초록 히터 방, 6 싱크대 방, `tools/layout_v4.json`), 3차 1~7, `합침` = 구간을 건물 좌표로 합친 것.
+zip 은 풀어서 제자리에 두고 원본 zip 은 `_zip/`.
 
 | 폴더 | 내용 |
 |---|---|
-| `1_촬영영상/3차` | 3차 촬영 (`3.zip`) |
-| `1_촬영영상/4차` | 4차 촬영 원본 영상 (`DJI_*.MP4`, 7개) |
-| `2_정합데이터/4차/1~6` | 구간별 `images` + `sparse` (= PC 의 `Nb\data`). Brush · Colab 학습 입력 |
-| `2_정합데이터/4차/6_colab사본` | 방 6 Colab 실험용으로 따로 올린 사본 (`6` 과 같은 데이터) |
-| `3_학습결과/3차_Brush` | 3차 촬영 Brush 결과 PLY (구간 1~7) |
-| `3_학습결과/4차_Brush_기본` | 4차 Brush 기본 설정 PLY (1~6, `1_1`·`2_2` 는 600만 개 버전) |
-| `3_학습결과/4차_Brush_E설정` | Brush 크기 벌점 + 성장 강화 실험 (해결 방향 3) |
-| `3_학습결과/4차_colab/out/<구간>` | Colab 실험 결과: `ply/`(Difix base·difix), `gs2d/ply/`(2DGS), `compare.png` |
-| `4_게임빌드` | Unity VR 빌드 |
+| `1_촬영영상/3차·4차·5차` | 촬영 원본 (3차 사진·영상, 4차 `DJI_*.MP4` 7개, 5차 `1~6.MP4`) |
+| `2_정합데이터/4차_COLMAP/1~6` | `images` + `sparse` (= PC 의 `Nb\data`). Brush · Colab 학습 입력. `1/fill`(보강 점), `6/colab사본` |
+| `2_정합데이터/5차_COLMAP/1~6` | 5차 COLMAP undistort 데이터 |
+| `2_정합데이터/5차_LingBot` | LingBot 자세 → external 정합: `1_v1`·`1_v2`·`1_v3`·`1_v3b`(정합 판), `1_v3_추가`(도면·모델), `1_external입력_small`, `1_LingBot_자세_2499장`, `1_LingBot_깊이_전체`·`1_LingBot_깊이샘플`, `2_LingBot_깊이샘플`, `깊이_천장높이`(깊이로 잰 천장 높이) |
+| `2_정합데이터/5차_사진절반_510장` | 사진 절반 실험 정합 |
+| `2_정합데이터/5차_재방문보정_10_4` | 복도 1 정합만 다시 한 실험 (refine [10,4]) |
+| `3_학습결과/3차_Brush` | `1~7_Brush_{기본,fill,fill_부유물제거}.ply` |
+| `3_학습결과/4차_Brush` | `1~6_Brush_{기본,E설정,fill,fill_부유물제거,fill_clean_nobd}.ply`, `1·2_Brush_기본_600만`, `5_Brush_기본_재정합` |
+| `3_학습결과/4차_LichtFeld` | `1_LichtFeld_{default,fill}.ply` |
+| `3_학습결과/4차_colab_2DGS_Difix` | Colab 결과 `<구간>/ply`(Difix base·difix), `gs2d/ply`(2DGS), `비교이미지` |
+| `3_학습결과/5차_LichtFeld` | `1~6_LichtFeld_default.ply`, `1~3_LichtFeld_4K.ply` |
+| `3_학습결과/5차_IndoorGS_실행1`·`실행2` | IndoorGS (RTX 5090) `1·2·합침_LichtFeld_default.ply` (실행1 은 `합침_…_fix` 도) |
+| `3_학습결과/5차_사진절반_510장` | `1_LichtFeld_default_510장.ply` |
+| `3_학습결과/5차_LingBot` | `1_v1·v2·v3·v3b_LichtFeld_default/`(학습 폴더), `2_LichtFeld_default_v3(b).ply`, `합침_LichtFeld_default_v3(_c09).ply` |
+| `3_학습결과/5차_배경_random`, `5차_opacity_decay_0` | 복도 1 학습 옵션 하나만 바꾼 실험 (학습 폴더 + 비침 측정) |
+| `4_게임빌드` | Unity VR 빌드, RTX 50 시리즈용 LichtFeld |
+| `_zip` | 푼 zip 원본 |
 
 ## 작업 PC 폴더 구조 (`F:\Sample`, `tools/fill/reorganize.ps1` 로 정리)
 | 폴더 | 내용 |
@@ -112,11 +123,11 @@ RTX 3060 Ti 기준 exhaustive 정합 전체 약 45시간.
 학습 중간 저장본(`export_05000~25000`)은 삭제하고 최종 `export_30000` 만 남김.
 
 ## colab (Difix · 2DGS · 배경 무작위화 실험)
-구글 Colab 에서 노트북을 열고 **런타임 유형을 T4 GPU** 로 바꾼 뒤 **런타임 → 모두 실행**. 결과는 드라이브 `3DGS/3_학습결과/4차_colab/out/<구간 이름>` 에 저장됨.
+구글 Colab 에서 노트북을 열고 **런타임 유형을 T4 GPU** 로 바꾼 뒤 **런타임 → 모두 실행**. 결과는 드라이브 `3DGS/3_학습결과/4차_colab_2DGS_Difix/<구간 이름>` 에 저장됨.
 
 | 노트북 | 내용 |
 |---|---|
-| `colab/compare_colab.ipynb` | 드라이브의 여러 버전 PLY 를 같은 카메라·각도(정면·좌우·천장·바닥·경로 밖)에서 렌더링해 비교 이미지로 저장 (`3_학습결과/비교이미지`) |
+| `colab/compare_colab.ipynb` | 드라이브의 여러 버전 PLY 를 같은 카메라·각도(정면·좌우·천장·바닥·경로 밖)에서 렌더링해 비교 이미지로 저장 (`3_학습결과/4차_colab_2DGS_Difix/비교이미지`) |
 | `colab/gs2d_colab.ipynb` | 2DGS(공식 구현 `hbb1/2d-gaussian-splatting`) 학습 → 3DGS 형식 PLY 변환. 데이터 위치는 1번 셀의 `DRIVE_DATA` 하나만 지정 |
 | `colab/difix_colab.ipynb` | gsplat(MCMC, 300만 상한) 기본 학습 → NVIDIA Difix 보정 학습 (+ 배경 무작위화 선택). 데이터 위치는 1번 셀의 `DRIVE_DATA`. T4 기준 약 4~5시간, 끊기면 이어서 함 |
 

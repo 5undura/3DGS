@@ -95,7 +95,7 @@ $env:PYTHONPATH = "<저장소>\indoorgs\experiments\lingbot\flashinfer_shim"
 
 ## 4. `register.mode: external` 복도 1 결과 (12-04, 두 번째 RTX 5090, [EXP_EXTERNAL_C1](../../docs/EXP_EXTERNAL_C1.md))
 
-실습실 PC 의 복도 1 프로젝트 사본(`ext_c1_small.zip`)에서 프레임만 다시 뽑고(받은 `done.json` 과 1100장·설정 같음) LingBot → external 정합 → LichtFeld.
+실습실 PC 의 복도 1 프로젝트 사본(`ext_c1_small.zip`, 드라이브 `2_정합데이터/5차_LingBot/1_external입력_small/` 에 풀어 둠)에서 프레임만 다시 뽑고(받은 `done.json` 과 1100장·설정 같음) LingBot → external 정합 → LichtFeld.
 Windows 에서 venv 는 Python 3.11 (3.12 없음, 문제 없음). 학교망 SSL 은 pip `--use-feature=truststore`, HF 내려받기는 `truststore.inject_into_ssl()` 로.
 받은 zip 에 2차 정합 결과가 있어 `--rerun register` 로 돌림 (2차 결과는 `data_prev_*`, `received_colmap2` 로 보존).
 

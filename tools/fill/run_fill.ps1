@@ -28,6 +28,6 @@ function Merge($out, $src) {
     if ((Test-Path $src) -and -not (Test-Path "$fill\$out")) { python "$fill\merge_ply.py" "$fill\$out" $src "$fill\backdrop_corridor1.ply" }
 }
 Merge "fill_with_backdrop.ply"       "$fill\export_30000.ply"
-Merge "brush_base_with_backdrop.ply" "$g\4차_Brush_기본\1.ply"
-Merge "difix_with_backdrop.ply"      "$g\4차_colab\out\corridor1\ply\corridor1_difix.ply"
+Merge "brush_base_with_backdrop.ply" "$g\4차_Brush\1_Brush_기본.ply"
+Merge "difix_with_backdrop.ply"      "$g\4차_colab_2DGS_Difix\corridor1\ply\corridor1_difix.ply"
 Stop-Transcript

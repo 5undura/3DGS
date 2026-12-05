@@ -139,7 +139,7 @@ LichtFeld `default` (MRNF, `--pose-opt`, 80,000회, 300만, 1920, SH2, 8장마�
   1,100장도 이미 2~4 cm 에 한 장꼴이라 근거가 약함. 사진 절반 실험([RESULT_EXP_HALF.md](RESULT_EXP_HALF.md))의 빈 곳 비교가 남음. 2,500장은 결과 없이 중단 (8절).
 - → **구간당 2,500장으로 처음부터 다시** (`C:\3DGS\hall_c12_2500`, 12-03 11:05 시작, 사용자 결정).
 
-드라이브: `3_학습결과/5차_IndoorGS_5090/1차/{1,2,1-2_merged,1-2_merged_fix}.ply`, `2차/{1,2,1-2_merged}.ply` (2차 merged 는 고친 코드로 다시 합친 것).
+드라이브: `3_학습결과/5차_IndoorGS_실행1/{1,2,합침}_LichtFeld_default.ply`·`합침_LichtFeld_default_fix.ply`, `5차_IndoorGS_실행2/{1,2,합침}_LichtFeld_default.ply` (2차 merged 는 고친 코드로 다시 합친 것).
 
 ## 8. 구간당 2,500장: 중단 (12-03 11:05 ~ 12-04)
 
