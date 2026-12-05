@@ -33,7 +33,7 @@ from ..colmap import model as cm
 
 PREFIX_FMT = "s{:05d}_"
 MARK = "split.json"
-_F_RE = re.compile(r"^f_(\d+)_(\d+)$")
+_F_RE = re.compile(r"^(?:[A-Za-z0-9]+_)?f_(\d+)_(\d+)$")   # 앞 접두어(같이 학습 c1_ 등)는 무시
 
 
 def frame_index(name: str) -> int | None:
