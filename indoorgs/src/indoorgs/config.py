@@ -150,6 +150,8 @@ class RegisterCfg:
     external_poses: str | None = None  # LingBot 출력 폴더 또는 poses.json. {section} = 구간 이름. 상대 경로는 프로젝트 폴더 기준. 없으면 sections/<s>/external
     external_finish: str = "ba"        # ba (bundle_adjuster <-> point_triangulator, anchored_ba_rounds 번) | prior_mapper (동선 제약 BA, 동선 있을 때만) | none
     external_scale: float | None = None  # 동선이 없을 때 바깥 자세 1 단위 = 몇 m (없으면 1, 동선이 있으면 무시하고 동선에 맞춤)
+    # 길 없이 진행 (12-05, 예전 정합 가져오기·mode external 동선 없음): 들고 찍은 높이 (m). merge 방 힌트 배치가 카메라 높이로 축척을 잼
+    route_free_camera_height: float = 1.4
     external_min_frac: float = 0.5     # 바깥 자세가 있는 사진이 이 비율 미만이면 실패
     # 12-04 바깥 자세 고치기 (colmap/excursion.py, experiments/lingbot/RESULTS_fix.md): 복도 1 #612~618 이 LingBot 튐 자리에서 1.3 m·40° 틀린 채 굳음.
     # 들어가고 나오는 튐이 서로 되돌리는 구간 -> 12장 이하는 앞뒤로 보간, 더 긴 것(사진 30% 까지)은 uncertain (초기 모델에서 빼고 나중에 등록)

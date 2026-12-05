@@ -185,6 +185,15 @@ def create_app(project_root: str | Path) -> FastAPI:
     async def _key_error(request: Request, exc: KeyError):
         return JSONResponse({"detail": str(exc).strip("'\"")}, status_code=404)
 
+    def _route_free(p, s, sp):
+        """길 없이 진행: "import" | "external" | None (stages.register.route_free)."""
+        from types import SimpleNamespace
+        from ..stages.register import route_free
+        try:
+            return route_free(SimpleNamespace(project=p, section=s, paths=sp))
+        except Exception:  # noqa: BLE001
+            return None
+
     # ---------- 프로젝트 ----------
     @app.get("/api/project")
     def get_project():
@@ -197,7 +206,8 @@ def create_app(project_root: str | Path) -> FastAPI:
                 v = p.root / v
             secs.append({"name": s.name, "video": s.video, "video_exists": bool(str(s.video).strip()) and v.is_file(),
                          "placeholder": workspace.is_placeholder(s), "rooms": list(s.rooms),
-                         "has_path": sp.path_json.exists(), "has_frames": sp.frames_done.exists()})
+                         "has_path": sp.path_json.exists(), "has_frames": sp.frames_done.exists(),
+                         "import_model": getattr(s, "import_model", None), "route_free": _route_free(p, s, sp)})
         return {"root": str(p.root), "name": p.root.name, "has_space": p.has_space,
                 "has_plan_image": p.plan_image.exists(), "warnings": p.warnings(),
                 "gpu_profile": c.gpu_profile, "tools": vars(c.tools),

@@ -733,8 +733,11 @@ export function createEditor(app) {
       : `자동 <span class="muted">${sc.auto_rooms.length ? '(' + sc.auto_rooms.map(nm).join(', ') + ')' : ''}</span>`;
     el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(E.sec)}"></span> ${esc(E.sec)}</h4>
       <p class="small ${sec.video_exists ? 'muted' : 'warn'}" title="${esc(sec.video || '')}">${sec.video_exists ? '영상: ' : '영상을 찾을 수 없음: '}${esc(String(sec.video || '').split(/[\\/]/).pop())}</p>
-      <p class="small">걸어간 길: ${pl ? `<b>${pl.length.toFixed(1)} m</b>` : '<span class="warn">아직 없음</span> → 왼쪽 <b>걸어간 길</b> 도구'}</p>
-      <p class="small">체크포인트 ${marks.length}개${pl ? (() => { const nb = missingBends(d).length; return nb ? ` · <span class="warn">꺾인 곳 ${nb}군데 시간 필요</span>` : ' · 꺾인 곳 시간 다 있음'; })() : ''}</p>
+      ${sec.route_free && !pl ? `<p class="small"><b>${sec.route_free === 'import' ? '가져온 정합으로 진행 (길 필요 없음)' : '길 없이 진행 (LingBot)'}</b></p>
+      <p class="small">이 영상은 어느 방? ${sc?.rooms.length ? '' : '<span class="warn">아직 안 고름</span>'}</p>
+      <button id="sec-room" class="big" title="도면에서 이 영상이 찍은 방을 한 번 누르세요. 합칠 때 그 방에 놓고 옆 구간 사진으로 맞춰요">이 영상은 어느 방? (방 누르기)</button>`
+      : `<p class="small">걸어간 길: ${pl ? `<b>${pl.length.toFixed(1)} m</b>` : '<span class="warn">아직 없음</span> → 왼쪽 <b>걸어간 길</b> 도구'}</p>
+      <p class="small">체크포인트 ${marks.length}개${pl ? (() => { const nb = missingBends(d).length; return nb ? ` · <span class="warn">꺾인 곳 ${nb}군데 시간 필요</span>` : ' · 꺾인 곳 시간 다 있음'; })() : ''}</p>`}
       ${marks.length ? `<ul class="marks">${marks.map((m, k) => `<li data-i="${m.i}" class="${E.sel?.type === 'mark' && E.sel.i === m.i ? 'sel' : ''}">
         <span class="t">${k + 1}. ${fmt(m.t)}${m.auto ? ' <span class="muted">(자동)</span>' : ''}</span><button data-del="${m.i}" title="지우기">×</button></li>`).join('')}</ul>` : ''}
       ${app.project.has_space ? '<button id="sec-nudge" class="big" title="합친 결과에서 이 구간이 어긋나 있으면 손으로 옮기고 돌림">위치 손보기</button>' : ''}
@@ -755,6 +758,7 @@ export function createEditor(app) {
     });
     const sa = $('#sc-auto'); if (sa) sa.onclick = E.scopeAuto;
     const nb = $('#sec-nudge'); if (nb) nb.onclick = () => E.startNudge(E.sec);
+    const sr = $('#sec-room'); if (sr) sr.onclick = () => E.setTool('scope');
     $('#sec-clear').onclick = () => { checkpoint(); d.stroke = null; d.anchors = []; E.autoA[E.sec]?.clear(); pathChanged(); props(); };
   }
   function setProp(o, k, v, input, kind) {

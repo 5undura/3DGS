@@ -82,7 +82,10 @@ def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], li
         e = table.get(keys[n])
         if e is None:
             continue
-        M = np.array(e["matrix_4x4"], float)
+        if fmt == "indoorgs" and str(e.get("source", "")).startswith("room_hint"):
+            continue                          # 방 힌트로 놓은 것은 매번 다시 구함 (찍은 방을 바꿀 수 있음)
+        # 지난 merge 결과를 다시 읽을 때: 손 위치·자동 맞춤 전 시작 배치 (없으면 예전처럼 최종 행렬)
+        M = np.array(e.get("input_matrix_4x4") or e["matrix_4x4"], float)
         plyio.similarity_parts(M)             # 닮음 변환인지 검사 (아니면 ValueError)
         out[n] = M
         if "unity_fix_4x4" in e:
@@ -376,6 +379,59 @@ def manual_matrix(paths) -> tuple[np.ndarray | None, dict]:
     return M, rec
 
 
+def convert_input_layout(pr, mats: dict, plan, secmap: dict, log=lambda m: None) -> tuple[dict, dict | None]:
+    """layout_v4 형식 입력이면 위 축 y-down -> z-up, 예전 건물 -> 도면 (placement.convert_layout). 다른 형식은 그대로."""
+    from .. import placement, scope
+    d = schemas.read_json(pr.layout_json)
+    if isinstance(d.get("sections"), dict) or not mats:
+        return mats, None
+    mc = pr.cfg.merge
+
+    def rooms_of(n):
+        try:
+            return scope.manual_rooms(*secmap[n])[0]
+        except Exception:  # noqa: BLE001
+            return []
+
+    def cams_of(n):
+        c = seams.section_cameras(secmap[n][1])
+        return None if c is None else c[0]
+    return placement.convert_layout(d, mats, has_plan=plan is not None, axes_mode=mc.layout_axes,
+                                    to_plan_mode=mc.layout_to_plan, plan=plan, rooms_of=rooms_of, cameras_of=cams_of,
+                                    log=log)
+
+
+def room_hint_section(pr, sec, paths, plan, log=lambda m: None) -> tuple[np.ndarray | None, dict]:
+    """배치가 없는 구간: 찍은 방(수동)이 있으면 placement.room_hint 로 대충 놓음 (이음부 사진 맞춤이 다듬음)."""
+    from .. import placement, scope
+    from ..colmap import model as cmodel
+    try:
+        ids = scope.manual_rooms(sec, paths)[0]
+    except Exception as e:  # noqa: BLE001
+        return None, {"applied": False, "reason": str(e)}
+    if not ids:
+        return None, {"applied": False, "reason": "찍은 방을 안 고름"}
+    model = None
+    for src in (paths.data_clean, paths.data):
+        try:
+            model = cmodel.read_model(src / "sparse" / "0")
+            break
+        except FileNotFoundError:
+            continue
+    if model is None:
+        return None, {"applied": False, "reason": "정합 모델 없음"}
+    reg = schemas.read_json(paths.colmap / "register.json") if (paths.colmap / "register.json").exists() else {}
+    h = float(pr.cfg.register.route_free_camera_height)
+    M, rec = placement.room_hint_model(model, plan, ids, h_cam=h)
+    if M is not None:
+        rec["register_mode"] = reg.get("mode")
+        log(f"{sec.name}: 찍은 방 {ids} 에 대충 놓음 (방향 {rec['yaw_deg']}도, 벽 맞음 {rec['fit']:.0%}, 축척 x{rec['scale']}"
+            + (", 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인" if rec.get("ambiguous") else "") + ")")
+    else:
+        log(f"{sec.name}: 찍은 방으로 놓기 못 함 ({rec.get('reason')})")
+    return M, rec
+
+
 class _Points:
     """door_points 에 넘기는 가벼운 점 묶음 (PLY 전체를 읽지 않으려고)."""
 
@@ -654,11 +710,20 @@ class Merge(Stage):
         from .diagnose import paths_in_plan_coords
         on_plan = [s.name for s, p in secs if pr.has_space and paths_in_plan_coords(p)]
         user_layout, notes = {}, []
+        secmap = {s.name: (s, p) for s, p in secs}
+        plan_any = schemas.load_plan(pr.plan_json) if pr.has_space else None
+        layout_input = None
         if pr.layout_json.exists():
             try:
                 user_layout, notes = read_layout(pr.layout_json, [n for n in names if n not in on_plan])
+                user_layout, layout_input = convert_input_layout(pr, user_layout, plan_any, secmap, ctx.log)
             except (ValueError, KeyError) as e:
                 return StageResult(False, f"merged/layout.json 읽기 실패: {e}")
+            if layout_input:
+                tp = layout_input.get("to_plan") or {}
+                notes.append(f"layout_v4 변환: 위 축 {layout_input.get('axes_applied') or '그대로'}, 도면 맞춤 "
+                             + (f"{tp.get('how')} (회전 {tp.get('yaw_deg')}도, 이동 {tp.get('shift')})" if tp.get("applied")
+                                else f"안 함 ({tp.get('reason', '-')})"))
         layout: dict[str, dict] = {}
         pal_by = {s.name: plan_align_matrix(pr, p) for s, p in secs if s.name in on_plan}
         # 도면이 거칠면(대피도 사진 등) 벽 맞춤 축척이 1 에서 크게 벗어남 -> 한 구간이라도 그러면 모든 구간에서 안 씀
@@ -680,13 +745,17 @@ class Merge(Stage):
                 else:
                     layout[n] = {"matrix": np.eye(4), "source": "floorplan", "plan_align": why}
             elif n in user_layout:
-                layout[n] = {"matrix": user_layout[n], "source": "layout.json"}
+                layout[n] = {"matrix": user_layout[n], "source": "layout.json", "input": user_layout[n].copy()}
             elif len(names) == 1:
                 layout[n] = {"matrix": np.eye(4), "source": "single"}
+            elif plan_any is not None and pr.cfg.merge.room_hint:
+                M, hrec = room_hint_section(pr, *secmap[n], plan_any, ctx.log)
+                if M is not None:
+                    layout[n] = {"matrix": M, "source": "room_hint", "room_hint": hrec}
         lost = [n for n in names if n not in layout]
         if lost:
             return StageResult(False, f"배치가 없는 구간 {lost}: 도면 정합(plan.json + pose_prior_mapper)이나 "
-                                      "merged/layout.json 에 구간별 matrix_4x4 를 넣을 것")
+                                      "merged/layout.json 에 구간별 matrix_4x4 를 넣거나, GUI 에서 찍은 방(\"이 영상은 어느 방?\")을 고를 것")
         # 손 위치 (GUI "위치 손보기"): 자동 맞춤 앞에 곱함
         for s, p in secs:
             try:
@@ -699,8 +768,7 @@ class Merge(Stage):
                 layout[s.name]["manual"] = mrec
                 ctx.log(f"{s.name}: 손 위치 적용 (이동 {mrec['dx']:+.2f}, {mrec['dy']:+.2f} m, 회전 {mrec['yaw_deg']:+.1f}도)")
         mc = pr.cfg.merge
-        secmap = {s.name: (s, p) for s, p in secs}
-        plan = schemas.load_plan(pr.plan_json) if on_plan else None
+        plan = plan_any if on_plan else None
         # 이음부 사진 맞춤 (시작 배치 = 위까지): 되면 그 구간은 아래 벽 선·ICP 대신 M = M_기준 S
         img = image_seams(names, secmap, layout, plan, pr.cfg, pr.merged, ctx.log)
         # 바닥 수평·벽 방향·이음부 이동 (도면 좌표 구간, seams.py)
@@ -812,10 +880,14 @@ class Merge(Stage):
             shutil.move(str(pr.layout_json), str(keep))
             notes.append(f"입력 layout.json 은 {keep.name} 로 옮겨 보존")
         out = {"version": 1, "count": res["count"], "notes": notes, "scale": scale_rec, "sections": {}}
+        if layout_input:
+            out["layout_input"] = layout_input
         for n, k in zip(names, res["parts"]):
             e = layout[n]
             out["sections"][n] = {"matrix_4x4": [[round(float(v), 8) for v in row] for row in e["matrix"]],
                                   "source": e["source"], "ply": str(plys[n]), "count": k,
-                                  **{a: b for a, b in e.items() if a not in ("matrix", "source")}}
+                                  **{a: b for a, b in e.items() if a not in ("matrix", "source", "input")}}
+            if e.get("input") is not None:      # 다음 merge 가 시작 배치로 다시 읽음 (손 위치를 두 번 곱하지 않게)
+                out["sections"][n]["input_matrix_4x4"] = [[round(float(v), 10) for v in row] for row in e["input"]]
         schemas.write_json(pr.layout_json, out)
         return StageResult(True, f"{len(names)}개 구간 {res['count']:,}개 스플랫", [pr.building_ply, pr.layout_json])
