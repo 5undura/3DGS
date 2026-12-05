@@ -193,3 +193,10 @@
   켜기만 하는 옵션(--pose-opt --eval --headless --enable-mip --gut --ppisp --bilateral-grid) 키는 명령과 맞춤, strategy 다르면 거부 → run/lichtfeld_config.json + `--config=`.
   v0.5.4.3 소스 확인: 필수 12키(.json_required), json 다음 명령줄 값 옵션이 덮음, dry run 없음(training_config.json 은 --eval 실행만). eval/stats.json 기록.
   복도 2 에서 opacity_decay 0 재확인 권장 (아직 기본 아님). `trainers/lichtfeld.py`, `stages/train.py`, tests/test_y_lichtfeld_config.py
+- 12-05 길 없이 진행 (방 3~6, 길·체크포인트 안 그림): `sections[].import_model` = 예전 COLMAP 정합(4차 `<N>b/data`)을 다시 정합 없이 data/ 로 가져옴
+  (extract·prior·poses 건너뜀, register.json mode import, 사진 하드 링크·원본 읽기만, 왜곡 카메라면 image_undistorter). merge 가 layout_v4(y-down) 입력을
+  z-up 으로 바꾸고(x=X, y=Z, z=-Y, 도면 있을 때만 = 예전 도면 없는 결과는 그대로) 찍은 방 중심으로 예전 건물 → 도면 회전·이동을 추정, 이음부 사진 맞춤이 복도에 붙임.
+  배치 없는 구간은 찍은 방 한 번으로 방 힌트(짐벌 수평·카메라 높이 축척·벽 방향 4개 점수·문 근처 시작). `register.mode: external` 인데 길이 없으면 prior 건너뜀.
+  layout.json `input_matrix_4x4` 로 다시 merge 때 손 위치 두 번 곱하던 것 막음, scope.json 이 바뀌면 merge 다시. GUI: "가져온 정합으로 진행 / 길 없이 진행 (LingBot)" +
+  "이 영상은 어느 방?" 버튼, 할 일 3단계가 길을 안 요구. 합성: 시작 배치 0.5~0.6 m·1.3° (방 힌트 0.4 cm·물건 30% 4 cm) → 이음부 맞춤 한도 안 (가짜 맞춤, 실제는 PC_CHECKLIST 1¹⁵⁄₃₂).
+  `colmap/import_model.py`, `placement.py`, `experiments/import_layout/RESULTS.md`, tests/test_y_import_layout.py

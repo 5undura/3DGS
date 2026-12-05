@@ -752,7 +752,8 @@ class Register(Stage):
         spec = import_spec(ctx)
         try:
             rec = im.import_model(spec, ctx.project.root, ctx.section.name, p.data, colmap_exe(ctx), ctx.log,
-                                  ctx.project.logs / f"{ctx.section.name}_register_colmap.log")
+                                  ctx.project.logs / f"{ctx.section.name}_register_colmap.log",
+                                  hardlink=bool(getattr(ctx.project.cfg.register, "import_hardlink", False)))
         except (im.ImportError_, OSError, ValueError) as e:
             return StageResult(False, f"예전 정합 가져오기 실패: {e}")
         info = {"version": schemas.VERSION, "mode": "import", "mapper": "import", "pair_verify": None, "aligned": False,

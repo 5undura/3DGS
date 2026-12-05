@@ -151,6 +151,7 @@ class RegisterCfg:
     external_finish: str = "ba"        # ba (bundle_adjuster <-> point_triangulator, anchored_ba_rounds 번) | prior_mapper (동선 제약 BA, 동선 있을 때만) | none
     external_scale: float | None = None  # 동선이 없을 때 바깥 자세 1 단위 = 몇 m (없으면 1, 동선이 있으면 무시하고 동선에 맞춤)
     # 길 없이 진행 (12-05, 예전 정합 가져오기·mode external 동선 없음): 들고 찍은 높이 (m). merge 방 힌트 배치가 카메라 높이로 축척을 잼
+    import_hardlink: bool = False    # 예전 정합 가져오기: 사진을 하드 링크로 (디스크 아낌). 기본 복사 = 원본 보호
     route_free_camera_height: float = 1.4
     external_min_frac: float = 0.5     # 바깥 자세가 있는 사진이 이 비율 미만이면 실패
     # 12-04 바깥 자세 고치기 (colmap/excursion.py, experiments/lingbot/RESULTS_fix.md): 복도 1 #612~618 이 LingBot 튐 자리에서 1.3 m·40° 틀린 채 굳음.

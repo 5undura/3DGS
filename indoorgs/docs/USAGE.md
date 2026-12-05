@@ -135,7 +135,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
      - {name: room3, import_model: "F:/Sample/4차/2_정합데이터/3b/data"}   # images + sparse/0 이 든 폴더 (영상 없어도 됨)
      - {name: room4, import_model: "F:/Sample/4차/2_정합데이터/4b/data"}
    ```
-   extract·prior 를 건너뛰고 register 가 그 모델을 `sectionsoom3\data` 로 가져옴 (사진은 하드 링크, 원본은 그대로). 진단·학습·정리·채우기는 그대로,
+   extract·prior 를 건너뛰고 register 가 그 모델을 `sections\room3\data` 로 가져옴 (사진은 복사, 원본은 그대로. 디스크를 아끼려면 `register.import_hardlink: true`). 진단·학습·정리·채우기는 그대로,
    벽 단계는 도면 좌표가 아니라 건너뜀 (채우기는 점으로 바닥·천장).
    배치: `tools\layout_v4.json` 을 `merged\layout.json` 으로 복사하고 맨 위에 `"section_keys": {"room3": "3", "room4": "4", "room5": "5", "room6": "6"}` 를 넣음.
    merge 가 y-down(예전 Brush·Unity) -> z-up 으로 바꾸고, 방마다 **찍은 방**을 눌러 두면 예전 건물 좌표 -> 도면 좌표를 방 중심으로 맞춘 뒤

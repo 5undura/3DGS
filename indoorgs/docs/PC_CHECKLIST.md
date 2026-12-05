@@ -103,6 +103,26 @@
   `merged\layout.json` 에 layout_v4 형식으로 넣고(도면 좌표가 아닌 구간만 씀) 다시 합침 → 사진 맞춤이 그 위에서 다듬음
 - [ ] 걸린 시간 (`seam_image_align.seconds`) 적기
 
+## 1¹⁵⁄₃₂. 방 3~6 길 없이 (12-05, 예전 정합 가져오기 + layout_v4 + 찍은 방 한 번) — [experiments/import_layout/RESULTS.md](../experiments/import_layout/RESULTS.md)
+방 3~6 은 4차 예전 COLMAP 정합이 잘 됐음 → 다시 정합하지 않고 가져와서 도면 복도 1·2 옆에 붙임. 길·체크포인트 안 그림.
+- [ ] 4차 정합 폴더 확인: `F:\Sample\4차\2_정합데이터\3b\data` ~ `6b\data` 에 `images\` + `sparse\0\` (PC 에 없으면 드라이브 `3DGS/2_정합데이터` 에서 받기).
+  **읽기만 함** (사진은 프로젝트로 복사 — 방마다 수 GB. 디스크가 모자라면 `register.import_hardlink: true`, 단 하드 링크는 원본과 같은 파일). 프로젝트는 4차 폴더 밖(`F:\Sample\4차\up\…` 또는 `C:\3DGS\…`)
+- [ ] 복도 1·2 가 도면 좌표로 끝난 프로젝트(예: `C:\3DGS\hall_c12_run2`)를 복사해 새 프로젝트 → `project.yaml` sections 끝에 (복도가 먼저):
+  `- {name: room3, import_model: "F:/Sample/4차/2_정합데이터/3b/data"}` … `room6` 까지
+- [ ] `tools\layout_v4.json` → `<프로젝트>\merged\layout.json` 복사, 맨 위에 `"section_keys": {"room3": "3", "room4": "4", "room5": "5", "room6": "6"},` 추가
+  (이미 `merged\layout.json` 이 있으면 `merged\layout_prev_<날짜>.json` 으로 이름을 바꿔 둔 뒤 복사. 도면 좌표 복도는 이 파일을 안 읽음)
+- [ ] GUI 에서 room3~6 마다 속성 "가져온 정합으로 진행 (길 필요 없음)" 이 보이는지 → **"이 영상은 어느 방? (방 누르기)" → 도면에서 그 방 한 번** (4개 = 4번)
+- [ ] `indoorgs run <프로젝트>` (방마다 register 는 수 초 가져오기, 진단·학습·정리·채우기 → 합치기). 로그:
+  - "room3: register 끝 N장 가져옴", walls "건너뜀"
+  - merge: "예전 배치 -> 도면: 찍은 방 4곳으로 수평 회전 …도, 이동 … (방 중심 잔차 RMS … m)" — 잔차 RMS 가 2 m 넘으면 찍은 방을 잘못 눌렀는지
+  - "room3: 이음부 사진 맞춤 -> corridor? (…)" 가 방마다 나오는지. 안 되면 `merged\layout.json sections.room3.seam_image_align.reason` 적기
+    (시작 배치가 3 m·20° 넘게 틀리면 "시작 배치와 … 차이" → "위치 손보기"로 대충 옮기고 `--rerun merge`)
+- [ ] `merged\layout.json`: `layout_input.axes_applied` = "-y -> z…", `to_plan.resid_m` 방마다, `sections.room*.source` 에 `+seamimg`
+- [ ] SuperSplat 으로 `building.ply`: 방이 바닥 아래로 뒤집히거나 옆으로 누운 것 없는지 (y-down -> z-up 변환 확인), 문에서 복도와 이어지는지
+- [ ] 걸린 시간 (방마다 학습 제외 register·merge) 적기
+- (실험용) 5차 영상(드라이브 `1_촬영영상/5차/3~6.MP4`)으로 새로 하려면: `register.mode: external` + LingBot 설치(1⅞) 후 방마다 영상만 넣고 길 없이
+  "이 영상은 어느 방?" 한 번 → prior 건너뜀, merge 가 방 힌트(수평·카메라 높이 축척·벽 방향 4개 중 하나)로 놓고 이음부 사진 맞춤. 합성만 확인, 4차 가져오기가 먼저.
+
 ## 1⁹⁄₁₆. 새 시점 비침 재기·학습 쪽 비침 옵션 (12-04) — [experiments/seethrough/RESULTS.md](../experiments/seethrough/RESULTS.md)
 
 보고서 '벽 비침 0.0%' 는 학습 카메라 광선으로만 잰 값 (겹친 반투명 스플랫이 학습 시점에서는 불투명). 새 시점(옆 ±0.5 m·위아래 ±0.3 m·

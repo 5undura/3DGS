@@ -352,7 +352,7 @@ diagnose.json `route_timing`(같은 요약) + 경고면 `warnings` 에, `retimed
 
 예전 정합 가져오기 (12-05, `sections[].import_model`, `colmap/import_model.py`): 다른 흐름 대신 그 폴더(images + sparse/0, 또는 모델 폴더 +
 근처 images)의 모델을 data/ 로. 카메라가 모두 PINHOLE·SIMPLE_PINHOLE 이면 모델 파일 복사(txt·빠진 사진이 있으면 bin 으로 다시 씀), 사진은 모델에 있는 것만
-하드 링크(안 되면 복사), 왜곡 카메라면 COLMAP `image_undistorter` (없으면 실패). 모델 사진의 90% 미만만 있으면 실패, 없는 사진은 모델에서 뺌.
+복사 (`register.import_hardlink: true` 면 하드 링크, 안 되면 복사), 왜곡 카메라면 COLMAP `image_undistorter` (없으면 실패). 모델 사진의 90% 미만만 있으면 실패, 없는 사진은 모델에서 뺌.
 register.json `{"mode": "import", "mapper": "import", "pair_verify": null, "aligned": false, "model": null, "import": {"source", "model_dir", "image_dir",
 "images", "missing", "missing_examples", "points", "camera_models", "cameras", "undistorted", "linked", "copied", "registered", "seconds"}}`.
 도면 좌표 아님 -> walls·snap·repair 건너뜀, fill 은 점으로 바닥·천장 (축 무관), merge 는 layout.json 배치 또는 방 힌트.

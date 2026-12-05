@@ -50,8 +50,13 @@ def resolve_source(spec: str, project_root: Path, section: str) -> tuple[Path, P
     raise ImportError_(f"{src} 근처에 images 폴더 없음 (images 와 sparse/0 이 같이 든 폴더를 줄 것)")
 
 
-def _link(src: Path, dst: Path) -> str:
+def _link(src: Path, dst: Path, hardlink: bool = False) -> str:
+    """기본은 복사 (원본 데이터는 읽기 전용, CLAUDE.md: 하드 링크는 같은 파일이라 제자리 수정이 원본까지 바꿈).
+    hardlink=True (register.import_hardlink) 면 하드 링크 먼저, 안 되면 복사."""
     dst.parent.mkdir(parents=True, exist_ok=True)
+    if not hardlink:
+        shutil.copy2(src, dst)
+        return "copied"
     try:
         os.link(src, dst)
         return "linked"
@@ -61,7 +66,7 @@ def _link(src: Path, dst: Path) -> str:
 
 
 def import_model(spec: str, project_root: Path, section: str, data_dir: Path, exe: str | None = None,
-                 log=lambda m: None, tool_log: Path | None = None) -> dict:
+                 log=lambda m: None, tool_log: Path | None = None, hardlink: bool = False) -> dict:
     """data_dir (구간 data/) 를 만듦. 이미 있으면 ImportError_ (register 가 끊긴 것은 먼저 옆으로 치움)."""
     t0 = time.time()
     mdir, idir = resolve_source(spec, project_root, section)
@@ -95,7 +100,7 @@ def import_model(spec: str, project_root: Path, section: str, data_dir: Path, ex
                     shutil.copy2(mdir / f, out / f)
         cnt = {"linked": 0, "copied": 0}
         for im in m.images.values():
-            cnt[_link(idir / im.name, data_dir / "images" / im.name)] += 1
+            cnt[_link(idir / im.name, data_dir / "images" / im.name, hardlink)] += 1
         rec.update(undistorted=False, **cnt)
         log(f"가져옴: {len(m.images)}장 (하드 링크 {cnt['linked']}, 복사 {cnt['copied']}), 점 {m.num_points:,}개, "
             f"카메라 {kinds} <- {mdir}")
