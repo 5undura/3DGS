@@ -98,7 +98,8 @@ def join_models(parts: list[tuple[str, Path, np.ndarray]], out_dir: Path, log=la
         for src, dst in todo:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
-    rec.update(images=len(imgs), points=len(pts), cameras=len(cams), out=str(out_dir))
+    rec.update(images=len(imgs), points=len(pts), cameras=len(cams), out=str(out_dir),
+               plan_coords=True)   # merge layout 행렬 = 도면(건물) 좌표 -> 가져오면 walls·fill 이 도면 기준으로 돎
     schemas.write_json(out_dir / "joint.json", rec)
     log(f"묶음: 사진 {len(imgs)}장, 점 {len(pts):,}개, 카메라 {len(cams)} -> {out_dir}")
     return rec

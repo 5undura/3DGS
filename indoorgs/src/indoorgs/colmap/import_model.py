@@ -128,5 +128,14 @@ def import_model(spec: str, project_root: Path, section: str, data_dir: Path, ex
         rec.update(undistorted=True)
         log(f"가져옴 (왜곡 보정): {len(m.images)}장, 카메라 {kinds} <- {mdir}")
     rec["registered"] = len(m.images)
+    # build_joint 묶음 (colmap/joint.py) 은 이미 도면(건물) 좌표 -> register.json aligned (walls·fill·merge 가 도면 기준)
+    for j in (Path(spec_dir) / "joint.json" for spec_dir in {idir.parent, mdir.parent.parent}):
+        if j.is_file():
+            try:
+                import json
+                rec["plan_coords"] = bool(json.loads(j.read_text(encoding="utf-8")).get("plan_coords"))
+            except (OSError, ValueError):
+                pass
+            break
     rec["seconds"] = round(time.time() - t0, 2)
     return rec

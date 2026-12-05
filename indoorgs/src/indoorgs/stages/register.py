@@ -756,8 +756,11 @@ class Register(Stage):
                                   hardlink=bool(getattr(ctx.project.cfg.register, "import_hardlink", False)))
         except (im.ImportError_, OSError, ValueError) as e:
             return StageResult(False, f"예전 정합 가져오기 실패: {e}")
-        info = {"version": schemas.VERSION, "mode": "import", "mapper": "import", "pair_verify": None, "aligned": False,
+        plan = bool(rec.get("plan_coords")) and ctx.project.has_space
+        info = {"version": schemas.VERSION, "mode": "import", "mapper": "import", "pair_verify": None, "aligned": plan,
                 "model": None, "import": rec}
+        if plan:
+            ctx.log("같이 학습 묶음 (joint.json plan_coords): 도면 좌표로 봄 -> 벽 맞추기·바탕층 도면 기준, merge 배치 그대로")
         schemas.write_json(p.colmap / INFO, info)
         return StageResult(True, f"{rec['registered']}장 가져옴 (다시 정합 안 함, 모델 좌표 그대로 -> 배치는 merge layout.json)",
                            [p.data_model])
