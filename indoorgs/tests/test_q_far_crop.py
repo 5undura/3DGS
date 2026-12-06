@@ -86,3 +86,16 @@ def test_split_keeps_splats_other_section_lacks(monkeypatch):
         merge.split_sections(["a", "b"], plys, layout, secmap, masks, MergeCfg(split_cover=cover), notes)
         assert masks["a"].tolist() == want
         assert masks["b"].tolist() == [True, True]
+
+
+def test_far_mask_no_height_clip_by_default():
+    """12-06 J2: 바닥 아래·천장 위 배경막은 남김 (높이 자르기 기본 끔)."""
+    from indoorgs.config import MergeCfg
+    mc = MergeCfg()
+    assert mc.far_z is None and mc.far_cam_z is None
+    P = np.array([[10, 1, -3.0], [10, 1, 6.0], [10, 30, 1.0]])
+    keep, how = far_mask(P, _plan(), margin=mc.far_margin, z_pad=mc.far_z)
+    assert keep.tolist() == [True, True, False] and "높이는 안 자름" in how
+    cams = np.array([[10, 1, 1.4]])
+    keep2, _ = far_mask(P, None, cams, cam_m=8.0, cam_z=None)
+    assert keep2.tolist() == [True, True, False]

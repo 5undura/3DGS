@@ -643,8 +643,8 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
     del pts, trees
 
 
-def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin: float = 1.0, z_pad: float = 0.5,
-             cam_m: float = 8.0, cam_z: float = 3.0) -> tuple[np.ndarray | None, str]:
+def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin: float = 1.0, z_pad: float | None = 0.5,
+             cam_m: float = 8.0, cam_z: float | None = 3.0) -> tuple[np.ndarray | None, str]:
     """촬영한 곳 바깥 멀리 떠다니는 스플랫 빼기 (True = 남김). P 는 건물(도면) 좌표.
     도면이 있으면 모든 방 바닥 다각형 + margin 안, 높이는 가장 낮은 바닥 - z_pad ~ 가장 높은 천장 + z_pad.
     도면이 없으면 카메라 중심에서 수평 cam_m 안, 높이는 카메라 높이 범위 ± cam_z. 둘 다 없으면 (None, 이유)."""
@@ -661,6 +661,8 @@ def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin
             inside = planes.in_polygon(x[idx], y[idx], r.floor, margin)
             keep[idx[inside]] = True
             idx = idx[~inside]
+        if z_pad is None:
+            return keep, f"도면 방 + {margin} m (높이는 안 자름)"
         fz = min(r.floor_z for r in plan.rooms)
         cz = max((r.ceiling_z if r.ceiling_z is not None else r.floor_z + 3.0) for r in plan.rooms)
         keep &= (P[:, 2] >= fz - z_pad) & (P[:, 2] <= cz + z_pad)
@@ -669,6 +671,8 @@ def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin
         from scipy.spatial import cKDTree
         d, _ = cKDTree(cams[:, :2]).query(P[:, :2], distance_upper_bound=cam_m + 1e-6)
         keep = np.isfinite(d) & (d <= cam_m)
+        if cam_z is None:
+            return keep, f"카메라에서 수평 {cam_m} m (높이는 안 자름)"
         keep &= (P[:, 2] >= cams[:, 2].min() - cam_z) & (P[:, 2] <= cams[:, 2].max() + cam_z)
         return keep, f"카메라에서 수평 {cam_m} m, 높이 ±{cam_z} m"
     return None, "도면·정합 모델 없음"

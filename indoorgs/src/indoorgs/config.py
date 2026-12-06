@@ -373,9 +373,11 @@ class MergeCfg:
     # 도면 없는 구간: 카메라에서 수평 far_cam_m 넘게, 또는 카메라 높이 범위 ± far_cam_z 밖이면 뺌.
     far_crop: bool = True
     far_margin: float = 3.0          # 12-05 merge_v4: 1 m 는 벽 뒤 배경막까지 지움, 3 m 밖 뜬 것은 2,410개뿐
-    far_z: float = 2.0
+    # 높이로 자르기 (m, null = 안 자름 = 기본). 12-06 J2: 바닥 2 m 아래·천장 3 m 위 큰 배경막 8.2만 개를 지워 천장·벽에 사각 구멍.
+    # VR 은 건물 안에서만 보므로 위아래 것은 반투명 바닥·천장 너머 배경 역할만 함
+    far_z: float | None = None
     far_cam_m: float = 8.0
-    far_cam_z: float = 3.0
+    far_cam_z: float | None = None   # 카메라 높이 범위 ± 이 값 밖 빼기 (null = 안 자름, 위 far_z 와 같은 이유)
     # 도면 방 다각형 + far_margin / 높이 far_z 로도 자르기. 12-05 구멍 진단(복도 2): 벽·바닥 뒤 큰 '배경막' 스플랫을 지워
     # 반투명 면이 비침 (도면 축척이 실제와 몇 % 달라 1 m 여유로는 모자람). 끄면 카메라 거리(far_cam_m·far_cam_z)만
     far_plan: bool = True            # merge_v4(끔): 둘레 8 m 안 뜬 것이 다시 생김 -> 켜되 여유를 넓힘 (far_margin 3, far_z 2)
