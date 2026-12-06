@@ -678,7 +678,75 @@ def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin
     return None, "도면·정합 모델 없음"
 
 
-def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=lambda m: None) -> None:
+def _space_exit(C: np.ndarray, D: np.ndarray, dist: np.ndarray, plan, step: float) -> np.ndarray:
+    """카메라 C 에서 방향 D(단위) 로 갈 때 도면 방(바닥 다각형 + 바닥~천장) 밖으로 처음 나가는 거리 (못 나가면 dist)."""
+    fz = min(r.floor_z for r in plan.rooms)
+    cz = max((r.ceiling_z if r.ceiling_z is not None else r.floor_z + 3.0) for r in plan.rooms)
+    out = dist.copy()
+    todo = np.ones(len(C), bool)
+    t = step
+    while todo.any() and t < float(dist.max()):
+        idx = np.flatnonzero(todo & (t < dist))
+        if not len(idx):
+            break
+        X = C[idx] + D[idx] * t
+        inside = np.zeros(len(idx), bool)
+        for r in plan.rooms:
+            inside |= planes.in_polygon(X[:, 0], X[:, 1], r.floor, 0.0)
+        inside &= (X[:, 2] >= fz) & (X[:, 2] <= cz)
+        hit = idx[~inside]
+        out[hit] = t
+        todo[hit] = False
+        todo[idx[inside & (t + step >= dist[idx])]] = False
+        t += step
+    return out
+
+
+def pull_far(n, plys, layout, far: np.ndarray, plan, cams: np.ndarray | None, mc, out_dir: Path | None) -> dict:
+    """merge.far_action pull (12-06 B): 먼 껍질 스플랫을 가장 가까운 카메라 쪽으로 같은 방향에서 당겨옴.
+    새 거리 = 도면 방 밖으로 처음 나가는 거리 + far_pull_behind (도면 없으면 far_pull_m), 원래보다 멀어지지는 않음.
+    크기도 같은 비율로 줄여 그 카메라에서 보이는 자리·크기가 같음. 결과는 out_dir/<구간>.ply (구간 좌표) 로 plys[n] 바꿈."""
+    from scipy.spatial import cKDTree
+    M = layout[n]["matrix"]
+    s, R, t = plyio.similarity_parts(M)
+    ply = plyio.read(plys[n])
+    d = ply.data
+    idx = np.flatnonzero(far)
+    P = np.stack([d["x"][idx], d["y"][idx], d["z"][idx]], 1).astype(np.float64)
+    Pb = s * P @ R.T + t
+    if cams is None or not len(cams):
+        return {"pulled": 0, "reason": "카메라 없음", "dist_before_median_m": None, "dist_after_median_m": None}
+    _, j = cKDTree(cams).query(Pb, k=1)
+    C = cams[j]
+    V = Pb - C
+    dist = np.linalg.norm(V, axis=1)
+    D = V / np.maximum(dist[:, None], 1e-9)
+    behind = float(getattr(mc, "far_pull_behind", 0.5))
+    if plan is not None and plan.rooms:
+        new = _space_exit(C, D, dist, plan, step=0.2) + behind
+    else:
+        new = np.full(len(dist), float(getattr(mc, "far_pull_m", 4.0)))
+    new = np.minimum(new, dist)
+    f = new / np.maximum(dist, 1e-9)
+    Qb = C + V * f[:, None]
+    Q = ((Qb - t) @ R) / s                                  # 건물 -> 구간 좌표
+    d = d.copy()
+    d["x"][idx], d["y"][idx], d["z"][idx] = Q[:, 0], Q[:, 1], Q[:, 2]
+    lf = np.log(np.maximum(f, 1e-6)).astype(d["scale_0"].dtype)
+    for k in range(3):
+        if f"scale_{k}" in d.dtype.names:
+            d[f"scale_{k}"][idx] += lf
+    out_dir = Path(out_dir) if out_dir is not None else Path(plys[n]).parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+    outp = out_dir / f"{n}.ply"
+    plyio.write(outp, plyio.GaussianPly(d, ply.comments))
+    plys[n] = outp
+    return {"pulled": int(len(idx)), "dist_before_median_m": round(float(np.median(dist)), 2),
+            "dist_after_median_m": round(float(np.median(new)), 2), "behind_m": behind, "ply": str(outp)}
+
+
+def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=lambda m: None,
+             out_dir: Path | None = None) -> None:
     """구간마다 far_mask 를 masks 에 곱함. layout[n]["far_crop"] 에 남김·뺀 수.
     도면 기준은 **찍은 방**(모든 도면 구간 촬영 범위의 합, scope_rooms)만 씀 — 대피도의 안 찍은 방 자리에 뜬 것도 뺌.
     찍은 방을 모르면 도면 모든 방. 그리고 모든 구간 카메라에서 수평 far_cam_m 넘게 먼 것도 뺌 (도면이 넓게 틀린 경우)."""
@@ -718,10 +786,22 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
             notes.append(f"{n}: 멀리 뜬 스플랫 빼기 안 함 ({how})")
             continue
         before = np.ones(len(keep), bool) if n not in masks else masks[n]
-        dropped = int((before & ~keep).sum())
-        masks[n] = keep if n not in masks else masks[n] & keep
-        layout[n]["far_crop"] = {"applied": True, "basis": how, "dropped": dropped}
-        msg = f"{n}: 촬영한 곳 바깥 멀리 뜬 스플랫 {dropped:,}개 뺌 ({how})"
+        far = before & ~keep
+        nfar = int(far.sum())
+        action = getattr(mc, "far_action", "drop")
+        if action == "keep":
+            layout[n]["far_crop"] = {"applied": False, "action": "keep", "basis": how, "far": nfar}
+            msg = (f"{n}: 촬영한 곳 바깥 먼 스플랫 {nfar:,}개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 "
+                   f"가려 주는 배경 껍질, 12-06 J2) ({how})")
+        elif action == "pull" and nfar:
+            rec = pull_far(n, plys, layout, far, sub if use_plan is not None else None, allcams, mc, out_dir)
+            layout[n]["far_crop"] = {"applied": True, "action": "pull", "basis": how, **rec}
+            msg = (f"{n}: 촬영한 곳 바깥 먼 스플랫 {nfar:,}개를 가까운 카메라 쪽으로 당겨옴 (방향·보이는 크기 그대로, "
+                   f"거리 중앙값 {rec['dist_before_median_m']} -> {rec['dist_after_median_m']} m) ({how})")
+        else:
+            masks[n] = keep if n not in masks else masks[n] & keep
+            layout[n]["far_crop"] = {"applied": True, "action": "drop", "basis": how, "dropped": nfar}
+            msg = f"{n}: 촬영한 곳 바깥 멀리 뜬 스플랫 {nfar:,}개 뺌 ({how})"
         notes.append(msg)
         log(msg)
 
@@ -889,7 +969,7 @@ class Merge(Stage):
             notes.append("나누지 않음: merge.split off")
         # 촬영한 곳 바깥 멀리 떠다니는 스플랫 빼기 (merge.far_crop, 기본 켬, 구간 하나여도)
         if mc.far_crop:
-            far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, ctx.log)
+            far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, ctx.log, out_dir=pr.merged / "far_pull")
         # 실제 크기 (도면 축척이 추정일 때): 모든 구간에 원점 기준 같은 배율 (자르기는 도면 좌표에서 끝남)
         scale_rec = scale_correction(pr, secs, on_plan, layout, ctx.log)
         if scale_rec.get("applied"):

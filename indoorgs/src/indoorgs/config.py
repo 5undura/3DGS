@@ -380,6 +380,14 @@ class MergeCfg:
     far_cam_z: float | None = None   # 카메라 높이 범위 ± 이 값 밖 빼기 (null = 안 자름, 위 far_z 와 같은 이유)
     # 도면 방 다각형 + far_margin / 높이 far_z 로도 자르기. 12-05 구멍 진단(복도 2): 벽·바닥 뒤 큰 '배경막' 스플랫을 지워
     # 반투명 면이 비침 (도면 축척이 실제와 몇 % 달라 1 m 여유로는 모자람). 끄면 카메라 거리(far_cam_m·far_cam_z)만
+    # 위 판정으로 '먼 것'이 된 스플랫을 어떻게 할지 (12-06 J2: 그것은 학습이 만든 배경 껍질 = 안에서 반투명 면 뒤를 가려 줌):
+    #   keep (기본, A) = 그대로 둠 (VR 안에서 가장 깨끗, 밖에서 보면 멀리 떠 있음)
+    #   pull (B) = 가장 가까운 카메라 쪽으로 같은 방향에서 도면 방 밖 far_pull_behind(m) 까지 당기고 크기도 같은 비율로 줄임
+    #              (그 카메라에서 같은 자리·크기로 보임, 도면 없으면 카메라에서 far_pull_m)
+    #   drop = 뺌 (예전, 천장·벽 사각 구멍)
+    far_action: str = "keep"
+    far_pull_behind: float = 0.5
+    far_pull_m: float = 4.0
     far_plan: bool = True            # merge_v4(끔): 둘레 8 m 안 뜬 것이 다시 생김 -> 켜되 여유를 넓힘 (far_margin 3, far_z 2)
     # 입력 layout.json 이 layout_v4 형식(예전 Unity·Brush 배치, "_convention" y-down)일 때 (12-05, placement.py):
     # layout_axes: auto = 도면(plan.json)이 있으면 y-down -> z-up(도면 좌표: x=X, y=Z, z=-Y)으로 바꿈, 없으면 그대로(예전 그대로)
@@ -644,6 +652,8 @@ def parse(data: dict) -> ProjectConfig:
                           "seam_image_dist·max_resid·max_change 는 0 보다 큰 수")
     if mg.split not in MERGE_SPLITS:
         raise ConfigError(f"merge.split = {mg.split!r}: {list(MERGE_SPLITS)} 중 하나")
+    if mg.far_action not in ("keep", "pull", "drop"):
+        raise ConfigError(f"merge.far_action = {mg.far_action!r}: keep | pull | drop")
     if isinstance(mg.split_cover, bool) or not isinstance(mg.split_cover, (int, float)) or mg.split_cover < 0:
         raise ConfigError(f"merge.split_cover = {mg.split_cover!r}: 0 이상 m (0 = 남 몫이면 다 뺌)")
     if not isinstance(mg.split_bias, dict) or not all(
