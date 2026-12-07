@@ -1,0 +1,3 @@
+points 1,524,037, inside 1,497,993, floor z -0.054, ceiling z 1.958
+solid 212,752 voxels, carved 1,975 by 94,681 rays -> 223,316 triangles -> C:\3DGS\infill\c12_infill.obj
+check: small opaque splats inside noise 16,518 of 3,228,451 (0.512%)
