@@ -1,0 +1,12 @@
+[00:19:13] train: 시작
+[00:19:31] 평가 사진 고정 (auto): 168장 + 목록 밖 1장, 칸이 없어 뺀 평가 사진 0장, 사진 hardlink -> data_eval
+[00:19:31] lichtfeld 0.5.4.3 프리셋 default: 복도 1 최고 L7: 26.79 / 반투명 49.4%, 91분
+[00:19:35] train: 시작
+[00:19:39] train: 실패 train.eval_list: 평가 나누기 폴더를 못 만듦: [WinError 32] 다른 프로세스가 파일을 사용 중이기 때문에 프로세스가 액세스 할 수 없습니다: 'C:\\3DGS\\final_v2\\sections\\room6\\data_eval\\images\\s00079_f_00436_001725.jpg'
+[02:30:10] train: 시작
+[02:30:27] 평가 사진 고정 (auto): 168장 + 목록 밖 1장, 칸이 없어 뺀 평가 사진 0장, 사진 hardlink -> data_eval
+[02:30:27] 끝나지 않은 lichtfeld_default -> lichtfeld_default_failed_20261207_023027
+[02:30:27] lichtfeld 0.5.4.3 프리셋 default: 복도 1 최고 L7: 26.79 / 반투명 49.4%, 91분
+[04:24:53] train: 끝 lichtfeld_default: 3,000,000개, 반투명 77.9%, PSNR 30.823
+[04:45:24] train: 이미 끝남 (건너뜀)
+[05:02:26] train: 이미 끝남 (건너뜀)

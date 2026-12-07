@@ -1,0 +1,24 @@
+{
+ "key": "45405d597e6c47861db79464f88d6543ac1e3599",
+ "S": null,
+ "rec": {
+  "ref": "corridor12",
+  "how": "cameras",
+  "images_a": 21,
+  "images_b": 7,
+  "pairs": {
+   "ab": 45,
+   "aa": 99,
+   "bb": 9
+  },
+  "points_a": 10855,
+  "registered_rounds": [
+   0,
+   0
+  ],
+  "a_moved_max": 0.0,
+  "registered_b": 0,
+  "reason": "A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room5__corridor12\\colmap.log)",
+  "seconds": 128.0
+ }
+}

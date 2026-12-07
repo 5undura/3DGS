@@ -1,0 +1,46 @@
+{
+ "room3": {
+  "imported": 1342,
+  "dropped_by_diagnose": 16,
+  "preset": "lichtfeld_default",
+  "splats": 3000000,
+  "translucent_pct": 85.7,
+  "psnr": 33.412,
+  "ssim": 0.9489,
+  "iteration": 80000,
+  "diagnose_line": "[20:41:23] diagnose: 끝 등록 1342/1342, 순간이동 1곳, 회전 튐 0곳, 갔다 온 구간 2곳, 관측 부족 4, 재투영 큼 0, 방 밖 0, 제약에서 멂 0 (이 둘은 경고만) -> 16장 뺌"
+ },
+ "room4": {
+  "imported": 992,
+  "dropped_by_diagnose": 8,
+  "preset": "lichtfeld_default",
+  "splats": 3000000,
+  "translucent_pct": 85.9,
+  "psnr": 34.167,
+  "ssim": 0.9482,
+  "iteration": 80000,
+  "diagnose_line": "[22:14:00] diagnose: 끝 등록 992/992, 순간이동 0곳, 회전 튐 0곳, 갔다 온 구간 1곳, 관측 부족 0, 재투영 큼 0, 방 밖 0, 제약에서 멂 0 (이 둘은 경고만) -> 8장 뺌"
+ },
+ "room5": {
+  "imported": 1399,
+  "dropped_by_diagnose": 12,
+  "preset": "lichtfeld_default",
+  "splats": 3000000,
+  "translucent_pct": 85.4,
+  "psnr": 33.282,
+  "ssim": 0.9394,
+  "iteration": 80000,
+  "diagnose_line": "[22:37:09] diagnose: 끝 등록 1399/1399, 순간이동 0곳, 회전 튐 0곳, 갔다 온 구간 1곳, 관측 부족 0, 재투영 큼 0, 방 밖 0, 제약에서 멂 0 (이 둘은 경고만) -> 12장 뺌"
+ },
+ "room6": {
+  "imported": 1358,
+  "dropped_by_diagnose": 12,
+  "preset": "lichtfeld_default",
+  "splats": 3000000,
+  "translucent_pct": 77.9,
+  "psnr": 30.823,
+  "ssim": 0.9405,
+  "iteration": 80000,
+  "diagnose_line": "[00:19:13] diagnose: 끝 등록 1358/1358, 순간이동 0곳, 회전 튐 0곳, 갔다 온 구간 2곳, 관측 부족 2, 재투영 큼 0, 방 밖 0, 제약에서 멂 0 (이 둘은 경고만) -> 12장 뺌"
+ }
+}

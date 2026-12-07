@@ -1,0 +1,464 @@
+{
+ "room3": {
+  "source": "room_hint",
+  "room_hint": {
+   "rooms": [
+    "room8"
+   ],
+   "yaw_deg": 354.4,
+   "fit": 0.3701,
+   "scale": 0.55382,
+   "scale_from": "카메라 높이 2.528 (모델 단위) = 1.4 m",
+   "cameras_outside": 0.2338,
+   "ambiguous": true,
+   "reason": null,
+   "candidates": [
+    {
+     "yaw_deg": 354.4,
+     "fit": 0.3701,
+     "cameras_outside": 0.2338,
+     "door_bonus": 0.0,
+     "score": 0.1363,
+     "shift": [
+      18.3108,
+      16.1148
+     ]
+    },
+    {
+     "yaw_deg": 174.4,
+     "fit": 0.3701,
+     "cameras_outside": 0.2338,
+     "door_bonus": 0.0,
+     "score": 0.1363,
+     "shift": [
+      18.1912,
+      17.2452
+     ]
+    },
+    {
+     "yaw_deg": 84.4,
+     "fit": 0.3693,
+     "cameras_outside": 0.543,
+     "door_bonus": 0.0,
+     "score": -0.1737,
+     "shift": [
+      17.9051,
+      16.456
+     ]
+    },
+    {
+     "yaw_deg": 264.4,
+     "fit": 0.3693,
+     "cameras_outside": 0.543,
+     "door_bonus": 0.0,
+     "score": -0.1737,
+     "shift": [
+      18.5969,
+      16.904
+     ]
+    }
+   ]
+  },
+  "seam_image_align": {
+   "ref": "corridor12",
+   "applied": false,
+   "how": "cameras",
+   "images_a": 21,
+   "images_b": 40,
+   "other_camera_dropped": [
+    19,
+    0
+   ],
+   "pairs": {
+    "ab": 215,
+    "aa": 30,
+    "bb": 141
+   },
+   "points_a": 832,
+   "registered_rounds": [
+    1,
+    1
+   ],
+   "a_moved_max": 0.0,
+   "registered_b": 1,
+   "reason": "A 에 붙은 B 사진 1장 (최소 6) (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room3__corridor12\\colmap.log)",
+   "seconds": 124.9,
+   "tried": [
+    "corridor12"
+   ]
+  },
+  "manual": null,
+  "matrix_4x4": [
+   [
+    0.55161387,
+    -0.0087798,
+    0.04861942,
+    18.31077166
+   ],
+   [
+    -0.04926612,
+    -0.13870244,
+    0.53390381,
+    16.11482171
+   ],
+   [
+    0.0037125,
+    -0.53610012,
+    -0.13893045,
+    1.34875715
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ "room4": {
+  "source": "room_hint",
+  "room_hint": {
+   "rooms": [
+    "room11"
+   ],
+   "yaw_deg": 20.6,
+   "fit": 0.3548,
+   "scale": 0.37207,
+   "scale_from": "카메라 높이 3.763 (모델 단위) = 1.4 m",
+   "cameras_outside": 0.3648,
+   "ambiguous": true,
+   "reason": null,
+   "candidates": [
+    {
+     "yaw_deg": 20.6,
+     "fit": 0.3548,
+     "cameras_outside": 0.3648,
+     "door_bonus": 0.0,
+     "score": -0.01,
+     "shift": [
+      25.2649,
+      12.5283
+     ]
+    },
+    {
+     "yaw_deg": 200.6,
+     "fit": 0.3548,
+     "cameras_outside": 0.3648,
+     "door_bonus": 0.0,
+     "score": -0.01,
+     "shift": [
+      24.8271,
+      13.6957
+     ]
+    },
+    {
+     "yaw_deg": 290.6,
+     "fit": 0.345,
+     "cameras_outside": 0.4329,
+     "door_bonus": 0.0,
+     "score": -0.0879,
+     "shift": [
+      24.1511,
+      12.9936
+     ]
+    },
+    {
+     "yaw_deg": 110.6,
+     "fit": 0.345,
+     "cameras_outside": 0.4329,
+     "door_bonus": 0.0,
+     "score": -0.0879,
+     "shift": [
+      25.9409,
+      13.2304
+     ]
+    }
+   ]
+  },
+  "seam_image_align": {
+   "ref": "corridor12",
+   "applied": false,
+   "how": "cameras",
+   "images_a": 39,
+   "images_b": 40,
+   "other_camera_dropped": [
+    1,
+    0
+   ],
+   "pairs": {
+    "ab": 584,
+    "aa": 91,
+    "bb": 191
+   },
+   "points_a": 1780,
+   "registered_rounds": [
+    0,
+    0
+   ],
+   "a_moved_max": 0.0,
+   "registered_b": 0,
+   "reason": "A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room4__corridor12\\colmap.log)",
+   "seconds": 151.2,
+   "tried": [
+    "corridor12",
+    "room3"
+   ]
+  },
+  "manual": null,
+  "matrix_4x4": [
+   [
+    0.35087175,
+    0.00960806,
+    -0.12342823,
+    25.26487665
+   ],
+   [
+    0.12361479,
+    -0.04756177,
+    0.34769971,
+    12.52829775
+   ],
+   [
+    -0.00679907,
+    -0.36889483,
+    -0.04804383,
+    1.39058973
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ "room5": {
+  "source": "room_hint",
+  "room_hint": {
+   "rooms": [
+    "room2"
+   ],
+   "yaw_deg": 297.1,
+   "fit": 0.624,
+   "scale": 0.309,
+   "scale_from": "카메라 높이 4.531 (모델 단위) = 1.4 m",
+   "cameras_outside": 0.2624,
+   "ambiguous": true,
+   "reason": null,
+   "candidates": [
+    {
+     "yaw_deg": 297.1,
+     "fit": 0.624,
+     "cameras_outside": 0.2624,
+     "door_bonus": 0.0,
+     "score": 0.3616,
+     "shift": [
+      24.6774,
+      19.1221
+     ]
+    },
+    {
+     "yaw_deg": 117.1,
+     "fit": 0.624,
+     "cameras_outside": 0.2624,
+     "door_bonus": 0.0,
+     "score": 0.3616,
+     "shift": [
+      25.7546,
+      19.5299
+     ]
+    },
+    {
+     "yaw_deg": 27.1,
+     "fit": 0.5456,
+     "cameras_outside": 0.2906,
+     "door_bonus": 0.0,
+     "score": 0.255,
+     "shift": [
+      25.3982,
+      18.7742
+     ]
+    },
+    {
+     "yaw_deg": 207.1,
+     "fit": 0.5456,
+     "cameras_outside": 0.2906,
+     "door_bonus": 0.0,
+     "score": 0.255,
+     "shift": [
+      25.0338,
+      19.8778
+     ]
+    }
+   ]
+  },
+  "seam_image_align": {
+   "ref": "corridor12",
+   "applied": false,
+   "how": "cameras",
+   "images_a": 21,
+   "images_b": 7,
+   "pairs": {
+    "ab": 45,
+    "aa": 99,
+    "bb": 9
+   },
+   "points_a": 10855,
+   "registered_rounds": [
+    0,
+    0
+   ],
+   "a_moved_max": 0.0,
+   "registered_b": 0,
+   "reason": "A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room5__corridor12\\colmap.log)",
+   "seconds": 128.0,
+   "cached": true,
+   "tried": [
+    "corridor12",
+    "room3"
+   ]
+  },
+  "manual": null,
+  "matrix_4x4": [
+   [
+    0.13537552,
+    -0.19055241,
+    0.20209972,
+    24.67738004
+   ],
+   [
+    -0.27775474,
+    -0.09075183,
+    0.1004861,
+    19.12207534
+   ],
+   [
+    -0.00261149,
+    -0.22568769,
+    -0.21104335,
+    1.16557128
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ "room6": {
+  "source": "room_hint",
+  "room_hint": {
+   "rooms": [
+    "room3",
+    "room4"
+   ],
+   "yaw_deg": 177.5,
+   "fit": 0.4394,
+   "scale": 0.73812,
+   "scale_from": "카메라 높이 1.897 (모델 단위) = 1.4 m",
+   "cameras_outside": 0.1085,
+   "ambiguous": true,
+   "reason": null,
+   "candidates": [
+    {
+     "yaw_deg": 177.5,
+     "fit": 0.4394,
+     "cameras_outside": 0.1085,
+     "door_bonus": 0.0,
+     "score": 0.3309,
+     "shift": [
+      31.8629,
+      19.111
+     ]
+    },
+    {
+     "yaw_deg": 357.5,
+     "fit": 0.4271,
+     "cameras_outside": 0.1107,
+     "door_bonus": 0.0,
+     "score": 0.3165,
+     "shift": [
+      32.1542,
+      19.5061
+     ]
+    },
+    {
+     "yaw_deg": 267.5,
+     "fit": 0.3557,
+     "cameras_outside": 0.6895,
+     "door_bonus": 0.0,
+     "score": -0.3338,
+     "shift": [
+      31.1947,
+      20.7816
+     ]
+    },
+    {
+     "yaw_deg": 87.5,
+     "fit": 0.3267,
+     "cameras_outside": 0.6872,
+     "door_bonus": 0.0,
+     "score": -0.3605,
+     "shift": [
+      32.884,
+      17.8428
+     ]
+    }
+   ]
+  },
+  "seam_image_align": {
+   "ref": "room5",
+   "applied": false,
+   "how": "cameras",
+   "images_a": 24,
+   "images_b": 39,
+   "pairs": {
+    "ab": 511,
+    "aa": 111,
+    "bb": 194
+   },
+   "points_a": 12908,
+   "registered_rounds": [
+    0,
+    0
+   ],
+   "a_moved_max": 0.0,
+   "registered_b": 0,
+   "reason": "A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room6__room5\\colmap.log)",
+   "seconds": 122.9,
+   "cached": true,
+   "tried": [
+    "room5",
+    "corridor12"
+   ]
+  },
+  "manual": null,
+  "matrix_4x4": [
+   [
+    -0.7379529,
+    -0.00233555,
+    -0.01556438,
+    31.86294153
+   ],
+   [
+    0.01141782,
+    0.42294888,
+    -0.60481903,
+    19.11101828
+   ],
+   [
+    0.01083227,
+    -0.60492229,
+    -0.42281659,
+    1.11662852
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ }
+}

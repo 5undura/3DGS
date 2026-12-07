@@ -1,0 +1,40 @@
+Source(name='corridor12', model_dir=WindowsPath('C:/3DGS/final_v2/sections/corridor12/data_clean/sparse/0'), image_dir=WindowsPath('C:/3DGS/final_v2/sections/corridor12/data_clean/images')) Source(name='room3', model_dir=WindowsPath('C:/3DGS/final_v2/sections/room3/data_clean/sparse/0'), image_dir=WindowsPath('C:/3DGS/final_v2/sections/room3/data_clean/images'))
+이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+이음부 사진 맞춤 room3 -> corridor12: COLMAP matches_importer
+이음부 사진 맞춤 room3 -> corridor12: COLMAP point_triangulator
+이음부 사진 맞춤 room3 -> corridor12: COLMAP image_registrator
+이음부 사진 맞춤 room3 -> corridor12: COLMAP point_triangulator
+이음부 사진 맞춤 room3 -> corridor12: COLMAP image_registrator
+이음부 사진 맞춤 room3 -> corridor12: COLMAP point_triangulator
+이음부 사진 맞춤 room3 -> corridor12: COLMAP image_registrator
+이음부 사진 맞춤 room3 -> corridor12: COLMAP bundle_adjuster
+이음부 사진 맞춤 room3 -> corridor12: COLMAP point_triangulator
+이음부 사진 맞춤 room3 -> corridor12: COLMAP bundle_adjuster
+{
+ "ref": "corridor12",
+ "applied": false,
+ "how": "room ends",
+ "images_a": 60,
+ "images_b": 60,
+ "cameras": [
+  2,
+  1
+ ],
+ "pairs": {
+  "ab": 3600,
+  "aa": 295,
+  "bb": 286
+ },
+ "points_a": 16572,
+ "registered_rounds": [
+  12,
+  18,
+  21
+ ],
+ "a_moved_max": 0.0,
+ "registered_b": 21,
+ "reason": "묶음 조정 뒤 맞춤 못 함: B all 회전이 맞는 사진 1장, B start 회전이 맞는 사진 1장, B end 회전이 맞는 사진 1장 (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room3__corridor12_ends\\colmap.log)",
+ "seconds": 37.2
+}
