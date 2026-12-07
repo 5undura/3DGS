@@ -216,3 +216,32 @@ def test_fill_walls_config():
     assert config.fill_walls_mode(c.fill) == "fitted"
     with pytest.raises(config.ConfigError):
         config.parse(dict(base, fill={"walls": "planes"}))
+
+
+def test_refit_from_splats_moves_unfitted_wall():
+    """도면 자리 벽 (SfM 점 부족) 을 학습 스플랫 봉우리로 옮겨 바탕층 대상에 넣음 (12-07 J2 fill09: 맞춘 면 3개뿐)."""
+    import numpy as np
+    from indoorgs.stages.fill import refit_from_splats
+    from indoorgs.walls.planes import Plane
+    q = Plane("r:w0", "wall", "r", np.array([1.0, 0, 0]), 0.0, np.array([0.0, 0, 0]), np.array([0.0, 1, 0]),
+              np.array([0.0, 0, 1]), (6.0, 2.7))
+    other = Plane("r:w1", "wall", "r", np.array([0.0, 1, 0]), 0.0, np.array([0.0, 0, 0]), np.array([1.0, 0, 0]),
+                  np.array([0.0, 0, 1]), (4.0, 2.7))
+    rng = np.random.default_rng(0)
+    n = 20000
+    surf = np.c_[rng.normal(-0.12, 0.004, n), rng.uniform(0, 6, n), rng.uniform(0, 2.7, n)]   # 실제 벽: 도면보다 12 cm 뒤
+    back = np.c_[rng.uniform(-0.5, -0.15, 3000), rng.uniform(0, 6, 3000), rng.uniform(0, 2.7, 3000)]   # 뒤 배경막
+    P = np.r_[surf, back]
+    op = np.r_[np.full(n, 0.0), np.full(3000, -1.0)]
+    ms = np.r_[np.full(n, 0.01), np.full(3000, 0.03)]
+    planes, ids, recs = refit_from_splats([q, other], ["r:w1"], P, op, ms)
+    assert ids == ["r:w1", "r:w0"]
+    r = {x["id"]: x for x in recs}["r:w0"]
+    assert r["applied"] and abs(r["offset_m"] + 0.12) < 0.005 and r["cover"] > 0.9
+    q2 = planes[0]
+    assert abs(q2.signed_dist(np.array([[-0.12, 3.0, 1.0]]))[0]) < 0.005
+    assert planes[1] is other
+    # 스플랫이 흩어져 있으면 (봉우리 없음) 안 옮김
+    P3 = np.c_[rng.uniform(-0.5, 0.5, n), rng.uniform(0, 6, n), rng.uniform(0, 2.7, n)]
+    _, ids3, recs3 = refit_from_splats([q], [], P3, np.zeros(n), np.full(n, 0.01))
+    assert ids3 == [] and not recs3[0]["applied"]

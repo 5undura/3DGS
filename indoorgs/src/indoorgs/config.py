@@ -254,6 +254,10 @@ class FillCfg:
     # 12-04 experiments/seethrough: 학습 시점 광선만으로는 겹친 반투명 스플랫이 불투명해 보여 (복도 1·2 '벽 비침 0.0%') 원판이 적었음
     wall_judge: str = "novel"        # fitted 바탕층 판정: novel (학습 시점 + 학습 카메라를 옆·위아래로 옮기고 돌린 새 시점 광선) | train (학습 시점만, 예전)
     wall_novel_frac: float = 0.33    # novel: 그 칸을 본 새 시점 광선(최대 3개) 중 이 비율 이상이 덮임 < wall_min_cover 면 깜 (0.33 = 하나라도, 0.5 = 둘 이상)
+    # 도면 자리 그대로인 벽(SfM 점이 모자라 못 맞춤)을 학습 스플랫으로 다시 맞춰 바탕층 대상에 넣기 (12-07 J2 fill09: 맞춘 면 3개뿐이라
+    # 기준 0.9 로도 원판 0개). 도면 면 ±wall_refit_band m 안 작은 스플랫의 법선 방향 거리 봉우리 = 실제 면. 기본 끔 (실험)
+    wall_refit_splats: bool = False
+    wall_refit_band: float = 0.5
     wall_floor_ceiling: bool = True  # fitted: 맞춘 바닥·천장 면에도 같은 원판 (바닥·천장 구멍 바탕층(도면 높이)은 그대로 둠)
 
 

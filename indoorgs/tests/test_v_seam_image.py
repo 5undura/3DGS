@@ -296,3 +296,19 @@ def test_config_seam_image_fields():
     for bad in ({"seam_image_align": "yes"}, {"seam_image_min": 1}, {"seam_image_dist": 0}, {"seam_image_max": 2.5}):
         with pytest.raises(config.ConfigError):
             config.parse({**base, "merge": bad})
+
+
+def test_seam_rejected_when_room_leaves_clicked_room():
+    """12-07 final_v2 room4: 사진 맞춤이 비슷한 다른 문에 붙어 방이 복도로 들어감 -> 안 씀."""
+    from indoorgs import schemas
+    from indoorgs.stages.merge import _seam_leaves_room
+    plan = schemas.parse_plan({"version": 1, "units": "m", "doors": [], "rooms": [
+        {"id": "corr", "box": {"center": [5.0, 1.0], "size": [10.0, 2.0], "yaw_deg": 0}},
+        {"id": "rm", "box": {"center": [5.0, 3.5], "size": [4.0, 3.0], "yaw_deg": 0}}]})
+    rng = np.random.default_rng(0)
+    C = np.c_[rng.uniform(3.5, 6.5, 200), rng.uniform(2.5, 4.5, 200), np.full(200, 1.4)]
+    lay = {"matrix": np.eye(4), "room_hint": {"rooms": ["rm"]}}
+    assert _seam_leaves_room("x", C, lay, sim3(1, 0, 0, (0.2, 0.1, 0)), plan) is None       # 조금 다듬기
+    why = _seam_leaves_room("x", C, lay, sim3(1, 0, 0, (0, -2.5, 0)), plan)                 # 복도 안으로
+    assert why and "벗어남" in why
+    assert _seam_leaves_room("x", C, {"matrix": np.eye(4)}, sim3(1, 0, 0, (0, -2.5, 0)), plan) is None  # 찍은 방 없음

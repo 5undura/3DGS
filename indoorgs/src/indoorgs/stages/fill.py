@@ -142,6 +142,55 @@ def fitted_wall_planes(ctx: StageContext, model: Path) -> tuple[list | None, lis
     return planes, ids, "ok"
 
 
+def refit_from_splats(planes: list, ids: list[str], P: np.ndarray, op_logit: np.ndarray, max_scale: np.ndarray, *,
+                      band: float = 0.5, bin_m: float = 0.02, peak_m: float = 0.03, min_frac: float = 0.25,
+                      min_cover: float = 0.3, cell: float = 0.25, max_scale_m: float = 0.05, min_n: int = 500,
+                      log=lambda m: None) -> tuple[list, list[str], list[dict]]:
+    """ids 에 없는 벽 면을 학습 스플랫 (도면 좌표 P) 으로 다시 맞춤: 면 범위 안·±band 안의 작은 스플랫 (가장 긴 축 <
+    max_scale_m) 의 법선 거리 히스토그램 (불투명도 가중) 봉우리 ±peak_m 에 가중치 min_frac 이상, 면 cell 칸 중 min_cover
+    이상에 스플랫이 있으면 면을 봉우리로 옮김 (법선은 도면 그대로 = 수직). 돌려줌 (새 면 목록, 늘어난 ids, 기록)."""
+    from dataclasses import replace
+    small = max_scale < max_scale_m
+    w_all = 1.0 / (1.0 + np.exp(-op_logit))
+    out, new_ids, recs = [], list(ids), []
+    for q in planes:
+        if q.kind != "wall" or q.id in ids:
+            out.append(q)
+            continue
+        sd = q.signed_dist(P)
+        m = small & (np.abs(sd) < band)
+        if m.any():
+            m[m] = q.contains_uv(q.uv(P[m]))
+        n = int(m.sum())
+        rec = {"id": q.id, "splats": n}
+        if n < min_n:
+            recs.append({**rec, "applied": False, "reason": f"스플랫 {n}개"})
+            out.append(q)
+            continue
+        d, w = sd[m], w_all[m]
+        hist, edges = np.histogram(d, bins=np.arange(-band, band + bin_m, bin_m), weights=w)
+        k = int(np.argmax(hist))
+        c0 = 0.5 * (edges[k] + edges[k + 1])
+        near = np.abs(d - c0) < peak_m
+        off = float(np.average(d[near], weights=w[near])) if near.any() else c0
+        frac = float(w[np.abs(d - off) < peak_m].sum() / w.sum())
+        uv = q.uv(P[m][np.abs(d - off) < peak_m])
+        nu, nv = max(1, int(np.ceil(q.size[0] / cell))), max(1, int(np.ceil(q.size[1] / cell)))
+        iu = np.clip((uv[:, 0] / cell).astype(int), 0, nu - 1)
+        iv = np.clip((uv[:, 1] / cell).astype(int), 0, nv - 1)
+        cover = len(set(zip(iu.tolist(), iv.tolist()))) / float(nu * nv)
+        rec.update(offset_m=round(off, 4), peak_frac=round(frac, 3), cover=round(cover, 3))
+        if frac < min_frac or cover < min_cover:
+            recs.append({**rec, "applied": False, "reason": f"봉우리 {frac:.0%} / 덮은 칸 {cover:.0%} 모자람"})
+            out.append(q)
+            continue
+        out.append(replace(q, d=float(q.d + off), origin=np.asarray(q.origin, float) + off * np.asarray(q.n, float)))
+        new_ids.append(q.id)
+        recs.append({**rec, "applied": True})
+        log(f"벽 {q.id}: 스플랫으로 다시 맞춤 (도면에서 {off * 100:+.1f} cm, 봉우리 {frac:.0%}, 덮은 칸 {cover:.0%})")
+    return out, new_ids, recs
+
+
 class Fill(Stage):
     name = "fill"
 
@@ -189,6 +238,17 @@ class Fill(Stage):
                 ctx.log(f"바탕층 원판: 맞춘 면 {len(wall_ids)}개 {wall_ids} (판정 {fc.wall_judge})")
         try:
             train = plyio.read(src)
+            refit_recs = None
+            if wall_planes is not None and getattr(fc, "wall_refit_splats", False):
+                dd = train.data
+                P = np.stack([dd["x"], dd["y"], dd["z"]], 1).astype(np.float64)
+                ms = np.exp(np.max(np.stack([dd["scale_0"], dd["scale_1"], dd["scale_2"]], 1), 1))
+                n0 = len(wall_ids)
+                wall_planes, wall_ids, refit_recs = refit_from_splats(
+                    wall_planes, wall_ids, P, np.asarray(dd["opacity"], float), ms,
+                    band=float(fc.wall_refit_band), log=ctx.log)
+                del P, ms
+                ctx.log(f"스플랫으로 다시 맞춘 벽 {len(wall_ids) - n0}개 -> 바탕층 면 {len(wall_ids)}개")
             out, info = make_fill(train, model, image_dir, plan, fc.holes_only or mode != "legacy", ctx.log,
                                   wall_planes=wall_planes, wall_ids=wall_ids,
                                   wall_opts=dict(behind=fc.wall_behind, spacing=fc.wall_spacing,
@@ -200,5 +260,5 @@ class Fill(Stage):
             return StageResult(False, f"보강 실패: {e}")
         plyio.write(ctx.paths.fill_ply, out)
         schemas.write_json(ctx.paths.fill / "fill.json", {"version": 1, "source": str(src), "model": str(model), **{
-            k: v for k, v in info.items()}})
+            k: v for k, v in info.items()}, **({"wall_refit_splats": refit_recs} if refit_recs is not None else {})})
         return StageResult(True, f"바탕층 {info['added']:,}개 추가 (학습 {info['train']:,})", [ctx.paths.fill_ply])

@@ -503,6 +503,32 @@ def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=l
             layout[n]["seam_correction_4x4"] = [[round(float(v), 8) for v in row] for row in T]
 
 
+def _seam_leaves_room(n: str, cams_start, lay: dict, M_new: np.ndarray, plan, min_in: float = 0.4,
+                      max_drop: float = 0.2) -> str | None:
+    """찍은 방(room_hint)으로 놓은 구간이 사진 맞춤 뒤 그 방을 벗어나면 이유 (12-07 final_v2 room4: 비슷한 다른 문에
+    붙어 카메라 90% 가 복도 안, 방 안 3%). 시작 배치 방 안 비율보다 max_drop 넘게 줄고 min_in 미만이면 거절."""
+    from ..walls.planes import in_polygon
+    ids = set((lay.get("room_hint") or {}).get("rooms") or [])
+    rooms = [r for r in plan.rooms if r.id in ids]
+    if not rooms or cams_start is None:
+        return None
+    C0 = np.asarray(cams_start, float)
+    M0 = np.asarray(lay["matrix"], float)
+    C_model = (C0 - M0[:3, 3]) @ np.linalg.inv(M0[:3, :3]).T
+    C1 = C_model @ np.asarray(M_new, float)[:3, :3].T + np.asarray(M_new, float)[:3, 3]
+
+    def frac(C):
+        k = np.zeros(len(C), bool)
+        for r in rooms:
+            k |= in_polygon(C[:, 0], C[:, 1], r.floor, 0.1)
+        return float(k.mean())
+    f0, f1 = frac(C0), frac(C1)
+    if f1 < min_in and f1 < f0 - max_drop:
+        return (f"맞춘 뒤 카메라가 찍은 방 {sorted(ids)} 을 벗어남 (방 안 {f0:.0%} -> {f1:.0%}, 비슷한 다른 문에 붙은 듯)"
+                " -> 안 씀")
+    return None
+
+
 def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: Path,
                 log=lambda m: None) -> dict[str, tuple[str, np.ndarray]]:
     """이음부 사진 맞춤 (모듈 주석, colmap/seam_register.py). 뒤 구간마다 시작 배치로 카메라가 seam_image_dist 안에 가까운
@@ -548,6 +574,11 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
             S, rec = seam_register.align_pair(cfg.tools.colmap, srcs[m], srcs[n], layout[m]["matrix"], layout[n]["matrix"],
                                               root / seam_register.SEAM_DIR / f"{n}__{m}", opts, log,
                                               cfg.register.extract_args, cfg.register.match_args, doors)
+            if S is not None and plan is not None:
+                why = _seam_leaves_room(n, cams[n], layout[n], layout[m]["matrix"] @ S, plan)
+                if why:
+                    rec = {**rec, "applied": False, "reason": why}
+                    S = None
             if S is not None:
                 out[n] = (m, S)
                 layout[n]["seam_image_align"] = rec
