@@ -1,0 +1,7 @@
+section       extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     report    
+corridor12    skipped   skipped   skipped   done      done      done      done      skipped   skipped   skipped   done      skipped                       
+room3         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                       
+room4         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                       
+room5         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                       
+room6         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                       
+*                                                                                                                                     done      -         

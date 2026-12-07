@@ -1,0 +1,2 @@
+# J2 (joint_c12_fill corridor12, 2026-12-06 02:24:39) - train_log.txt 2번째 줄
+C:/tools/LichtFeld-Studio/build/LichtFeld-Studio.exe -d C:\3DGS\joint_c12_fill\sections\corridor12\data_eval -o C:\3DGS\joint_c12_fill\sections\corridor12\train\lichtfeld_default --sh-degree=2 --max-width=1920 --bg-mode=modulation --export=ply --eval --test-every=8 --headless --strategy=mrnf --pose-opt --max-cap=6000000 --iter=160000

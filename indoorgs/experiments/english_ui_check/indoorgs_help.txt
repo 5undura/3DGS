@@ -1,0 +1,14 @@
+usage: indoorgs [-h] {init,check,status,run,gui} ...
+
+One-click 3DGS for indoor spaces
+
+positional arguments:
+  {init,check,status,run,gui}
+    init                create a project folder and project.yaml
+    check               check tools, videos and settings
+    status              section x stage progress
+    run                 run unfinished stages in order
+    gui                 local web UI (127.0.0.1)
+
+options:
+  -h, --help            show this help message and exit

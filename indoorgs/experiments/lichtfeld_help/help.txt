@@ -1,0 +1,262 @@
+Crash diagnostics: C:\Users\CAU\.lichtfeld\logs\lichtfeld-studio-crash-2026-12-07-133429-21812.log
+  C:\tools\LichtFeld-Studio\build\LichtFeld-Studio.exe {OPTIONS}
+
+    LichtFeld Studio: High-performance CUDA implementation of 3D Gaussian Splatting algorithm.
+
+  OPTIONS:
+
+      MODE SELECTION:
+        -h, --help                        Display help menu
+        -V, --version                     Display version information
+        -v[path], --view=[path]           View file(s). Supports projects (.licht), splat (.ply, .sog, .ssog, .spz, .rad, .usd, .usda, .usdc, .usdz) and mesh (.obj, .fbx, .gltf, .glb, .stl) formats. If directory, loads all.
+        --resume=[checkpoint]             Resume training from a .resume checkpoint or .licht project
+        --render-camera-path=[path]       Render a JSON camera-keyframe path to video, headless (no GUI/window). Requires --render-load and --render-output; see RENDER PATH options.
+
+      TRAINING PATHS:
+        -d[data_path], --data-path=[data_path]
+                                          Path to training data: a dataset folder or an untrained .licht project
+        -o[output_path], --output-path=[output_path]
+                                          Directory for the project file and --export files
+        --output-name=[output_name]       Name of the project file and --export files (default project.licht and splat_ITER)
+        --config=[config_file]            LichtFeldStudio config file (json)
+        --init=[path]                     Initialize from a splat, point cloud or mesh file; a mesh must be in the dataset's coordinates and is converted to splats when training starts
+        --add-splat=[path...]             Append trained splat file(s) to the training model before optimizer initialization
+        --freeze                          Freeze the immediately preceding --add-splat rows from optimizer gradients and densification
+        --freeze-lr-scale=[scale]         Learning-rate scale for frozen splats (0 = fully frozen, default; try 0.01-0.1 to let frozen splats absorb small appearance mismatch)
+        --exclude-export                  Exclude frozen --add-splat rows from PLY exports
+        --no-provenance                   Strip identifying metadata (export id, timestamps, training info) from outputs; a minimal build stamp is always embedded
+        --export=[formats]                Also export the final trained splat next to project.licht: comma-separated ply, sog, ssog, spz, usd, usda, usdc, html, rad
+        --sog-iterations=[iterations]     SOG k-means iterations (default: 10)
+        --lod-levels=[value]              LOD levels including finest [1-8] (default: 4)
+        --lod-chunk-count=[value]         Target unit size in K gaussians (default: 512)
+        --lod-chunk-min=[value]           Minimum extent split size in K gaussians (default: 8)
+        --lod-ratio=[value]               LOD keep ratio (default: 0.5)
+        --lod-chunk-extent=[value]        Leaf extent in world units (default: 16)
+        --import-cameras=[path]           Import COLMAP cameras from sparse folder (no images required)
+
+      RENDER PATH (used with --render-camera-path):
+        --render-load=[path]              Trained scene to render (.ply/.sog/.ssog/.spz or .resume checkpoint)
+        --render-output=[path]            Output video file (.mp4)
+        --render-width=[width]            Output width (default 1920)
+        --render-height=[height]          Output height (default 1080)
+        --render-fps=[fps]                Output framerate (default 30)
+        --render-crf=[crf]                Video quality, lower=better (default 18)
+          Metadata: videos always embed a minimal build stamp; --no-provenance strips identifying metadata
+
+      TRAINING PARAMETERS:
+        -i[iterations], --iter=[iterations]
+                                          Maximum number of training iterations; cannot be combined with --steps-scaler (default: 30000)
+        --strategy=[strategy]             Optimization strategy: mcmc, mrnf, or igs+; legacy aliases: mnrf, lfs (default: mrnf)
+        --sh-degree=[sh_degree]           Spherical harmonics degree (0-3) (default: 3)
+        --sh-degree-interval=[sh_degree_interval]
+                                          Iterations between SH degree increases (default: 1000)
+        --morton-reorder-interval=[morton_reorder_interval]
+                                          Reorder Gaussians by 3D Morton code every N iterations (0 disables) (default: 5000)
+        --max-cap=[max_cap]               Maximum number of gaussians (default: 5000000)
+        --min-opacity=[min_opacity]       Minimum opacity for pruning (default: 0.003921569)
+        --cropbox=[x0,y0,z0,x1,y1,z1]     Train with a region of interest: an enabled crop box on the training model with that minimum and maximum corner in the dataset's coordinates, set up when a headless run starts a fresh model.
+                                          --cropbox-rotation turns it, --cropbox-loss-weight 0 ignores every pixel outside it and --crop keeps only the splats inside it
+        --cropbox-rotation=[rx,ry,rz]     Turn the --cropbox box about its centre, keeping its size, by rx, ry and rz degrees about the dataset's X, Y and Z axes, the frame of the --cropbox corners: the rotation Rx(rx)*Ry(ry)*Rz(rz),
+                                          turning the box about Z first, then Y, then X. Without it the box stays axis-aligned. The GUI transform panel shows the box in the viewer's axes, with Y and Z flipped, so its Rotation fields show
+                                          the same turn as rx+180, ry, rz rather than the same numbers
+        --crop                            With an active crop box, removes every splat outside it when training completes and leaves them out of every export. Stopping keeps every splat so the run can resume (default: false)
+        --cropbox-lr-scale=[scale]        Scales Adam steps and refinement signals for rejected splats; strategy noise, decay, and resets remain active (default: 0.1)
+        --cropbox-loss-weight=[weight]    Scales pixel losses for camera rays outside the active crop box (default: 0.1)
+        --cropbox-growth-inside=[share]   Share of new splats placed inside the active crop box (default: 0)
+        --thin-structure-weight=[weight]  Makes errors on thin lines such as cables and branches count more so they are not blurred away; 0 turns it off, 0.5 to 1 works well (default: 0.5)
+        --late-lr-anneal=[fraction]       After growth ends, color and opacity learning slows to this fraction of normal speed by the last iteration, so the model does not memorize single photos; 1 turns it off (default: 0.3)
+        --gradient-loss-weight=[weight]   From iteration 2000, also matches edges and fine texture of the photos to keep the result sharp; 0 turns it off (default: 1.8)
+        --densify-structure-weight=[weight]
+                                          Gives thin lines such as cables and branches priority when new splats are added; 0 turns it off (default: 1)
+        --color-variance-weight=[weight]  Reduces noise in stochastic rendering by aligning visible splat colors; 0 disables (default: 0)
+        --color-variance-warmup-iters=[iterations]
+                                          Completed training iterations before color variance starts (default: 0)
+        --opacity-decay-rendered-only     Fades the opacity only of splats drawn since the last refinement, so splats out of view are not lost; no effect with GUT (default: true)
+        --no-opacity-decay-rendered-only  Disable: Fades the opacity only of splats drawn since the last refinement, so splats out of view are not lost; no effect with GUT (default: true)
+        --steps-scaler=[steps_scaler]     Scale training step counts; cannot be combined with --iter (default: 1)
+        --pose-opt                        Refine the training camera poses during training; the refined poses replace the cameras' own (default: false)
+        --no-calibration-correction       Disable: Fits a small, smooth warp to every training photo that absorbs what the calibration missed (rolling shutter, stabilization, focus breathing, a slightly wrong pose), so photos that disagree
+                                          by a pixel no longer blur the scene. Starts at step 1000, scaled with the step count; evaluation scores each held-out view as rendered and, in addition, after aligning the render to the photo.
+                                          (default: true)
+        --no-error-map                    Disable: Weight MRNF refine signal by per-pixel SSIM error map (default: true)
+        --densify-error-map=[densify_error_map]
+                                          Densification error map: full SSIM or contrast-structure only; values: ssim, ssim_cs (default: ssim_cs)
+        --max-screen-share=[max_screen_share]
+                                          Shrink splats that cover more than this share of the view; 0 or 1 disables (default: 0.586511)
+        --screen-share-penalty=[screen_share_penalty]
+                                          Soft hinge weight on log-scale for splats over the screen-share cap (default: 0.847085)
+        --no-edge-map                     Disable: Weight MRNF refine signal by Canny edge map on GT images (default: true)
+        --bg-mode=[mode]                  Background mode; values: solidcolor, modulation, image, random (default: solidcolor)
+        --bg-color=[color]                solidcolor background color as #RRGGBB or (R,G,B) with 0-255 channels (default: #000000)
+        --bg-image-path=[path]            Background image path (required when --bg-mode image)
+
+      INITIALIZATION:
+        --random                          Use random initialization instead of SfM (default: false)
+        --init-num-pts=[init_num_pts]     Number of random points to initialize (default: 100000)
+        --init-extent=[init_extent]       Extent of random point cloud (default: 3)
+        --init-mesh-resolution=[init_mesh_resolution]
+                                          Mesh2Splat raster resolution when the init file is a mesh; lowered automatically to fit the splat budget (default: 1024)
+        --noise-infill-mesh=[noise_infill_mesh]
+                                          Closed mesh whose interior opaque noise Gaussians fill during training, re-coloured every step, so transparent surfaces become opaque (noise guided splatting); left out of exports (default: none)
+
+      DATASET OPTIONS:
+        --images=[images]                 Images folder name
+        --test-every=[test_every]         Use every Nth image as test
+        -r[resize_factor], --resize_factor=[resize_factor]
+                                          Resize resolution by factor: auto, 1, 2, 4, 8 (default: auto)
+        --max-width=[max_width]           Max width of images in px; 0 disables the cap (default: 3840)
+        --min-track-length=[min_track_length]
+                                          Minimum point track length for COLMAP sparse point import; 0 disables filtering
+        --no-cpu-cache                    Disable CPU memory caching (default: enabled)
+        --use-16bit                       Train with 16-bit color images (HDR); caches losslessly as JPEG 2000 (default: 8-bit)
+        --sharpen-amount=[amount]         Sharpen training images once as they are loaded and cached, 0 to 5: 0 = off, 0.25-0.5 = subtle, 1 = strong. Only brightness is sharpened; evaluation and the GT view keep the original photos
+                                          (default: 0)
+        --sharpen-kernel=[kernel]         Sharpening filter used when --sharpen-amount is above 0: usm = unsharp mask with --sharpen-radius; laplacian4 / laplacian8 = 3x3 kernel over the 4 or 8 neighbours, much stronger per amount (default:
+                                          usm)
+        --sharpen-radius=[px]             Unsharp mask blur radius (Gaussian sigma) in pixels of the resized training image, 0.3 to 10: small values sharpen fine detail, large values broader edges; usm only (default: 1)
+        --sharpen-threshold=[threshold]   Leave brightness differences below this value (0 to 1) unsharpened so flat areas and noise stay untouched; 0.01-0.02 suits noisy photos (default: 0)
+        --undistort                       Remove lens distortion before training: each image and its mask, depth and normal map are resampled once from full resolution into a distortion-free pinhole camera, which training then uses.
+                                          Alternative to --gut for distorted or non-pinhole cameras (default: false)
+        --centralize=[mode]               Centralize dataset origin: off, by_pointcloud, by_cameras (default: off)
+
+      MASK / DEPTH / NORMAL OPTIONS:
+        --mask-mode=[mask_mode]           Attention mask behavior during training; values: none, segment, ignore, segment_and_ignore, alpha_consistent (default: none)
+        --invert-masks                    Swap object and background in masks (default: false)
+        --no-alpha-as-mask                Disable: Use alpha channel from RGBA images as mask source (default: true)
+        --use-depth-loss                  Use dataset depth maps for depth supervision (default: false)
+        --depth-loss-weight=[depth_loss_weight]
+                                          Weight for depth supervision (default: 2)
+        --depth-loss-mode=[depth_loss_mode]
+                                          Depth prior convention: ssi (auto-detect), ssi-disparity, or ssi-depth (default: ssi)
+        --no-depth-auto-generate          Disable: Generate missing or size-mismatched depth maps with MoGe-2 from the full-resolution images/ folder (default: true)
+        --use-normal-loss                 Use dataset normal maps for normal supervision (default: false)
+        --no-normal-auto-generate         Disable: Generate missing or size-mismatched maps with MoGe-2 from the full-resolution images/ folder so they work at every training resolution (default: true)
+        --normal-loss-weight=[normal_loss_weight]
+                                          Weight for prior normal supervision (default: 0.005)
+        --normal-consistency-weight=[normal_consistency_weight]
+                                          Weight for depth-normal consistency (default: 0.001)
+        --normal-flatten-weight=[normal_flatten_weight]
+                                          Min-axis scale flattening weight while normal supervision is active (default: 0)
+        --normal-start-fraction=[normal_start_fraction]
+                                          Fraction of total iterations at which normal supervision starts (default: 0.08)
+        --normal-end-fraction=[normal_end_fraction]
+                                          Fraction of total iterations at which normal supervision stops; 1.0 keeps it on until the end (default: 1)
+        --normal-loss-space=[normal_loss_space]
+                                          Normal prior coordinate space: auto, camera-opencv, camera-opengl, or world (default: auto)
+
+      SPARSITY OPTIMIZATION:
+        --popspa-target-count=[popspa_target_count]
+                                          Exact final Gaussian count. (default: 256000)
+        --enable-sparsity                 Run POPSpa sparsification after training (default: false)
+
+      RENDERING OPTIONS:
+        --enable-mip                      Enable mip filtering (anti-aliasing) (default: false)
+        --bilateral-grid                  Enable bilateral grid color correction (default: false)
+        --exposure-correction             Combine a per-photo exposure/white-balance model with a local residual grid (default: true)
+        --no-exposure-correction          Disable: Combine a per-photo exposure/white-balance model with a local residual grid (default: true)
+        --ppisp-holdout-appearance=[ppisp_holdout_appearance]
+                                          Exposure and white balance used to evaluate held-out photos: nearest blends the training photos shot just before and after, mean uses one average setting (default: nearest)
+        --ppisp                           Enable per-camera physically plausible image signal processing (default: false)
+        --no-ppisp-exif-exposure          Disable: Seed per-frame PPISP exposure from image EXIF (default: true)
+        --ppisp-controller                Enable PPISP controller for novel view synthesis (default: false)
+        --ppisp-freeze                    Load PPISP weights from a sidecar and freeze PPISP learning during training (default: false)
+        --ppisp-sidecar=[path]            Path to PPISP sidecar (.ppisp) used for frozen PPISP training
+        --gut                             Gaussian Unscented Transform (default: false)
+
+      OUTPUT OPTIONS:
+        --eval                            Run evaluation at specified steps (default: false)
+        --eval-all                        Train on every image and evaluate all of them; no image is held out (default: false)
+        --eval-flip                       Also compute FLIP per evaluated image and save its error map next to the evaluation images (default: false)
+        --eval-green-infill               Also score with opaque green filling the inside of a mesh, --noise-infill-mesh or else the --eval-mask mesh: a see-through surface loses score. Adds a second pass over the views, saved next to the
+                                          evaluation images, and the share of the green that shows through the surface (default: false)
+        --eval-space=[eval_space]         Reference images for evaluation with --undistort: distorted = the original images, with the render warped into the original lens; undistorted = the undistorted training images (default: distorted)
+        --eval-bit-depth=[eval_bit_depth] Grid the render is quantized to before evaluation metrics: auto = each reference image's own encoding (8-bit, 16-bit or float) (default: auto)
+        --eval-mask=[source]              Scores only part of each evaluated image (a mesh, a box, the crop box, a mask folder, a depth range, points or a splat); training is not affected. Sources: mesh:<file> pixels covered by the mesh;
+                                          bbox:x0,y0,z0,x1,y1,z1 pixels covered by the axis-aligned box with that minimum and maximum corner; cropbox pixels covered by the training model's crop box; masks:<folder> one mask per image, white
+                                          pixels scored, found at the image's relative path in the folder, else by file name, as .png, .jpg, .jpeg, .mask.png or the image's own extension (a relative folder is resolved from the current
+                                          directory); depth:near,far solid rendered pixels whose depth lies between near and far; points or points:radius,close pixels around the initial point cloud, each point drawn as a disk of radius
+                                          pixels (default 2) with gaps up to twice close pixels filled (default 3); points:<file> the same around the points of a splat or point cloud PLY; splat:<file> pixels a splat PLY covers when rendered
+                                          with its positions, sizes, rotations and opacities, counting pixels whose rendered opacity reaches --eval-mask-opacity; none clears a mask stored in a resumed project. Meshes, boxes, point files and
+                                          splats use the dataset's coordinates (default: none)
+        --eval-mask-opacity=[opacity]     Rendered opacity a pixel needs to count as covered by a splat mask; lower widens the mask past the outline, higher pulls it in. Applies to splat:<file> masks. A splat's edges fade out gradually, so
+                                          the rendered opacity drops from 1 inside the subject to 0 outside over a few pixels; the cutoff picks where along that falloff the mask boundary lies. 0.5 includes a thin rim of background around
+                                          the outline, 0.85 follows the outline of opaque subjects closely, and values near 1 start trimming the subject's edges (default: 0.85)
+        --eval-mask-report=[sets]         Pixel sets scored with the evaluation mask, as a comma list of mask (the mask), unmasked (every valid pixel, as without the mask) and inverted (the valid pixels outside the mask); only the listed
+                                          sets are scored. The first set is the headline: its scores go to metrics.csv, the log and the GUI. Every listed set gets its own entry in per_image_metrics.json. Each view is rendered and its
+                                          reference decoded once and SSIM reuses its full-image map; LPIPS and FLIP run once per set. Needs --eval-mask (default: mask)
+        --no-download                     Do not download optional model weights
+        --eval-steps=[eval_steps...]      Evaluation iterations as a comma list, e.g. 1000,7000,30000 (replaces the default 7000,30000; the final iteration is always evaluated)
+        --no-save-eval-images             Disable saving of evaluation comparison images (GT vs rendered) during eval (default: enabled)
+        --keep-all-checkpoints            Keep every training checkpoint in the .licht project. By default, each new checkpoint replaces the one it supersedes; existing history is preserved. (default: false)
+        --no-keep-all-checkpoints         Replace the checkpoint superseded by each new training save, preserving existing history. Overrides the saved project setting.
+        --timelapse-images=[timelapse_images...]
+                                          Image filenames to render timelapse images for
+        --timelapse-every=[timelapse_every]
+                                          Render timelapse image every N iterations (default: 50)
+        --save-project-at-iter=[iterations...]
+                                          Save a .licht project through the training snapshot service at these iterations, as a comma list, e.g. 7000,30000
+        --save-project-path=[path]        Destination for --save-project-at-iter. If omitted, the bound project path is used. Required with several iterations: each is then a standalone <stem>_<iter>.licht with a new project ID and only
+                                          that iteration's checkpoint. A run from a project keeps that project's other nodes and embedded dataset. An existing file fails the run before training
+
+      UI OPTIONS:
+        --headless                        Run without visualization (default: false)
+        --train                           Start training immediately on startup
+        --safe-mode                       Start with user plugins disabled (recovery mode)
+        --reset-preferences               Back up and reset application preferences
+        --reset-layout                    Back up and reset the UI layout
+        --reset-all-settings              Back up and reset application preferences, UI layout, and window state
+        --no-splash                       Skip splash screen on startup
+        --debug-python                    Start debugpy listener on port 5678 for plugin debugging
+        --debug-python-port=[port]        Port for debugpy listener (default: 5678)
+        --mcp-port=[port]                 Override the MCP server port for this GUI launch (not available in headless mode; does not change the saved preference)
+
+      PERF / PROFILING:
+        --perf-bench                      Enable in-process perf bench collector (writes output/perf_bench.json)
+        --perf-bench-warmup=[N]           Warmup iterations excluded from steady-state metrics (default: 200)
+        --profile-window=[START:STOP]     cudaProfilerStart/Stop window [START, STOP); enables per-iter NVTX ranges
+
+      LOGGING:
+        --log-level=[level]               Log level: trace, debug, info, perf, warn, error, critical, off (default: info)
+        --verbose                         Verbose output (equivalent to --log-level debug)
+        -q, --quiet                       Suppress non-error output (equivalent to --log-level error)
+        --log-file=[file]                 Optional log file path
+        --log-filter=[pattern]            Filter log messages (glob: *foo*, regex: \\d+)
+      --tcp-connection                  Use TCP connection for signals and events
+      --tcp-server-port=[tcp_server_connection_port]
+                                        TCP connection port when tcp connection is in use for server requests, -1 for auto
+      --tcp-broadcast-port=[tcp_broadcast_connection_port]
+                                        TCP connection port when tcp connection is in use for broadcasting, -1 for auto
+
+      EXTENSIONS:
+        --python-script=[path...]         Python script(s) for custom training callbacks
+
+    SUBCOMMANDS:
+    convert -- Convert between .ply, .sog, .ssog, .spz, .usd/.usda/.usdc, .html
+    voxelize -- Generate a .voxel.json/.voxel.bin collision pair
+    compare -- Score test images against reference images
+    eval -- Score a finished model or splat file against its images
+    mesh2splat -- Convert a mesh file to Gaussian splats
+    mask-video -- Generate SAM2 masks for a video or extracted frames
+    preprocess -- Generate depth and/or normal maps for an image dataset
+    batch-train -- Train multiple Gaussian Splatting datasets sequentially
+    plugin -- Manage plugins (create, check, list)
+    Run '<subcommand> --help' for details.
+    EXAMPLES:
+    lichtfeld-studio -d ./data -o ./output
+    lichtfeld-studio --headless -d ./data -o ./output --export ply
+    lichtfeld-studio batch-train ./datasets/ -o ./outputs/ --strategy mrnf --iter 30000
+    lichtfeld-studio batch-train --manifest batch.json
+    lichtfeld-studio -v session.licht
+    lichtfeld-studio --headless --resume session.licht
+    lichtfeld-studio -d ./data -o ./output --save-project-at-iter 7000
+    lichtfeld-studio --resume checkpoint.resume
+    lichtfeld-studio --render-camera-path path.json --render-load model.ply --render-output out.mp4
+    lichtfeld-studio -v model.ply
+    lichtfeld-studio convert in.ply out.spz
+    lichtfeld-studio compare plates/ renders/ -o scores
+    lichtfeld-studio eval output/project.licht -o output/eval
+    lichtfeld-studio mesh2splat model.obj -o model_splat.ply
+    lichtfeld-studio preprocess ./data/scene --mode both
+    lichtfeld-studio plugin create my_plugin
+    ENVIRONMENT:
+    LFS_LOG_LEVEL -- Set log level (trace/debug/info/perf/warn/error)

@@ -1,0 +1,52 @@
+24:        --freeze                          Freeze the immediately preceding --add-splat rows from optimizer gradients and densification
+25:        --freeze-lr-scale=[scale]         Learning-rate scale for frozen splats (0 = fully frozen, default; try 0.01-0.1 to let frozen splats absorb small appearance mismatch)
+48:                                          Maximum number of training iterations; cannot be combined with --steps-scaler (default: 30000)
+49:        --strategy=[strategy]             Optimization strategy: mcmc, mrnf, or igs+; legacy aliases: mnrf, lfs (default: mrnf)
+56:        --min-opacity=[min_opacity]       Minimum opacity for pruning (default: 0.003921569)
+63:        --cropbox-lr-scale=[scale]        Scales Adam steps and refinement signals for rejected splats; strategy noise, decay, and resets remain active (default: 0.1)
+64:        --cropbox-loss-weight=[weight]    Scales pixel losses for camera rays outside the active crop box (default: 0.1)
+67:        --late-lr-anneal=[fraction]       After growth ends, color and opacity learning slows to this fraction of normal speed by the last iteration, so the model does not memorize single photos; 1 turns it off (default: 0.3)
+69:        --densify-structure-weight=[weight]
+74:        --opacity-decay-rendered-only     Fades the opacity only of splats drawn since the last refinement, so splats out of view are not lost; no effect with GUT (default: true)
+75:        --no-opacity-decay-rendered-only  Disable: Fades the opacity only of splats drawn since the last refinement, so splats out of view are not lost; no effect with GUT (default: true)
+76:        --steps-scaler=[steps_scaler]     Scale training step counts; cannot be combined with --iter (default: 1)
+79:                                          by a pixel no longer blur the scene. Starts at step 1000, scaled with the step count; evaluation scores each held-out view as rendered and, in addition, after aligning the render to the photo.
+81:        --no-error-map                    Disable: Weight MRNF refine signal by per-pixel SSIM error map (default: true)
+82:        --densify-error-map=[densify_error_map]
+83:                                          Densification error map: full SSIM or contrast-structure only; values: ssim, ssim_cs (default: ssim_cs)
+87:                                          Soft hinge weight on log-scale for splats over the screen-share cap (default: 0.847085)
+88:        --no-edge-map                     Disable: Weight MRNF refine signal by Canny edge map on GT images (default: true)
+100:                                          Closed mesh whose interior opaque noise Gaussians fill during training, re-coloured every step, so transparent surfaces become opaque (noise guided splatting); left out of exports (default: none)
+117:        --sharpen-threshold=[threshold]   Leave brightness differences below this value (0 to 1) unsharpened so flat areas and noise stay untouched; 0.01-0.02 suits noisy photos (default: 0)
+118:        --undistort                       Remove lens distortion before training: each image and its mask, depth and normal map are resampled once from full resolution into a distortion-free pinhole camera, which training then uses.
+122:      MASK / DEPTH / NORMAL OPTIONS:
+126:        --use-depth-loss                  Use dataset depth maps for depth supervision (default: false)
+127:        --depth-loss-weight=[depth_loss_weight]
+128:                                          Weight for depth supervision (default: 2)
+129:        --depth-loss-mode=[depth_loss_mode]
+130:                                          Depth prior convention: ssi (auto-detect), ssi-disparity, or ssi-depth (default: ssi)
+131:        --no-depth-auto-generate          Disable: Generate missing or size-mismatched depth maps with MoGe-2 from the full-resolution images/ folder (default: true)
+132:        --use-normal-loss                 Use dataset normal maps for normal supervision (default: false)
+133:        --no-normal-auto-generate         Disable: Generate missing or size-mismatched maps with MoGe-2 from the full-resolution images/ folder so they work at every training resolution (default: true)
+134:        --normal-loss-weight=[normal_loss_weight]
+135:                                          Weight for prior normal supervision (default: 0.005)
+136:        --normal-consistency-weight=[normal_consistency_weight]
+137:                                          Weight for depth-normal consistency (default: 0.001)
+138:        --normal-flatten-weight=[normal_flatten_weight]
+139:                                          Min-axis scale flattening weight while normal supervision is active (default: 0)
+140:        --normal-start-fraction=[normal_start_fraction]
+141:                                          Fraction of total iterations at which normal supervision starts (default: 0.08)
+142:        --normal-end-fraction=[normal_end_fraction]
+143:                                          Fraction of total iterations at which normal supervision stops; 1.0 keeps it on until the end (default: 1)
+144:        --normal-loss-space=[normal_loss_space]
+145:                                          Normal prior coordinate space: auto, camera-opencv, camera-opengl, or world (default: auto)
+170:        --eval-green-infill               Also score with opaque green filling the inside of a mesh, --noise-infill-mesh or else the --eval-mask mesh: a see-through surface loses score. Adds a second pass over the views, saved next to the
+171:                                          evaluation images, and the share of the green that shows through the surface (default: false)
+173:        --eval-bit-depth=[eval_bit_depth] Grid the render is quantized to before evaluation metrics: auto = each reference image's own encoding (8-bit, 16-bit or float) (default: auto)
+174:        --eval-mask=[source]              Scores only part of each evaluated image (a mesh, a box, the crop box, a mask folder, a depth range, points or a splat); training is not affected. Sources: mesh:<file> pixels covered by the mesh;
+177:                                          directory); depth:near,far solid rendered pixels whose depth lies between near and far; points or points:radius,close pixels around the initial point cloud, each point drawn as a disk of radius
+179:                                          with its positions, sizes, rotations and opacities, counting pixels whose rendered opacity reaches --eval-mask-opacity; none clears a mask stored in a resumed project. Meshes, boxes, point files and
+181:        --eval-mask-opacity=[opacity]     Rendered opacity a pixel needs to count as covered by a splat mask; lower widens the mask past the outline, higher pulls it in. Applies to splat:<file> masks. A splat's edges fade out gradually, so
+182:                                          the rendered opacity drops from 1 inside the subject to 0 outside over a few pixels; the cutoff picks where along that falloff the mask boundary lies. 0.5 includes a thin rim of background around
+240:    preprocess -- Generate depth and/or normal maps for an image dataset
+247:    lichtfeld-studio batch-train ./datasets/ -o ./outputs/ --strategy mrnf --iter 30000
