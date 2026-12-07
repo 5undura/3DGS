@@ -1,0 +1,29 @@
+{
+ "key": "064b558b3ba6e54b1c803c375823391ab5bd5ac4",
+ "S": null,
+ "rec": {
+  "ref": "corridor12",
+  "how": "room ends",
+  "images_a": 60,
+  "images_b": 60,
+  "cameras": [
+   2,
+   1
+  ],
+  "pairs": {
+   "ab": 3600,
+   "aa": 295,
+   "bb": 286
+  },
+  "points_a": 16572,
+  "registered_rounds": [
+   12,
+   18,
+   21
+  ],
+  "a_moved_max": 0.0,
+  "registered_b": 21,
+  "reason": "묶음 조정 뒤 맞춤 못 함: B all 회전이 맞는 사진 1장, B start 회전이 맞는 사진 1장, B end 회전이 맞는 사진 1장 (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room3__corridor12_ends\\colmap.log)",
+  "seconds": 37.2
+ }
+}

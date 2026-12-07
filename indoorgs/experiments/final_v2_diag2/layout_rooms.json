@@ -1,0 +1,997 @@
+{
+ "room3": {
+  "source": "room_hint",
+  "room_hint": {
+   "rooms": [
+    "room8"
+   ],
+   "yaw_deg": 354.4,
+   "fit": 0.3701,
+   "scale": 0.55382,
+   "scale_from": "카메라 높이 2.528 (모델 단위) = 1.4 m",
+   "cameras_outside": 0.2338,
+   "ambiguous": false,
+   "reason": null,
+   "candidates": [
+    {
+     "yaw_deg": 354.4,
+     "fit": 0.3701,
+     "cameras_outside": 0.2338,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      true
+     ],
+     "corridor_bonus": 0.3,
+     "score": 0.4363,
+     "shift": [
+      18.3108,
+      16.1148
+     ]
+    },
+    {
+     "yaw_deg": 174.4,
+     "fit": 0.3701,
+     "cameras_outside": 0.2338,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.1363,
+     "shift": [
+      18.1912,
+      17.2452
+     ]
+    },
+    {
+     "yaw_deg": 84.4,
+     "fit": 0.3693,
+     "cameras_outside": 0.543,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      false
+     ],
+     "corridor_bonus": 0.15,
+     "score": -0.0237,
+     "shift": [
+      17.9051,
+      16.456
+     ]
+    },
+    {
+     "yaw_deg": 264.4,
+     "fit": 0.3693,
+     "cameras_outside": 0.543,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      true
+     ],
+     "corridor_bonus": 0.15,
+     "score": -0.0237,
+     "shift": [
+      18.5969,
+      16.904
+     ]
+    }
+   ],
+   "corridor_ends": null,
+   "corridor_bonus": null,
+   "pick": null
+  },
+  "seam_image_align": {
+   "ref": "corridor12",
+   "applied": false,
+   "how": "cameras",
+   "images_a": 40,
+   "images_b": 40,
+   "cameras": [
+    2,
+    1
+   ],
+   "pairs": {
+    "ab": 503,
+    "aa": 76,
+    "bb": 141
+   },
+   "points_a": 1610,
+   "registered_rounds": [
+    1,
+    1
+   ],
+   "a_moved_max": 0.0,
+   "registered_b": 1,
+   "reason": "A 에 붙은 B 사진 1장 (최소 6) (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room3__corridor12\\colmap.log)",
+   "seconds": 34.2,
+   "tried": [
+    "corridor12"
+   ]
+  },
+  "manual": null,
+  "room_hint_full": {
+   "rooms": [
+    "room8"
+   ],
+   "level": true,
+   "scale_from": "카메라 높이 2.528 (모델 단위) = 1.4 m",
+   "scale": 0.55382,
+   "applied": true,
+   "wall_points": 20000,
+   "model_wall_deg": 5.6,
+   "room_edge_deg": 0.0,
+   "yaw_deg": 354.4,
+   "fit": 0.3701,
+   "cameras_outside": 0.2338,
+   "ambiguous": false,
+   "candidates": [
+    {
+     "yaw_deg": 354.4,
+     "fit": 0.3701,
+     "cameras_outside": 0.2338,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      true
+     ],
+     "corridor_bonus": 0.3,
+     "score": 0.4363,
+     "shift": [
+      18.3108,
+      16.1148
+     ]
+    },
+    {
+     "yaw_deg": 174.4,
+     "fit": 0.3701,
+     "cameras_outside": 0.2338,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.1363,
+     "shift": [
+      18.1912,
+      17.2452
+     ]
+    },
+    {
+     "yaw_deg": 84.4,
+     "fit": 0.3693,
+     "cameras_outside": 0.543,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      false
+     ],
+     "corridor_bonus": 0.15,
+     "score": -0.0237,
+     "shift": [
+      17.9051,
+      16.456
+     ]
+    },
+    {
+     "yaw_deg": 264.4,
+     "fit": 0.3693,
+     "cameras_outside": 0.543,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      true
+     ],
+     "corridor_bonus": 0.15,
+     "score": -0.0237,
+     "shift": [
+      18.5969,
+      16.904
+     ]
+    }
+   ],
+   "register_mode": "import"
+  },
+  "matrix_4x4": [
+   [
+    0.55161387,
+    -0.0087798,
+    0.04861942,
+    18.31077166
+   ],
+   [
+    -0.04926612,
+    -0.13870244,
+    0.53390381,
+    16.11482171
+   ],
+   [
+    0.0037125,
+    -0.53610012,
+    -0.13893045,
+    1.34875715
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ "room4": {
+  "source": "room_hint+seamimg",
+  "room_hint": {
+   "rooms": [
+    "room11"
+   ],
+   "yaw_deg": 200.6,
+   "fit": 0.3548,
+   "scale": 0.37207,
+   "scale_from": "카메라 높이 3.763 (모델 단위) = 1.4 m",
+   "cameras_outside": 0.3648,
+   "ambiguous": false,
+   "reason": null,
+   "candidates": [
+    {
+     "yaw_deg": 200.6,
+     "fit": 0.3548,
+     "cameras_outside": 0.3648,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      true
+     ],
+     "corridor_bonus": 0.3,
+     "score": 0.29,
+     "shift": [
+      24.8271,
+      13.6957
+     ]
+    },
+    {
+     "yaw_deg": 290.6,
+     "fit": 0.345,
+     "cameras_outside": 0.4329,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      true
+     ],
+     "corridor_bonus": 0.3,
+     "score": 0.2121,
+     "shift": [
+      24.1511,
+      12.9936
+     ]
+    },
+    {
+     "yaw_deg": 20.6,
+     "fit": 0.3548,
+     "cameras_outside": 0.3648,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": -0.01,
+     "shift": [
+      25.2649,
+      12.5283
+     ]
+    },
+    {
+     "yaw_deg": 110.6,
+     "fit": 0.345,
+     "cameras_outside": 0.4329,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": -0.0879,
+     "shift": [
+      25.9409,
+      13.2304
+     ]
+    }
+   ],
+   "corridor_ends": null,
+   "corridor_bonus": null,
+   "pick": null
+  },
+  "seam_image_align": {
+   "ref": "corridor12",
+   "applied": true,
+   "how": "cameras",
+   "images_a": 40,
+   "images_b": 40,
+   "cameras": [
+    1,
+    1
+   ],
+   "pairs": {
+    "ab": 599,
+    "aa": 91,
+    "bb": 180
+   },
+   "points_a": 4128,
+   "registered_rounds": [
+    8,
+    15,
+    22
+   ],
+   "a_moved_max": 0.0,
+   "registered_b": 22,
+   "direct": {
+    "images": 22,
+    "inliers": 18,
+    "inlier_frac": 0.818,
+    "resid_cm": {
+     "rms": 3.73,
+     "median": 2.63,
+     "max": 7.0
+    },
+    "resid_deg": {
+     "median": 0.324,
+     "max": 1.188
+    },
+    "spread_m": 1.318,
+    "scale_b_to_a": 0.277582,
+    "vs_ba": {
+     "shift_m": 0.0775,
+     "dz_m": -0.0024,
+     "rot_deg": 0.343,
+     "yaw_deg": -0.154,
+     "scale_ratio": 1.0389
+    }
+   },
+   "inliers": 17,
+   "inlier_frac": 0.773,
+   "resid_cm": {
+    "rms": 3.08,
+    "median": 1.89,
+    "max": 8.19
+   },
+   "resid_deg": {
+    "median": 0.457,
+    "max": 1.67
+   },
+   "spread_m": 1.142,
+   "a_side": {
+    "images": 40,
+    "inliers": 22,
+    "inlier_frac": 0.55,
+    "resid_cm": {
+     "rms": 3.08,
+     "median": 1.89,
+     "max": 8.19
+    },
+    "resid_deg": {
+     "median": 0.457,
+     "max": 1.67
+    },
+    "spread_m": 2.302
+   },
+   "b_side": {
+    "images": 22,
+    "inliers": 17,
+    "inlier_frac": 0.773,
+    "resid_cm": {
+     "rms": 1.68,
+     "median": 1.52,
+     "max": 3.08
+    },
+    "resid_deg": {
+     "median": 0.206,
+     "max": 0.946
+    },
+    "spread_m": 1.142
+   },
+   "scale_b_to_a": 0.267188,
+   "outliers": [
+    "f_01351_006056.jpg",
+    "f_01449_006456.jpg",
+    "f_01477_006577.jpg",
+    "f_01489_006623.jpg",
+    "f_01591_007196.jpg"
+   ],
+   "b_to_a_4x4": [
+    [
+     -0.253432476,
+     -0.006436733,
+     0.084380302,
+     22.694542933
+    ],
+    [
+     -0.084431226,
+     0.037271724,
+     -0.250742245,
+     13.255207186
+    ],
+    [
+     -0.005730189,
+     -0.264497399,
+     -0.037386867,
+     1.025016037
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "seconds": 42.6,
+   "vs_start": {
+    "shift_m": 2.2078,
+    "dz_m": -0.3833,
+    "rot_deg": 1.168,
+    "yaw_deg": -0.97,
+    "scale_ratio": 0.71811
+   }
+  },
+  "manual": null,
+  "room_hint_full": {
+   "rooms": [
+    "room11"
+   ],
+   "level": true,
+   "scale_from": "카메라 높이 3.763 (모델 단위) = 1.4 m",
+   "scale": 0.37207,
+   "applied": true,
+   "wall_points": 20000,
+   "model_wall_deg": 69.4,
+   "room_edge_deg": 0.0,
+   "yaw_deg": 200.6,
+   "fit": 0.3548,
+   "cameras_outside": 0.3648,
+   "ambiguous": false,
+   "candidates": [
+    {
+     "yaw_deg": 200.6,
+     "fit": 0.3548,
+     "cameras_outside": 0.3648,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      true
+     ],
+     "corridor_bonus": 0.3,
+     "score": 0.29,
+     "shift": [
+      24.8271,
+      13.6957
+     ]
+    },
+    {
+     "yaw_deg": 290.6,
+     "fit": 0.345,
+     "cameras_outside": 0.4329,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      true
+     ],
+     "corridor_bonus": 0.3,
+     "score": 0.2121,
+     "shift": [
+      24.1511,
+      12.9936
+     ]
+    },
+    {
+     "yaw_deg": 20.6,
+     "fit": 0.3548,
+     "cameras_outside": 0.3648,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": -0.01,
+     "shift": [
+      25.2649,
+      12.5283
+     ]
+    },
+    {
+     "yaw_deg": 110.6,
+     "fit": 0.345,
+     "cameras_outside": 0.4329,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": -0.0879,
+     "shift": [
+      25.9409,
+      13.2304
+     ]
+    }
+   ],
+   "register_mode": "import"
+  },
+  "matrix_4x4": [
+   [
+    -0.253006,
+    -0.00651867,
+    0.08564436,
+    22.69587063
+   ],
+   [
+    -0.08568099,
+    0.03782135,
+    -0.25023549,
+    13.27780236
+   ],
+   [
+    -0.00601816,
+    -0.26441736,
+    -0.03790421,
+    1.03356979
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ "room5": {
+  "source": "room_hint",
+  "room_hint": {
+   "rooms": [
+    "room2"
+   ],
+   "yaw_deg": 27.1,
+   "fit": 0.5456,
+   "scale": 0.309,
+   "scale_from": "카메라 높이 4.531 (모델 단위) = 1.4 m",
+   "cameras_outside": 0.2906,
+   "ambiguous": false,
+   "reason": null,
+   "candidates": [
+    {
+     "yaw_deg": 27.1,
+     "fit": 0.5456,
+     "cameras_outside": 0.2906,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      true
+     ],
+     "corridor_bonus": 0.3,
+     "score": 0.555,
+     "shift": [
+      25.3982,
+      18.7742
+     ]
+    },
+    {
+     "yaw_deg": 297.1,
+     "fit": 0.624,
+     "cameras_outside": 0.2624,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.3616,
+     "shift": [
+      24.6774,
+      19.1221
+     ]
+    },
+    {
+     "yaw_deg": 117.1,
+     "fit": 0.624,
+     "cameras_outside": 0.2624,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.3616,
+     "shift": [
+      25.7546,
+      19.5299
+     ]
+    },
+    {
+     "yaw_deg": 207.1,
+     "fit": 0.5456,
+     "cameras_outside": 0.2906,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.255,
+     "shift": [
+      25.0338,
+      19.8778
+     ]
+    }
+   ],
+   "corridor_ends": null,
+   "corridor_bonus": null,
+   "pick": null
+  },
+  "seam_image_align": {
+   "ref": "room4",
+   "applied": false,
+   "how": "cameras",
+   "images_a": 34,
+   "images_b": 40,
+   "cameras": [
+    1,
+    1
+   ],
+   "pairs": {
+    "ab": 126,
+    "aa": 148,
+    "bb": 191
+   },
+   "points_a": 11083,
+   "registered_rounds": [
+    0,
+    0
+   ],
+   "a_moved_max": 0.0,
+   "registered_b": 0,
+   "reason": "A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room5__room4\\colmap.log)",
+   "seconds": 19.4,
+   "tried": [
+    "room4",
+    "corridor12"
+   ]
+  },
+  "manual": null,
+  "room_hint_full": {
+   "rooms": [
+    "room2"
+   ],
+   "level": true,
+   "scale_from": "카메라 높이 4.531 (모델 단위) = 1.4 m",
+   "scale": 0.309,
+   "applied": true,
+   "wall_points": 20000,
+   "model_wall_deg": 62.9,
+   "room_edge_deg": 0.0,
+   "yaw_deg": 27.1,
+   "fit": 0.5456,
+   "cameras_outside": 0.2906,
+   "ambiguous": false,
+   "candidates": [
+    {
+     "yaw_deg": 27.1,
+     "fit": 0.5456,
+     "cameras_outside": 0.2906,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      true
+     ],
+     "corridor_bonus": 0.3,
+     "score": 0.555,
+     "shift": [
+      25.3982,
+      18.7742
+     ]
+    },
+    {
+     "yaw_deg": 297.1,
+     "fit": 0.624,
+     "cameras_outside": 0.2624,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.3616,
+     "shift": [
+      24.6774,
+      19.1221
+     ]
+    },
+    {
+     "yaw_deg": 117.1,
+     "fit": 0.624,
+     "cameras_outside": 0.2624,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.3616,
+     "shift": [
+      25.7546,
+      19.5299
+     ]
+    },
+    {
+     "yaw_deg": 207.1,
+     "fit": 0.5456,
+     "cameras_outside": 0.2906,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.255,
+     "shift": [
+      25.0338,
+      19.8778
+     ]
+    }
+   ],
+   "register_mode": "import"
+  },
+  "matrix_4x4": [
+   [
+    0.27775474,
+    0.09075183,
+    -0.1004861,
+    25.39817436
+   ],
+   [
+    0.13537552,
+    -0.19055241,
+    0.20209972,
+    18.77423555
+   ],
+   [
+    -0.00261149,
+    -0.22568769,
+    -0.21104335,
+    1.16557128
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ "room6": {
+  "source": "room_hint",
+  "room_hint": {
+   "rooms": [
+    "room3",
+    "room4"
+   ],
+   "yaw_deg": 177.5,
+   "fit": 0.4394,
+   "scale": 0.73812,
+   "scale_from": "카메라 높이 1.897 (모델 단위) = 1.4 m",
+   "cameras_outside": 0.1085,
+   "ambiguous": false,
+   "reason": null,
+   "candidates": [
+    {
+     "yaw_deg": 177.5,
+     "fit": 0.4394,
+     "cameras_outside": 0.1085,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      false
+     ],
+     "corridor_bonus": 0.15,
+     "score": 0.4809,
+     "shift": [
+      31.8629,
+      19.111
+     ]
+    },
+    {
+     "yaw_deg": 357.5,
+     "fit": 0.4271,
+     "cameras_outside": 0.1107,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.3165,
+     "shift": [
+      32.1542,
+      19.5061
+     ]
+    },
+    {
+     "yaw_deg": 267.5,
+     "fit": 0.3557,
+     "cameras_outside": 0.6895,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      false
+     ],
+     "corridor_bonus": 0.15,
+     "score": -0.1838,
+     "shift": [
+      31.1947,
+      20.7816
+     ]
+    },
+    {
+     "yaw_deg": 87.5,
+     "fit": 0.3267,
+     "cameras_outside": 0.6872,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": -0.3605,
+     "shift": [
+      32.884,
+      17.8428
+     ]
+    }
+   ],
+   "corridor_ends": null,
+   "corridor_bonus": null,
+   "pick": null
+  },
+  "seam_image_align": {
+   "ref": "room5",
+   "applied": false,
+   "how": "cameras",
+   "images_a": 40,
+   "images_b": 40,
+   "cameras": [
+    1,
+    1
+   ],
+   "pairs": {
+    "ab": 579,
+    "aa": 177,
+    "bb": 194
+   },
+   "points_a": 14115,
+   "registered_rounds": [
+    0,
+    0
+   ],
+   "a_moved_max": 0.0,
+   "registered_b": 0,
+   "reason": "A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room6__room5\\colmap.log)",
+   "seconds": 20.9,
+   "tried": [
+    "room5",
+    "corridor12"
+   ]
+  },
+  "manual": null,
+  "room_hint_full": {
+   "rooms": [
+    "room3",
+    "room4"
+   ],
+   "level": true,
+   "scale_from": "카메라 높이 1.897 (모델 단위) = 1.4 m",
+   "scale": 0.73812,
+   "applied": true,
+   "wall_points": 20000,
+   "model_wall_deg": 2.5,
+   "room_edge_deg": 0.0,
+   "yaw_deg": 177.5,
+   "fit": 0.4394,
+   "cameras_outside": 0.1085,
+   "ambiguous": false,
+   "candidates": [
+    {
+     "yaw_deg": 177.5,
+     "fit": 0.4394,
+     "cameras_outside": 0.1085,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      false
+     ],
+     "corridor_bonus": 0.15,
+     "score": 0.4809,
+     "shift": [
+      31.8629,
+      19.111
+     ]
+    },
+    {
+     "yaw_deg": 357.5,
+     "fit": 0.4271,
+     "cameras_outside": 0.1107,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": 0.3165,
+     "shift": [
+      32.1542,
+      19.5061
+     ]
+    },
+    {
+     "yaw_deg": 267.5,
+     "fit": 0.3557,
+     "cameras_outside": 0.6895,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      true,
+      false
+     ],
+     "corridor_bonus": 0.15,
+     "score": -0.1838,
+     "shift": [
+      31.1947,
+      20.7816
+     ]
+    },
+    {
+     "yaw_deg": 87.5,
+     "fit": 0.3267,
+     "cameras_outside": 0.6872,
+     "door_bonus": 0.0,
+     "corridor_ends": [
+      false,
+      false
+     ],
+     "corridor_bonus": 0.0,
+     "score": -0.3605,
+     "shift": [
+      32.884,
+      17.8428
+     ]
+    }
+   ],
+   "register_mode": "import"
+  },
+  "matrix_4x4": [
+   [
+    -0.7379529,
+    -0.00233555,
+    -0.01556438,
+    31.86294153
+   ],
+   [
+    0.01141782,
+    0.42294888,
+    -0.60481903,
+    19.11101828
+   ],
+   [
+    0.01083227,
+    -0.60492229,
+    -0.42281659,
+    1.11662852
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ }
+}

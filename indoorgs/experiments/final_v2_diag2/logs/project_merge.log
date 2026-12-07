@@ -1,0 +1,183 @@
+[04:47:12] merge: 다시 돌림 (--rerun)
+[04:47:19] room3: 찍은 방 ['room8'] 에 대충 놓음 (방향 354.4도, 벽 맞음 37%, 축척 x0.55382, 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인)
+[04:47:25] room4: 찍은 방 ['room17'] 에 대충 놓음 (방향 20.6도, 벽 맞음 67%, 축척 x0.37207, 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인)
+[04:47:36] room5: 찍은 방 ['room2'] 에 대충 놓음 (방향 297.1도, 벽 맞음 62%, 축척 x0.309, 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인)
+[04:47:45] room6: 찍은 방 ['room3', 'room4'] 에 대충 놓음 (방향 177.5도, 벽 맞음 44%, 축척 x0.73812, 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인)
+[04:48:20] 이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+[04:48:32] 이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+[04:49:11] room3: 이음부 사진 맞춤 (corridor12) 안 함: DB 에 없는 사진 (특징점 뽑기 실패) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room3__corridor12\colmap.log)
+[04:49:36] 이음부 사진 맞춤 room4 -> corridor12: COLMAP feature_extractor
+[04:50:11] 이음부 사진 맞춤 room4 -> corridor12: COLMAP feature_extractor
+[04:50:49] room4: 이음부 사진 맞춤 (corridor12) 안 함: DB 에 없는 사진 (특징점 뽑기 실패) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room4__corridor12\colmap.log)
+[04:50:58] room4: 이음부 사진 맞춤 (room3) 안 함: 이음부 사진 부족 (A 4, B 29, 최소 6, 카메라 사이 3.0 m 안)
+[04:51:29] 이음부 사진 맞춤 room5 -> corridor12: COLMAP feature_extractor
+[04:51:59] 이음부 사진 맞춤 room5 -> corridor12: COLMAP feature_extractor
+[04:52:25] 이음부 사진 맞춤 room5 -> corridor12: COLMAP matches_importer
+[04:52:28] 이음부 사진 맞춤 room5 -> corridor12: COLMAP point_triangulator
+[04:52:42] 이음부 사진 맞춤 room5 -> corridor12: COLMAP image_registrator
+[04:52:50] 이음부 사진 맞춤 room5 -> corridor12: COLMAP point_triangulator
+[04:52:53] 이음부 사진 맞춤 room5 -> corridor12: COLMAP image_registrator
+[04:53:10] room5: 이음부 사진 맞춤 (corridor12) 안 함: A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room5__corridor12\colmap.log)
+[04:53:20] room5: 이음부 사진 맞춤 (room3) 안 함: 이음부 사진 부족 (A 2, B 2, 최소 6, 카메라 사이 3.0 m 안)
+[04:53:32] 이음부 사진 맞춤 room6 -> room5: COLMAP feature_extractor
+[04:54:02] 이음부 사진 맞춤 room6 -> room5: COLMAP feature_extractor
+[04:54:33] 이음부 사진 맞춤 room6 -> room5: COLMAP matches_importer
+[04:54:50] 이음부 사진 맞춤 room6 -> room5: COLMAP point_triangulator
+[04:55:06] 이음부 사진 맞춤 room6 -> room5: COLMAP image_registrator
+[04:55:07] 이음부 사진 맞춤 room6 -> room5: COLMAP point_triangulator
+[04:55:10] 이음부 사진 맞춤 room6 -> room5: COLMAP image_registrator
+[04:55:24] room6: 이음부 사진 맞춤 (room5) 안 함: A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room6__room5\colmap.log)
+[04:55:48] 이음부 사진 맞춤 room6 -> corridor12: COLMAP feature_extractor
+[04:56:16] 이음부 사진 맞춤 room6 -> corridor12: COLMAP feature_extractor
+[04:56:48] 이음부 사진 맞춤 room6 -> corridor12: COLMAP matches_importer
+[04:57:03] 이음부 사진 맞춤 room6 -> corridor12: COLMAP point_triangulator
+[04:57:09] 이음부 사진 맞춤 room6 -> corridor12: COLMAP image_registrator
+[04:57:10] 이음부 사진 맞춤 room6 -> corridor12: COLMAP point_triangulator
+[04:57:14] 이음부 사진 맞춤 room6 -> corridor12: COLMAP image_registrator
+[04:57:17] 이음부 사진 맞춤 room6 -> corridor12: COLMAP point_triangulator
+[04:57:22] 이음부 사진 맞춤 room6 -> corridor12: COLMAP image_registrator
+[04:57:39] 이음부 사진 맞춤 room6 -> corridor12: COLMAP bundle_adjuster
+[04:57:43] 이음부 사진 맞춤 room6 -> corridor12: COLMAP point_triangulator
+[04:57:57] 이음부 사진 맞춤 room6 -> corridor12: COLMAP bundle_adjuster
+[04:58:21] room6: 이음부 사진 맞춤 (corridor12) 안 함: 안 씀: 잔차 RMS 5.53 cm > 5, 카메라 퍼짐 0.48 m < 0.5, 시작 배치와 이음부 3.3273 m 차이 > 3.0
+[04:58:30] corridor12: 바닥 수평 (기울기 0.128도, 높이 +0.009 m, 바닥 칸 393)
+[04:58:33] corridor12: 수평 회전 +0.29도 (벽 179.714도 -> 도면 [0.0, 90.0], 중심 [17.708, 13.615])
+[05:01:35] corridor12: 촬영 위치 기준 나누기 5,589,728개 남김, 491,984개 뺌 (이음부 968,212개 중 본 카메라 수로 바꾼 것 429,771, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 70,710)
+[05:01:37] room3: 촬영 위치 기준 나누기 2,576,335개 남김, 438,005개 뺌 (이음부 682,258개 중 본 카메라 수로 바꾼 것 457,370, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 121,147)
+[05:01:39] room4: 촬영 위치 기준 나누기 2,694,865개 남김, 310,938개 뺌 (이음부 198,135개 중 본 카메라 수로 바꾼 것 61,461, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 123,344)
+[05:01:39] room5: 촬영 위치 기준 나누기 2,990,010개 남김, 16,838개 뺌 (이음부 25,121개 중 본 카메라 수로 바꾼 것 11,450, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 33,318)
+[05:01:39] room6: 촬영 위치 기준 나누기 2,943,395개 남김, 61,215개 뺌 (이음부 80,437개 중 본 카메라 수로 바꾼 것 25,364, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 33,922)
+[05:01:50] corridor12: 촬영한 곳 바깥 먼 스플랫 63,289개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (도면 방 + 3.0 m (높이는 안 자름) (찍은 방 ['corr1_1', 'corr1_2']) + 카메라에서 수평 8.0 m (높이는 안 자름))
+[05:01:53] room3: 촬영한 곳 바깥 먼 스플랫 13,274개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[05:01:57] room4: 촬영한 곳 바깥 먼 스플랫 15,873개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[05:02:00] room5: 촬영한 곳 바깥 먼 스플랫 15,980개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[05:02:03] room6: 촬영한 곳 바깥 먼 스플랫 10,450개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[05:02:06] 경고: 영상에서 크기 단서를 못 찾음 -> 도면 추정 크기 그대로
+[05:02:26] merge: 다시 돌림 (--rerun)
+[05:02:33] room3: 찍은 방 ['room8'] 에 대충 놓음 (방향 354.4도, 벽 맞음 37%, 축척 x0.55382, 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인)
+[05:02:37] room4: 찍은 방 ['room11'] 에 대충 놓음 (방향 20.6도, 벽 맞음 35%, 축척 x0.37207, 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인)
+[05:02:44] room5: 찍은 방 ['room2'] 에 대충 놓음 (방향 297.1도, 벽 맞음 62%, 축척 x0.309, 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인)
+[05:02:50] room6: 찍은 방 ['room3', 'room4'] 에 대충 놓음 (방향 177.5도, 벽 맞음 44%, 축척 x0.73812, 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인)
+[05:03:12] 이음부 사진 맞춤 room3 -> corridor12: 주 카메라 아닌 사진 뺌 (A 19, B 0)
+[05:03:14] 이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+[05:03:45] 이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+[05:04:21] 이음부 사진 맞춤 room3 -> corridor12: COLMAP matches_importer
+[05:04:29] 이음부 사진 맞춤 room3 -> corridor12: COLMAP point_triangulator
+[05:04:43] 이음부 사진 맞춤 room3 -> corridor12: COLMAP image_registrator
+[05:04:50] 이음부 사진 맞춤 room3 -> corridor12: COLMAP point_triangulator
+[05:04:53] 이음부 사진 맞춤 room3 -> corridor12: COLMAP image_registrator
+[05:05:02] room3: 이음부 사진 맞춤 (corridor12) 안 함: A 에 붙은 B 사진 1장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room3__corridor12\colmap.log)
+[05:05:23] 이음부 사진 맞춤 room4 -> corridor12: 주 카메라 아닌 사진 뺌 (A 1, B 0)
+[05:05:25] 이음부 사진 맞춤 room4 -> corridor12: COLMAP feature_extractor
+[05:06:00] 이음부 사진 맞춤 room4 -> corridor12: COLMAP feature_extractor
+[05:06:26] 이음부 사진 맞춤 room4 -> corridor12: COLMAP matches_importer
+[05:06:50] 이음부 사진 맞춤 room4 -> corridor12: COLMAP point_triangulator
+[05:07:08] 이음부 사진 맞춤 room4 -> corridor12: COLMAP image_registrator
+[05:07:16] 이음부 사진 맞춤 room4 -> corridor12: COLMAP point_triangulator
+[05:07:20] 이음부 사진 맞춤 room4 -> corridor12: COLMAP image_registrator
+[05:07:36] room4: 이음부 사진 맞춤 (corridor12) 안 함: A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room4__corridor12\colmap.log)
+[05:07:44] room4: 이음부 사진 맞춤 (room3) 안 함: 이음부 사진 부족 (A 4, B 3, 최소 6, 카메라 사이 3.0 m 안)
+[05:08:11] 이음부 사진 맞춤 room5 -> corridor12: 이전 결과 다시 씀 (C:\3DGS\final_v2\merged\seam_work\room5__corridor12\result.json)
+[05:08:14] room5: 이음부 사진 맞춤 (corridor12) 안 함: A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room5__corridor12\colmap.log)
+[05:08:24] room5: 이음부 사진 맞춤 (room3) 안 함: 이음부 사진 부족 (A 2, B 2, 최소 6, 카메라 사이 3.0 m 안)
+[05:08:34] 이음부 사진 맞춤 room6 -> room5: 이전 결과 다시 씀 (C:\3DGS\final_v2\merged\seam_work\room6__room5\result.json)
+[05:08:35] room6: 이음부 사진 맞춤 (room5) 안 함: A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room6__room5\colmap.log)
+[05:08:59] 이음부 사진 맞춤 room6 -> corridor12: 이전 결과 다시 씀 (C:\3DGS\final_v2\merged\seam_work\room6__corridor12\result.json)
+[05:09:02] room6: 이음부 사진 맞춤 (corridor12) 안 함: 안 씀: 잔차 RMS 5.53 cm > 5, 카메라 퍼짐 0.48 m < 0.5, 시작 배치와 이음부 3.3273 m 차이 > 3.0
+[05:09:09] corridor12: 바닥 수평 (기울기 0.128도, 높이 +0.009 m, 바닥 칸 393)
+[05:09:12] corridor12: 수평 회전 +0.29도 (벽 179.714도 -> 도면 [0.0, 90.0], 중심 [17.708, 13.615])
+[05:13:22] corridor12: 촬영 위치 기준 나누기 5,431,833개 남김, 649,879개 뺌 (이음부 1,177,071개 중 본 카메라 수로 바꾼 것 486,219, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 77,937)
+[05:13:26] room3: 촬영 위치 기준 나누기 2,574,888개 남김, 439,452개 뺌 (이음부 689,892개 중 본 카메라 수로 바꾼 것 458,656, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 119,836)
+[05:13:28] room4: 촬영 위치 기준 나누기 2,608,864개 남김, 396,939개 뺌 (이음부 243,876개 중 본 카메라 수로 바꾼 것 99,720, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 109,758)
+[05:13:28] room5: 촬영 위치 기준 나누기 2,989,947개 남김, 16,901개 뺌 (이음부 25,382개 중 본 카메라 수로 바꾼 것 11,546, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 33,255)
+[05:13:29] room6: 촬영 위치 기준 나누기 2,943,304개 남김, 61,306개 뺌 (이음부 80,548개 중 본 카메라 수로 바꾼 것 25,492, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 33,900)
+[05:13:44] corridor12: 촬영한 곳 바깥 먼 스플랫 63,309개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (도면 방 + 3.0 m (높이는 안 자름) (찍은 방 ['corr1_1', 'corr1_2']) + 카메라에서 수평 8.0 m (높이는 안 자름))
+[05:13:49] room3: 촬영한 곳 바깥 먼 스플랫 13,307개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[05:13:54] room4: 촬영한 곳 바깥 먼 스플랫 16,104개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[05:14:00] room5: 촬영한 곳 바깥 먼 스플랫 16,008개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[05:14:04] room6: 촬영한 곳 바깥 먼 스플랫 10,457개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[05:14:08] 경고: 영상에서 크기 단서를 못 찾음 -> 도면 추정 크기 그대로
+[05:16:05] merge: 끝 5개 구간 16,548,836개 스플랫
+[18:22:20] merge: 다시 돌림 (--rerun)
+[18:22:22] room3: 찍은 방 ['room8'] 에 대충 놓음 (방향 354.4도, 벽 맞음 37%, 축척 x0.55382)
+[18:22:25] room4: 찍은 방 ['room11'] 에 대충 놓음 (방향 200.6도, 벽 맞음 35%, 축척 x0.37207)
+[18:22:28] room5: 찍은 방 ['room2'] 에 대충 놓음 (방향 27.1도, 벽 맞음 55%, 축척 x0.309)
+[18:22:30] room6: 찍은 방 ['room3', 'room4'] 에 대충 놓음 (방향 177.5도, 벽 맞음 44%, 축척 x0.73812)
+[18:22:41] 이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+[18:22:46] 이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+[18:22:49] 이음부 사진 맞춤 room3 -> corridor12: COLMAP feature_extractor
+[18:22:55] 이음부 사진 맞춤 room3 -> corridor12: COLMAP matches_importer
+[18:22:58] 이음부 사진 맞춤 room3 -> corridor12: COLMAP point_triangulator
+[18:22:59] 이음부 사진 맞춤 room3 -> corridor12: COLMAP image_registrator
+[18:23:00] 이음부 사진 맞춤 room3 -> corridor12: COLMAP point_triangulator
+[18:23:01] 이음부 사진 맞춤 room3 -> corridor12: COLMAP image_registrator
+[18:23:07] room3: 이음부 사진 맞춤 (corridor12) 안 함: A 에 붙은 B 사진 1장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room3__corridor12\colmap.log)
+[18:23:17] 이음부 사진 맞춤 room4 -> corridor12: COLMAP feature_extractor
+[18:23:23] 이음부 사진 맞춤 room4 -> corridor12: COLMAP feature_extractor
+[18:23:30] 이음부 사진 맞춤 room4 -> corridor12: COLMAP matches_importer
+[18:23:37] 이음부 사진 맞춤 room4 -> corridor12: COLMAP point_triangulator
+[18:23:38] 이음부 사진 맞춤 room4 -> corridor12: COLMAP image_registrator
+[18:23:39] 이음부 사진 맞춤 room4 -> corridor12: COLMAP point_triangulator
+[18:23:40] 이음부 사진 맞춤 room4 -> corridor12: COLMAP image_registrator
+[18:23:41] 이음부 사진 맞춤 room4 -> corridor12: COLMAP point_triangulator
+[18:23:43] 이음부 사진 맞춤 room4 -> corridor12: COLMAP image_registrator
+[18:23:44] 이음부 사진 맞춤 room4 -> corridor12: COLMAP bundle_adjuster
+[18:23:46] 이음부 사진 맞춤 room4 -> corridor12: COLMAP point_triangulator
+[18:23:48] 이음부 사진 맞춤 room4 -> corridor12: COLMAP bundle_adjuster
+[18:23:51] room4: 이음부 사진 맞춤 -> corridor12 (B 사진 22장 중 inlier 17, 잔차 3.08 cm / 0.457도, 시작 배치와 이음부 2.2078 m·회전 1.168도·축척 x0.71811)
+[18:23:55] 이음부 사진 맞춤 room5 -> room4: COLMAP feature_extractor
+[18:23:58] 이음부 사진 맞춤 room5 -> room4: COLMAP feature_extractor
+[18:24:06] 이음부 사진 맞춤 room5 -> room4: COLMAP matches_importer
+[18:24:08] 이음부 사진 맞춤 room5 -> room4: COLMAP point_triangulator
+[18:24:09] 이음부 사진 맞춤 room5 -> room4: COLMAP image_registrator
+[18:24:09] 이음부 사진 맞춤 room5 -> room4: COLMAP point_triangulator
+[18:24:10] 이음부 사진 맞춤 room5 -> room4: COLMAP image_registrator
+[18:24:11] room5: 이음부 사진 맞춤 (room4) 안 함: A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room5__room4\colmap.log)
+[18:24:17] 이음부 사진 맞춤 room5 -> corridor12: COLMAP feature_extractor
+[18:24:24] 이음부 사진 맞춤 room5 -> corridor12: COLMAP feature_extractor
+[18:24:28] 이음부 사진 맞춤 room5 -> corridor12: COLMAP matches_importer
+[18:24:32] 이음부 사진 맞춤 room5 -> corridor12: COLMAP point_triangulator
+[18:24:32] 이음부 사진 맞춤 room5 -> corridor12: COLMAP image_registrator
+[18:24:33] 이음부 사진 맞춤 room5 -> corridor12: COLMAP point_triangulator
+[18:24:33] 이음부 사진 맞춤 room5 -> corridor12: COLMAP image_registrator
+[18:24:34] 이음부 사진 맞춤 room5 -> corridor12: COLMAP point_triangulator
+[18:24:35] 이음부 사진 맞춤 room5 -> corridor12: COLMAP image_registrator
+[18:24:35] 이음부 사진 맞춤 room5 -> corridor12: COLMAP bundle_adjuster
+[18:24:36] 이음부 사진 맞춤 room5 -> corridor12: COLMAP point_triangulator
+[18:24:37] 이음부 사진 맞춤 room5 -> corridor12: COLMAP bundle_adjuster
+[18:24:41] room5: 이음부 사진 맞춤 (corridor12) 안 함: 묶음 조정 뒤 맞춤 못 함: A -, B 회전이 맞는 사진 1장 (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room5__corridor12\colmap.log)
+[18:24:44] 이음부 사진 맞춤 room6 -> room5: COLMAP feature_extractor
+[18:24:48] 이음부 사진 맞춤 room6 -> room5: COLMAP feature_extractor
+[18:24:53] 이음부 사진 맞춤 room6 -> room5: COLMAP matches_importer
+[18:24:59] 이음부 사진 맞춤 room6 -> room5: COLMAP point_triangulator
+[18:25:00] 이음부 사진 맞춤 room6 -> room5: COLMAP image_registrator
+[18:25:00] 이음부 사진 맞춤 room6 -> room5: COLMAP point_triangulator
+[18:25:01] 이음부 사진 맞춤 room6 -> room5: COLMAP image_registrator
+[18:25:02] room6: 이음부 사진 맞춤 (room5) 안 함: A 에 붙은 B 사진 0장 (최소 6) (COLMAP 출력: C:\3DGS\final_v2\merged\seam_work\room6__room5\colmap.log)
+[18:25:07] 이음부 사진 맞춤 room6 -> corridor12: COLMAP feature_extractor
+[18:25:10] 이음부 사진 맞춤 room6 -> corridor12: COLMAP feature_extractor
+[18:25:11] 이음부 사진 맞춤 room6 -> corridor12: COLMAP matches_importer
+[18:25:14] 이음부 사진 맞춤 room6 -> corridor12: COLMAP point_triangulator
+[18:25:15] 이음부 사진 맞춤 room6 -> corridor12: COLMAP image_registrator
+[18:25:15] 이음부 사진 맞춤 room6 -> corridor12: COLMAP point_triangulator
+[18:25:16] 이음부 사진 맞춤 room6 -> corridor12: COLMAP image_registrator
+[18:25:17] 이음부 사진 맞춤 room6 -> corridor12: COLMAP point_triangulator
+[18:25:19] 이음부 사진 맞춤 room6 -> corridor12: COLMAP image_registrator
+[18:25:19] 이음부 사진 맞춤 room6 -> corridor12: COLMAP bundle_adjuster
+[18:25:20] 이음부 사진 맞춤 room6 -> corridor12: COLMAP point_triangulator
+[18:25:26] 이음부 사진 맞춤 room6 -> corridor12: COLMAP bundle_adjuster
+[18:25:32] room6: 이음부 사진 맞춤 (corridor12) 안 함: 안 씀: 카메라 퍼짐 0.48 m < 0.5, 시작 배치와 이음부 3.3101 m 차이 > 3.0
+[18:25:35] corridor12: 바닥 수평 (기울기 0.128도, 높이 +0.009 m, 바닥 칸 393)
+[18:25:36] corridor12: 수평 회전 +0.29도 (벽 179.714도 -> 도면 [0.0, 90.0], 중심 [17.708, 13.615])
+[18:27:01] corridor12: 촬영 위치 기준 나누기 5,343,842개 남김, 737,870개 뺌 (이음부 1,502,862개 중 본 카메라 수로 바꾼 것 630,964, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 60,813)
+[18:27:01] room3: 촬영 위치 기준 나누기 2,564,947개 남김, 449,393개 뺌 (이음부 730,366개 중 본 카메라 수로 바꾼 것 478,717, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 111,300)
+[18:27:02] room4: 촬영 위치 기준 나누기 2,508,809개 남김, 496,994개 뺌 (이음부 1,653,317개 중 본 카메라 수로 바꾼 것 517,951, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 48,305)
+[18:27:02] room5: 촬영 위치 기준 나누기 2,911,450개 남김, 95,398개 뺌 (이음부 99,676개 중 본 카메라 수로 바꾼 것 50,993, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 53,444)
+[18:27:02] room6: 촬영 위치 기준 나누기 2,941,599개 남김, 63,011개 뺌 (이음부 99,703개 중 본 카메라 수로 바꾼 것 39,006, 남의 몫이지만 그 구간에 0.15 m 안 스플랫이 없어 남김 32,405)
+[18:27:06] corridor12: 촬영한 곳 바깥 먼 스플랫 62,185개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (도면 방 + 3.0 m (높이는 안 자름) (찍은 방 ['corr1_1', 'corr1_2', 'corr1_3']) + 카메라에서 수평 8.0 m (높이는 안 자름))
+[18:27:08] room3: 촬영한 곳 바깥 먼 스플랫 13,422개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[18:27:09] room4: 촬영한 곳 바깥 먼 스플랫 13,404개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[18:27:11] room5: 촬영한 곳 바깥 먼 스플랫 16,207개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[18:27:12] room6: 촬영한 곳 바깥 먼 스플랫 10,562개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 가려 주는 배경 껍질, 12-06 J2) (카메라에서 수평 8.0 m (높이는 안 자름))
+[18:27:13] 경고: 영상에서 크기 단서를 못 찾음 -> 도면 추정 크기 그대로
+[18:27:55] merge: 끝 5개 구간 16,270,647개 스플랫

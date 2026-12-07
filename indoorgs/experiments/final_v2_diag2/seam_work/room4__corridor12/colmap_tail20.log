@@ -1,0 +1,20 @@
+W20261207 18:23:50.069794  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+W20261207 18:23:50.073002  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+W20261207 18:23:50.089258  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+W20261207 18:23:50.097392  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+W20261207 18:23:50.116534  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+W20261207 18:23:50.122345  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+W20261207 18:23:50.147779  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+W20261207 18:23:50.156417  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+W20261207 18:23:50.164691  8516 levenberg_marquardt_strategy.cc:123] Linear solver failure. Failed to compute a step: CHOLMOD warning: Matrix not positive definite.
+I20261207 18:23:50.168536  8516 bundle_adjustment_ceres.cc:1167] Bundle adjustment report
+    Residuals : 59652
+   Parameters : 26762
+   Iterations : 101
+         Time : 0.974111 [s]
+ Initial cost : 0.525287 [px]
+   Final cost : 0.497064 [px]
+  Termination : NO_CONVERGENCE
+
+I20261207 18:23:50.171567  8516 timer.cc:90] Elapsed time: 0.017 [minutes]
+[종료 코드 0]

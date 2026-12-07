@@ -1,0 +1,20 @@
+I20261207 18:25:25.881748 17744 incremental_pipeline.cc:873] => Image sees 2408 / 5320 points
+I20261207 18:25:25.882864 17744 incremental_pipeline.cc:870] Triangulating image #59 (49)
+I20261207 18:25:25.882877 17744 incremental_pipeline.cc:873] => Image sees 79 / 149 points
+I20261207 18:25:25.882943 17744 incremental_pipeline.cc:883] Retriangulation and Global bundle adjustment
+I20261207 18:25:26.299703 17744 incremental_pipeline.cc:898] Extracting colors
+[종료 코드 0]
+
+[2026-12-07 18:25:26] $ C:/tools/colmap/bin/colmap.exe bundle_adjuster --input_path C:\3DGS\final_v2\merged\seam_work\room6__corridor12\ba1_tri --output_path C:\3DGS\final_v2\merged\seam_work\room6__corridor12\ba2 --BundleAdjustment.refine_focal_length 0 --BundleAdjustment.refine_extra_params 0 --BundleAdjustment.refine_principal_point 0 --BundleAdjustmentCeres.max_num_iterations 100
+I20261207 18:25:27.208862 19180 bundle_adjustment.cc:46] === Global bundle adjustment ===
+I20261207 18:25:28.334422 19180 bundle_adjustment_ceres.cc:1167] Bundle adjustment report
+    Residuals : 96794
+   Parameters : 42386
+   Iterations : 101
+         Time : 1.08949 [s]
+ Initial cost : 0.653511 [px]
+   Final cost : 0.632744 [px]
+  Termination : NO_CONVERGENCE
+
+I20261207 18:25:28.338661 19180 timer.cc:90] Elapsed time: 0.019 [minutes]
+[종료 코드 0]

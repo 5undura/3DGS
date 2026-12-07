@@ -1,0 +1,29 @@
+{
+ "key": "6ae3680c9ca67f0fa49160c0621d942e269b1ff7",
+ "S": null,
+ "rec": {
+  "ref": "corridor12",
+  "how": "cameras",
+  "images_a": 40,
+  "images_b": 23,
+  "cameras": [
+   1,
+   1
+  ],
+  "pairs": {
+   "ab": 345,
+   "aa": 142,
+   "bb": 115
+  },
+  "points_a": 5638,
+  "registered_rounds": [
+   6,
+   9,
+   9
+  ],
+  "a_moved_max": 0.0,
+  "registered_b": 9,
+  "reason": "묶음 조정 뒤 맞춤 못 함: A -, B 회전이 맞는 사진 1장 (COLMAP 출력: C:\\3DGS\\final_v2\\merged\\seam_work\\room5__corridor12\\colmap.log)",
+  "seconds": 28.3
+ }
+}
