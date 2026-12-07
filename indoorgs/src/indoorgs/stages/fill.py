@@ -1,18 +1,22 @@
-"""5. 보강 (담당 C). splat.ply + data_clean/ (+ plan.json) -> fill/holes_backdrop.ply
+"""5. Fill (owner C). splat.ply + data_clean/ (+ plan.json) -> fill/holes_backdrop.ply
 
-tools/fill/fill_section.py(바탕층) + merge_holes.py(바탕층 중 학습 스플랫이 안 덮은 곳만 합침) 이식.
-- 면: 구간이 도면 좌표로 정합됐으면(plan.json + register.json mapper = pose_prior_mapper, diagnose.model_in_plan_coords) 카메라가 든 방의 floor_z·ceiling_z·바닥 다각형,
-  아니면 예전처럼 점에서 추정.
-- cfg.fill.enabled = True(기본): 끄면 이 단계를 건너뛰고 finetune·merge 도 holes_backdrop.ply 를 안 씀.
-- 입력 = stages/snap.best_ply (cleanup 이 꺼지면 - LichtFeld 기본 - 학습 원본 splat.ply). fill.json "source" 가 지금 입력과
-  다르거나 입력보다 오래되면 낡은 결과로 보고 다시 만듦 (fill_valid, 예전 것은 _prev_ 로).
-- cfg.fill.holes_only = True(기본): 벽 바탕층은 빼고 바닥·천장 구멍만. False 면 벽도 구멍이면 넣음.
-- cfg.fill.walls (off | fitted | legacy, 비면 holes_only 에 따름: True -> fitted (기본), False -> legacy): fitted 면 예전 벽 바탕층 대신 walls/planes.json 의
-  맞춘 벽 면 뒤에 원판 바탕층 (fillcore/wall_backdrop.py). 도면 좌표 구간이고 planes.json 이 지금 모델에서 나왔을 때만,
-  아니면 로그를 남기고 off 처럼. 판정 fill.wall_judge (novel 기본 = 학습 시점 + 새 시점 광선, 12-04 experiments/seethrough).
-  fill.wall_floor_ceiling 이면 맞춘 바닥·천장 면에도 같은 원판 (바닥·천장 구멍 바탕층은 그대로).
-- 결과 = 학습 스플랫 전부 + 고른 바탕층 (학습 PLY 의 속성 순서·주석 그대로).
-- 시작점 보강 sparse(fill_section 6단계, 재학습용)는 이 단계에서 안 만듦.
+Port of tools/fill/fill_section.py (backdrop layer) + merge_holes.py (merge only backdrop where training splats leave
+gaps).
+- Planes: if the section is registered in plan coords (plan.json + register.json mapper = pose_prior_mapper,
+  diagnose.model_in_plan_coords), use floor_z/ceiling_z/floor polygon of the rooms containing cameras, otherwise
+  estimate from points as before.
+- cfg.fill.enabled = True (default): when off, this stage is skipped and finetune/merge don't use holes_backdrop.ply.
+- Input = stages/snap.best_ply (training splat.ply if cleanup is off - LichtFeld default). If fill.json "source" differs
+  from the current input or is older, the result is stale and rebuilt (fill_valid; the old one goes to _prev_).
+- cfg.fill.holes_only = True (default): no wall backdrop, floor/ceiling holes only. False also adds walls where holes.
+- cfg.fill.walls (off | fitted | legacy; empty follows holes_only: True -> fitted (default), False -> legacy): fitted
+  puts a disc backdrop behind fitted wall planes in walls/planes.json instead of the old wall backdrop
+  (fillcore/wall_backdrop.py). Only for plan-coords sections whose planes.json came from the current model, else
+  logged and treated as off. Test: fill.wall_judge (default novel = training + novel-view rays, 12-04
+  experiments/seethrough). With fill.wall_floor_ceiling, the same discs also go on fitted floor/ceiling planes
+  (floor/ceiling hole backdrop unchanged).
+- Output = all training splats + selected backdrop (training PLY property order and comments kept).
+- The seed sparse fill (fill_section step 6, for retraining) is not built in this stage.
 """
 from __future__ import annotations
 
@@ -25,21 +29,21 @@ from ..fillcore import backdrop as bd
 from ..fillcore import colmap_io
 from .base import Stage, StageContext, StageResult
 
-VIEW_STEP = 6          # 색 입힐 때 사진 간격 (fill_section 기본)
-COVER_THR = 1.0        # 덮임 기준 (merge_holes 기본)
-RADIUS_MUL = 3.0       # 반경 배수 (PROGRESS: L7_fill 에서 3 사용)
+VIEW_STEP = 6          # photo step for coloring (fill_section default)
+COVER_THR = 1.0        # coverage threshold (merge_holes default)
+RADIUS_MUL = 3.0       # radius multiplier (PROGRESS: 3 used in L7_fill)
 
 
 def train_ply(ctx: StageContext) -> Path:
-    """최신 학습 (_2, _3 ...) 의 결과. repaired > clean > walls > splat.ply (stages/snap.best_ply)."""
+    """Result of the latest training run (_2, _3 ...). repaired > clean > walls > splat.ply (stages/snap.best_ply)."""
     from .snap import train_ply as snapped
     return snapped(ctx)
 
 
 def fill_valid(project, paths) -> bool:
-    """fill/holes_backdrop.ply 를 써도 되나: 있고, fill.json "source" 가 지금 고른 학습 결과(best_ply: 정리를 끄면
-    splat.ply)와 같은 파일(실행 폴더/이름)이고 그보다 새것. 12-01: LichtFeld 에서 cleanup 을 끄면 정리한 것으로
-    만든 예전 fill 을 merge 가 계속 쓰던 문제."""
+    """Whether fill/holes_backdrop.ply is usable: it exists, fill.json "source" is the same file (run folder/name) as
+    the currently selected training result (best_ply; splat.ply when cleanup is off), and it is newer. 12-01: with
+    cleanup off in LichtFeld, merge kept using an old fill built from the cleaned PLY."""
     import re
     from .snap import best_ply, chain_flags
     f = paths.fill_ply
@@ -59,7 +63,7 @@ def fill_valid(project, paths) -> bool:
 
 
 def model_dirs(ctx: StageContext) -> tuple[Path | None, Path]:
-    """(COLMAP 모델 폴더, 사진 폴더). data_clean 우선, 없으면 data."""
+    """(COLMAP model folder, image folder). data_clean first, else data."""
     p = ctx.paths
     for root in (p.data_clean, p.data):
         m = colmap_io.find_model(root)
@@ -77,23 +81,24 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
               holes_only: bool = True, log=lambda m: None, step: int = VIEW_STEP,
               thr: float = COVER_THR, rmul: float = RADIUS_MUL, wall_planes: list | None = None,
               wall_ids=None, wall_opts: dict | None = None) -> tuple[plyio.GaussianPly, dict]:
-    """학습 PLY + COLMAP 모델 (+ 도면) -> (합친 PLY, 정보).
-    wall_planes 를 주면 (fill.walls = fitted) 예전 벽 바탕층은 빼고 (holes_only 무시) 그 면 중 wall_ids 벽 뒤에
-    wall_backdrop.wall_backdrop 원판을 더함. wall_planes = 가림 판정용 모든 면 (모델 좌표)."""
+    """Training PLY + COLMAP model (+ floor plan) -> (merged PLY, info).
+    If wall_planes is given (fill.walls = fitted), the old wall backdrop is dropped (holes_only ignored) and
+    wall_backdrop.wall_backdrop discs are added behind the wall_ids walls. wall_planes = all planes for occlusion
+    tests (model coords)."""
     cams = colmap_io.read_cameras(model / "cameras.bin")
     ims = colmap_io.read_images(model / "images.bin")
     pts = colmap_io.read_points3D(model / "points3D.bin")
     if not ims:
-        raise ValueError("정합된 사진이 없음")
+        raise ValueError("no registered images")
     C = np.array([-im["R"].T @ im["t"] for im in ims])
-    log(f"사진 {len(ims)}, 점 {len(pts['xyz'])}")
+    log(f"images {len(ims)}, points {len(pts['xyz'])}")
     if plan is not None:
         rooms = bd.rooms_of_cameras(plan.rooms, C)
         sm = bd.samples_from_plan(rooms, C, pts["xyz"], log)
     else:
         down = np.array([im["R"].T @ [0, 1, 0] for im in ims])
         sm = bd.samples_from_points(C, down, pts["xyz"], pts["err"], log=log)
-    log(f"바탕층 샘플 {len(sm.P):,} (방식 {sm.info['mode']})")
+    log(f"backdrop samples {len(sm.P):,} (mode {sm.info['mode']})")
     col = bd.colorize(sm, ims, cams[ims[0]["cam"]], image_dir, step, log)
     back = bd.to_splats(sm, col, train.names)
     fitted = wall_planes is not None
@@ -116,27 +121,28 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
 
 
 def fitted_wall_planes(ctx: StageContext, model: Path) -> tuple[list | None, list[str] | None, str]:
-    """fill.walls = fitted 에 쓸 (모든 면, 바탕층 깔 면 id, 이유). 못 쓰면 (None, None, 이유).
-    조건: 벽 기능이 이 구간에 적용(도면 좌표·walls.enabled), planes.json 이 fill 이 쓰는 모델에서 나옴,
-    맞춘 벽(fit source 가 seed 와 같은 기준: fit·infer, walls.seed_scaled 면 fit_scaled)이 하나 이상.
-    fill.wall_floor_ceiling 이면 같은 기준으로 맞춘 바닥·천장 id 도 (벽 뒤에 이어 붙임)."""
+    """(all planes, backdrop plane ids, reason) for fill.walls = fitted. (None, None, reason) if unusable.
+    Conditions: wall feature applies to this section (plan coords, walls.enabled), planes.json came from the model
+    fill uses, at least one fitted wall (fit source on the same basis as seed: fit/infer, plus fit_scaled with
+    walls.seed_scaled). With fill.wall_floor_ceiling, also floor/ceiling ids fitted on the same basis (appended after
+    walls)."""
     from .snap import load_planes
     from .walls import model_identity, seed_sources, walls_apply
     p = ctx.paths
     if not walls_apply(ctx):
-        return None, None, "도면 좌표 구간이 아니거나 walls.enabled 꺼짐"
+        return None, None, "not a plan-coords section or walls.enabled off"
     if not p.planes_json.exists():
-        return None, None, "walls/planes.json 없음 (walls 단계 먼저)"
+        return None, None, "walls/planes.json missing (run walls first)"
     try:
         planes, fit, d = load_planes(p)
     except Exception as e:  # noqa: BLE001
-        return None, None, f"planes.json 읽기 실패 {e}"
+        return None, None, f"failed to read planes.json: {e}"
     if d.get("source_identity") != model_identity(model):
-        return None, None, "planes.json 을 만든 모델이 지금 fill 이 쓰는 모델과 다름"
+        return None, None, "planes.json model differs from the model fill uses"
     ok = seed_sources(ctx.project.cfg.walls)
     ids = [q.id for q in planes if q.kind == "wall" and (fit.get(q.id) or {}).get("source") in ok]
     if not ids:
-        return None, None, f"맞춘 벽 없음 (source {list(ok)})"
+        return None, None, f"no fitted walls (source {list(ok)})"
     if getattr(ctx.project.cfg.fill, "wall_floor_ceiling", False):
         ids += [q.id for q in planes if q.kind in ("floor", "ceiling") and (fit.get(q.id) or {}).get("source") in ok]
     return planes, ids, "ok"
@@ -146,9 +152,10 @@ def refit_from_splats(planes: list, ids: list[str], P: np.ndarray, op_logit: np.
                       band: float = 0.5, bin_m: float = 0.02, peak_m: float = 0.03, min_frac: float = 0.25,
                       min_cover: float = 0.3, cell: float = 0.25, max_scale_m: float = 0.05, min_n: int = 500,
                       log=lambda m: None) -> tuple[list, list[str], list[dict]]:
-    """ids 에 없는 벽 면을 학습 스플랫 (도면 좌표 P) 으로 다시 맞춤: 면 범위 안·±band 안의 작은 스플랫 (가장 긴 축 <
-    max_scale_m) 의 법선 거리 히스토그램 (불투명도 가중) 봉우리 ±peak_m 에 가중치 min_frac 이상, 면 cell 칸 중 min_cover
-    이상에 스플랫이 있으면 면을 봉우리로 옮김 (법선은 도면 그대로 = 수직). 돌려줌 (새 면 목록, 늘어난 ids, 기록)."""
+    """Refit wall planes not in ids from training splats (plan coords P): small splats (longest axis <
+    max_scale_m) inside the plane extent and within ±band; if the opacity-weighted normal-distance histogram peak
+    ±peak_m holds >= min_frac of the weight and >= min_cover of plane cells have splats, move the plane to the peak
+    (normal kept from plan = vertical). Returns (new planes, extended ids, records)."""
     from dataclasses import replace
     small = max_scale < max_scale_m
     w_all = 1.0 / (1.0 + np.exp(-op_logit))
@@ -164,7 +171,7 @@ def refit_from_splats(planes: list, ids: list[str], P: np.ndarray, op_logit: np.
         n = int(m.sum())
         rec = {"id": q.id, "splats": n}
         if n < min_n:
-            recs.append({**rec, "applied": False, "reason": f"스플랫 {n}개"})
+            recs.append({**rec, "applied": False, "reason": f"{n} splats"})
             out.append(q)
             continue
         d, w = sd[m], w_all[m]
@@ -181,13 +188,13 @@ def refit_from_splats(planes: list, ids: list[str], P: np.ndarray, op_logit: np.
         cover = len(set(zip(iu.tolist(), iv.tolist()))) / float(nu * nv)
         rec.update(offset_m=round(off, 4), peak_frac=round(frac, 3), cover=round(cover, 3))
         if frac < min_frac or cover < min_cover:
-            recs.append({**rec, "applied": False, "reason": f"봉우리 {frac:.0%} / 덮은 칸 {cover:.0%} 모자람"})
+            recs.append({**rec, "applied": False, "reason": f"peak {frac:.0%} / covered cells {cover:.0%} too low"})
             out.append(q)
             continue
         out.append(replace(q, d=float(q.d + off), origin=np.asarray(q.origin, float) + off * np.asarray(q.n, float)))
         new_ids.append(q.id)
         recs.append({**rec, "applied": True})
-        log(f"벽 {q.id}: 스플랫으로 다시 맞춤 (도면에서 {off * 100:+.1f} cm, 봉우리 {frac:.0%}, 덮은 칸 {cover:.0%})")
+        log(f"wall {q.id}: refit from splats ({off * 100:+.1f} cm from plan, peak {frac:.0%}, cells {cover:.0%})")
     return out, new_ids, recs
 
 
@@ -195,7 +202,8 @@ class Fill(Stage):
     name = "fill"
 
     def applies(self, ctx: StageContext) -> bool:
-        return bool(ctx.project.cfg.fill.enabled)      # fill.enabled: false 면 건너뜀 (merge 도 fill 결과를 안 씀)
+        # fill.enabled: false skips (merge doesn't use fill output either)
+        return bool(ctx.project.cfg.fill.enabled)
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.fill_ply]
@@ -204,28 +212,30 @@ class Fill(Stage):
         return [ctx.paths.fill]
 
     def is_done(self, ctx: StageContext) -> bool:
-        return super().is_done(ctx) and fill_valid(ctx.project, ctx.paths)    # 입력이 바뀌면 (예: 정리 끔) 다시
+        # rerun if the input changed (e.g. cleanup turned off)
+        return super().is_done(ctx) and fill_valid(ctx.project, ctx.paths)
 
     def run(self, ctx: StageContext) -> StageResult:
         src = train_ply(ctx)
         if not src.exists():
-            return StageResult(False, f"학습 결과 없음: {src} (train 먼저)")
+            return StageResult(False, f"no training result: {src} (run train first)")
         if ctx.paths.fill_ply.exists() and not fill_valid(ctx.project, ctx.paths):
             from ..colmap.runner import move_aside
-            for old in (ctx.paths.fill_ply, ctx.paths.fill / "fill.json"):     # 입력이 바뀐 예전 결과는 덮지 않고 옆으로
+            # move old results with a changed input aside, don't overwrite
+            for old in (ctx.paths.fill_ply, ctx.paths.fill / "fill.json"):
                 if old.exists():
-                    ctx.log(f"입력이 바뀐 예전 {old.name} -> {move_aside(old, 'prev').name}")
+                    ctx.log(f"input changed, moved old {old.name} to {move_aside(old, 'prev').name}")
         model, image_dir = model_dirs(ctx)
         if model is None:
-            return StageResult(False, "data_clean/ 또는 data/ 에 COLMAP 모델(sparse/0) 없음")
+            return StageResult(False, "no COLMAP model (sparse/0) in data_clean/ or data/")
         plan = None
         if in_plan_coords(ctx):
             from ..colmap.scale_cue import plan_for_section
             plan, _ = plan_for_section(schemas.load_plan(ctx.project.plan_json), ctx.paths.colmap)
-            ctx.log("도면 좌표 구간: 바닥·천장을 plan.json 방에서 정함")
+            ctx.log("plan-coords section: floor/ceiling from plan.json rooms")
         elif ctx.project.has_space:
-            ctx.log("plan.json 은 있지만 이 구간은 도면 좌표로 정합 안 됨(register.json mapper 가 pose_prior_mapper 아님)"
-                    " -> 점에서 추정")
+            ctx.log("plan.json present but section not in plan coords (register.json mapper != pose_prior_mapper)"
+                    "; estimating from points")
         fc = ctx.project.cfg.fill
         from ..config import fill_walls_mode
         mode = fill_walls_mode(fc)
@@ -233,9 +243,9 @@ class Fill(Stage):
         if mode == "fitted":
             wall_planes, wall_ids, why = fitted_wall_planes(ctx, model)
             if wall_planes is None:
-                ctx.log(f"벽 바탕층 안 깜 (fill.walls = fitted): {why}")
+                ctx.log(f"wall backdrop skipped (fill.walls = fitted): {why}")
             else:
-                ctx.log(f"바탕층 원판: 맞춘 면 {len(wall_ids)}개 {wall_ids} (판정 {fc.wall_judge})")
+                ctx.log(f"backdrop discs: {len(wall_ids)} fitted planes {wall_ids} (judge {fc.wall_judge})")
         try:
             train = plyio.read(src)
             refit_recs = None
@@ -248,7 +258,7 @@ class Fill(Stage):
                     wall_planes, wall_ids, P, np.asarray(dd["opacity"], float), ms,
                     band=float(fc.wall_refit_band), log=ctx.log)
                 del P, ms
-                ctx.log(f"스플랫으로 다시 맞춘 벽 {len(wall_ids) - n0}개 -> 바탕층 면 {len(wall_ids)}개")
+                ctx.log(f"walls refit from splats: {len(wall_ids) - n0}, backdrop planes: {len(wall_ids)}")
             out, info = make_fill(train, model, image_dir, plan, fc.holes_only or mode != "legacy", ctx.log,
                                   wall_planes=wall_planes, wall_ids=wall_ids,
                                   wall_opts=dict(behind=fc.wall_behind, spacing=fc.wall_spacing,
@@ -257,8 +267,9 @@ class Fill(Stage):
                                                  kinds=("wall", "floor", "ceiling") if fc.wall_floor_ceiling
                                                  else ("wall",)))
         except (ValueError, plyio.PlyError) as e:
-            return StageResult(False, f"보강 실패: {e}")
+            return StageResult(False, f"fill failed: {e}")
         plyio.write(ctx.paths.fill_ply, out)
         schemas.write_json(ctx.paths.fill / "fill.json", {"version": 1, "source": str(src), "model": str(model), **{
             k: v for k, v in info.items()}, **({"wall_refit_splats": refit_recs} if refit_recs is not None else {})})
-        return StageResult(True, f"바탕층 {info['added']:,}개 추가 (학습 {info['train']:,})", [ctx.paths.fill_ply])
+        return StageResult(True, f"added {info['added']:,} backdrop splats (training {info['train']:,})",
+                           [ctx.paths.fill_ply])

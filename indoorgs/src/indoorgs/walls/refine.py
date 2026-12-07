@@ -1,30 +1,35 @@
-"""정합 점(COLMAP points3D)으로 도면 면의 실제 위치를 다시 맞추기.
+"""Refit the real positions of floor plan planes from registration points (COLMAP points3D).
 
-줄자·박스 도면은 몇 cm~수십 cm 틀리고, 위치 사전값(σ≈0.5 m)으로 맞춘 정합 축척도 몇 % 틀릴 수 있음.
-그래서 면마다 성긴 점으로 위치(법선 방향 이동)와 작은 기울기를 다시 맞춘 뒤 씀.
+Tape/box plans are off by a few cm to tens of cm, and registration scale fitted with position priors (σ≈0.5 m) can be
+off by a few %. So each plane's position (shift along the normal) and small tilt are refit from sparse points before
+use.
 
-공개 API
-  assign_points(planes, xyz, search, uv_margin)  -> (N,) 면 번호 (-1 = 어느 면에도 안 속함)
-  refine_planes(planes, xyz, ...)                 -> (맞춘 면 목록, 면별 정보 dict 목록)
-  room_widths(planes_before, planes_after)        마주 보는 벽 사이 폭 (도면 vs 맞춤) - 전체 축척 오차 확인용
-  flatness(xyz, planes, band)                     면 근처 점의 |거리| RMS·중앙값 (점 기준 평탄도)
+Public API
+  assign_points(planes, xyz, search, uv_margin)  -> (N,) plane index (-1 = no plane)
+  refine_planes(planes, xyz, ...)                 -> (fitted plane list, per-plane info dict list)
+  room_widths(planes_before, planes_after)        width between opposing walls (plan vs fit) - to check overall scale
+    error
+  flatness(xyz, planes, band)                     |distance| RMS/median of points near planes (point-based flatness)
 
-맞추기 방법 (면마다)
-  면 2D 좌표 (u, v) 와 도면 면까지의 부호 거리 s 로 s = a + b·u + c·v 를 맞춤 (u, v 는 면 가운데 기준).
-  1) RANSAC: 점 3개 가설, 기울기 atan(√(b²+c²)) 가 2·max_tilt 넘는 가설은 버림, |잔차| < inlier_thr 개수 최대.
-  2) IRLS (Huber, k = inlier_thr/2) 로 다듬기.
-  3) 기울기가 max_tilt_deg 를 넘으면 (b, c) 를 그 각도로 줄이고 a 만 다시 맞춤 (clamped=True).
-  결과 평면의 법선 = n - b·U - c·V (정규화). shift_m = 면 가운데에서의 이동량 a (도면 법선 방향, + = 방 안쪽).
-  덮임(coverage): 면을 cell 크기 격자로 나눠 면 안(contains_uv) 칸 중 inlier 가 있는 칸 비율.
-  모서리 띠(edge_band, 바깥 경계에서 0.15 m) 안의 점은 이웃 면과 섞이므로 맞추기·덮임에 안 씀.
-  inlier < min_points 또는 coverage < min_coverage 또는 |shift| ≥ 0.9·search 면 도면 면 그대로 (source "plan").
+Fitting (per plane)
+  Fit s = a + b·u + c·v with plane 2D coords (u, v) (relative to plane center) and signed distance s to the plan plane.
+  1) RANSAC: 3-point hypotheses, drop those with tilt atan(√(b²+c²)) over 2·max_tilt, maximize count of |residual| <
+    inlier_thr.
+  2) Refine with IRLS (Huber, k = inlier_thr/2).
+  3) If tilt exceeds max_tilt_deg, shrink (b, c) to that angle and refit a only (clamped=True).
+  Fitted plane normal = n - b·U - c·V (normalized). shift_m = shift a at the plane center (along plan normal, + = into
+  the room). Coverage: fraction of in-plane (contains_uv) cells of a cell-size grid that hold inliers.
+  Points in the edge band (edge_band, 0.15 m from the outer border) mix with neighbouring planes, so they are not used
+  for fitting/coverage. If inliers < min_points, coverage < min_coverage, or |shift| ≥ 0.9·search, the plan plane is
+  kept (source "plan").
 
-축척 확인·먼 면 다시 찾기 (e2e_v4 제안 1·2, scale_search)
-  scale_check: 마주 보는 면이 둘 다 맞춰졌으면 축(벽 법선 방향 x·y·.., 바닥-천장 z)마다 맞춘 폭/도면 폭.
-  전체 축척 s = Σ fit·plan / Σ plan² (줄자 오차는 cm 단위라 긴 쌍에 무게). |s-1| 또는 축 비율이 SCALE_WARN 넘으면 경고.
-  그 뒤 못 맞춘 면만 2차: 도면 면을 카메라 중심 c 기준으로 s 배 옮긴 면(_scaled_plane) 둘레에서
-  search + scale_tol·(c 에서 면까지 거리) (최대 max_search) 안 점으로 같은 기준(inlier·덮임·기울기, 안 되면 느슨한 기준)으로 맞춤.
-  카메라가 맞춘 면 뒤(방 밖)에 있으면 버림. 받은 면은 source "fit_scaled" (초기 점·snap 에는 기본으로 안 씀).
+Scale check and far-plane re-search (e2e_v4 proposals 1/2, scale_search)
+  scale_check: if both opposing planes are fitted, fitted width / plan width per axis (wall normal direction x/y/..,
+  floor-ceiling z). Overall scale s = Σ fit·plan / Σ plan² (tape error is in cm, so long pairs weigh more). Warn if
+  |s-1| or an axis ratio exceeds SCALE_WARN. Then a 2nd pass for unfitted planes only: around the plan plane scaled by
+  s about camera center c (_scaled_plane), fit points within search + scale_tol·(distance from c to plane) (max
+  max_search) with the same criteria (inliers/coverage/tilt, else relaxed). Rejected if cameras lie behind the fitted
+  plane (outside the room). Accepted planes get source "fit_scaled" (not used for seeds/snap by default).
 """
 from __future__ import annotations
 
@@ -37,15 +42,18 @@ from .planes import Plane, WALL, better_face
 __all__ = ["assign_points", "refine_planes", "room_widths", "flatness", "face_coverage", "edge_distance",
            "scale_check", "SCALE_WARN"]
 
-SCALE_WARN = 0.02          # 맞춘 폭/도면 폭이 1 에서 이보다 멀면 축척 경고 (e2e_v4: 0.913)
-MAX_SCALE_DEV = 0.15       # 이보다 먼 축척은 잘못 맞춘 면 탓으로 보고 먼 면 2차 탐색에 안 씀 (넓힌 탐색만)
-CAM_BEHIND_MARGIN = 0.05   # 2차로 맞춘 면 뒤(방 밖)로 이만큼(m) 넘게 나간 카메라가
-CAM_BEHIND_MAX_FRAC = 0.01  # 이 비율(그리고 2장) 넘으면 그 면은 버림 (카메라 동선을 가로지르는 가짜 면)
+SCALE_WARN = 0.02          # scale warning if fitted width / plan width is farther than this from 1 (e2e_v4: 0.913)
+# scales farther than this are blamed on misfitted planes and not used for the far-plane 2nd search (wider search
+# only)
+MAX_SCALE_DEV = 0.15
+CAM_BEHIND_MARGIN = 0.05   # cameras more than this (m) behind (outside) a 2nd-pass plane
+CAM_BEHIND_MAX_FRAC = 0.01  # above this fraction (and 2 images) reject the plane (fake plane crossing the camera path)
 
 
 def assign_points(planes: list[Plane], xyz: np.ndarray, search: float = 0.30, uv_margin: float = 0.10) -> np.ndarray:
-    """점마다 |부호 거리| < search 이고 면 범위(uv_margin 허용, 문 구멍 제외) 안인 면 중 가장 가까운 면 번호.
-    두 방이 공유하는 벽(등을 맞댄 두 면)은 거리 대신 점이 어느 쪽에 있는지로 나눔 (planes.better_face)."""
+    """Per point, index of the nearest plane with |signed distance| < search inside the extent (uv_margin allowed,
+    door holes excluded). Walls shared by two rooms (back-to-back planes) are split by the point's side instead of
+    distance (planes.better_face)."""
     xyz = np.asarray(xyz, float).reshape(-1, 3)
     best_sd = np.full(len(xyz), np.nan)
     idx = np.full(len(xyz), -1, np.int64)
@@ -69,7 +77,7 @@ def assign_points(planes: list[Plane], xyz: np.ndarray, search: float = 0.30, uv
 
 
 def face_coverage(p: Plane, uv: np.ndarray, cell: float = 0.5) -> float:
-    """면 안 격자 칸 중 uv 점이 하나라도 있는 칸 비율."""
+    """Fraction of in-plane grid cells holding at least one uv point."""
     nu = max(1, int(math.ceil(p.size[0] / cell)))
     nv = max(1, int(math.ceil(p.size[1] / cell)))
     cu = (np.arange(nu) + 0.5) * p.size[0] / nu
@@ -89,7 +97,8 @@ def face_coverage(p: Plane, uv: np.ndarray, cell: float = 0.5) -> float:
 
 
 def edge_distance(p: Plane, uv: np.ndarray) -> np.ndarray:
-    """면 바깥 경계(벽: 직사각형, 바닥·천장: 방 다각형)까지 거리. 문 구멍 가장자리는 안 셈."""
+    """Distance to the plane's outer border (walls: rectangle, floor/ceiling: room polygon). Door hole edges don't
+    count."""
     uv = np.atleast_2d(np.asarray(uv, float))
     if p.polygon is None:
         return np.minimum.reduce([uv[:, 0], p.size[0] - uv[:, 0], uv[:, 1], p.size[1] - uv[:, 1]])
@@ -113,7 +122,7 @@ def _wlsq(A: np.ndarray, s: np.ndarray, w: np.ndarray) -> np.ndarray:
 
 
 def _irls(A, s, w, sol, thr, iters=15):
-    """Huber IRLS (k = thr/2, 3·thr 넘는 잔차는 버림). sol 에서 시작."""
+    """Huber IRLS (k = thr/2, residuals over 3·thr dropped). Starts from sol."""
     k = thr / 2
     for _ in range(iters):
         r = np.abs(A @ sol - s)
@@ -150,7 +159,7 @@ def _cell_keys(u, v, cell):
 
 
 def _refit(A, s, w, keep, sol, thr, cols):
-    """keep 점으로 IRLS, cols (예: [0], [0, 1], [0, 1, 2]) 열만 풀고 나머지 계수는 0."""
+    """IRLS on keep points, solving only cols (e.g. [0], [0, 1], [0, 1, 2]); other coefficients 0."""
     cols = list(cols)
     sub = _irls(A[keep][:, cols], s[keep], w[keep], sol[cols], thr)
     out = np.zeros(3)
@@ -159,10 +168,11 @@ def _refit(A, s, w, keep, sol, thr, cols):
 
 
 def _front_patches(u, v, s, w, sol, *, cell, min_cell_pts, front_min, max_protrude, max_front_area):
-    """1단계 (덩어리 단위): 점이 있는 칸을 8-이웃으로 이은 덩어리마다 잔차 중앙값. 다른 덩어리들(사각형 넓이 가중
-    중앙값)보다 뚜렷이 앞이고 (차 > max(front_min, 2·(se_k + se_rest))), 사각형 넓이가 전체의 max_front_area 미만인
-    덩어리 = 튀어나온 물체. 벽 점이 성기고 포스터 점이 촘촘하면 기울기까지 포스터에 맞춰져 칸 단위 잔차로는 안 보이므로
-    (wall_ab corr:w0: 기울기 0.74° 가 포스터를 비탈로 설명) 기울기 없는 잔차로 덩어리끼리 비교."""
+    """Stage 1 (per blob): median residual per blob of occupied cells joined by 8-neighbourhood. A blob clearly in
+    front of the others (area-weighted median of bounding boxes) (diff > max(front_min, 2·(se_k + se_rest))) with
+    bounding box under max_front_area of the total = a protruding object. With sparse wall points and dense poster
+    points, the tilt fits the poster, hiding it from per-cell residuals (wall_ab corr:w0: a 0.74° tilt explained the
+    poster as a slope), so blobs are compared using tilt-free residuals."""
     from scipy import ndimage
 
     r = s - sol[0]
@@ -204,17 +214,20 @@ def _front_patches(u, v, s, w, sol, *, cell, min_cell_pts, front_min, max_protru
 
 def _backmost(u, v, s, w, sol, thr, *, cell=0.25, min_cell_pts=3, front_min=0.006, max_protrude=0.12,
               max_front_area=0.5, iters=12, offset_only=False):
-    """맞춘 면 앞(방 안쪽)에 몰린 점 무리(포스터·액자 등 튀어나온 물체) 를 빼고 가장 뒤쪽 층에 다시 맞춤.
-    (11-28 wall_ab 버그 2: 흰 벽은 점이 없어 포스터 앞면 점이 벽 점의 절반 넘음 -> 면이 0.76° 기울고 1 cm 앞으로)
+    """Drop point clusters in front of (inside the room from) the fitted plane (posters, frames and other protruding
+    objects) and refit to the backmost layer. (11-28 wall_ab bug 2: white walls have no points, so poster-front points
+    outnumbered wall points -> plane tilted 0.76° and moved 1 cm forward)
 
-    1단계 _front_patches (덩어리 단위, 기울기 없는 잔차). 2단계 (칸 단위, 지금 맞춤 기준): 면을 cell(m) 칸으로
-    나눠 칸마다 잔차 중앙값 m_c (점 min_cell_pts 개 이상). m_c > max(front_min, 2·se_c) (se_c = 1.25·σ/√n_c,
-    σ = 잔차 MAD) 이면 '앞 칸'. 앞 칸을 8-이웃으로 묶은 덩어리마다, 그 덩어리를 감싸는 사각형 넓이가 점이 있는
-    모든 칸을 감싸는 사각형 넓이의 max_front_area 미만일 때만 뺌. 뺄 때마다 IRLS 로 다시 맞춤 (안 바뀔 때까지).
-    즉 '면 일부에만 있는 앞쪽 층' 만 물체로 봄: 벽은 면에 넓게 퍼져 있고 포스터·액자는 좁은 곳에 몰림. 점 개수는
-    보지 않음 (흰 벽은 점이 적어 포스터 점이 더 많을 수 있음). 2단계는 같은 규칙으로 면 일부에만 있는 '뒤 칸'
-    (움푹 들어간 문·창) 도 뺌 -> 넓게 퍼진 층이 벽. 벽 대부분에 걸친 층은 앞이든 뒤든 빼지 않음. 남은 점이 면 가로(세로)의 절반 미만에만 있으면 그 방향 기울기는 0 으로 묶음.
-    offset_only: 기울기 0 으로 묶고 a 만. 반환 (sol, 뺀 점 마스크, 뺀 앞 칸 수)."""
+    Stage 1 _front_patches (per blob, tilt-free residuals). Stage 2 (per cell, current fit): split the plane into cell
+    (m) cells, median residual m_c per cell (>= min_cell_pts points). m_c > max(front_min, 2·se_c) (se_c = 1.25·σ/√n_c,
+    σ = residual MAD) marks a 'front cell'. Front cells are grouped by 8-neighbourhood; a group is dropped only if its
+    bounding box is under max_front_area of the bounding box of all occupied cells. Refit with IRLS after each drop
+    (until unchanged). So only a 'front layer on part of the plane' counts as an object: walls spread wide,
+    posters/frames cluster. Point counts are ignored (white walls have few points, posters may have more). Stage 2
+    also drops 'back cells' on part of the plane by the same rule (recessed doors/windows) -> the widely spread layer
+    is the wall. Layers covering most of the wall are never dropped. If remaining points span under half the plane
+    width (height), tilt in that direction is fixed to 0. offset_only: tilt fixed to 0, a only. Returns (sol, dropped
+    point mask, dropped front cell count)."""
     from scipy import ndimage
 
     n = len(s)
@@ -261,7 +274,8 @@ def _backmost(u, v, s, w, sol, thr, *, cell=0.25, min_cell_pts=3, front_min=0.00
         oi, oj = np.nonzero(occ_g)
         box_all = (oi.max() - oi.min() + 1) * (oj.max() - oj.min() + 1)
         drop_g = np.zeros((nu, nv), bool)
-        # 앞쪽 층(튀어나온 물체)과, 같은 규칙으로 면 일부에만 있는 뒤쪽 층(움푹 들어간 문·창)도 뺌: 넓게 퍼진 층 = 벽
+        # drop the front layer (protruding objects) and, by the same rule, back layers on part of the plane (recessed
+        # doors/windows): widely spread layer = wall
         for side in (occ & (med > thr_c), occ & (med < -thr_c)):
             fr_g = np.zeros((nu, nv), bool)
             fr_g[ks[side] // nv, ks[side] % nv] = True
@@ -287,8 +301,8 @@ def _backmost(u, v, s, w, sol, thr, *, cell=0.25, min_cell_pts=3, front_min=0.00
 
 
 def _fit_face(u, v, s, w, thr, max_tan, rng, iters=200, backmost=True, offset_only=False):
-    """s = a + b u + c v 강건 맞춤. 돌려줌: (a, b, c, inlier 마스크, clamped, 뺀 앞쪽 점 마스크).
-    offset_only: 기울기 0 으로 a 만 (점이 면 한쪽 줄에만 있어 기울기를 알 수 없을 때)."""
+    """Robust fit of s = a + b u + c v. Returns: (a, b, c, inlier mask, clamped, dropped front point mask).
+    offset_only: a only with zero tilt (when points lie on one strip of the plane so the tilt is unknown)."""
     n = len(s)
     A = np.stack([np.ones(n), u, v], 1)
     if offset_only:
@@ -319,7 +333,7 @@ def _fit_face(u, v, s, w, thr, max_tan, rng, iters=200, backmost=True, offset_on
         cnt = int((np.abs(A @ sol - s) < thr).sum())
         if cnt > best_cnt:
             best_cnt, best = cnt, sol
-    if best is None:   # 모든 가설이 기울기 제한에 걸림: 기울기 0, 중앙값
+    if best is None:   # all hypotheses hit the tilt limit: zero tilt, median
         best = np.array([np.median(s), 0.0, 0.0])
     sol = _irls(A, s, w, best, thr)
     excl = np.zeros(n, bool)
@@ -332,7 +346,7 @@ def _fit_face(u, v, s, w, thr, max_tan, rng, iters=200, backmost=True, offset_on
 
 
 def _span(x: np.ndarray, size: float) -> float:
-    """점들이 면 한 축에서 차지하는 범위 (5~95 백분위) / 면 크기."""
+    """Span of points along one plane axis (5-95 percentile) / plane size."""
     if len(x) < 2 or size <= 0:
         return 0.0
     lo, hi = np.percentile(x, [5, 95])
@@ -343,18 +357,20 @@ def _fit_plane(p: Plane, P: np.ndarray, w: np.ndarray, *, relaxed: bool, inlier_
                min_points: int, min_coverage: float, cell: float, search: float, backmost: bool,
                relax_min_points: int, relax_min_coverage: float, relax_max_se: float, relax_min_span: float,
                relax_min_inlier_frac: float) -> tuple[Plane | None, dict]:
-    """면 하나 맞추기. 반환 (맞춘 면 또는 None, 정보). relaxed: 점이 적어도 면에 넓게 퍼져 있고 잘 맞으면 받아줌."""
+    """Fit one plane. Returns (fitted plane or None, info). relaxed: accept with few points if they spread wide over
+    the plane and fit well."""
     info: dict = {"n_points": 0, "coverage": 0.0, "shift_m": 0.0, "tilt_deg": 0.0, "clamped": False,
                   "rms_before_m": None, "rms_after_m": None}
     need = relax_min_points if relaxed else min_points
     if len(P) < max(3, need):
-        info["reason"] = f"점 부족 ({len(P)} < {need})"
+        info["reason"] = f"too few points ({len(P)} < {need})"
         return None, info
     uv = p.uv(P)
     s = p.signed_dist(P)
     uc, vc = p.size[0] / 2, p.size[1] / 2
     su_all, sv_all = _span(uv[:, 0], p.size[0]), _span(uv[:, 1], p.size[1])
-    offset_only = relaxed and min(su_all, sv_all) < 0.5      # 한 줄(걸레받이 등)에만 점: 기울기는 모름 -> 0
+    # points on one strip only (baseboard etc.): tilt unknown -> 0
+    offset_only = relaxed and min(su_all, sv_all) < 0.5
     a, b, c, inl, clamped, excl = _fit_face(uv[:, 0] - uc, uv[:, 1] - vc, s, w, inlier_thr, max_tan, rng,
                                            backmost=backmost, offset_only=offset_only)
     res = s - (a + b * (uv[:, 0] - uc) + c * (uv[:, 1] - vc))
@@ -366,7 +382,7 @@ def _fit_plane(p: Plane, P: np.ndarray, w: np.ndarray, *, relaxed: bool, inlier_
                 rms_before_m=float(np.sqrt(np.mean(s[inl] ** 2))) if n_in else None, rms_after_m=rms,
                 n_front_excluded=int(excl.sum()), offset_only=bool(offset_only))
     if abs(a) >= 0.9 * search:
-        info["reason"] = f"이동량이 탐색 한계에 닿음 ({a:+.3f} m, search {search})"
+        info["reason"] = f"shift hit search limit ({a:+.3f} m, search {search})"
         info["at_bound"] = True
         return None, info
     ok = n_in >= min_points and cov >= min_coverage
@@ -378,23 +394,24 @@ def _fit_plane(p: Plane, P: np.ndarray, w: np.ndarray, *, relaxed: bool, inlier_
         ok = (n_in >= relax_min_points and cov >= relax_min_coverage and se <= relax_max_se
               and frac >= relax_min_inlier_frac and max(su, sv) >= relax_min_span)
         if not ok:
-            info["reason"] = (f"느슨한 기준도 못 넘음 (inlier {n_in}, 덮임 {cov:.2f}, 범위 {max(su, sv):.2f}, "
-                              f"se {se * 100:.2f}cm, inlier 비율 {frac:.2f})")
+            info["reason"] = (f"failed relaxed criteria (inliers {n_in}, coverage {cov:.2f}, span {max(su, sv):.2f}, "
+                              f"se {se * 100:.2f}cm, inlier ratio {frac:.2f})")
             return None, info
         info["relaxed"] = True
     elif not ok:
-        info["reason"] = (f"inlier 부족 ({n_in} < {min_points})" if n_in < min_points
-                          else f"덮임 부족 ({cov:.2f} < {min_coverage})")
+        info["reason"] = (f"too few inliers ({n_in} < {min_points})" if n_in < min_points
+                          else f"low coverage ({cov:.2f} < {min_coverage})")
         return None, info
     n_new = p.n - b * p.U - c * p.V
-    a0 = a - b * uc - c * vc          # 면 원점에서의 이동량 (Plane.shifted 는 원점 기준)
+    a0 = a - b * uc - c * vc          # shift at the plane origin (Plane.shifted is origin-based)
     return p.shifted(a0, n_new), info
 
 
 def _drop_edge_on_neighbours(p: Plane, k: int, sel: np.ndarray, xyz: np.ndarray, fit1, band_k: float,
                              edge_band: float, inlier_thr: float, uv_margin: float) -> None:
-    """sel(면 k 의 점 마스크)에서 모서리 띠 band_k 안 점은 늘 빼고, edge_band 안 점은 이미 맞춘 이웃 면(fit1 = [(면, 번호)])
-    위(±inlier_thr)에 있으면 그 면 것으로 보고 뺌 (제자리 수정). 걸레받이·문틀처럼 이웃 면에서 떨어진 점은 남음."""
+    """In sel (point mask of plane k), always drop points in edge band band_k; points in edge_band lying on an already
+    fitted neighbour (fit1 = [(plane, index)]) within ±inlier_thr are taken as that plane's and dropped (in place).
+    Points off neighbours (baseboards, door frames) stay."""
     if not sel.any():
         return
     j = np.flatnonzero(sel)
@@ -416,12 +433,13 @@ def _drop_edge_on_neighbours(p: Plane, k: int, sel: np.ndarray, xyz: np.ndarray,
 def _infer_from_neighbours(k: int, planes: list[Plane], out: list[Plane], infos: list[dict], xyz: np.ndarray,
                            owner: np.ndarray, *, max_dev: float, inlier_thr: float, max_angle_deg: float = 2.0,
                            min_overlap: float = 0.3) -> tuple[Plane | None, dict]:
-    """도면 치수를 믿을 때(trust_plan_dims) 못 맞춘 면 k 를 맞춘 평행 면(마주 보는 벽, 등을 맞댄 공유 벽, 같은 줄 벽)이
-    옮겨 간 만큼 똑같이 옮김 (방이 통째로 평행 이동했다고 봄 = 도면 폭·벽 두께가 맞다고 가정).
-    후보: source "fit" 인 면 중 법선이 max_angle_deg 안으로 평행(같은 쪽 또는 반대쪽)하고, 면 가로 범위가 min_overlap
-    넘게 겹치는 것. 도면상 거리가 가장 가까운 것을 씀 (도면 치수 오차는 거리만큼 쌓이므로).
-    면 k 에 점이 조금이라도 있으면 (추정 위치 ±3·inlier_thr 안 10 개 이상) 그 점들의 중앙값이 추정과 max_dev 넘게
-    다르면 안 씀 (도면을 덜 믿음)."""
+    """When trusting plan dimensions (trust_plan_dims), shift unfitted plane k by the same amount as a fitted parallel
+    plane (opposing wall, back-to-back shared wall, collinear wall) moved (assumes the room translated as a whole =
+    plan widths/wall thickness are right). Candidates: source "fit" planes with normals parallel within max_angle_deg
+    (same or opposite side) and horizontal extents overlapping by more than min_overlap. The nearest in plan distance
+    is used (plan dimension errors accumulate with distance). If plane k has a few points (>= 10 within ±3·inlier_thr
+    of the estimate) and their median differs from the estimate by more than max_dev, it is not used (plan trusted
+    less)."""
     p = planes[k]
     cos_min = math.cos(math.radians(max_angle_deg))
     c_p = p.point(p.size[0] / 2, p.size[1] / 2)
@@ -432,7 +450,7 @@ def _infer_from_neighbours(k: int, planes: list[Plane], out: list[Plane], infos:
         cs = float(p.n @ q.n)
         if abs(cs) < cos_min:
             continue
-        # 겹침: p 의 가로 범위를 q 의 U 축으로 옮겨 비교 (바닥·천장은 다각형이라 겹침 검사 생략)
+        # overlap: compare p's horizontal extent mapped onto q's U axis (skipped for floor/ceiling polygons)
         if p.kind == WALL:
             ends = np.array([p.point(0, 0), p.point(p.size[0], 0)])
             qu = np.sort(q.uv(ends)[:, 0])
@@ -444,20 +462,21 @@ def _infer_from_neighbours(k: int, planes: list[Plane], out: list[Plane], infos:
             best = (dist, j, cs)
     info: dict = {}
     if best is None:
-        info["reason_infer"] = "평행한 맞춘 면 없음"
+        info["reason_infer"] = "no fitted parallel plane"
         return None, info
     dist, j, cs = best
     q, q2 = planes[j], out[j]
-    x0 = c_p - q.signed_dist(c_p) * q.n                  # p 가운데를 도면 q 위로
-    shift_q = -float(q2.signed_dist(x0))                  # q 가 자기 안쪽 법선으로 옮겨 간 양 (그 자리에서)
+    x0 = c_p - q.signed_dist(c_p) * q.n                  # p center onto plan plane q
+    shift_q = -float(q2.signed_dist(x0))                  # how far q moved along its inward normal (at that spot)
     shift = shift_q * cs
     pts = xyz[owner == k]
     if len(pts):
         sd = p.signed_dist(pts) - shift
         near = np.abs(sd) < 3 * inlier_thr
         if near.sum() >= 10 and abs(float(np.median(sd[near]))) > max_dev:
-            info["reason_infer"] = (f"면 점 {int(near.sum())}개의 중앙값이 추정과 {float(np.median(sd[near])) * 100:+.1f}cm "
-                                    f"다름 (> {max_dev * 100:.1f}cm)")
+            info["reason_infer"] = (f"median of {int(near.sum())} plane points off estimate by "
+                                    f"{float(np.median(sd[near])) * 100:+.1f}cm "
+                                    f"(> {max_dev * 100:.1f}cm)")
             return None, info
         info["n_check_points"] = int(near.sum())
     info.update(inferred_from=q.id, inferred_dist_m=round(dist, 3), shift_m=shift, tilt_deg=0.0)
@@ -465,7 +484,8 @@ def _infer_from_neighbours(k: int, planes: list[Plane], out: list[Plane], infos:
 
 
 def _axis_label(n: np.ndarray, tol_deg: float) -> str:
-    """수평 법선의 축 이름: x (도면 가로), y (도면 세로), 아니면 '<각>deg' (0~180, tol_deg 단위로 묶음)."""
+    """Axis name of a horizontal normal: x (plan horizontal), y (plan vertical), else '<angle>deg' (0-180, grouped by
+    tol_deg)."""
     ang = math.degrees(math.atan2(float(n[1]), float(n[0]))) % 180.0
     if min(ang, 180.0 - ang) <= tol_deg:
         return "x"
@@ -476,11 +496,13 @@ def _axis_label(n: np.ndarray, tol_deg: float) -> str:
 
 def scale_check(planes: list[Plane], fitted: list[Plane], infos: list[dict], *, sources=("fit",),
                 tol: float = SCALE_WARN, axis_tol_deg: float = 10.0, skip_axes=()) -> dict:
-    """마주 보는 면 쌍(같은 방, 법선 반대)이 둘 다 sources 로 맞춰졌을 때 맞춘 폭/도면 폭 = 모델 축척/도면 축척.
-    벽 쌍은 법선 방향으로 축(x, y, '<각>deg'), 바닥-천장은 z. 축별·전체 비율 = Σ fit·plan / Σ plan² (긴 쌍에 무게).
-    돌려줌 {"scale", "plan_over_fit", "axes": {축: {"ratio", "n_pairs", "plan_m"}}, "pairs", "tol", "warn", "message"}.
-    skip_axes: 뺄 축 (도면 크기가 추정이면 ("z",): 도면 천장 높이는 실제 m 짐작인데 모델은 도면 좌표라 비교가 안 됨).
-    scale 은 쌍이 없으면 None. ("infer" 면은 맞춘 면의 이동을 그대로 옮긴 것이라 폭이 늘 도면과 같아 쓰지 않음.)"""
+    """For opposing plane pairs (same room, opposite normals) both fitted by sources: fitted width / plan width =
+    model scale / plan scale. Wall pairs use the normal axis (x, y, '<angle>deg'), floor-ceiling uses z. Per-axis and
+    overall ratio = Σ fit·plan / Σ plan² (long pairs weigh more). Returns {"scale", "plan_over_fit", "axes": {axis:
+    {"ratio", "n_pairs", "plan_m"}}, "pairs", "tol", "warn", "message"}. skip_axes: axes to skip (if plan size is
+    estimated, ("z",): plan ceiling height is a guessed real m while the model is in plan coords, not comparable).
+    scale is None without pairs. ("infer" planes copy a fitted plane's shift, so their width always equals the plan;
+    not used.)"""
     src = {i["id"]: i.get("source") for i in infos}
     after = {q.id: q for q in fitted}
     ok = lambda pid: src.get(pid) in sources  # noqa: E731
@@ -518,18 +540,20 @@ def scale_check(planes: list[Plane], fitted: list[Plane], infos: list[dict], *, 
     warn = sc is not None and (abs(sc - 1) > tol or bool(bad))
     msg = ""
     if sc is None:
-        msg = "마주 보는 면이 둘 다 맞춰진 쌍 없음 (축척 확인 못 함)"
+        msg = "no opposing plane pair with both fitted (scale not checked)"
     elif warn:
-        msg = (f"모델 축척이 도면과 다름: 맞춘 폭/도면 폭 {sc:.3f} ("
+        msg = (f"model scale differs from plan: fitted/plan width {sc:.3f} ("
                + ", ".join(f"{k} {v['ratio']:.3f}" for k, v in sorted(out_axes.items()))
-               + f", 허용 ±{tol * 100:.0f}%). 동선(priors) 축척 또는 도면 치수 확인. 학습엔 영향 없고 도면·Unity 배치 치수에 남음")
+               + f", tol ±{tol * 100:.0f}%). Check path (priors) scale or plan dimensions; "
+               "affects plan/Unity placement only, not training")
     return {"scale": sc, "plan_over_fit": (1.0 / sc) if sc else None, "axes": out_axes,
             "pairs": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in q.items()} for q in pairs],
             "sources": list(sources), "tol": tol, "warn": bool(warn), "message": msg}
 
 
 def _scaled_plane(p: Plane, c: np.ndarray, s: float) -> Plane:
-    """도면 면을 점 c 기준 s 배 닮음으로 옮긴 면 (법선 그대로, 원점·크기·문 구멍·다각형도 s 배)."""
+    """Plan plane scaled by s about point c (similarity; normal unchanged, origin/size/door holes/polygon scaled by
+    s)."""
     c = np.asarray(c, float)
     o = c + s * (p.origin - c)
     holes = [tuple(float(s * x) for x in h) for h in p.holes]
@@ -541,8 +565,8 @@ def _scaled_plane(p: Plane, c: np.ndarray, s: float) -> Plane:
 
 def _scaled_pass(planes, out, infos, xyz, w_all, centers, kw, *, search, scale, scale_tol, max_search, edge_band,
                  relax_edge_band, relaxed, inlier_thr, uv_margin) -> dict:
-    """못 맞춘 면(source "plan")을 축척으로 옮긴 위치 둘레에서 넓힌 탐색으로 다시 맞춤 (제자리로 out·infos 수정).
-    돌려줌: 이번에 쓴 설정 기록."""
+    """Refit unfitted planes (source "plan") with a widened search around their scale-shifted position (modifies
+    out/infos in place). Returns: record of settings used."""
     if centers is not None and len(centers):
         c = np.median(np.asarray(centers, float).reshape(-1, 3), axis=0)
         c_from = "cameras"
@@ -553,7 +577,7 @@ def _scaled_pass(planes, out, infos, xyz, w_all, centers, kw, *, search, scale, 
     used = {"scale": s, "centre": [round(float(v), 3) for v in c], "centre_from": c_from, "scale_tol": scale_tol,
             "max_search_m": max_search, "tried": [], "accepted": []}
     if scale is not None and s != scale:
-        used["scale_ignored"] = f"추정 축척 {scale:.3f} 이 1 에서 {MAX_SCALE_DEV * 100:.0f}% 넘게 멂 -> 1 로 (넓힌 탐색만)"
+        used["scale_ignored"] = f"scale {scale:.3f} off by > {MAX_SCALE_DEV * 100:.0f}%, using 1 (wider search only)"
     normals = np.array([q.n for q in out], float)
     for k, p in enumerate(planes):
         if infos[k]["source"] != "plan":
@@ -562,7 +586,7 @@ def _scaled_pass(planes, out, infos, xyz, w_all, centers, kw, *, search, scale, 
         if dist <= 0:
             continue
         search_k = min(max_search, search + scale_tol * dist)
-        pred = (1 - s) * dist                     # 축척으로 예상한 안쪽 이동 (m)
+        pred = (1 - s) * dist                     # inward shift predicted by scale (m)
         if search_k <= search * 1.05 and abs(pred) < 0.1 * search:
             continue
         p2 = _scaled_plane(p, c, s)
@@ -570,7 +594,7 @@ def _scaled_pass(planes, out, infos, xyz, w_all, centers, kw, *, search, scale, 
         cand = np.flatnonzero(np.abs(sd2) < search_k)
         if len(cand):
             cand = cand[p2.contains_uv(p2.uv(xyz[cand]), uv_margin)]
-        # 다른 면(맞춘 면은 맞춘 위치)에 더 가까운 점은 그 면 것 (공유 벽은 어느 쪽인지로)
+        # points closer to another plane (fitted planes at fitted position) belong to it (shared walls by side)
         for j, q in enumerate(out):
             if j == k or len(cand) == 0:
                 continue
@@ -600,7 +624,7 @@ def _scaled_pass(planes, out, infos, xyz, w_all, centers, kw, *, search, scale, 
             sdc = fitted.signed_dist(np.asarray(centers, float).reshape(-1, 3))
             n_behind = int((sdc < -CAM_BEHIND_MARGIN).sum())
             if n_behind > max(2, CAM_BEHIND_MAX_FRAC * len(sdc)):
-                info["reason"] = f"맞춘 면 뒤(방 밖)에 카메라 {n_behind}장 -> 가짜 면으로 보고 버림"
+                info["reason"] = f"{n_behind} cameras behind fitted plane (outside room), rejected as fake plane"
                 fitted = None
         if fitted is None:
             rec["reason"] = info.get("reason")
@@ -608,7 +632,7 @@ def _scaled_pass(planes, out, infos, xyz, w_all, centers, kw, *, search, scale, 
             used["tried"].append(rec)
             continue
         c_plan = p.point(p.size[0] / 2, p.size[1] / 2)
-        total = -float(fitted.signed_dist(c_plan))   # 도면 면 가운데에서 잰 안쪽 이동
+        total = -float(fitted.signed_dist(c_plan))   # inward shift measured at the plan plane center
         infos[k] = {**{x: infos[k][x] for x in ("id", "kind", "room", "n_assigned")}, **info,
                     "edge_band": band_used, "source": "fit_scaled", "shift_m": total,
                     "shift_from_scaled_m": info.get("shift_m"), "pred_shift_m": pred, "search_m": search_k,
@@ -632,23 +656,28 @@ def refine_planes(planes: list[Plane], xyz: np.ndarray, *, weights: np.ndarray |
                   scale_search: bool = False, centers: np.ndarray | None = None, scale_tol: float = 0.05,
                   max_search: float = 1.5, report: dict | None = None, scale_skip_axes=(),
                   rng=0) -> tuple[list[Plane], list[dict]]:
-    """도면 면 -> 점에 맞춘 면. 맞출 수 없는 면은 도면 면 그대로 (info["source"] == "plan").
+    """Plan planes -> planes fitted to points. Planes that can't be fitted stay as plan planes (info["source"] ==
+    "plan").
 
-    11-28 wall_ab 수정:
-    - backmost (기본 켬): 튀어나온 물체(포스터·액자) 앞면 점을 빼고 가장 뒤쪽 층(벽)에 맞춤 (_backmost).
-    - relaxed (기본 켬): 기본 기준(min_points, min_coverage, 모서리 띠 edge_band)으로 못 맞추면 모서리 띠를
-      relax_edge_band 로 줄여(걸레받이·모서리 점) 다시. 그래도 덮임이 모자라면 inlier >= relax_min_points,
-      덮임 >= relax_min_coverage, 이동량 표준오차(rms/√n) <= relax_max_se, inlier 비율 >= relax_min_inlier_frac,
-      면 가로 또는 세로의 relax_min_span 이상에 퍼져 있을 때만 받음 (info["relaxed"]). 점이 한 줄에만 있으면
-      (가로·세로 중 하나가 면의 절반 미만) 기울기 0 으로 이동량만 (info["offset_only"]).
-    - trust_plan_dims (기본 끔, 줄자 도면을 믿을 때만): 그래도 못 맞춘 면을 맞춘 평행 면(마주 보는 벽, 공유 벽)이
-      옮겨 간 만큼 옮김 (source "infer", info["inferred_from"]). 면에 점이 조금 있고 추정과 다르면 안 함 (plan 유지).
+    11-28 wall_ab fixes:
+    - backmost (default on): drop points on fronts of protruding objects (posters, frames) and fit the backmost layer
+      (wall) (_backmost).
+    - relaxed (default on): if the default criteria (min_points, min_coverage, edge band edge_band) fail, retry with
+      the edge band shrunk to relax_edge_band (baseboard/corner points). If coverage is still short, accept only if
+      inliers >= relax_min_points, coverage >= relax_min_coverage, shift std error (rms/√n) <= relax_max_se, inlier
+      ratio >= relax_min_inlier_frac, and points spread over >= relax_min_span of plane width or height
+      (info["relaxed"]). If points lie on one strip (width or height under half the plane), shift only with zero tilt
+      (info["offset_only"]).
+    - trust_plan_dims (default off, only when trusting a tape plan): shift still-unfitted planes like a fitted
+      parallel plane (opposing wall, shared wall) (source "infer", info["inferred_from"]). Skipped if the plane has a
+      few points disagreeing with the estimate (stays plan).
 
-    e2e_v4 (축척 확인·먼 면):
-    - report 에 dict 를 주면 "scale_check"(맞춘 면 "fit" 만으로 잰 축척, 2차 탐색에 씀)를 채움.
-    - scale_search (기본 끔, 단계는 walls.scale_search 로 켬): 그래도 "plan" 인 면을 카메라 중심(centers 중앙값, 없으면 점
-      중앙값) 기준 축척으로 옮긴 뒤 search + scale_tol·거리 (최대 max_search) 안에서 같은 기준으로 다시 맞춤
-      (source "fit_scaled", infer 보다 먼저). report["scale_search"] 에 시도·채택 기록."""
+    e2e_v4 (scale check, far planes):
+    - if report is a dict, fill "scale_check" (scale from "fit" planes only, used for the 2nd search).
+    - scale_search (default off; enable via walls.scale_search in the stage): shift remaining "plan" planes by scale
+      about the camera center (median of centers, else of points), then refit within search + scale_tol·distance (max
+      max_search) with the same criteria (source "fit_scaled", before infer). Attempts and accepts recorded in
+      report["scale_search"]."""
     xyz = np.asarray(xyz, float).reshape(-1, 3)
     w_all = np.ones(len(xyz)) if weights is None else np.asarray(weights, float).reshape(-1)
     rng = np.random.default_rng(rng)
@@ -659,10 +688,10 @@ def refine_planes(planes: list[Plane], xyz: np.ndarray, *, weights: np.ndarray |
               relax_min_coverage=relax_min_coverage, relax_max_se=relax_max_se, relax_min_span=relax_min_span,
               relax_min_inlier_frac=relax_min_inlier_frac)
     out, infos = [], []
-    for k, p in enumerate(planes):                       # 1) 기본 기준
+    for k, p in enumerate(planes):                       # 1) default criteria
         sel = owner == k
         base = {"id": p.id, "kind": p.kind, "room": p.room, "source": "plan", "n_assigned": int(sel.sum())}
-        if edge_band > 0 and sel.any():     # 모서리 띠의 점은 두 면 어느 쪽인지 애매 -> 맞추기에 안 씀
+        if edge_band > 0 and sel.any():     # edge-band points are ambiguous between two planes -> not used for fitting
             j = np.flatnonzero(sel)
             sel[j[edge_distance(p, p.uv(xyz[j])) < edge_band]] = False
         fitted, info = _fit_plane(p, xyz[sel], w_all[sel], relaxed=False, **kw)
@@ -671,7 +700,8 @@ def refine_planes(planes: list[Plane], xyz: np.ndarray, *, weights: np.ndarray |
             info["source"] = "fit"
         out.append(fitted if fitted is not None else p)
         infos.append(info)
-    if relaxed:                                          # 2) 모서리 띠 점 더 쓰기 (+ 못 맞춘 면은 느슨하게)
+    # 2) use more edge-band points (+ relaxed criteria for unfitted planes)
+    if relaxed:
         fit1 = [(q, k) for k, q in enumerate(out) if infos[k]["source"] == "fit"]
         for k, p in enumerate(planes):
             was_fit = infos[k]["source"] == "fit"
@@ -715,8 +745,8 @@ def refine_planes(planes: list[Plane], xyz: np.ndarray, *, weights: np.ndarray |
 
 
 def room_widths(planes_before: list[Plane], planes_after: list[Plane], min_angle_deg: float = 175.0) -> list[dict]:
-    """같은 방의 마주 보는(반대 법선) 벽 쌍마다 도면 폭과 맞춘 폭. ratio = fit/plan (1 에서 멀면 축척 오차 의심).
-    폭 = 벽 a 의 면 가운데점에서 벽 b 까지 부호 거리."""
+    """Plan width and fitted width per opposing (opposite normal) wall pair in the same room. ratio = fit/plan (far
+    from 1 suggests scale error). Width = signed distance from wall a's center point to wall b."""
     cos_min = math.cos(math.radians(min_angle_deg))
     after = {p.id: p for p in planes_after}
     out = []
@@ -737,7 +767,8 @@ def room_widths(planes_before: list[Plane], planes_after: list[Plane], min_angle
 
 
 def flatness(xyz: np.ndarray, planes: list[Plane], band: float = 0.05, uv_margin: float = 0.0) -> dict:
-    """band 안 점의 가장 가까운 면 |거리| 통계. {"overall": {...}, "planes": {id: {...}}}; 값은 n, rms_m, median_m."""
+    """Nearest-plane |distance| stats of points within band. {"overall": {...}, "planes": {id: {...}}}; values n,
+    rms_m, median_m."""
     xyz = np.asarray(xyz, float).reshape(-1, 3)
     owner = assign_points(planes, xyz, band, uv_margin)
 

@@ -27,10 +27,10 @@ def test_prior_stage_runs_on_demo(tmp_path):
     st = {(s, n): v for s, n, v in status(p)}
     assert st[("room_b117", "extract")] == "done"
     assert st[("room_b117", "prior")] == "todo"
-    assert st[("corridor1", "prior")] == "skip"          # 동선 없음
+    assert st[("corridor1", "prior")] == "skip"          # no path
     ok = run_all(p, only_section="room_b117", echo=None)
-    assert not ok                                          # COLMAP 경로가 없어 register 실패
+    assert not ok                                          # register fails: no COLMAP path
     pri = json.loads((root / "sections" / "room_b117" / "colmap" / "priors.json").read_text(encoding="utf-8"))
     assert len(pri["frames"]) == 10
     log = (root / "logs" / "room_b117_register.log").read_text(encoding="utf-8")
-    assert "COLMAP 없음" in log
+    assert "COLMAP not found" in log

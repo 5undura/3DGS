@@ -1,4 +1,5 @@
-"""재방문 보정 (colmap/revisit.py, register refine_revisits) + diagnose 재방문 일관성 + fold 문턱 (12-01 실제 영상 고침)."""
+"""Revisit correction (colmap/revisit.py, register refine_revisits) + diagnose revisit consistency + fold thresholds
+(12-01 real video fixes)."""
 import json
 import shutil
 import sqlite3
@@ -17,11 +18,11 @@ from indoorgs.stages.register import Register, fold_retries
 from a_fixtures import FakeRunner, arg, make_project
 
 F, W, H = 500.0, 640, 480
-N_IMG = 40                       # 1~20 = 1번째 방문, 21~40 = 같은 자리 다시 (x 0~9.5, +y 를 봄)
-SHIFT = np.array([0.12, 0.0, 0.15])   # 2번째 방문이 모델에서 어긋난 정도 (19 cm, 복도 1: 15~20 cm)
+N_IMG = 40                       # 1~20 = first visit, 21~40 = same spots again (x 0~9.5, looking +y)
+SHIFT = np.array([0.12, 0.0, 0.15])   # offset of the second visit in the model (19 cm, corridor 1: 15~20 cm)
 
 
-def _name(i):                      # make_project 의 사진 이름 (1부터)
+def _name(i):                      # make_project image names (from 1)
     return f"f_{i:05d}_{(i - 1) * 10:06d}.jpg"
 
 
@@ -30,7 +31,7 @@ def _wall_points():
     return np.c_[xs.ravel(), np.full(xs.size, 3.0), zs.ravel()]
 
 
-R_LOOK = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])      # cam_from_world: +y 를 봄, 위 = +z
+R_LOOK = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])      # cam_from_world: looking +y, up = +z
 
 
 def _center(i):
@@ -46,8 +47,8 @@ def _project(C, X):
 
 
 def make_db(path: Path, lookalike=True):
-    """정답 자세로 만든 특징점 (특징점 k = 벽 점 k) + 보이는 점이 15개 이상인 모든 짝. lookalike: 사진 2 와 38 을
-    8 m 떨어진 다른 점끼리 이은 가짜 짝 (대피도처럼 닮은 다른 곳)."""
+    """Keypoints from ground-truth poses (keypoint k = wall point k) + all pairs with 15+ visible points. lookalike:
+    false pair linking images 2 and 38 via different points 8 m apart (look-alike place, like evacuation maps)."""
     P = _wall_points()
     with sqlite3.connect(str(path)) as c:
         c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY, name TEXT, camera_id INTEGER)")
@@ -76,7 +77,7 @@ def make_db(path: Path, lookalike=True):
 
 
 def make_model(shift=SHIFT) -> cm.Model:
-    """2번째 방문(21~40)과 그 사진들의 3D 점이 shift 만큼 어긋난 모델 (방문마다 따로 삼각측량된 이중상)."""
+    """Model with the second visit (21~40) and its 3D points offset by shift (doubling from per-visit triangulation)."""
     P = _wall_points()
     cams = {1: cm.Camera(1, 1, W, H, np.array([F, F, W / 2, H / 2]))}
     images, points = {}, {}
@@ -108,13 +109,13 @@ def test_revisit_assess_finds_double_image_and_lookalike(tmp_path):
     same = [r for r in recs if r["kind"] == "same"]
     assert len(same) > 20 and all(abs(r["off"] - np.linalg.norm(SHIFT)) < 0.01 for r in same)
     s = revisit.summarize(recs)
-    assert s["median_px"] > 10                                  # 19 cm 어긋남 -> 에피폴라 오차 큼
+    assert s["median_px"] > 10                                  # 19 cm offset -> large epipolar error
     bl = revisit.blocks(recs, pd.names, block=10, warn_px=5)
     assert bl and bl[0]["median_px"] > 10 and bl[0]["a"].startswith("#")
     drop, keep, st = revisit.select(recs, 8.0)
     assert pair_verify.pair_id(2, 38) in drop and st["drop_lookalike"] == 1
     assert set(keep) == {r["pid"] for r in same}
-    # 어긋남이 없으면 같은 곳 짝 오차 ~0
+    # no offset -> same-place pair error ~0
     good = revisit.assess(make_model(shift=np.zeros(3)), pd, 0.6)
     assert revisit.summarize(good)["median_px"] < 0.5 and not revisit.blocks(good, pd.names, block=10)
 
@@ -122,7 +123,7 @@ def test_revisit_assess_finds_double_image_and_lookalike(tmp_path):
 def test_revisit_align_back_ignores_moved_cameras():
     good = make_model(shift=np.zeros(3))
     ims = dict(good.images)
-    for i in range(33, 41):                                     # 8/40 장만 보정에서 움직임
+    for i in range(33, 41):                                     # only 8/40 images move in the correction
         im = ims[i]
         ims[i] = cm.Image(im.id, im.q, im.t - im.R @ SHIFT, im.camera_id, im.name, im.xy, im.pid)
     base = cm.Model(good.cameras, ims, good.points, good.frames, good.rigs_bytes)
@@ -134,7 +135,7 @@ def test_revisit_align_back_ignores_moved_cameras():
     assert abs(st["moved_max"] - np.linalg.norm(SHIFT)) < 1e-3 and st["moved_median"] < 1e-3
 
 
-# ---------------------------------------------------------------- register 7) 재방문 보정
+# ---------------------------------------------------------------- register 7) revisit correction
 def _ctx(root):
     from indoorgs.project import Project
     p = Project(root)
@@ -186,7 +187,8 @@ def _patch(monkeypatch, names):
     monkeypatch.setattr(pair_verify, "align_model_to_priors",
                         lambda model, priors, level=True: (model, {"scale": 1.0, "resid_median_m": 0.1, "n_priors": 40,
                                                                     "leveled_deg": 0.0, "far_1m": 0, "transform": {}}))
-    # 이 장면은 2번째 방문이 x 0 으로 순간 이동함 (실제 영상엔 없는 끊김) -> 앞뒤 프레임 재정합은 test_t_recover.py 에서
+    # in this scene the second visit teleports to x 0 (a break real video lacks) -> neighbor-frame re-registration is in
+    # test_t_recover.py
     monkeypatch.setattr(Register, "_recover_step", lambda self, ctx, colmap, info, mk, old: info)
 
 
@@ -197,8 +199,8 @@ def test_register_refine_revisits_flow_and_rerun(tmp_path, monkeypatch):
     fake = FakeRunner(_handlers(lambda: make_model(shift=np.zeros(3))))
     monkeypatch.setattr(runner, "run", fake)
     _patch(monkeypatch, names)
-    # 이 합성 장면은 보정 전 어긋남이 커서 시작 허용 자동(refine_auto_start)이면 단계가 앞에 붙음 -> 고정 목록 흐름만 봄
-    # (자동 단계 자체는 test_refine_schedule.py)
+    # this synthetic scene has a large pre-correction offset, so with auto start (refine_auto_start) stages get
+    # prepended -> only check the fixed-list flow (auto stages themselves are in test_refine_schedule.py)
     import indoorgs.stages.register as reg_mod
     monkeypatch.setattr(reg_mod, "refine_schedule_for", lambda s, *a, **k: [float(v) for v in s])
     res = Register().run(ctx)
@@ -218,7 +220,7 @@ def test_register_refine_revisits_flow_and_rerun(tmp_path, monkeypatch):
     for k in ("--BundleAdjustment.refine_focal_length", "--BundleAdjustment.refine_extra_params",
               "--BundleAdjustment.refine_principal_point"):
         assert arg(ba, k) == "0"
-    # db_refine.db: 닮은 다른 곳 짝은 지우고 같은 곳 짝은 남김 (db.db 는 그대로)
+    # db_refine.db: look-alike pairs deleted, same-place pairs kept (db.db untouched)
     with sqlite3.connect(str(col / "db_refine.db")) as c:
         left = {r[0] for r in c.execute("SELECT pair_id FROM two_view_geometries")}
     with sqlite3.connect(str(col / "db.db")) as c:
@@ -232,25 +234,26 @@ def test_register_refine_revisits_flow_and_rerun(tmp_path, monkeypatch):
     assert rf["blocks_before"] and not rf["blocks_after"]
     assert (col / "refine.done").exists() and (col / "sparse_refined" / "0" / "images.bin").exists()
     assert arg(fake.calls[-1], "--input_path").replace("\\", "/").endswith("sparse_refined/0")
-    assert "재방문 보정" in res.message
+    assert "revisit refinement" in res.message
 
-    # data 만 옆으로 -> 다시 실행: 정합·보정은 건너뛰고 undistort 만
+    # move only data aside -> rerun: skip registration/correction, only undistort
     shutil.rmtree(ctx.paths.data)
     fake.calls.clear()
     assert Register().run(ctx).ok and fake.names() == ["image_undistorter"]
 
-    # 보정 설정만 바뀜 -> 보정만 다시 (정합 안 함), 이전 보정 결과는 옆으로
+    # only correction settings changed -> redo correction only (no registration), previous correction output moved aside
     (root / "project.yaml").write_text((root / "project.yaml").read_text() + "register: {refine_schedule: [10, 4]}\n")
     ctx, logs = _ctx(root)
     shutil.rmtree(ctx.paths.data)
     fake.calls.clear()
     assert Register().run(ctx).ok
     assert fake.names() == ["point_triangulator", "bundle_adjuster"] * 2 + ["image_undistorter"]
-    assert arg(fake.calls[0], "--input_path").replace("\\", "/").endswith("sparse_aligned/0")   # 보정 전 모델에서
+    # from the pre-correction model
+    assert arg(fake.calls[0], "--input_path").replace("\\", "/").endswith("sparse_aligned/0")
     assert any(x.name.startswith("sparse_refined_") for x in col.iterdir())
-    assert any("보정만 다시" in m for m in logs)
+    assert any("redo refinement only" in m for m in logs)
 
-    # 끄면 보정 전 모델로
+    # off -> pre-correction model
     (root / "project.yaml").write_text((root / "project.yaml").read_text().replace(
         "register: {refine_schedule: [10, 4]}", "register: {refine_revisits: false}"))
     ctx, logs = _ctx(root)
@@ -265,15 +268,16 @@ def test_register_refine_rejected_when_worse(tmp_path, monkeypatch):
     root = make_project(tmp_path / "p", n_frames=N_IMG)
     ctx, logs = _ctx(root)
     names = _priors(ctx)
-    fake = FakeRunner(_handlers(lambda: make_model(shift=np.array([0.5, 0.0, 0.3]))))     # 더 어긋남
+    fake = FakeRunner(_handlers(lambda: make_model(shift=np.array([0.5, 0.0, 0.3]))))     # larger offset
     monkeypatch.setattr(runner, "run", fake)
     _patch(monkeypatch, names)
     assert Register().run(ctx).ok
     col = ctx.paths.colmap
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     assert info["model"] == "sparse_aligned/0" and info["refine"]["applied"] is False
-    assert "늘어남" in info["refine"]["rejected"] and not (col / "sparse_refined").exists()
-    assert (col / "refine.done").exists()                       # 판정까지 끝남 -> 다시 실행해도 같은 보정 안 함
+    assert "increased" in info["refine"]["rejected"] and not (col / "sparse_refined").exists()
+    # judged to the end -> rerun does not repeat the same correction
+    assert (col / "refine.done").exists()
 
 
 def test_register_refine_failure_keeps_model_and_retries_next_time(tmp_path, monkeypatch):
@@ -289,15 +293,15 @@ def test_register_refine_failure_keeps_model_and_retries_next_time(tmp_path, mon
     assert Register().run(ctx).ok
     col = ctx.paths.colmap
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
-    assert info["model"] == "sparse_aligned/0" and "bundle_adjuster 실패" in info["refine"]["failed"]
-    assert not (col / "refine.done").exists() and any("재방문 보정 실패" in m for m in logs)
+    assert info["model"] == "sparse_aligned/0" and "bundle_adjuster failed" in info["refine"]["failed"]
+    assert not (col / "refine.done").exists() and any("revisit refinement failed" in m for m in logs)
     h["bundle_adjuster"] = good_ba
     shutil.rmtree(ctx.paths.data)
     fake.calls.clear()
     assert Register().run(ctx).ok
     assert fake.names().count("bundle_adjuster") == 5
     assert json.loads((col / "register.json").read_text(encoding="utf-8"))["model"] == "sparse_refined/0"
-    assert any(x.name.startswith("refine_failed_") for x in col.iterdir())     # 실패한 중간 결과는 옆으로
+    assert any(x.name.startswith("refine_failed_") for x in col.iterdir())     # failed partial output moved aside
 
 
 def test_register_refine_off_and_plain_mode_untouched(tmp_path, monkeypatch):
@@ -311,7 +315,8 @@ def test_register_refine_off_and_plain_mode_untouched(tmp_path, monkeypatch):
     assert "point_triangulator" not in fake.names()
 
 
-# ---------------------------------------------------------------- 접힘 문턱 (동선 오차에 맞춤) + 문제 구간
+# ---------------------------------------------------------------- fold thresholds (scaled to route error) + problem
+# sections
 def _line_model(n=100, bad=None, d=3.0):
     from a_fixtures import make_model as mm
     m = mm(n, step=0.1)
@@ -325,7 +330,7 @@ def _line_model(n=100, bad=None, d=3.0):
 
 
 def _route_priors(m, err, sigma=0.5, seed=0):
-    """대충 그린 동선: 사진마다 위치에 부드러운 오차 (크기 err 정도)."""
+    """Roughly drawn route: smooth position error per image (about err in size)."""
     rng = np.random.default_rng(seed)
     ims = sorted(m.images.values(), key=lambda im: im.name)
     t = np.linspace(0, 1, len(ims))
@@ -337,28 +342,28 @@ def _route_priors(m, err, sigma=0.5, seed=0):
 
 def test_fold_rough_route_no_false_alarm_but_true_fold_caught():
     good = _line_model()
-    pri = _route_priors(good, 1.0)                              # 0.7~1 m 오차 동선
+    pri = _route_priors(good, 1.0)                              # route with 0.7~1 m error
     al = {"n_priors": 100, "far_1m": 0, "resid_median_m": 0}
     m = fold.fold_metrics(good, al, priors=pri)
     old_far = m["far_1m"] / 100
-    assert old_far > 0.2                                        # 예전 문턱(1 m, 20%)이면 헛경고
+    assert old_far > 0.2                                        # old thresholds (1 m, 20%) give a false alarm
     assert m["far_m"] > 1.0 and fold.judge(m, 0.2, 1.0, 5, 0.2) == []
-    # 진짜 접힘: 30장이 4 m 옆으로 -> 잡음, 문제 구간이 그 사진 번호
+    # real fold: 30 images 4 m sideways -> caught, problem section = those image numbers
     bad = _line_model(bad=(40, 70), d=4.0)
     mb = fold.fold_metrics(bad, al, priors=pri)
     why = fold.judge(mb, 0.2, 1.0, 5, 0.2)
     assert why and mb["segments"][0]["range"] == "#41~#70" and mb["segments"][0]["resid_median_m"] > 3
     assert "#41~#70" in fold.where(mb)
-    # 정확한 동선(sigma 0.5)에서는 예전처럼 1.5 m (작은 잔차가 문턱을 1 m 아래로 내리지 않음)
+    # accurate route (sigma 0.5): 1.5 m as before (a small residual does not push the threshold below 1 m)
     mg = fold.fold_metrics(good, al, priors=_route_priors(good, 0.1))
     assert mg["far_m"] == 1.5 and mg["sigma_eff"] == 0.5
 
 
 def test_fold_rotation_group_yaw_removed():
     m = _line_model(60)
-    yaw = pair_verify._rotation_to_z(np.array([0, 0, 1.0]))     # 단위
+    yaw = pair_verify._rotation_to_z(np.array([0, 0, 1.0]))     # identity
     rz = fold._rz(np.radians(40))
-    # 1차 조각 0 (사진 1~30) 은 요가 40° 틀리게 동선에 맞춰짐, 조각 1 은 맞음 -> 접힘 아님
+    # pass-1 piece 0 (images 1~30) fit to the route with yaw 40° off, piece 1 correct -> not a fold
     ref = {im.name: ((rz if k < 30 else yaw) @ im.R.T, im.center)
            for k, im in enumerate(sorted(m.images.values(), key=lambda im: im.name))}
     grp = {nm: (0 if k < 30 else 1) for k, nm in enumerate(sorted(ref))}
@@ -366,7 +371,7 @@ def test_fold_rotation_group_yaw_removed():
     r_new = fold.fold_metrics(m, {"n_priors": 60}, ref, ref_group=grp)
     assert r_old["rot_frac"] == 0.5 and r_new["rot_frac"] == 0.0 and r_new["rot_bad_raw"] == 30
     assert abs(abs(r_new["group_yaw_deg"]["0"]) - 40) < 0.5
-    # 조각 안에서 일부만 반대로 놓임 (진짜 접힘) -> 그대로 잡음
+    # part of a piece placed reversed (real fold) -> still caught
     flip = np.diag([-1.0, -1.0, 1.0])
     ref2 = {nm: ((flip if 35 <= k < 55 else yaw) @ R, C) for k, (nm, (R, C)) in enumerate(sorted(ref.items()))}
     for k, nm in enumerate(sorted(ref)):
@@ -382,7 +387,7 @@ def test_fold_same_result_and_auto_retries():
     assert not fold.same_result(a, {"resid_median_m": 0.40, "far_frac": 0.30, "teleports": 1})
     from indoorgs.config import parse
     base = {"sections": [{"name": "a", "video": "v.mp4"}]}
-    assert fold_retries(parse(base).register) == 0                       # pose_prior_mapper 2차
+    assert fold_retries(parse(base).register) == 0                       # pose_prior_mapper pass 2
     assert fold_retries(parse({**base, "register": {"pass2_priors": False}}).register) == 1
     assert fold_retries(parse({**base, "register": {"pass2_mapper": "global"}}).register) == 1
     assert fold_retries(parse({**base, "register": {"fold_retries": 3}}).register) == 3
@@ -404,7 +409,7 @@ def test_config_refine_and_diagnose_checked():
             parse({**base, **bad})
 
 
-# ---------------------------------------------------------------- diagnose 재방문 일관성
+# ---------------------------------------------------------------- diagnose revisit consistency
 def test_diagnose_revisit_check_warns_on_double_image(tmp_path):
     from indoorgs.stages.diagnose import Diagnose
     root = make_project(tmp_path / "p", n_frames=N_IMG, extra_yaml="diagnose: {revisit_min_gap: 10}\n")
@@ -422,15 +427,15 @@ def test_diagnose_revisit_check_warns_on_double_image(tmp_path):
     d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
     rv = d["revisit"]
     assert rv["warn"] and rv["median_px"] > 10 and rv["kinds"]["lookalike"] == 1 and rv["blocks"]
-    assert any("이중상" in w for w in d["warnings"])
-    assert len(d["excluded"]) < N_IMG / 2                          # 사진은 이 검사로 안 뺌
-    # 어긋남 없는 모델 -> 통과
+    assert any("doubling" in w for w in d["warnings"])
+    assert len(d["excluded"]) < N_IMG / 2                          # this check does not drop images
+    # model without offset -> pass
     cm.write_model(make_model(shift=np.zeros(3)), col / "sparse_ok" / "0")
     (col / "register.json").write_text(json.dumps({"aligned": True, "mapper": "pose_prior_mapper", "model": "sparse_ok/0"}))
     shutil.rmtree(ctx.paths.data_clean)
     assert Diagnose().run(ctx).ok
     rv = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))["revisit"]
-    assert not rv["warn"] and rv["median_px"] < 1 and "통과" in rv["message"]
+    assert not rv["warn"] and rv["median_px"] < 1 and "OK" in rv["message"]
 
 
 def test_diagnose_reports_register_fold_location(tmp_path):
@@ -443,13 +448,13 @@ def test_diagnose_reports_register_fold_location(tmp_path):
     (ctx.paths.data / "images").mkdir(parents=True)
     seg = [{"range": "#300~#349", "bad": 40, "images": 50, "resid_median_m": 1.8, "rot_median_deg": None}]
     (col / "register.json").write_text(json.dumps({"aligned": True, "folded": True, "pass2_attempts": [
-        {"chosen": True, "why": ["제약에서 2 m 넘는 사진 30% > 20%"], "fold": {"segments": seg}}]}))
+        {"chosen": True, "why": ["30% of images > 2 m from prior (limit 20%)"], "fold": {"segments": seg}}]}))
     assert Diagnose().run(ctx).ok
     d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
-    assert any("접힘" in w and "#300~#349" in w for w in d["warnings"]) and d["revisit"] is None
+    assert any("folded" in w and "#300~#349" in w for w in d["warnings"]) and d["revisit"] is None
 
 
-# ---------------------------------------------------------------- runner: 로그를 줄마다 바로 씀
+# ---------------------------------------------------------------- runner: log written line by line immediately
 def test_runner_log_written_while_running(tmp_path):
     log = tmp_path / "t.log"
     code = "import time; print('first', flush=True); time.sleep(3); print('second', flush=True)"
@@ -463,18 +468,19 @@ def test_runner_log_written_while_running(tmp_path):
             break
         time.sleep(0.05)
     th.join()
-    assert seen, "실행 중에 로그에 줄이 안 써짐"
+    assert seen, "no log lines written while running"
     assert "second" in log.read_text(encoding="utf-8")
 
 
 def test_revisit_offset_along_baseline_seen_by_3d_not_epipolar(tmp_path):
-    """복도 방향(기선 방향) 어긋남은 에피폴라로는 안 보임 -> 두 방문 3D 점 거리로 잡음 (합성 재방문 A1 seed 1: 20 cm, 0.5 px)."""
+    """Offset along the corridor (baseline direction) is invisible to epipolar error -> caught by 3D point distance
+    between visits (synthetic revisit A1 seed 1: 20 cm, 0.5 px)."""
     make_db(tmp_path / "db.db", lookalike=False)
     m = make_model(shift=np.array([0.2, 0.0, 0.0]))
     pd = revisit.read_pairs(tmp_path / "db.db", m.cameras[1], min_gap=10)
     recs = revisit.assess(m, pd, 0.6)
     s = revisit.summarize(recs)
     assert s["median_px"] < 5 and abs(s["off_median_m"] - 0.2) < 0.01
-    assert not revisit.blocks(recs, pd.names, block=10, warn_px=5)                       # 에피폴라만이면 놓침
+    assert not revisit.blocks(recs, pd.names, block=10, warn_px=5)                       # epipolar alone misses it
     bl = revisit.blocks(recs, pd.names, block=10, warn_px=5, warn_m=0.08)
     assert bl and abs(bl[0]["off_median_m"] - 0.2) < 0.01

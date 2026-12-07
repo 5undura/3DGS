@@ -1,4 +1,4 @@
-"""구간 촬영 범위 (scope.json · project.yaml rooms): 설정 읽기, walls 수동 범위, merge 겹치는 곳 자르기, GUI API."""
+"""Section capture scope (scope.json, project.yaml rooms): config reading, walls manual scope, merge overlap crop, GUI API."""
 import hashlib
 import json
 import shutil
@@ -11,12 +11,12 @@ from indoorgs import config, plyio, schemas, scope
 from indoorgs.project import Project
 
 
-# ---------------- 설정 ----------------
+# ---------------- config ----------------
 def test_config_section_rooms_and_merge():
     c = config.parse({"sections": [{"name": "a", "video": "a.mp4", "rooms": ["A", "B"]}, {"name": "b", "video": "b.mp4"}],
                       "merge": {"crop_margin": 0.5}})
     assert c.sections[0].rooms == ["A", "B"] and c.sections[1].rooms == []
-    # 12-01: 방 자르기 기본 끔, 촬영 위치 기준 나누기 기본
+    # 12-01: room crop off by default, trajectory split by default
     assert c.merge.crop_to_scope is False and c.merge.crop_margin == 0.5 and c.merge.crop_door == 1.0
     assert c.merge.split == "trajectory" and c.merge.level_floor and c.merge.seam_align and c.merge.door_icp
     assert config.parse({"sections": [{"name": "a", "video": "a"}]}).merge.crop_margin == 0.3
@@ -29,7 +29,7 @@ def test_config_section_rooms_and_merge():
             config.parse({"sections": [{"name": "a", "video": "a", **bad}]})
     with pytest.raises(config.ConfigError, match="merge"):
         config.parse({"sections": [{"name": "a", "video": "a"}], "merge": {"crop_margin": -1}})
-    with pytest.raises(config.ConfigError, match="모르는 항목"):
+    with pytest.raises(config.ConfigError, match="unknown key"):
         config.parse({"sections": [{"name": "a", "video": "a"}], "merge": {"crop": True}})
 
 
@@ -55,15 +55,15 @@ def test_manual_rooms_sources_and_conflict(tmp_path):
     assert scope.manual_rooms(sb, pb) == ([], None)
     schemas.write_json(pb.scope_json, {"version": 1, "rooms": ["B"]})
     assert scope.manual_rooms(sb, pb) == (["B"], "scope.json")
-    schemas.write_json(pa.scope_json, {"version": 1, "rooms": ["A"]})        # 같으면 괜찮음
+    schemas.write_json(pa.scope_json, {"version": 1, "rooms": ["A"]})        # same is fine
     assert scope.manual_rooms(sa, pa)[0] == ["A"]
-    schemas.write_json(pa.scope_json, {"version": 1, "rooms": ["B"]})        # 다르면 오류
-    with pytest.raises(scope.ScopeError, match="두 곳"):
+    schemas.write_json(pa.scope_json, {"version": 1, "rooms": ["B"]})        # different -> error
+    with pytest.raises(scope.ScopeError, match="capture scope differs"):
         scope.manual_rooms(sa, pa)
     w = pr.warnings()
-    assert any("두 곳" in x for x in w) and any("'Z'" in x and "plan.json 에 없음" in x for x in w)
+    assert any("capture scope differs" in x for x in w) and any("'Z'" in x and "not in plan.json" in x for x in w)
     plan = schemas.load_plan(pr.plan_json)
-    with pytest.raises(scope.ScopeError, match="하나도 없음"):
+    with pytest.raises(scope.ScopeError, match="no room in plan.json"):
         scope.resolve(plan, sc, pc)
 
 
@@ -76,7 +76,7 @@ def test_path_rooms(tmp_path):
     assert scope.path_rooms(plan, f) == ["A", "B"]
 
 
-# ---------------- walls: 수동 범위 ----------------
+# ---------------- walls: manual scope ----------------
 def test_walls_uses_manual_scope(tmp_path):
     from test_h_walls_stages import setup
     from indoorgs.stages import walls as walls_stage
@@ -85,12 +85,12 @@ def test_walls_uses_manual_scope(tmp_path):
     plan["rooms"].append({"id": "B", "floor": [[6, 0], [10, 0], [10, 3], [6, 3]], "floor_z": 0.0, "ceiling_z": 2.6})
     p.plan_json.write_text(json.dumps(plan), encoding="utf-8")
     st = walls_stage.Walls()
-    # 자동: 카메라가 있는 A 만
+    # auto: only A, which has cameras
     res = st.run(ctx)
     assert res.ok, res.message
     d = schemas.read_json(ctx.paths.planes_json)
     assert d["rooms"] == ["A"] and d["rooms_source"] == "auto" and d["rooms_auto"] == ["A"]
-    # 수동: B 만 (+ 모르는 방 Z 는 경고하고 뺌)
+    # manual: only B (+ unknown room Z warned and dropped)
     schemas.write_json(ctx.paths.scope_json, {"version": 1, "rooms": ["B", "Z"]})
     shutil.rmtree(ctx.paths.walls)
     res = st.run(ctx)
@@ -99,15 +99,15 @@ def test_walls_uses_manual_scope(tmp_path):
     assert d["rooms"] == ["B"] and d["rooms_source"] == "manual" and d["origin"] == "scope.json"
     assert d["rooms_auto"] == ["A"] and d["unknown"] == ["Z"] and d["cameras_inside"] == 0.0
     assert {q["room"] for q in d["plan_planes"]} == {"B"}
-    assert any("plan.json 에 없음" in m for m in logs) and any("절반 넘게" in m for m in logs)
-    # 모두 모르는 방이면 실패
+    assert any("not in plan.json" in m for m in logs) and any("over half the cameras" in m for m in logs)
+    # all rooms unknown -> fail
     schemas.write_json(ctx.paths.scope_json, {"version": 1, "rooms": ["Z"]})
     shutil.rmtree(ctx.paths.walls)
     res = st.run(ctx)
-    assert not res.ok and "하나도 없음" in res.message
+    assert not res.ok and "no room in plan.json" in res.message
 
 
-# ---------------- merge: 겹치는 곳 자르기 ----------------
+# ---------------- merge: overlap crop ----------------
 def _splats(P):
     p = plyio.make(len(P), plyio.brush_names(0))
     for i, k in enumerate("xyz"):
@@ -122,7 +122,7 @@ def _crop_project(tmp_path, extra=""):
     for n in ("a", "b"):
         schemas.write_json(pr.section(n).colmap / "register.json", {"version": 1, "mapper": "pose_prior_mapper"})
     rng = np.random.default_rng(0)
-    # a: 방 A 영상인데 문 너머 B 도 봄 (x -4..4). b: 방 B 만, 문 1.6 m 밖 (ICP 안 함)
+    # a: room A video that also sees B through the door (x -4..4). b: room B only, 1.6 m outside the door (no ICP)
     Pa = np.c_[rng.uniform(-4, 4, 20000), rng.uniform(-2, 2, 20000), rng.uniform(0, 2.6, 20000)]
     Pb = np.c_[rng.uniform(0, 4, 8000), rng.uniform(-2, 2, 8000), rng.uniform(0, 2.6, 8000)]
     Pb = Pb[np.hypot(Pb[:, 0], Pb[:, 1]) > 1.6]
@@ -141,9 +141,9 @@ def _run_merge(pr):
 def test_merge_crops_to_scope_keeps_door_zone(tmp_path):
     pr, Pa, Pb = _crop_project(tmp_path, "merge: {crop_to_scope: true, split: off}\n")
     pa, pb = pr.section("a"), pr.section("b")
-    schemas.write_json(pa.scope_json, {"version": 1, "rooms": ["A"]})                       # a: 수동
+    schemas.write_json(pa.scope_json, {"version": 1, "rooms": ["A"]})                       # a: manual
     pb.walls.mkdir(parents=True)
-    schemas.write_json(pb.planes_json, {"version": 1, "rooms": ["B"], "rooms_source": "auto"})  # b: 자동 (walls 기록)
+    schemas.write_json(pb.planes_json, {"version": 1, "rooms": ["B"], "rooms_source": "auto"})  # b: auto (walls record)
     src = pa.train_run("brush", "default") / "splat.ply"
     before = hashlib.sha1(src.read_bytes()).hexdigest()
     res, logs = _run_merge(pr)
@@ -151,28 +151,28 @@ def test_merge_crops_to_scope_keeps_door_zone(tmp_path):
     lay = schemas.read_json(pr.layout_json)
     ca, cb = lay["sections"]["a"]["crop"], lay["sections"]["b"]["crop"]
     door = np.hypot(Pa[:, 0], Pa[:, 1]) < 0.5 + 1.0
-    exp_a = (Pa[:, 0] < 0.3) | door                                    # A + 여유 0.3 m (y 는 방 안) + 문 근처
+    exp_a = (Pa[:, 0] < 0.3) | door                                    # A + 0.3 m margin (y inside room) + near door
     assert ca["rooms"] == ["A"] and ca["rooms_source"] == "manual" and ca["doors_kept"] == ["AB"]
     assert ca["kept"] == int(exp_a.sum()) and ca["dropped"] == len(Pa) - int(exp_a.sum()) and ca["dropped"] > 5000
     assert cb["rooms"] == ["B"] and cb["rooms_source"] == "auto" and cb["dropped"] == 0
     assert lay["sections"]["a"]["count"] == ca["kept"]
-    assert any("a: 범위 밖 스플랫" in n for n in lay["notes"])
+    assert any("a: dropped" in n and "outside scope" in n for n in lay["notes"])
     out = plyio.read(pr.building_ply)
     assert out.n == ca["kept"] + len(Pb) == lay["count"]
     xa = out.xyz[:ca["kept"]]
-    assert not np.any((xa[:, 0] > 0.3) & (np.hypot(xa[:, 0], xa[:, 1]) >= 1.5))   # B 안쪽 중복은 빠짐
-    assert np.any((xa[:, 0] > 0.5) & (np.hypot(xa[:, 0], xa[:, 1]) < 1.5))       # 문 근처는 남음
-    assert hashlib.sha1(src.read_bytes()).hexdigest() == before                 # 입력 PLY 그대로
+    assert not np.any((xa[:, 0] > 0.3) & (np.hypot(xa[:, 0], xa[:, 1]) >= 1.5))   # duplicates inside B removed
+    assert np.any((xa[:, 0] > 0.5) & (np.hypot(xa[:, 0], xa[:, 1]) < 1.5))       # near the door kept
+    assert hashlib.sha1(src.read_bytes()).hexdigest() == before                 # input PLY unchanged
 
 
 def test_merge_crop_off_or_no_rooms(tmp_path):
-    pr, Pa, Pb = _crop_project(tmp_path)                                  # 기본: 방 자르기 끔
+    pr, Pa, Pb = _crop_project(tmp_path)                                  # default: room crop off
     res, _ = _run_merge(pr)
     lay = schemas.read_json(pr.layout_json)
     assert res.ok and plyio.read(pr.building_ply).n == len(Pa) + len(Pb)
     assert "crop" not in lay["sections"]["a"]
-    assert any("나누지 않음" in n for n in lay["notes"])                   # 정합 모델(카메라)이 없어 나누기도 안 함
-    # 켜져 있어도 범위 방을 모르면 (수동 없음, 정합 모델 없음) 자르지 않음
+    assert any("no split" in n for n in lay["notes"])                   # no registration model (cameras), so no split either
+    # even when on, no crop if scope rooms are unknown (no manual scope, no registration model)
     pr2, Pa2, Pb2 = _crop_project(tmp_path / "x", "merge: {crop_to_scope: true}\n")
     res, _ = _run_merge(pr2)
     lay = schemas.read_json(pr2.layout_json)
@@ -203,7 +203,7 @@ def test_gui_scope_roundtrip(tmp_path):
     c = TestClient(create_app(root))
     g = c.get("/api/sections/corridor1/scope").json()
     assert g["rooms"] == [] and g["source"] == "auto" and g["auto_basis"] is None and g["auto_rooms"] == []
-    g = c.get("/api/sections/room_b117/scope").json()                  # 동선이 있으면 동선이 지나는 방
+    g = c.get("/api/sections/room_b117/scope").json()                  # with a route, rooms the route passes through
     assert g["auto_basis"] == "path" and g["auto_rooms"]
     r = c.put("/api/sections/corridor1/scope", json={"rooms": ["corridor1", "b117"]})
     assert r.status_code == 200, r.text
@@ -216,7 +216,7 @@ def test_gui_scope_roundtrip(tmp_path):
     assert c.put("/api/sections/corridor1/scope", json={"rooms": []}).json()["source"] == "auto"
     assert c.get("/api/sections/corridor1/scope").json()["source"] == "auto"
     assert c.get("/api/sections/nope/scope").status_code == 404
-    # project.yaml 에 rooms 가 있으면 GUI 로 못 바꿈
+    # rooms in project.yaml cannot be changed from the GUI
     y = (root / "project.yaml").read_text(encoding="utf-8").replace(
         "video: D:/capture/5.MP4", "video: D:/capture/5.MP4\n    rooms: [b117]")
     (root / "project.yaml").write_text(y, encoding="utf-8")

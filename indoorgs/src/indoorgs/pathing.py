@@ -1,7 +1,7 @@
-"""동선(path.json) -> 프레임별 대략 위치 (priors.json). CONTRACT.md 4절.
+"""Camera path (path.json) -> approximate per-frame position (priors.json). CONTRACT.md section 4.
 
-선(stroke)을 따라 걸은 거리 s 로 위치를 정하고, 고정점(anchor)의 (시간 t, 거리 s) 사이를
-일정한 속도로 이어 s(t) 를 만든다. 첫 고정점 전·마지막 뒤는 그 자리에 멈춘 것으로 본다.
+Position is set by distance s walked along the stroke; anchors (time t, distance s) are joined
+at constant speed to build s(t). Before the first anchor and after the last, the camera is assumed stopped.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .schemas import CameraPath, SchemaError, VERSION
 
-FORWARD_TOL = 0.5      # m. 고정점을 선에 붙일 때 앞으로 가는 후보를 이만큼 더 멀어도 고름
+FORWARD_TOL = 0.5      # m. When snapping an anchor to the line, prefer a forward candidate up to this much farther
 FRAME_RE = re.compile(r"^f_(\d+)_(\d+)\.(jpg|jpeg|png)$", re.IGNORECASE)
 
 
@@ -26,7 +26,7 @@ class Polyline:
         for (x1, y1), (x2, y2) in zip(self.pts, self.pts[1:]):
             self.cum.append(self.cum[-1] + math.hypot(x2 - x1, y2 - y1))
         if self.length <= 0:
-            raise SchemaError("동선 길이가 0")
+            raise SchemaError("path length is 0")
 
     @property
     def length(self) -> float:
@@ -42,7 +42,7 @@ class Polyline:
         return x1 + u * (x2 - x1), y1 + u * (y2 - y1)
 
     def project(self, p: tuple[float, float], s_min: float | None = None) -> tuple[float, float]:
-        """점에서 선까지 가장 가까운 곳의 (거리 s, 떨어진 거리). s_min 을 주면 s >= s_min 인 부분에서만."""
+        """(distance s, offset) of the nearest point on the line. With s_min, only the part with s >= s_min."""
         best = (0.0, math.inf)
         px, py = p
         for i in range(len(self.pts) - 1):
@@ -63,7 +63,7 @@ class Polyline:
 
 
 class PathModel:
-    """시간 t(초) -> 도면 좌표 (x, y, z)."""
+    """Time t (s) -> floor plan coords (x, y, z)."""
 
     def __init__(self, path: CameraPath, snap_warn_m: float = 1.0):
         self.path = path
@@ -75,23 +75,23 @@ class PathModel:
             if a.s is not None:
                 s = a.s
                 if not 0 <= s <= self.line.length + 1e-6:
-                    raise SchemaError(f"고정점 t={a.t}: s={s} 가 선 길이 {self.line.length:.2f} 밖")
+                    raise SchemaError(f"anchor t={a.t}: s={s} outside line length {self.line.length:.2f}")
             else:
                 s, dist = self.line.project(a.point)
                 if knots and s < knots[-1][1]:
-                    # 방을 한 바퀴 돌아 문으로 나오기·왕복처럼 선이 제 자신 가까이 지나가면 가장 가까운 곳이
-                    # 앞서 지난 부분일 수 있음 -> 앞 고정점 뒤쪽에 거의 같은 거리(FORWARD_TOL) 후보가 있으면 그쪽
+                    # If the line passes near itself (loop a room and exit by the door, round trips), the nearest
+                    # point may be an earlier part -> prefer a candidate past the previous anchor within FORWARD_TOL
                     s2, d2 = self.line.project(a.point, s_min=knots[-1][1])
                     if d2 <= dist + FORWARD_TOL:
                         s, dist = s2, d2
                 if dist > snap_warn_m:
-                    self.warnings.append(f"고정점 t={a.t}: 선에서 {dist:.2f}m 떨어져 있음 (가까운 곳으로 붙임)")
+                    self.warnings.append(f"anchor t={a.t}: {dist:.2f}m off the line (snapped to nearest)")
             knots.append((a.t, s))
         for (t1, s1), (t2, s2) in zip(knots, knots[1:]):
             if t2 == t1 and s2 != s1:
-                raise SchemaError(f"같은 시간 t={t1} 에 다른 위치 두 개")
+                raise SchemaError(f"two positions at the same time t={t1}")
             if s2 < s1 - 1e-6:
-                self.warnings.append(f"t={t1}->{t2}: 선을 거꾸로 감 ({s1:.2f}->{s2:.2f}m). 선을 걸은 순서대로 그렸는지 확인")
+                self.warnings.append(f"t={t1}->{t2}: line goes backward ({s1:.2f}->{s2:.2f}m); draw in walking order")
         self.ts = [k[0] for k in knots]
         self.ss = [k[1] for k in knots]
 
@@ -111,17 +111,17 @@ class PathModel:
 
 
 def frame_time(filename: str, fps: float) -> float:
-    """f_<순번>_<원본 프레임 번호>.jpg -> 초."""
+    """f_<index>_<source frame number>.jpg -> seconds."""
     m = FRAME_RE.match(Path(filename).name)
     if not m:
-        raise ValueError(f"프레임 이름 형식이 아님: {filename} (f_00001_000123.jpg)")
+        raise ValueError(f"bad frame name: {filename} (expected f_00001_000123.jpg)")
     if fps <= 0:
-        raise ValueError("fps 가 0 이하")
+        raise ValueError("fps <= 0")
     return int(m.group(2)) / fps
 
 
 def build_priors(path: CameraPath, frame_names: list[str], fps: float) -> tuple[dict, list[str]]:
-    """priors.json 내용과 경고 목록."""
+    """priors.json content and warning list."""
     model = PathModel(path)
     t_end = model.ts[-1]
     frames, late = [], 0
@@ -135,13 +135,13 @@ def build_priors(path: CameraPath, frame_names: list[str], fps: float) -> tuple[
                        "sigma": [path.sigma_xy, path.sigma_xy, path.sigma_z]})
     warnings = list(model.warnings)
     if late:
-        warnings.append(f"마지막 고정점(t={t_end}) 뒤 프레임 {late}장: 끝 위치에 멈춘 것으로 둠. 끝 고정점을 더 찍을 것")
+        warnings.append(f"{late} frames after last anchor (t={t_end}): held at end position. Add an end anchor")
     return {"version": VERSION, "coordinate_system": "CARTESIAN", "frames": frames}, warnings
 
 
-# ---------------- 브러시 선 정리 (GUI 용) ----------------
+# ---------------- brush stroke cleanup (GUI) ----------------
 def simplify_rdp(pts: list[tuple[float, float]], eps: float = 0.05) -> list[tuple[float, float]]:
-    """Ramer-Douglas-Peucker. eps(m) 보다 덜 벗어난 점을 없앰. 양 끝은 남김."""
+    """Ramer-Douglas-Peucker. Removes points deviating less than eps (m). Keeps both ends."""
     pts = [(float(x), float(y)) for x, y in pts]
     if len(pts) < 3:
         return pts
@@ -166,9 +166,9 @@ def simplify_rdp(pts: list[tuple[float, float]], eps: float = 0.05) -> list[tupl
 
 
 def resample(pts: list[tuple[float, float]], step: float = 0.25) -> list[tuple[float, float]]:
-    """선을 따라 step(m) 간격으로 다시 찍음. 꺾인 점(원래 꼭짓점)은 남기지 않고 끝점은 남김."""
+    """Resample along the line every step (m). Corner points (original vertices) are not kept; end points are."""
     if step <= 0:
-        raise ValueError("step 은 양수")
+        raise ValueError("step must be positive")
     line = Polyline(dedupe(pts))
     n = max(1, int(math.ceil(line.length / step - 1e-9)))
     return [line.at(line.length * i / n) for i in range(n + 1)]
@@ -185,15 +185,15 @@ def dedupe(pts: list[tuple[float, float]], tol: float = 1e-6) -> list[tuple[floa
 
 def clean_stroke(pts: list[tuple[float, float]], eps: float = 0.05, step: float | None = None,
                  min_gap: float = 0.02) -> list[tuple[float, float]]:
-    """브러시 원본 점 -> 저장용 선. 너무 붙은 점 제거 -> RDP 단순화 -> (step 이 있으면) 재표본."""
+    """Raw brush points -> stored line. Drop near-duplicate points -> RDP simplify -> resample (if step)."""
     p = dedupe(pts, min_gap)
     if len(p) < 2:
-        raise SchemaError("동선은 서로 다른 점 2개 이상")
+        raise SchemaError("path needs at least 2 distinct points")
     p = simplify_rdp(p, eps)
     return resample(p, step) if step else p
 
 
-# ---------------- 고정점 편집 (GUI 용). 새 CameraPath 를 돌려줌 ----------------
+# ---------------- anchor editing (GUI). Returns a new CameraPath ----------------
 def _copy(path: CameraPath, anchors) -> CameraPath:
     return CameraPath(sorted(anchors, key=lambda a: a.t), None if path.stroke is None else list(path.stroke),
                       path.camera_height, path.sigma_xy, path.sigma_z)
@@ -201,10 +201,10 @@ def _copy(path: CameraPath, anchors) -> CameraPath:
 
 def add_anchor(path: CameraPath, t: float, point: tuple[float, float] | None = None, s: float | None = None,
                snap: bool = True) -> CameraPath:
-    """고정점 추가 (t 순으로 정렬). snap 이고 선이 있으면 point 를 선 위 가장 가까운 점으로 옮겨 저장."""
+    """Add an anchor (sorted by t). With snap and a line, point is moved to the nearest point on the line."""
     from .schemas import Anchor
     if (point is None) == (s is None):
-        raise SchemaError("point 와 s 중 하나만")
+        raise SchemaError("give only one of point and s")
     if point is not None and snap and path.stroke is not None:
         line = Polyline(list(path.stroke))
         point = line.at(line.project(point)[0])
@@ -214,12 +214,12 @@ def add_anchor(path: CameraPath, t: float, point: tuple[float, float] | None = N
 
 def move_anchor(path: CameraPath, index: int, t: float | None = None, point: tuple[float, float] | None = None,
                 s: float | None = None, snap: bool = True) -> CameraPath:
-    """index 번째(t 순) 고정점의 시간·위치 바꾸기."""
+    """Change time/position of the index-th anchor (by t)."""
     from .schemas import Anchor
     anchors = sorted(path.anchors, key=lambda a: a.t)
     old = anchors[index]
     if point is not None and s is not None:
-        raise SchemaError("point 와 s 중 하나만")
+        raise SchemaError("give only one of point and s")
     new_point, new_s = old.point, old.s
     if point is not None:
         if snap and path.stroke is not None:
@@ -228,7 +228,7 @@ def move_anchor(path: CameraPath, index: int, t: float | None = None, point: tup
         new_point, new_s = (float(point[0]), float(point[1])), None
     elif s is not None:
         new_point, new_s = None, float(s)
-    # 손으로 옮기면 자동 표시는 뗌 (사용자가 정한 값)
+    # Manual move clears the auto flag (user-set value)
     anchors[index] = Anchor(old.t if t is None else float(t), new_point, new_s)
     return _copy(path, anchors)
 
@@ -240,7 +240,7 @@ def remove_anchor(path: CameraPath, index: int) -> CameraPath:
 
 
 def path_to_json(path: CameraPath) -> dict:
-    """CameraPath -> path.json 내용 (schemas.parse_path 로 다시 읽힘)."""
+    """CameraPath -> path.json content (read back by schemas.parse_path)."""
     d = {"version": VERSION, "camera_height": path.camera_height, "sigma_xy": path.sigma_xy, "sigma_z": path.sigma_z}
     if path.stroke is not None:
         d["stroke"] = [[round(x, 4), round(y, 4)] for x, y in path.stroke]
@@ -266,7 +266,7 @@ def save_path(path: CameraPath, file) -> Path:
     return Path(file)
 
 
-# ---------------- 검사 ----------------
+# ---------------- checks ----------------
 def _inside_plan(plan, x: float, y: float, tol: float) -> bool:
     from .space import geom
     for r in plan.rooms:
@@ -277,8 +277,8 @@ def _inside_plan(plan, x: float, y: float, tol: float) -> bool:
 
 def outside_segments(path: CameraPath, plan, step: float = 0.1, tol: float = 0.05,
                      min_len: float = 0.0) -> list[dict]:
-    """동선이 어느 방에도 안 들어가는 구간. [{"s0", "s1", "start": [x,y], "end": [x,y], "length"}].
-    방 경계에서 tol(m) 안은 안으로 봄 (문 지나는 곳)."""
+    """Path segments outside every room. [{"s0", "s1", "start": [x,y], "end": [x,y], "length"}].
+    Within tol (m) of a room boundary counts as inside (door crossings)."""
     pts = path.stroke if path.stroke is not None else [a.point for a in path.anchors]
     line = Polyline(list(pts))
     n = max(1, int(math.ceil(line.length / step)))
@@ -303,15 +303,16 @@ def outside_segments(path: CameraPath, plan, step: float = 0.1, tol: float = 0.0
     return res
 
 
-BEND_ANGLE = 45.0      # 도. 이만큼 이상 꺾이면 체크포인트 시간 필수
-BEND_EPS = 0.5         # m. 손떨림을 없애려 이만큼 단순화(RDP)한 뒤 꺾임을 셈
-BEND_TOL = 1.0         # m. 꺾임점에서 이 거리(선 따라) 안에 체크포인트가 있으면 됨
+BEND_ANGLE = 45.0      # degrees. Bends at least this sharp require a checkpoint time
+BEND_EPS = 0.5         # m. Simplify (RDP) by this much to remove hand jitter before counting bends
+BEND_TOL = 1.0         # m. A checkpoint within this distance (along the line) of the bend is enough
 
 
 def required_bends(path: CameraPath, angle_deg: float = BEND_ANGLE, eps: float = BEND_EPS,
                    merge: float = BEND_TOL) -> list[dict]:
-    """체크포인트 시간이 꼭 있어야 하는 꺾임점. [{"s", "point": [x,y], "angle"}] (s 순).
-    선을 eps 로 단순화한 꼭짓점 중 방향이 angle_deg 이상 바뀌는 곳. merge(m) 안에 붙은 꺾임은 하나로 (유턴 등)."""
+    """Bends that require a checkpoint time. [{"s", "point": [x,y], "angle"}] (sorted by s).
+    Vertices of the eps-simplified line where direction turns >= angle_deg.
+    Bends within merge (m) count as one (U-turns etc.)."""
     if path.stroke is None:
         return []
     raw = dedupe(path.stroke)
@@ -319,7 +320,7 @@ def required_bends(path: CameraPath, angle_deg: float = BEND_ANGLE, eps: float =
         return []
     line = Polyline(raw)
     simp = simplify_rdp(raw, eps)
-    # simplify_rdp 는 원래 점의 부분집합 -> 원래 선 위 s 를 순서대로 찾음
+    # simplify_rdp returns a subset of the original points -> find their s on the original line in order
     idx, j = [], 0
     for p in simp:
         while raw[j] != p:
@@ -350,7 +351,7 @@ def required_bends(path: CameraPath, angle_deg: float = BEND_ANGLE, eps: float =
 
 
 def missing_bend_checkpoints(path: CameraPath, tol: float = BEND_TOL, **kw) -> list[dict]:
-    """시간을 안 찍은 꺾임점 (required_bends 중 근처 tol(m) 안에 체크포인트가 없는 것)."""
+    """Bends without a time (required_bends with no checkpoint within tol (m))."""
     bends = required_bends(path, **kw)
     if not bends:
         return []
@@ -359,48 +360,51 @@ def missing_bend_checkpoints(path: CameraPath, tol: float = BEND_TOL, **kw) -> l
 
 
 def fit_end_to_video(path: CameraPath, video_duration: float) -> tuple[CameraPath, list[str]]:
-    """자동으로 넣은 끝 체크포인트(auto) 시간을 실제 영상 길이로 맞춤. (새 CameraPath, 알림)"""
+    """Fit the auto end checkpoint time to the actual video length. (new CameraPath, notices)"""
     from .schemas import Anchor
     anchors = sorted(path.anchors, key=lambda a: a.t)
     last = anchors[-1]
     if not last.auto or abs(last.t - video_duration) < 1e-3:
         return path, []
     if len(anchors) >= 2 and video_duration <= anchors[-2].t:
-        return path, [f"자동 끝 체크포인트를 영상 길이 {video_duration:.2f}초로 못 맞춤 (앞 체크포인트 t={anchors[-2].t} 보다 이름)"]
+        return path, [f"auto end checkpoint not moved to video length {video_duration:.2f}s "
+                      f"(earlier than previous checkpoint t={anchors[-2].t})"]
     anchors[-1] = Anchor(round(video_duration, 3), last.point, last.s, True)
     new = _copy(path, anchors)
     new.notes = list(path.notes)
-    return new, [f"자동 끝 체크포인트 t={last.t} -> 영상 길이 {video_duration:.2f}초로 맞춤"]
+    return new, [f"auto end checkpoint t={last.t} -> video length {video_duration:.2f}s"]
 
 
 def check_duration(path: CameraPath, video_duration: float, tol: float = 2.0) -> list[str]:
-    """영상 길이(초)와 고정점 시간 비교 경고."""
+    """Warnings comparing video length (s) with anchor times."""
     ts = sorted(a.t for a in path.anchors)
     w = []
     if ts[0] > tol:
-        w.append(f"첫 고정점이 t={ts[0]}초: 영상 시작({tol}초 안)에 고정점을 찍을 것 (그 전은 첫 위치에 멈춘 것으로 봄)")
+        w.append(f"first anchor at t={ts[0]}s: add an anchor at video start (within {tol}s); "
+                 "frames before it are held at the first position")
     if ts[-1] < video_duration - tol:
-        w.append(f"마지막 고정점 t={ts[-1]}초 < 영상 길이 {video_duration:.1f}초: 끝에 고정점을 더 찍을 것")
+        w.append(f"last anchor t={ts[-1]}s < video length {video_duration:.1f}s: add an end anchor")
     if ts[-1] > video_duration + tol:
-        w.append(f"마지막 고정점 t={ts[-1]}초 > 영상 길이 {video_duration:.1f}초: 시간 확인")
+        w.append(f"last anchor t={ts[-1]}s > video length {video_duration:.1f}s: check times")
     return w
 
 
 def path_warnings(path: CameraPath, plan=None, video_duration: float | None = None,
                   outside_min_len: float = 0.3) -> list[str]:
-    """GUI·prior 공용 경고 묶음: 고정점(PathModel), 방 밖 구간, 영상 길이."""
+    """Shared GUI/prior warnings: anchors (PathModel), segments outside rooms, video length."""
     w = list(PathModel(path).warnings)
     if plan is not None:
         for seg in outside_segments(path, plan, min_len=outside_min_len):
-            w.append(f"동선이 방 밖으로 나감: s={seg['s0']}~{seg['s1']}m ({seg['start']} -> {seg['end']}, {seg['length']}m)")
+            w.append(f"path leaves rooms: s={seg['s0']}~{seg['s1']}m ({seg['start']} -> {seg['end']}, {seg['length']}m)")
     if video_duration is not None:
         w += check_duration(path, video_duration)
     return w
 
 
 def has_checkpoints(path_json) -> bool:
-    """동선이 prior 에 쓸 만큼 갖춰졌는지 (12-05, 길 없이 진행 판정): path.json 이 있고 읽히고(고정점 2개 이상)
-    45° 넘게 꺾인 곳마다 체크포인트 시간이 있음. register.mode external 이면 아니면 prior 를 건너뛰고 길 없이 진행."""
+    """Whether the path is complete enough for priors (12-05, decides path-less runs): path.json exists
+    and parses (>= 2 anchors), and every bend over 45° has a checkpoint time.
+    If False, priors are skipped and the run proceeds without a path."""
     from pathlib import Path as _P
     from . import schemas
     if not _P(path_json).exists():

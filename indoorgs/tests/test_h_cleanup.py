@@ -1,4 +1,5 @@
-"""walls/cleanup: 바늘 쪼개기·부유물·아주 큰 것·SH 튐 (합성 데이터, Brush·LichtFeld 속성 순서)."""
+"""walls/cleanup: needle splitting, floaters, huge splats, SH popping (synthetic data, Brush/LichtFeld property
+orders)."""
 import numpy as np
 import pytest
 
@@ -18,11 +19,11 @@ def logit(o):
 
 def rand_quat(rng, n):
     q = rng.normal(size=(n, 4))
-    return q * rng.uniform(0.5, 2.0, (n, 1))          # 일부러 정규화 안 함
+    return q * rng.uniform(0.5, 2.0, (n, 1))          # deliberately unnormalized
 
 
 def random_ply(names, n, rng, needle_frac=0.3):
-    """무작위 가우시안. needle_frac 만큼은 긴 축/중간 축 = 12~40 (축 번호도 무작위)."""
+    """Random Gaussians. A needle_frac share has long/mid axis = 12-40 (axis index random too)."""
     ply = plyio.make(n, names)
     for k in names:
         ply.data[k] = rng.normal(size=n)
@@ -43,7 +44,7 @@ def rows_bytes(a):
     return np.ascontiguousarray(a).view(np.uint8).reshape(len(a), -1)
 
 
-# ---------------- 1D 쪼개기 수학 ----------------
+# ---------------- 1D split math ----------------
 @pytest.mark.parametrize("ratio_lp", [10 / 3, 6.0])
 def test_split_profile_matches_original(ratio_lp):
     sL, spm = ratio_lp, 1.0
@@ -52,15 +53,15 @@ def test_split_profile_matches_original(ratio_lp):
     x = np.linspace(-4 * sL, 4 * sL, 4001)
     orig = np.exp(-x ** 2 / (2 * sL ** 2))
     mix = (f[0][:, None] * np.exp(-(x[None] - t[0][:, None]) ** 2 / (2 * sp[0] ** 2))).sum(0)
-    assert abs(mix.sum() / orig.sum() - 1) < 0.01          # 축 방향 적분 알파 보존
-    assert np.abs(mix - orig).max() < 0.08                  # 정면 프로파일 (최대 오차, 봉우리 = 1)
+    assert abs(mix.sum() / orig.sum() - 1) < 0.01          # axial integrated alpha preserved
+    assert np.abs(mix - orig).max() < 0.08                  # head-on profile (max error, peak = 1)
     assert sp[0] / 1.0 <= 3.0 + 1e-9 or k[0] == 8
 
 
 def test_split_layout_cap_and_noop():
     k, sp = cleanup.split_layout(np.array([1.0, 100.0, 0.5]), np.array([1.0, 1.0, 1.0]), max_pieces=8)
     assert k[0] == 1 and k[2] == 1 and k[1] == 8
-    assert sp[1] > 1.0                                       # 상한에 걸리면 조각이 길어짐
+    assert sp[1] > 1.0                                       # pieces lengthen when capped
 
 
 # ---------------- split_needles ----------------
@@ -75,10 +76,10 @@ def test_split_needles(names):
     assert out.names == ply.names and out.comments == ply.comments
     nk = int((~needle).sum())
     assert info["n_needles"] == needle.sum() > 500
-    assert np.array_equal(rows_bytes(out.data[:nk]), rows_bytes(ply.data[~needle]))   # 비트 그대로, 순서 그대로
+    assert np.array_equal(rows_bytes(out.data[:nk]), rows_bytes(ply.data[~needle]))   # bit-identical, same order
     new = out.data[nk:]
     assert len(new) == info["n_pieces"] == out.n - nk
-    # 조각 -> 원본 (회전 값이 고유하므로 rot_0 로 찾음)
+    # piece -> original (rotation values are unique, so match by rot_0)
     src_of = {float(v): i for i, v in enumerate(ply.data["rot_0"])}
     src = np.array([src_of[float(v)] for v in new["rot_0"]])
     assert set(src) == set(np.nonzero(needle)[0])
@@ -86,20 +87,20 @@ def test_split_needles(names):
     assert counts.min() >= 2 and counts.max() <= 8
     for k in names:
         if k.startswith(("f_dc", "f_rest", "rot_")) or k in ("nx", "ny", "nz"):
-            assert np.array_equal(new[k], ply.data[k][src]), k              # 색·SH·회전 그대로
+            assert np.array_equal(new[k], ply.data[k][src]), k              # color/SH/rotation unchanged
     Sn = np.exp(np.stack([new[f"scale_{i}"] for i in range(3)], 1).astype(float))
     So = S[src]
     ax = np.argmax(So, 1)
     r = np.arange(len(src))
     other = np.ones((len(src), 3), bool)
     other[r, ax] = False
-    assert np.allclose(Sn[other], So[other], rtol=1e-6)                     # 다른 두 축 그대로
+    assert np.allclose(Sn[other], So[other], rtol=1e-6)                     # other two axes unchanged
     mid = np.sort(So, 1)[:, 1]
     piece_ratio = Sn[r, ax] / mid
     k_src = np.bincount(src, minlength=ply.n)[src]
-    assert np.all(piece_ratio[k_src < 8] <= 3.0 + 1e-4)                     # 상한 안 걸린 것은 종횡비 <= target
+    assert np.all(piece_ratio[k_src < 8] <= 3.0 + 1e-4)                     # uncapped ones have aspect <= target
     assert np.all(Sn[r, ax] < So[r, ax])
-    # 위치: 원래 긴 축 위, 원래 중심 대칭, ±1.8 s 안
+    # position: on the original long axis, symmetric about the original center, within ±1.8 s
     q = np.stack([ply.data[f"rot_{i}"] for i in range(4)], 1).astype(float)[src]
     a = plyio.quat_to_mat(q)[r, :, ax]
     D = np.stack([new[c] for c in "xyz"], 1).astype(float) - ply.xyz[src]
@@ -114,7 +115,8 @@ def test_split_needles(names):
 
 
 def test_split_needles_opacity_integral_low_alpha():
-    """투명한 쪽: Σ o_i σ_p ≈ o σ_L (축 방향 적분 알파 보존). keep_volume=False 면 원래 불투명도."""
+    """Transparent side: Σ o_i σ_p ≈ o σ_L (axial integrated alpha preserved). keep_volume=False keeps the original
+    opacity."""
     names = plyio.brush_names(1)
     ply = plyio.make(1, names)
     ply.data["rot_0"] = 1
@@ -141,7 +143,8 @@ def test_split_needles_min_opacity_and_errors():
         cleanup.split_needles(ply, ratio=3, target=3)
 
 
-# ---------------- 줄무늬 측정 (numpy 정사영 아님: 원근 + 3DGS 아핀 근사 vs 광선 정확값) ----------------
+# ---------------- stripe measurement (not numpy orthographic: perspective + 3DGS affine approx vs exact ray)
+# ----------------
 def look_at(c, target, up=(0, 0, 1)):
     c = np.asarray(c, float)
     f = np.asarray(target, float) - c
@@ -152,8 +155,8 @@ def look_at(c, target, up=(0, 0, 1)):
 
 
 def render_alpha(ply, cam, W=320, H=240, f=240.0, mode="affine", near=0.05):
-    """알파만 (1 - Π(1-α), 순서 무관). affine = 3DGS 래스터라이저 (중심 야코비안, +0.3 px² 확대),
-    exact = 광선 위 마할라노비스 최소점에서의 3D 가우시안 값 (같은 가우시안의 원근 정확값)."""
+    """Alpha only (1 - Π(1-α), order-independent). affine = 3DGS rasterizer (center Jacobian, +0.3 px² dilation),
+    exact = 3D Gaussian value at the Mahalanobis minimum along the ray (exact perspective of the same Gaussian)."""
     Rw, c = cam
     d = ply.data
     P = ply.xyz
@@ -203,7 +206,8 @@ def render_alpha(ply, cam, W=320, H=240, f=240.0, mode="affine", near=0.05):
 
 
 def needle_wall(names, sL=0.10, sM=0.008, sS=0.002, x1=3.0, z0=0.6, z1=1.6, dx=0.25, op=0.7, tilt_deg=1.0, seed=0):
-    """y = 0 벽 위 가로(x) 바늘 줄 (복도 벽을 걸으며 보는 방향). 줄 간격 2σ_M, 줄마다 x 위치 무작위로 엇갈림."""
+    """Rows of horizontal (x) needles on the y = 0 wall (as seen walking along a corridor wall). Row spacing 2σ_M, x
+    positions randomly staggered per row."""
     rng = np.random.default_rng(seed)
     pts = []
     for z in np.arange(z0, z1, 2 * sM):
@@ -224,7 +228,7 @@ def needle_wall(names, sL=0.10, sM=0.008, sS=0.002, x1=3.0, z0=0.6, z1=1.6, dx=0
 
 
 def stripe(alpha, mask):
-    """바늘을 가로지르는 방향(화면 세로) 1차 차분 RMS, 벽 영역 안."""
+    """RMS of first differences across the needles (screen vertical), within the wall area."""
     dd = np.diff(alpha, axis=0)
     m = mask[1:] & mask[:-1]
     return float(np.sqrt(np.mean(dd[m] ** 2)))
@@ -234,7 +238,7 @@ def test_split_needles_reduces_grazing_artefact():
     w = needle_wall(plyio.brush_names(1), x1=2.0)
     s, _ = cleanup.split_needles(w)
     front = look_at((1.0, 1.5, 1.1), (1.0, 0, 1.1))
-    graze = look_at((-0.3, 0.25, 1.1), (2.0, 0, 1.1))           # 벽과 약 7°
+    graze = look_at((-0.3, 0.25, 1.1), (2.0, 0, 1.1))           # about 7° to the wall
     res = {}
     for name, cam in (("front", front), ("graze", graze)):
         e0, a0 = render_alpha(w, cam, mode="exact"), render_alpha(w, cam)
@@ -243,9 +247,10 @@ def test_split_needles_reduces_grazing_artefact():
         res[name] = dict(cov=(a0[m].mean(), a1[m].mean()), err=(np.abs(a0 - e0)[m].mean(), np.abs(a1 - e1)[m].mean()),
                          stripe=(stripe(a0, m), stripe(a1, m)))
     c0, c1 = res["front"]["cov"]
-    assert abs(c1 / c0 - 1) < 0.04, res                          # 정면 덮임 몇 % 안
+    assert abs(c1 / c0 - 1) < 0.04, res                          # head-on coverage within a few %
     g = res["graze"]
-    assert g["err"][1] < 0.4 * g["err"][0], res                  # 래스터라이저 원근 오차 (줄무늬 원인) 크게 줄어듦
+    # rasterizer perspective error (stripe cause) greatly reduced
+    assert g["err"][1] < 0.4 * g["err"][0], res
     assert g["stripe"][1] < g["stripe"][0], res
 
 
@@ -257,7 +262,8 @@ def make_plan():
 
 
 def room_scene(names, seed=0, n_surf=20000):
-    """방 A 의 여섯 면 위 촘촘한 스플랫 (남쪽 벽 x 2.5~3.1, z 1.0~1.6 은 비움 = 무늬 없어 덜 덮인 곳) + 시험용 무리."""
+    """Dense splats on the six planes of room A (south wall x 2.5-3.1, z 1.0-1.6 left empty = textureless,
+    under-covered spot) + test clusters."""
     rng = np.random.default_rng(seed)
     face = rng.integers(0, 6, n_surf * 2)
     P = np.column_stack([rng.uniform(0, 6, len(face)), rng.uniform(0, 3, len(face)), rng.uniform(0, 2.6, len(face))])
@@ -278,15 +284,17 @@ def room_scene(names, seed=0, n_surf=20000):
         ops.append(np.broadcast_to(op, len(pts)).astype(float))
         sizes.append(np.broadcast_to(size, len(pts)).astype(float))
         groups[name] = np.arange(start, start + len(pts))
-    add("wall_faint", wall_faint, 0.05, 0.02)                                  # 벽 속 옅은 것 (밀집 -> 고립 아님)
-    add("cluster", rng.normal([2.0, 2.3, 1.0], 0.05, (300, 3)), 0.9, 0.02)    # 방 가운데 물체 (300개)
+    # faint ones inside the wall (dense -> not isolated)
+    add("wall_faint", wall_faint, 0.05, 0.02)
+    add("cluster", rng.normal([2.0, 2.3, 1.0], 0.05, (300, 3)), 0.9, 0.02)    # object in the room center (300)
     add("faint_air", rng.uniform([1, 0.8, 0.4], [5, 2.2, 1.0], (30, 3)), 0.04, 0.03)
     add("big_air", np.array([[4.5, 1.0, 1.0], [1.2, 2.0, 1.8]]), 0.3, 0.25)
-    add("blob", rng.normal([4.0, 2.2, 0.9], 0.03, (5, 3)), 0.9, 0.02)          # 작은 불투명 덩어리 (떨어짐)
+    add("blob", rng.normal([4.0, 2.2, 0.9], 0.03, (5, 3)), 0.9, 0.02)          # small opaque blob (detached)
     add("cam_fog", np.array([[3.0, 1.5, 1.45], [3.05, 1.45, 1.4], [1.0, 1.5, 1.35]]), 0.8, 0.02)
     add("hole_faint", np.column_stack([rng.uniform(2.6, 3.0, 6), np.full(6, 0.08), rng.uniform(1.1, 1.5, 6)]),
-        0.05, 0.03)                                                              # 덜 덮인 벽 앞 8 cm (면 보호 대상)
-    add("outside", np.array([[3.0, -1.0, 1.0], [8.0, 1.5, 1.2]]), 0.04, 0.03)  # 방 밖 (plan 이면 보호)
+        # 8 cm in front of the under-covered wall (protected by planes)
+        0.05, 0.03)
+    add("outside", np.array([[3.0, -1.0, 1.0], [8.0, 1.5, 1.2]]), 0.04, 0.03)  # outside the room (protected with plan)
     P = np.vstack(parts)
     op, sz = np.concatenate(ops), np.concatenate(sizes)
     n = len(P)
@@ -318,7 +326,7 @@ def test_remove_floaters_planes(names):
     out, info = cleanup.remove_floaters(ply, planes=planes, plan=plan, cameras=cams)
     assert out.names == ply.names
     k = kept_mask(ply, out)
-    assert np.array_equal(rows_bytes(out.data), rows_bytes(ply.data[k]))       # 남은 것 비트 그대로·순서 그대로
+    assert np.array_equal(rows_bytes(out.data), rows_bytes(ply.data[k]))       # survivors bit-identical, same order
     for g in ("surface", "wall_faint", "cluster", "hole_faint", "outside"):
         assert k[G[g]].all(), (g, info)
     for g in ("faint_air", "big_air", "blob", "cam_fog"):
@@ -336,14 +344,16 @@ def test_remove_floaters_no_planes_and_removed_rows():
     k = kept_mask(ply, out)
     assert k[G["surface"]].all() and k[G["cluster"]].all() and k[G["wall_faint"]].all()
     assert not k[G["faint_air"]].any() and not k[G["blob"]].any()
-    assert not k[G["hole_faint"]].any()                    # 면 정보가 없으면 덜 덮인 벽 앞 옅은 것도 지워짐
+    # without plane info, faint ones in front of the under-covered wall are removed too
+    assert not k[G["hole_faint"]].any()
     assert info["removed_by"]["camera"] == 0
     rem = info["removed"]
     assert rem.n == info["n_removed"] and rem.names == ply.names
 
 
 def _synthetic_model(cams, pts, W=320, H=240, f=200.0):
-    """방 가운데에서 남·북 벽을 보는 카메라 + 무늬 있는 곳의 점 (가려짐은 무시: 볼록한 방)."""
+    """Cameras in the room center looking at the south/north walls + points on textured areas (occlusion ignored:
+    convex room)."""
     camera = cm.Camera(1, 1, W, H, np.array([f, f, W / 2, H / 2]))
     points = {i + 1: cm.Point3D(i + 1, p, np.zeros(3, np.uint8), 0.5, np.zeros((0, 2), np.uint32))
               for i, p in enumerate(pts)}
@@ -363,21 +373,22 @@ def _synthetic_model(cams, pts, W=320, H=240, f=200.0):
 
 
 def test_remove_floaters_model_through_and_air():
-    """clean_section.py 기준 C (투과)·D (허공): 점이 있는 남·북 벽 앞 허공의 것은 지우고, 점 없는 흰 벽(동·서)·
-    바닥 근처는 air_wall 로 보호."""
+    """clean_section.py criteria C (see-through) and D (air): remove things in the air in front of the south/north
+    walls (with points); point-less white walls (east/west) and near the floor are protected by air_wall."""
     names = plyio.brush_names(1)
     rng = np.random.default_rng(5)
     plan = make_plan()
     planes = planes_from_plan(plan)
     cams = np.column_stack([np.linspace(1.0, 5.0, 30), np.full(30, 1.5), np.full(30, 1.4)])
-    npt = 15000                                                # 사진마다 칸(48x27)당 점 3개 넘게
+    npt = 15000                                                # over 3 points per cell (48x27) per photo
     pts = np.vstack([np.column_stack([rng.uniform(0, 6, npt), np.full(npt, y), rng.uniform(0.2, 2.4, npt)])
                      for y in (0.0, 3.0)])
     model = _synthetic_model(cams, pts)
     n_surf = 4000
     S = np.vstack([pts[rng.integers(0, len(pts), n_surf)] + rng.normal(0, 0.003, (n_surf, 3)),
                    np.column_stack([np.full(500, 0.0), rng.uniform(0.2, 2.8, 500), rng.uniform(0.2, 2.4, 500)])])
-    air_opaque = np.array([[2.5, 0.6, 1.4], [3.5, 2.4, 1.2], [4.2, 0.7, 1.6]])  # 벽에서 60 cm, 불투명 (고립 아님 정도로 큼)
+    # 60 cm from walls, opaque (big enough not to be isolated)
+    air_opaque = np.array([[2.5, 0.6, 1.4], [3.5, 2.4, 1.2], [4.2, 0.7, 1.6]])
     white_near = np.column_stack([np.full(4, 0.15), rng.uniform(0.5, 2.5, 4), rng.uniform(0.5, 2.0, 4)])
     P = np.vstack([S, air_opaque, white_near])
     n = len(P)
@@ -397,7 +408,7 @@ def test_remove_floaters_model_through_and_air():
     assert k[:len(S)].all() and k[iw].all(), info
     rb = info["removed_by"]
     assert rb["through"] + rb["air"] == 3 and rb["through"] >= 1, info
-    # model 이 없으면 (불투명·덩어리 아님 판정이 어려운) 이 셋은 남음: 새 기준이 실제로 일함
+    # without model these three (opaque, not blobs, hard to judge) remain: the new criteria do the work
     out2, info2 = cleanup.remove_floaters(ply, planes=planes, plan=plan, cluster_max=1)
     assert kept_mask(ply, out2)[ia].all()
 
@@ -407,7 +418,7 @@ def test_remove_floaters_model_through_and_air():
 def test_fix_huge(names):
     rng = np.random.default_rng(7)
     ply = random_ply(names, 500, rng, needle_frac=0.0)
-    # 0: 투명 큰 것 (지움), 1: 불투명 한 축 큰 것, 2: 불투명 두 축 큰 것
+    # 0: transparent huge (removed), 1: opaque with one large axis, 2: opaque with two large axes
     for i, (s, o) in enumerate([((2.0, 1.5, 0.01), 0.1), ((1.6, 0.05, 0.02), 0.8), ((1.2, 0.9, 0.01), 0.6)]):
         for a in range(3):
             ply.data[f"scale_{a}"][i] = np.log(s[a])
@@ -421,11 +432,11 @@ def test_fix_huge(names):
     src1 = new["rot_0"] == ply.data["rot_0"][1]
     src2 = new["rot_0"] == ply.data["rot_0"][2]
     assert src1.sum() >= 4 and src2.sum() >= 4 * 3 and src1.sum() + src2.sum() == len(new)
-    assert np.allclose(Sn[src1, 1], 0.05, rtol=1e-6)                     # 작은 축은 그대로
+    assert np.allclose(Sn[src1, 1], 0.05, rtol=1e-6)                     # small axis unchanged
     for k in names:
         if k.startswith("f_"):
             assert np.all(new[k][src2] == ply.data[k][2])
-    # 조각 중심의 평균 = 원래 중심
+    # mean of piece centers = original center
     c2 = np.stack([new[c][src2] for c in "xyz"], 1).astype(float).mean(0)
     assert np.allclose(c2, ply.xyz[2], atol=1e-4)
     assert cleanup.ply_quality(out)["n_huge"] == 0
@@ -441,7 +452,7 @@ def test_damp_sh(names):
     for k in rest:
         ply.data[k] = rng.normal(0, 0.02, n)
     for i in range(3):
-        ply.data[f"f_dc_{i}"] = rng.normal(1.0, 0.2, n)                    # 밝은 벽 (rgb ≈ 0.78)
+        ply.data[f"f_dc_{i}"] = rng.normal(1.0, 0.2, n)                    # bright wall (rgb ≈ 0.78)
     spikes = np.arange(10)
     for k in rest[:6]:
         ply.data[k][spikes] = 1.5
@@ -464,7 +475,7 @@ def test_damp_sh(names):
 def test_cleanup_file(tmp_path):
     names = plyio.lichtfeld_names(2)
     ply, G, cams = room_scene(names, n_surf=6000)
-    sel = G["surface"][:200]                                             # 바늘 200 (긴/중간 = 15)
+    sel = G["surface"][:200]                                             # 200 needles (long/mid = 15)
     ply.data["scale_0"][sel], ply.data["scale_1"][sel] = np.log(0.45), np.log(0.03)
     ply.data["scale_2"][sel] = np.log(0.01)
     src = tmp_path / "splat.ply"
@@ -490,4 +501,4 @@ def test_cleanup_file(tmp_path):
     assert rem.n == info["n_removed_total"] == info["floaters"]["n_removed"] + info["huge"]["n_removed"]
     assert set(info["seconds"]) >= {"read", "floaters", "huge", "needles", "sh", "write"}
     import json
-    json.dumps({k: v for k, v in info.items()})                          # 그대로 JSON 으로 쓸 수 있음
+    json.dumps({k: v for k, v in info.items()})                          # writable as JSON as is

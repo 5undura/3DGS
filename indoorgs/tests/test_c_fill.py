@@ -1,4 +1,5 @@
-"""fill: 작은 방(바닥에 구멍 하나) 합성 스플랫 + 직접 만든 COLMAP 모델 -> 구멍에만 바탕층."""
+"""fill: synthetic splats of a small room (one hole in the floor) + a hand-built COLMAP model -> backdrop only in the
+hole."""
 import json
 from pathlib import Path
 
@@ -15,9 +16,9 @@ from indoorgs.stages.fill import Fill
 
 ROOM = (-3.0, 3.0, -1.5, 1.5)      # x0 x1 y0 y1 (m)
 HEIGHT = 2.5
-HOLE = (1.0, 0.0, 0.5)             # 바닥 구멍 중심 x, y, 반지름
+HOLE = (1.0, 0.0, 0.5)             # floor hole center x, y, radius
 CAM_H = 1.4
-COLOR = (200, 40, 40)              # 사진 색 (RGB)
+COLOR = (200, 40, 40)              # photo color (RGB)
 
 
 def surface_points(spacing, rng, hole=None, jitter=0.0):
@@ -38,7 +39,7 @@ def surface_points(spacing, rng, hole=None, jitter=0.0):
 
 
 def look_rot(d):
-    """세계(z 위) -> 카메라 (x 오른쪽, y 아래, z 앞)."""
+    """World (z up) -> camera (x right, y down, z forward)."""
     z = np.asarray(d, float); z /= np.linalg.norm(z)
     y = np.array([0, 0, -1.0]); y -= (y @ z) * z; y /= np.linalg.norm(y)
     x = np.cross(y, z)
@@ -46,7 +47,7 @@ def look_rot(d):
 
 
 def make_model(folder, image_dir, offset=np.zeros(3)):
-    """카메라 24대 (방 가운데 선, 1.4m, 사방을 봄) + 면 위 점. offset 만큼 옮긴 좌표계로 씀."""
+    """24 cameras (room center line, 1.4m, looking all around) + points on planes. Used in a frame shifted by offset."""
     rng = np.random.default_rng(1)
     cams = {1: dict(model=1, w=64, h=48, params=np.array([40.0, 40.0, 32.0, 24.0]))}
     ims, C = [], []
@@ -105,20 +106,20 @@ def run_fill(project):
 
 def check_added(paths, n_train, names):
     out = plyio.read(paths.fill_ply)
-    assert out.names == names                          # 학습 PLY 속성 순서 그대로
+    assert out.names == names                          # training PLY property order kept
     add = out.data[n_train:]
     assert len(add) > 20
     P = np.stack([add["x"], add["y"], add["z"]], 1)
     on_floor = P[:, 2] < 0.2
-    # 구멍만: 바닥 바탕층은 구멍 근처에만, 벽 없음, 천장은 덮여 있으니 없음
+    # holes only: floor backdrop only near the hole, no walls, no ceiling (it is covered)
     assert on_floor.all()
     d = np.hypot(P[:, 0] - HOLE[0], P[:, 1] - HOLE[1])
     assert d.max() < HOLE[2] + 0.1
-    assert d.min() < 0.1                               # 구멍 가운데도 채워짐
-    # 색: 사진 색(빨강). f_dc -> RGB
+    assert d.min() < 0.1                               # hole center filled too
+    # color: photo color (red). f_dc -> RGB
     rgb = 0.5 + plyio.SH_C0 * np.stack([add["f_dc_0"], add["f_dc_1"], add["f_dc_2"]], 1)
     np.testing.assert_allclose(np.median(rgb, 0), np.array(COLOR) / 255, atol=0.08)
-    # 불투명, 납작, 법선 = 위
+    # opaque, flat, normal = up
     assert (out.opacity()[n_train:] > 0.98).all()
     R = plyio.quat_to_mat(np.stack([add[f"rot_{i}"] for i in range(4)], 1).astype(float))
     assert np.abs(R[:, 2, 2]).min() > 0.99
@@ -132,7 +133,7 @@ def test_fill_plan_mode(tmp_path):
     info = json.loads((paths.fill / "fill.json").read_text(encoding="utf-8"))
     assert info["mode"] == "plan" and list(info["rooms"]) == ["r"]
     out = check_added(paths, train_splats(plyio.brush_names(2)).n, plyio.brush_names(2))
-    # 바탕층은 바닥 면(z=0) 바로 아래
+    # backdrop just below the floor plane (z=0)
     assert np.all(out.data["z"][-10:] < 0) and np.all(out.data["z"][-10:] > -0.05)
 
 
@@ -146,11 +147,11 @@ def test_fill_points_mode_lichtfeld(tmp_path):
 
 
 def test_fill_keep_walls_when_not_holes_only(tmp_path):
-    """holes_only=False: 덮이지 않은 벽 바탕층도 들어감 (학습 스플랫에서 벽 하나를 뺌)."""
+    """holes_only=False: uncovered wall backdrop is added too (one wall removed from training splats)."""
     pr = make_project(tmp_path / "p", plan=True)
     sec, paths = pr.sections()[0]
     t = plyio.read(paths.train_run("brush", "default") / "splat.ply")
-    keep = t.data["x"] > ROOM[0] + 0.05                   # x0 벽 제거
+    keep = t.data["x"] > ROOM[0] + 0.05                   # remove x0 wall
     plyio.write(paths.train_run("brush", "default") / "splat.ply", plyio.GaussianPly(t.data[keep], t.comments))
     pr.cfg.fill.holes_only = False
     res, paths, _ = run_fill(pr)
@@ -164,7 +165,7 @@ def test_fill_missing_inputs(tmp_path):
     root = tmp_path / "p"; root.mkdir()
     (root / "project.yaml").write_text("sections:\n  - {name: room, video: x.mp4}\n", encoding="utf-8")
     res, _, _ = run_fill(Project(root))
-    assert not res.ok and "학습 결과 없음" in res.message
+    assert not res.ok and "no training result" in res.message
 
 
 def test_points_in_polygon():

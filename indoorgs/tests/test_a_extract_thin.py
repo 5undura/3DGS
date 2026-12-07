@@ -1,4 +1,4 @@
-"""extract 최대 장수 솎기 (thin_candidates) + path.json point·s 둘 다 허용."""
+"""extract frame-limit thinning (thin_candidates) + path.json allowing both point and s."""
 import json
 
 import numpy as np
@@ -24,7 +24,7 @@ def _cands(n=3000, fps=30.0, step=2, seed=0):
 def test_budget_and_gap():
     idx, sharp, forced, fps = _cands()
     keep, info = thin_candidates(idx, sharp, forced, fps, 500)
-    assert len(keep) <= 500 and len(keep) >= 450            # 예산 거의 다 씀
+    assert len(keep) <= 500 and len(keep) >= 450            # uses almost the whole budget
     assert info["applied"] and info["kept"] == len(keep) and not info["over_budget"]
     t = np.array([idx[0]] + keep + [idx[-1]]) / fps
     assert np.diff(t).max() <= info["gap_limit_s"] + 1e-9
@@ -38,7 +38,7 @@ def test_under_budget_keeps_all():
 
 
 def test_sharpness_preferred():
-    # 같은 자리에 두 장씩: 선명한 것(짝수)과 흐린 것(홀수)
+    # two frames per spot: sharp (even) and blurry (odd)
     n = 2000
     idx = np.arange(n) * 3
     sharp = np.where(np.arange(n) % 2 == 0, 100.0, 20.0)
@@ -51,13 +51,13 @@ def test_forced_only_when_needed():
     n = 2000
     idx = np.arange(n) * 3
     forced = np.arange(n) % 2 == 1
-    sharp = np.full(n, 100.0)                          # 같은 선명도면 강제 후보는 덜 고름
+    sharp = np.full(n, 100.0)                          # at equal sharpness, forced candidates are picked less
     keep, info = thin_candidates(idx, sharp, forced, 30.0, 400)
     assert info["forced_kept"] < 0.1 * len(keep)
 
 
 def test_turning_gets_more():
-    # 가운데 1/3 에서 움직임(프레임 간 차이)이 5배 = 회전
+    # middle third has 5x motion (inter-frame difference) = turning
     idx, sharp, forced, fps = _cands()
     total = idx[-1] + 1
     mot = np.ones(total)
@@ -65,9 +65,9 @@ def test_turning_gets_more():
     keep, info = thin_candidates(idx, sharp, forced, fps, 600, np.cumsum(mot))
     k = np.array(keep)
     mid = ((k >= total // 3) & (k < 2 * total // 3)).sum()
-    assert mid > 0.45 * len(keep)                     # 시간만이면 1/3
+    assert mid > 0.45 * len(keep)                     # 1/3 if time only
     t = np.array([idx[0]] + keep + [idx[-1]]) / fps
-    assert np.diff(t).max() <= info["gap_limit_s"] + 1e-9   # 직진 구간도 빈틈 한도 안
+    assert np.diff(t).max() <= info["gap_limit_s"] + 1e-9   # straight spans also within the gap limit
 
 
 def test_deterministic_and_order_free():
@@ -80,7 +80,7 @@ def test_deterministic_and_order_free():
 
 
 def test_candidate_gap_cannot_be_filled():
-    # 후보 자체에 10초 빈틈 -> 그건 못 메우지만 예산은 지킴
+    # candidates themselves have a 10 s gap -> can't fill it, but the budget holds
     idx = np.concatenate([np.arange(0, 3000, 2), np.arange(3300, 6300, 2)])
     keep, info = thin_candidates(idx, np.full(len(idx), 100.0), np.zeros(len(idx), bool), 30.0, 300)
     assert len(keep) <= 300 and info["cand_max_gap_s"] == pytest.approx(10.0, abs=0.1)
@@ -96,8 +96,8 @@ def test_pick_frames_budget(tmp_path):
     files = sorted((tmp_path / "b").glob("f_*.jpg"))
     assert done["count"] == len(files) <= 10 and done["candidates"] == free["count"]
     assert done["thin"]["applied"] and done["args"]["max_frames"] == 10
-    assert [f.name[:7] for f in files] == [f"f_{i:05d}" for i in range(1, len(files) + 1)]   # 순번 이어짐
-    # 고른 원본 번호는 제한 없는 후보의 부분집합
+    assert [f.name[:7] for f in files] == [f"f_{i:05d}" for i in range(1, len(files) + 1)]   # contiguous indices
+    # picked source indices are a subset of the unlimited candidates
     a = {f.stem.split("_")[2] for f in (tmp_path / "a").glob("f_*.jpg")}
     assert {f.stem.split("_")[2] for f in files} <= a
     again = pick_frames(str(v), tmp_path / "c", PickArgs(min_diff=1, max_frames=10))

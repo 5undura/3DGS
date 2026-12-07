@@ -1,4 +1,5 @@
-"""마무리 등록을 예측 근처에서만 (register.finish_guard, 12-04 3차, experiments/lingbot/RESULTS_fix.md 3차)."""
+"""Finish registration only near the prediction (register.finish_guard, 12-04 pass 3,
+experiments/lingbot/RESULTS_fix.md pass 3)."""
 from __future__ import annotations
 
 import json
@@ -16,8 +17,8 @@ from indoorgs.colmap import recover as rcv
 from indoorgs.colmap.pair_verify import MAX_ID, pair_id, rot2qvec
 from test_r_external import _ext_setup
 
-WEAK = {"f_00010_000090.jpg", "f_00011_000100.jpg", "f_00012_000110.jpg"}   # 자세 고정 삼각측량에서 관측 부족
-WRONG = "f_00012_000110.jpg"            # image_registrator 가 닮은 곳(#27 옆)에 붙임
+WEAK = {"f_00010_000090.jpg", "f_00011_000100.jpg", "f_00012_000110.jpg"}   # too few obs in fixed-pose triangulation
+WRONG = "f_00012_000110.jpg"            # image_registrator puts it at a lookalike place (#27)
 LOOK = "f_00027_000260.jpg"
 
 
@@ -25,14 +26,14 @@ def _walk(n=30):
     return {f"f_{i + 1:05d}_{i * 10:06d}.jpg": (np.eye(3), np.array([0.1 * i, 0.0, 1.4])) for i in range(n)}
 
 
-# ---------------------------------------------------------------- 순수 함수
+# ---------------------------------------------------------------- pure functions
 def test_prior_predict_follows_local_ba_shift():
     prior = _walk()
     names = sorted(prior)
-    # BA 가 뒤쪽 절반을 0.2 m 옆으로 (천천히 흐름 고침) -> 뒤쪽 빠진 사진 예측도 따라감
+    # BA shifts the back half 0.2 m sideways (fixes slow drift) -> predictions for missing back-half images follow
     model = {n: (R, C + (np.array([0, 0.2, 0]) if k >= 15 else 0)) for k, (n, (R, C)) in enumerate(prior.items())
              if n not in (names[3], names[24])}
-    pr = xc.prior_predict(model, prior, [names[3], names[24], "없는.jpg"])
+    pr = xc.prior_predict(model, prior, [names[3], names[24], "missing.jpg"])
     assert set(pr) == {names[3], names[24]}
     assert np.linalg.norm(pr[names[24]]["C"] - (prior[names[24]][1] + [0, 0.2, 0])) < 0.05
     assert np.linalg.norm(pr[names[3]]["C"] - prior[names[3]][1]) < 0.05
@@ -74,13 +75,13 @@ def test_restrict_db_keep_leaves_free_image_pairs(tmp_path):
     _db(dbr, names, [(0, 1), (1, 2), (0, 4), (4, 5), (3, 5), (2, 3)])
     good = {n: np.zeros(3) for n in names[:3]}
     rcv.restrict_db(dbr, full, names, good, {}, 1, 1.0, keep=[names[4]])
-    # 정상끼리 + keep(#5)과 정상(#1) 짝만, keep 끼리 아닌 것·대상 아닌 것(#4·#6) 은 지움
+    # keep only normal pairs + keep(#5)-normal(#1) pairs; delete keep-keep pairs and non-target ones (#4·#6)
     assert _pairs_of(dbr) == {(1, 2), (2, 3), (1, 5)}
 
 
-# ---------------------------------------------------------------- register external 흐름 (가짜 COLMAP)
+# ---------------------------------------------------------------- register external flow (fake COLMAP)
 def _model_from(poses: dict, ids: dict, cams, obs_skip=()):
-    """poses {이름: (R_wc, C)} -> 모델. 이어진 사진 짝마다 점 40개 (obs_skip 사진은 관측 없음)."""
+    """poses {name: (R_wc, C)} -> model. 40 points per consecutive image pair (obs_skip images get no observations)."""
     names = sorted(poses)
     keep = [n for n in names if n not in obs_skip]
     obs = {n: [] for n in names}
@@ -132,7 +133,7 @@ def _guard_setup(tmp_path, monkeypatch, ba_drift_round=None):
     def ba(cmd):
         nba[0] += 1
         p = poses_in(arg(cmd, "--input_path"))
-        if nba[0] == ba_drift_round:                  # 덩어리 흐름 (합성 seed 1 처럼)
+        if nba[0] == ba_drift_round:                  # block drift (like synthetic seed 1)
             p = {n: (R, C + (np.array([0, 2.0, 0]) if 15 <= names.index(n) <= 25 else 0)) for n, (R, C) in p.items()}
         cm.write_model(_model_from(p, ids, cm.read_model(Path(arg(cmd, "--input_path"))).cameras),
                        Path(arg(cmd, "--output_path")))
@@ -151,7 +152,7 @@ def _guard_setup(tmp_path, monkeypatch, ba_drift_round=None):
             if n in have or n not in paired:
                 continue
             R, C = truth[n]
-            if n == WRONG:                          # 닮은 곳 짝으로 #27 옆에 (1.5 m 넘게)
+            if n == WRONG:                          # via lookalike pairs, next to #27 (over 1.5 m)
                 R, C = R, truth[LOOK][1] + np.array([0, 0.3, 0])
             new[n] = (R, C)
         cm.write_model(_model_from(new, ids, m.cameras), Path(arg(cmd, "--output_path")))
@@ -175,14 +176,15 @@ def test_finish_guard_rejects_lookalike_registration(tmp_path, monkeypatch):
     assert fin["tried"] == 1 and fin["accepted"] == 0 and fin["reasons"] == {"far": 1}
     assert [c["used"] for c in fr["ba_check"]] == [True, True]
     assert regs and all(x in ("db_pre.db", "db_final.db") for x in regs)
-    # 닮은 곳 짝(#12-#27)은 db_pre.db 에서 지워짐 (순번 멀고 예측에서 멂), 받은 #10 의 앞뒤 짝은 남음 (뺀 #12 는 짝을 다 지움)
+    # lookalike pairs (#12-#27) are deleted from db_pre.db (far in order and from the prediction);
+    # neighbor pairs of accepted #10 remain (dropped #12 loses all its pairs)
     pp = _pairs_of(col / "external" / "db_pre.db")
     w, lk = names.index(WRONG) + 1, names.index(LOOK) + 1
     assert (w, lk) not in pp and (w - 3, w - 2) in pp and not any(w in x for x in pp)
     final = cm.read_model(col / "sparse" / "0")
     got = {im.name for im in final.images.values()}
     assert WRONG not in got and len(got) == 29
-    assert any("예측 근처만" in ln and "뺌 1" in ln for ln in logs)
+    assert any("near prediction only" in ln and "dropped 1" in ln for ln in logs)
     assert info["external_settings"]["finish_guard"] is True
 
 
@@ -198,12 +200,12 @@ def test_finish_guard_skips_ba_round_that_moves_a_block(tmp_path, monkeypatch):
     final = pc.from_model(cm.read_model(col / "sparse" / "0"))
     init = pc.from_model(cm.read_model(col / "external" / "init"))
     d = [np.linalg.norm(final[n][1] - init[n][1]) for n in final if n in init]
-    assert max(d) < 0.05                               # 흐른 BA 는 안 씀
-    assert any("이 BA 결과는 안 씀" in ln for ln in logs)
+    assert max(d) < 0.05                               # drifted BA is not used
+    assert any("this BA result discarded" in ln for ln in logs)
 
 
 def test_finish_guard_off_keeps_old_free_registration(tmp_path, monkeypatch):
-    root, ctx, logs, names, fake, vp, wrote = _ext_setup(tmp_path, monkeypatch)        # guard=False 기본
+    root, ctx, logs, names, fake, vp, wrote = _ext_setup(tmp_path, monkeypatch)        # guard=False default
     from indoorgs.stages.register import Register
     assert Register().run(ctx).ok
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""project.yaml 읽기·검사. 필드와 기본값은 이 파일이 기준 (CONTRACT.md 4절)."""
+"""Read and validate project.yaml. This file is the reference for fields and defaults (CONTRACT.md section 4)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, asdict
@@ -14,28 +14,32 @@ class ConfigError(ValueError):
 
 @dataclass
 class Tools:
-    colmap: str | None = None       # COLMAP 4.x (Windows CUDA 빌드의 COLMAP.bat)
-    brush: str | None = None        # brush_app.exe (기본 학습기)
-    lichtfeld: str | None = None    # LichtFeld-Studio.exe (있으면 고화질 옵션)
+    colmap: str | None = None       # COLMAP 4.x (COLMAP.bat of the Windows CUDA build)
+    brush: str | None = None        # brush_app.exe (default trainer)
+    lichtfeld: str | None = None    # LichtFeld-Studio.exe (high-quality option if present)
     python: str = "python"
-    # LingBot-Map 2.0 (CC BY-NC 4.0 비상업, register.mode external 의 poses 단계. src/indoorgs/lingbot.py).
-    # python·repo·checkpoint 가 있으면 바깥 자세를 자동으로 만듦. indoorgs init 이 C:/3DGS/lingbot 등에서 찾아 채움
-    lingbot_python: str | None = None      # LingBot 전용 venv 의 python (예: C:/3DGS/lingbot/.venv/Scripts/python.exe)
-    lingbot_repo: str | None = None        # lingbot-map-v2 클론 (infer.py 가 있는 폴더)
-    lingbot_checkpoint: str | None = None  # 가중치 폴더 (model_weights.pt + config.json) 또는 model_weights.pt
-    lingbot_config: str | None = None      # config.json (없으면 가중치 옆 config.json)
+    # LingBot-Map 2.0 (CC BY-NC 4.0 non-commercial, poses stage of register.mode external. src/indoorgs/lingbot.py).
+    # With python·repo·checkpoint set, external poses are made automatically.
+    # indoorgs init finds and fills them (e.g. C:/3DGS/lingbot)
+    # python of the LingBot-only venv (e.g. C:/3DGS/lingbot/.venv/Scripts/python.exe)
+    lingbot_python: str | None = None
+    lingbot_repo: str | None = None        # lingbot-map-v2 clone (folder containing infer.py)
+    lingbot_checkpoint: str | None = None  # weights folder (model_weights.pt + config.json) or model_weights.pt
+    lingbot_config: str | None = None      # config.json (default: config.json next to the weights)
 
 
 @dataclass
 class Section:
     name: str
     video: str = ""
-    # 촬영 범위: 이 영상이 찍은 plan.json 방 id. 비면 자동(카메라가 들어 있는 방). GUI 는 sections/<name>/scope.json 에 씀
-    # (둘 다 적고 다르면 오류, scope.py). walls 가 면을 만들 방, merge 가 자를 범위
+    # Capture scope: plan.json room ids this video covers. Empty = automatic (rooms containing the cameras). The GUI
+    # writes sections/<name>/scope.json (error if both are set and differ, scope.py). Rooms walls builds planes for,
+    # merge's crop scope
     rooms: list[str] = field(default_factory=list)
-    # 예전 정합 가져오기 (12-05, colmap/import_model.py): 이미 정합된 COLMAP 폴더 (data = images + sparse/0, 또는 sparse/0 하나).
-    # 있으면 extract·prior·poses 를 건너뛰고 register 가 그 모델을 data/ 로 가져옴 (다시 정합 안 함). video 는 비어도 됨.
-    # 상대 경로는 프로젝트 기준, {section} 은 구간 이름. 배치는 merged/layout.json (layout_v4 형식 + section_keys)
+    # Import an old registration (12-05, colmap/import_model.py): an already registered COLMAP folder (data = images +
+    # sparse/0, or just sparse/0). If set, extract·prior·poses are skipped and register imports that model into data/
+    # (no re-registration). video may be empty. Relative paths are project-relative, {section} = section name. Layout is
+    # merged/layout.json (layout_v4 format + section_keys)
     import_model: str | None = None
 
 
@@ -43,176 +47,260 @@ class Section:
 class ExtractCfg:
     min_diff: float = 4.0
     sharp_ratio: float = 0.8
-    # 최대 장수 (0 = 제한 없음). 넘으면 시간·움직임(회전) 기준으로 고르게 솎음 (stages/extract.thin_candidates).
-    # 1100: 예전 4차 복도 1 정합이 1,100장(1,084 등록)으로 잘 됐고 매칭 25분. 2,878장은 3060 Ti 에서 매칭 10시간 넘게 멈춤,
-    # 방 1,380장도 한 번 정합 약 9 h (experiments/e2e_v4/SPEED.md). 사진 수에 정합 시간이 초선형으로 늘어남
+    # Max frame count (0 = no limit). Above it, thin evenly by time and motion (rotation)
+    # (stages/extract.thin_candidates). 1100: the old 4th-scan corridor 1 registration worked well with 1,100 frames
+    # (1,084 registered), matching 25 min. 2,878 frames stalled matching for 10+ hours on the 3060 Ti, and the
+    # 1,380-frame room took ~9 h per registration (experiments/e2e_v4/SPEED.md). Registration time grows superlinearly
+    # with frame count
     max_frames: int = 1100
 
 
 @dataclass
 class RegisterCfg:
     matcher: str = "sequential"      # sequential | exhaustive
-    mapper: str = "incremental"      # incremental | global  (복도 1 실험: global 은 못 씀)
-    use_floorplan_prior: bool = True  # plan.json + path.json 이 있을 때만 의미 있음
+    mapper: str = "incremental"      # incremental | global  (corridor 1 test: global is unusable)
+    use_floorplan_prior: bool = True  # only meaningful when plan.json + path.json exist
     camera_model: str = "OPENCV"
-    # 특징점·짝짓기 COLMAP 옵션을 그대로 덧붙임 (예: 학습된 특징점 ALIKED·LightGlue 시험. 이름은 PC 에서 -h 로 확인한 것만).
-    # extract_args -> feature_extractor, match_args -> 모든 *_matcher 와 matches_importer. 바꾸면 특징점부터 다시 (db.db 는 옆으로 옮김)
+    # Extra COLMAP options appended as-is for features·matching (e.g. testing learned features ALIKED·LightGlue; only
+    # names confirmed with -h on the PC). extract_args -> feature_extractor, match_args -> all *_matcher and
+    # matches_importer. Changing them redoes features from scratch (db.db is moved aside)
     extract_args: list[str] = field(default_factory=list)
     match_args: list[str] = field(default_factory=list)
-    seq_overlap: int = 20             # sequential 일 때 앞뒤 몇 장과 매칭
-    loop_detection: bool = True       # sequential 일 때 같은 곳 다시 지나면 연결 (어휘 트리 필요)
-    vocab_tree: str | None = None     # 어휘 트리 파일 (없으면 COLMAP 이 인터넷에서 받음, 오프라인이면 루프 검출 없이 다시)
-    # 두 번 정합 + 동선 자세로 짝 검증 (위치 제약이 있을 때만. experiments/prior_matching/RESULTS.md).
-    # 1차: 앞뒤 seq_overlap 장 짝 + pose_prior_mapper -> 후보 짝 추가(spatial, matcher=exhaustive 면 exhaustive)
-    # -> DB 사본에서 1차 자세와 안 맞는 짝 삭제 -> 2차 정합 -> 수평 맞추고 제약에 다시 맞춤. 끄면 예전 한 번 정합
+    seq_overlap: int = 20             # sequential: match with this many frames before/after
+    loop_detection: bool = True       # sequential: link when passing the same place again (needs a vocabulary tree)
+    # vocabulary tree file (if missing COLMAP downloads it; offline -> retry without loop detection)
+    vocab_tree: str | None = None
+    # Two-pass registration + pair verification with walking-route poses (only with position priors.
+    # experiments/prior_matching/RESULTS.md). Pass 1: seq_overlap pairs before/after + pose_prior_mapper -> add
+    # candidate pairs (spatial; exhaustive if matcher=exhaustive) -> delete pairs inconsistent with pass-1 poses in a DB
+    # copy -> pass 2 -> level and refit to priors. Off = old single pass
     pair_verify: bool = True
-    verify_max_distance: float = 12.0  # 후보 짝: 제약 위치 이 거리(m) 안 (6 m·80장은 부족했음, 8 m 까지는 됨)
-    verify_max_neighbors: int = 300    # 후보 짝: 사진마다 가까운 순 최대 장수 (COLMAP 은 0 을 못 받음)
-    # 후보 짝 고르기 (matcher=exhaustive 면 무시). spatial = spatial_matcher 가까운 순 verify_max_neighbors 장.
-    # strata = 위치 제약으로 strata_near_m 안 모두 + 그 밖 verify_max_distance 까지 strata_band_m 띠마다 strata_every 장에 1장
-    # -> matches_importer (colmap/strata.py, SPEED.md 5절)
+    # candidate pairs: within this distance (m) of prior position (6 m·80 frames too few, 8 m works)
+    verify_max_distance: float = 12.0
+    verify_max_neighbors: int = 300    # candidate pairs: max nearest frames per image (COLMAP does not accept 0)
+    # Candidate pair selection (ignored if matcher=exhaustive). spatial = spatial_matcher, verify_max_neighbors nearest.
+    # strata = all within strata_near_m by position prior + beyond that, up to verify_max_distance, 1 in strata_every
+    # per strata_band_m band -> matches_importer (colmap/strata.py, SPEED.md section 5)
     candidates: str = "spatial"
     strata_near_m: float = 3.0
     strata_band_m: float = 3.0
     strata_every: int = 6
-    verify_seq_keep: int = 10          # 이름 순 앞뒤 이 장수 안의 짝은 검사 안 하고 둠
-    verify_rot_tol_deg: float = 30.0   # 상대 회전이 1차 자세와 이보다 다르면 삭제
-    verify_dir_tol_deg: float = 45.0   # 이동 방향이 1차 자세와 이보다 다르면 삭제
-    verify_max_far_m: float = 1.5      # 1차에서 제약과 이보다 먼 사진은 기준에서 뺌
-    # 1차 기준 자세가 없는 사진의 먼 짝 (복도 1: 43,859개 중 20,491개를 지워 재방문 연결이 끊김 -> 이중상, RESULT_5070 3-4).
-    # drop = 예전 (모두 지움). loose = verify_loose_gap 장까지 보간한 기준으로 같은 검사, 그래도 없으면 지움 (기본).
-    # keep = 검사 없이 둠 (대피도처럼 닮은 다른 곳 가짜 짝이 2차에 들어갈 위험). 지운 짝은 refine_revisits 가 2차 모델로 다시 살림
+    verify_seq_keep: int = 10          # pairs within this many frames in name order are kept unchecked
+    verify_rot_tol_deg: float = 30.0   # delete if relative rotation differs from pass-1 poses by more than this
+    verify_dir_tol_deg: float = 45.0   # delete if travel direction differs from pass-1 poses by more than this
+    # frames farther than this from the prior in pass 1 are dropped from the reference
+    verify_max_far_m: float = 1.5
+    # Far pairs of frames with no pass-1 reference pose (corridor 1: deleting 20,491 of 43,859 broke revisit links ->
+    # double image, RESULT_5070 3-4). drop = old behavior (delete all). loose = same check against a reference
+    # interpolated up to verify_loose_gap frames, delete if still none (default). keep = keep unchecked (risk: fake
+    # pairs from similar-looking other places, like evacuation maps, enter pass 2). Deleted pairs are restored by
+    # refine_revisits using the pass-2 model
     verify_unknown: str = "loose"
-    verify_loose_gap: int = 12         # loose: 같은 1차 모델 안 앞뒤 이웃 순서 간격 이 이하면 보간 (엄격 기준은 2 x pass1_stride)
-    # loose (실험용): 보간 기준도 없으면 동선 위치(priors) 수평 거리가 이 안이고 일치점 상대 회전과 동선 진행 방향 차가 90° 안인 짝만 남김.
-    # 0 (기본) = 안 봄 -> 지움. 합성 재방문 장면 (experiments/real_fixes/RESULTS_register.md 1절, 1차 구멍, seed 2개):
-    # 3 m 면 seed 0 은 276/276·틀림 0 이지만 seed 1 은 91장 접힘, 거리만(방향 안 봄)·keep 은 84~87장 접힘 -> 기본은 끔.
-    # 지운 짝으로 생기는 이중상은 재방문 보정이 고침 (seed 1 예전 방식 20 cm -> 0.2 cm)
+    # loose: interpolate if neighbor order gap in the same pass-1 model is <= this (strict: 2 x pass1_stride)
+    verify_loose_gap: int = 12
+    # loose (experimental): with no interpolated reference either, keep only pairs whose walking-route positions
+    # (priors) are within this horizontal distance and whose match relative rotation vs. route heading differs by under
+    # 90°. 0 (default) = not used -> delete. Synthetic revisit scene (experiments/real_fixes/RESULTS_register.md section
+    # 1, pass-1 hole, 2 seeds): at 3 m seed 0 got 276/276 with 0 wrong but seed 1 folded 91 frames; distance only (no
+    # heading) and keep folded 84~87 -> off by default. Double images from deleted pairs are fixed by revisit refinement
+    # (seed 1 old method 20 cm -> 0.2 cm)
     verify_unknown_max_m: float = 0.0
-    # 재방문 보정 (pair_verify 흐름, 2차 정합 뒤. colmap/revisit.py, 팀원 experiments/real_corridor12/1_refine_poses.py).
-    # db.db 의 먼 짝을 2차 모델로 다시 고름 (같은 특징점의 3D 어긋남 < refine_max_offset_m 이면 같은 곳, 넘으면 닮은 다른 곳이라 뺌)
-    # -> db_refine.db -> point_triangulator + bundle_adjuster 를 허용 오차 refine_schedule px 로 반복 (내부 파라미터 고정)
-    # -> 원래 좌표에 닮음 변환 -> colmap/sparse_refined/0. 재방문 짝 에피폴라 오차가 나빠지면 안 씀. 복도 1: 25~59 px -> 0.8~0.9 px, 약 25분
+    # Revisit refinement (pair_verify flow, after pass 2. colmap/revisit.py, teammate's
+    # experiments/real_corridor12/1_refine_poses.py). Re-select far pairs of db.db with the pass-2 model (same-feature
+    # 3D offset < refine_max_offset_m means same place; above it, a similar-looking other place, dropped) ->
+    # db_refine.db -> repeat point_triangulator + bundle_adjuster at tolerances refine_schedule px (intrinsics fixed) ->
+    # similarity transform to original coordinates -> colmap/sparse_refined/0. Not used if revisit-pair epipolar error
+    # gets worse. Corridor 1: 25~59 px -> 0.8~0.9 px, about 25 min
     refine_revisits: bool = True
-    refine_max_offset_m: float = 0.6   # 도면 좌표 m. 복도 1 의 닮은 다른 곳(대피도·안내문)은 1 m 넘게 떨어져 있었음
-    refine_epi_keep_px: float = 8.0    # 3D 점이 부족한 먼 짝은 지금 자세의 에피폴라 오차가 이 아래일 때만 남김
-    refine_schedule: list[float] = field(default_factory=lambda: [80.0, 40.0, 20.0, 10.0, 4.0])   # 반복마다 허용 오차 (px)
-    # 시작 허용 오차 자동: 같은 곳 묶음 중 가장 크게 어긋난 곳(에피폴라 중앙 px) x 1.25 가 schedule 첫 값보다 크면
-    # 그 값부터 반으로 줄여 가며 단계를 앞에 더함 (최대 refine_start_max_px). 허용보다 크게 어긋난 두 방문은 삼각측량이
-    # 한 점으로 못 묶어 BA 가 당기지 못함 -> 실습실 5090 복도 2: 411 px·88 px 묶음이 80 px 시작으로는 그대로 남음 (12-03)
+    # floor plan m. corridor 1's similar-looking other places (evac maps·signs) were over 1 m apart
+    refine_max_offset_m: float = 0.6
+    # far pairs lacking 3D points kept only if current-pose epipolar error is below this
+    refine_epi_keep_px: float = 8.0
+    # tolerance per iteration (px)
+    refine_schedule: list[float] = field(default_factory=lambda: [80.0, 40.0, 20.0, 10.0, 4.0])
+    # Automatic start tolerance: if the worst same-place group offset (median epipolar px) x 1.25 exceeds the first
+    # schedule value, prepend steps starting from it and halving (max refine_start_max_px). Two visits offset more than
+    # the tolerance can't be tied into one point by triangulation, so BA can't pull them together -> lab PC 5090
+    # corridor 2: 411 px·88 px groups stayed as they were with an 80 px start (12-03)
     refine_auto_start: bool = True
     refine_start_max_px: float = 640.0
-    gimbal_level: bool = True          # 화면 수평 유지(짐벌) 가정으로 모델을 수평 맞춤. 손으로 기울여 찍은 영상이면 끔
-    # 속도 (experiments/e2e_v4/SPEED.md). 1차는 짝 검증용 기준 자세만 있으면 되므로 N장마다만 정합하고 사이는 보간 가능
-    pass1_stride: int = 3              # 1차 pose_prior_mapper 를 N장마다 (1 = 모두, 예전). 사이 사진은 같은 모델 안 앞뒤로 보간(간격 2N 이하만)
-    pass2_mapper: str = "incremental"  # incremental | global (실험용·위험: 2차를 global_mapper 로, 빠르지만 seed 따라 접힘)
-    # 2차 incremental 을 pose_prior_mapper(위치 제약)로 할지 (예전 흐름). false = 일반 mapper 뒤 수평·제약 맞춤 (2.6~3배 빠름).
-    # 기본 true: v4 보통 밀도에서는 일반 mapper 8/9·pose_prior 7/9 맞음이지만, 3배 촘촘(781장)에서는 일반 mapper 1/3·pose_prior 3/3
-    # (SPEED.md 4·5절). 실제 영상(1,380장)은 촘촘한 쪽. gimbal_level 이 꺼져 있으면 false 라도 제약 먼저
+    # level the model assuming the horizon is kept level (gimbal). Off for hand-tilted videos
+    gimbal_level: bool = True
+    # Speed (experiments/e2e_v4/SPEED.md). Pass 1 only needs reference poses for pair verification, so register every
+    # Nth frame and interpolate between
+    # pass-1 pose_prior_mapper every N frames (1 = all, old). In-between
+    # frames interpolated within the same model (gap <= 2N only)
+    pass1_stride: int = 3
+    # incremental | global (experimental·risky: pass 2 with global_mapper, fast but folds depending on seed)
+    pass2_mapper: str = "incremental"
+    # Whether pass-2 incremental uses pose_prior_mapper (position priors, old flow). false = plain mapper then
+    # leveling·prior fit (2.6~3x faster). Default true: at normal v4 density plain mapper 8/9·pose_prior 7/9 correct,
+    # but at 3x density (781 frames) plain mapper 1/3·pose_prior 3/3 (SPEED.md sections 4·5). Real videos (1,380 frames)
+    # are on the dense side. With gimbal_level off, priors go first even if false
     pass2_priors: bool = True
-    # 접힘 검사 + 다시 (colmap/fold.py, SPEED.md 4절). 2차 결과가 접힌 것 같으면 다른 seed(--Mapper.random_seed)로 다시
-    # 다시 하는 최대 횟수 (0 = 검사·보고만). 모두 접히면 맞춤 잔차가 가장 작은 시도. 앞 시도와 수치가 사실상 같으면 더 안 함.
-    # null(기본) = 자동: 2차가 pose_prior_mapper(pass2_priors true, pass2_mapper incremental)면 0, 일반 mapper·global 이면 1.
-    # 근거: 합성 v4 에서 기본 흐름(1차 3장마다 + pose_prior_mapper)은 seed 9번 모두 안 접힘, 접힘은 일반 mapper·global·stride 1 에서만
-    # seed 따라 남 (SPEED.md 2·4절). 실제 복도 1·2 는 다시 해도 수치가 같았고 회당 2~3시간 (RESULT_5070 3-2·3-3)
+    # Fold check + retry (colmap/fold.py, SPEED.md section 4). If the pass-2 result looks folded, retry with another
+    # seed (--Mapper.random_seed). Max retries (0 = check·report only). If all fold, the attempt with the smallest fit
+    # residual. Stops if numbers are effectively identical to the previous attempt. null (default) = auto: 0 if pass 2
+    # is pose_prior_mapper (pass2_priors true, pass2_mapper incremental), 1 for plain mapper·global. Basis: on synthetic
+    # v4 the default flow (pass 1 every 3 frames + pose_prior_mapper) never folded in 9 seeds; folds appear only with
+    # plain mapper·global·stride 1 depending on seed (SPEED.md sections 2·4). Real corridors 1·2 gave the same numbers
+    # on retry, 2~3 hours each (RESULT_5070 3-2·3-3)
     fold_retries: int | None = None
-    fold_far_frac: float = 0.2         # 접힘: 제약에서 far_m 넘는 사진 비율이 이보다 큼 (v4 맞음 7~10%, 접힘 14~91%)
-    fold_far_sigma: float = 3.0        # far_m = max(1 m, 이 값 x 동선 오차). 동선 오차 = max(sigma_xy, 잔차 중앙/1.18) (최대 1 m) (colmap/fold.py)
-    fold_resid_m: float = 1.0          # 접힘: 제약 맞춤 잔차 중앙(m)이 max(이 값, 2.5 x sigma_xy) 보다 큼
-    fold_teleports: int = 5            # 접힘: 순간이동이 이 이상 (v4 맞음 incremental 0·global 0~6, 접힘 대부분 9~15. 0 = 안 봄)
-    fold_rot_frac: float = 0.2         # 접힘: 1차 기준 자세와 회전이 30° 넘게 다른 사진 비율이 이보다 큼
-    # 동선 고정 정합 (실험용, experiments/anchored/RESULTS.md, colmap/anchored.py). 위치 제약이 있을 때만.
-    # two_pass = 위 흐름 그대로 (기본). anchored = 동선 위치 + 동선 방향(요) + 짐벌 수평으로 자세를 먼저 정하고
-    # 동선 근처 짝만 매칭 -> 자세 고정 삼각측량 -> 마무리(anchored_finish). incremental SfM 을 안 씀
-    mode: str = "two_pass"             # two_pass | anchored | external (바깥 자세, 아래)
-    anchored_max_dist_m: float = 6.0   # 짝 후보: 동선 위치 수평 거리 이 안 (앞뒤 seq_overlap 장은 sequential 로 이미 매칭)
-    anchored_max_yaw_deg: float = 60.0  # 짝 후보: 요(보는 방향) 차이 이 안
-    anchored_pairs_per_image: int = 30  # 짝 후보: 사진마다 가까운 순 최대
-    anchored_verify_rot_deg: float = 10.0  # 삼각측량 전 DB 사본에서 상대 회전이 그래프 회전과 이보다 다른 짝 삭제 (0 = 안 함)
-    anchored_min_obs: int = 30         # 삼각측량 뒤 3D 점 관측이 이보다 적은 사진은 빼고 마무리에서 다시 등록
-    anchored_finish: str = "prior_mapper"  # prior_mapper (pose_prior_mapper --input_path: 나머지 등록 + 제약 BA) | ba | windowed | none
-    anchored_prior_sigma_scale: float = 4.0  # finish=prior_mapper: db_anchored.db 의 위치 제약 sigma 배수 (v4: x1 카메라 2.7~3.1° 기울어짐, x4 0.1~0.7°, x10 1.5~4°. RESULTS.md 3절)
-    anchored_ba_rounds: int = 2        # finish=ba: bundle_adjuster -> 다시 삼각측량 을 몇 번
-    anchored_ba_iters: int = 100       # finish=ba/windowed: bundle_adjuster 반복 수 (BundleAdjustmentCeres.max_num_iterations)
-    anchored_window: int = 40          # finish=windowed: 창 크기 (사진 수, 반씩 겹침)
-    anchored_max_points_per_image: int = 0  # 마무리 전 사진마다 트랙 긴 점만 이만큼 남김 (0 = 안 줄임)
-    anchored_focal: float | None = None  # 초점거리 px (없으면 F 행렬들로 추정)
-    # 구간 축척 잇기·동선 시간 검사 (RESULTS.md 7절). 끝에서 도는 곳 등에서 모델이 조각으로 나뉘면 조각 축척을 동선에서 가져와
-    # 고정점 시간이 틀리면 조각 축척이 틀린 채 굳음 -> 반대 방향 짝(같은 벽을 서로 다른 쪽에서 봄)으로 조각을 잇고 검사
-    anchored_cross_pairs: bool = True  # 반대 방향 짝 후보도 매칭 (요 차이 anchored_max_yaw_deg 넘고 시선이 앞에서 만남). 그래프·1차 마무리엔 안 씀
-    anchored_cross_max_dist_m: float = 6.0  # 반대 방향 짝 후보: 동선 수평 거리 이 안
-    anchored_cross_per_image: int = 30  # 반대 방향 짝 후보: 사진마다 가까운 순 최대
-    anchored_timing_warn: float = 0.08  # 고정점 구간 축척(k)이 서로 이 비율 넘게 다르면 동선 시간 경고 (0 = 검사 안 함)
-    anchored_retime: bool = True       # 경고가 나면 고정점의 선 위 거리를 다시 나눈 동선으로 그래프부터 한 번 더 (반대 방향 짝 넣고)
-    # 바깥 자세 정합 (실험용, mode: external. colmap/external_poses.py, experiments/lingbot/README.md).
-    # LingBot-Map 2.0 같은 바깥 자세를 초기 자세로: 짝 후보(anchored_max_dist_m·anchored_max_yaw_deg·anchored_pairs_per_image)
-    # -> 짝 정리(anchored_verify_rot_deg) -> 자세 고정 삼각측량(anchored_min_obs) -> 마무리 external_finish -> 동선에 맞춤 -> 재방문 보정
-    external_poses: str | None = None  # LingBot 출력 폴더 또는 poses.json. {section} = 구간 이름. 상대 경로는 프로젝트 폴더 기준. 없으면 sections/<s>/external
-    external_finish: str = "ba"        # ba (bundle_adjuster <-> point_triangulator, anchored_ba_rounds 번) | prior_mapper (동선 제약 BA, 동선 있을 때만) | none
-    external_scale: float | None = None  # 동선이 없을 때 바깥 자세 1 단위 = 몇 m (없으면 1, 동선이 있으면 무시하고 동선에 맞춤)
-    # 길 없이 진행 (12-05, 예전 정합 가져오기·mode external 동선 없음): 들고 찍은 높이 (m). merge 방 힌트 배치가 카메라 높이로 축척을 잼
-    import_hardlink: bool = False    # 예전 정합 가져오기: 사진을 하드 링크로 (디스크 아낌). 기본 복사 = 원본 보호
+    # fold: fraction of frames over far_m from the prior exceeds this (v4 good 7~10%, folded 14~91%)
+    fold_far_frac: float = 0.2
+    # far_m = max(1 m, this x route error). route error =
+    # max(sigma_xy, median residual/1.18) (max 1 m) (colmap/fold.py)
+    fold_far_sigma: float = 3.0
+    fold_resid_m: float = 1.0          # fold: median prior-fit residual (m) exceeds max(this, 2.5 x sigma_xy)
+    # fold: teleports at least this many (v4 good incremental 0·global 0~6, folded mostly 9~15. 0 = off)
+    fold_teleports: int = 5
+    # fold: fraction of frames rotated over 30° from pass-1 reference poses exceeds this
+    fold_rot_frac: float = 0.2
+    # Route-anchored registration (experimental, experiments/anchored/RESULTS.md, colmap/anchored.py). Only with
+    # position priors. two_pass = flow above as-is (default). anchored = fix poses first from route position + route
+    # heading (yaw) + gimbal level, match only pairs near the route -> fixed-pose triangulation -> finish
+    # (anchored_finish). No incremental SfM
+    mode: str = "two_pass"             # two_pass | anchored | external (external poses, below)
+    # pair candidates: route-position horizontal distance within this
+    # (seq_overlap neighbors already matched sequentially)
+    anchored_max_dist_m: float = 6.0
+    anchored_max_yaw_deg: float = 60.0  # pair candidates: yaw (view direction) difference within this
+    anchored_pairs_per_image: int = 30  # pair candidates: max nearest per image
+    # before triangulation, delete pairs in a DB copy whose relative
+    # rotation differs from the graph's by more (0 = off)
+    anchored_verify_rot_deg: float = 10.0
+    # after triangulation, frames with fewer 3D point observations are removed and re-registered in finish
+    anchored_min_obs: int = 30
+    # prior_mapper (pose_prior_mapper --input_path: register the rest + prior BA) | ba | windowed | none
+    anchored_finish: str = "prior_mapper"
+    # finish=prior_mapper: position prior sigma multiplier in db_anchored.db (v4: x1 camera tilt 2.7~3.1°, x4 0.1~0.7°,
+    # x10 1.5~4°. RESULTS.md section 3)
+    anchored_prior_sigma_scale: float = 4.0
+    anchored_ba_rounds: int = 2        # finish=ba: how many times bundle_adjuster -> re-triangulate
+    # finish=ba/windowed: bundle_adjuster iterations (BundleAdjustmentCeres.max_num_iterations)
+    anchored_ba_iters: int = 100
+    anchored_window: int = 40          # finish=windowed: window size (frames, half overlap)
+    # before finish, keep only this many long-track points per frame (0 = no reduction)
+    anchored_max_points_per_image: int = 0
+    anchored_focal: float | None = None  # focal length px (default: estimated from F matrices)
+    # Section scale linking·route timing check (RESULTS.md section 7). If the model splits into pieces (e.g. at
+    # turnarounds), piece scale is taken from the route; wrong anchor times freeze wrong piece scales -> link pieces
+    # with opposite-direction pairs (same wall seen from opposite sides) and check
+    # also match opposite-direction candidates (yaw diff over anchored_max_yaw_deg and lines of sight meet ahead). Not
+    # used for the graph·pass-1 finish
+    anchored_cross_pairs: bool = True
+    anchored_cross_max_dist_m: float = 6.0  # opposite-direction candidates: route horizontal distance within this
+    anchored_cross_per_image: int = 30  # opposite-direction candidates: max nearest per image
+    # route timing warning if anchor section scales (k) differ by more than this ratio (0 = no check)
+    anchored_timing_warn: float = 0.08
+    # on warning, redo once from the graph with the route re-split by
+    # along-line anchor distance (with opposite-direction pairs)
+    anchored_retime: bool = True
+    # External-pose registration (experimental, mode: external. colmap/external_poses.py,
+    # experiments/lingbot/README.md). External poses like LingBot-Map 2.0 as initial poses: pair candidates
+    # (anchored_max_dist_m·anchored_max_yaw_deg·anchored_pairs_per_image) -> pair cleanup (anchored_verify_rot_deg) ->
+    # fixed-pose triangulation (anchored_min_obs) -> finish external_finish -> fit to route -> revisit refinement
+    # LingBot output folder or poses.json. {section} = section name.
+    # Relative to project folder. Default sections/<s>/external
+    external_poses: str | None = None
+    # ba (bundle_adjuster <-> point_triangulator, anchored_ba_rounds
+    # times) | prior_mapper (route prior BA, needs route) | none
+    external_finish: str = "ba"
+    # without a route, meters per external pose unit (default 1; ignored with a route, fitted to it)
+    external_scale: float | None = None
+    # Proceed without a route (12-05, old registration import·mode external without route): handheld capture height (m).
+    # merge room-hint placement measures scale from camera height
+    # old registration import: hard-link images (saves disk). Default copy = protects originals
+    import_hardlink: bool = False
     route_free_camera_height: float = 1.4
-    external_min_frac: float = 0.5     # 바깥 자세가 있는 사진이 이 비율 미만이면 실패
-    # 12-04 바깥 자세 고치기 (colmap/excursion.py, experiments/lingbot/RESULTS_fix.md): 복도 1 #612~618 이 LingBot 튐 자리에서 1.3 m·40° 틀린 채 굳음.
-    # 들어가고 나오는 튐이 서로 되돌리는 구간 -> 12장 이하는 앞뒤로 보간, 더 긴 것(사진 30% 까지)은 uncertain (초기 모델에서 빼고 나중에 등록)
-    # 12-04 2차 (실제 복도 1 에서 1차가 나빠짐: 등록 1042 -> 910, 맞던 #252~406 155장 오탐): 구간마다 db.db 앞뒤 짝 일치점으로 확인.
-    # short 는 DB 가 바깥 자세 걸음과 맞으면 그대로 (진짜 둘러보기). long 은 external_clean_long 대로
-    # 복도 2 (README 8절): 빠른 고개 돌림 12곳 67장을 보간해 25~46° 틀림 -> 기본 끔. 켜도 회전만 튄 구간은 안 고침
+    external_min_frac: float = 0.5     # fail if the fraction of frames with external poses is below this
+    # 12-04 external pose fixes (colmap/excursion.py, experiments/lingbot/RESULTS_fix.md): corridor 1 #612~618 froze
+    # 1.3 m·40° wrong at a LingBot jump. Spans where out-and-back jumps cancel -> <= 12 frames interpolated from neighbors,
+    # longer ones (up to 30% of frames) uncertain (left out of the initial model, registered later). 12-04 pass 2 (pass 1
+    # got worse on real corridor 1: registered 1042 -> 910, 155 correct frames #252~406 false positives): each span
+    # checked with db.db neighbor-pair matches. short: kept as-is if the DB agrees with the external pose steps (real
+    # look-around). long: per external_clean_long. Corridor 2 (README section 8): interpolating 67 frames at 12 quick
+    # head turns was 25~46° wrong -> off by default. Even when on, rotation-only jumps are not fixed
     external_clean: bool = False
-    external_clean_long: str = "db"    # db (두 경계 모두 DB 강한 증거일 때만 uncertain, 아니면 경고만) | warn (늘 경고만) | always (12-04 1차)
-    external_clean_db: bool = False    # (1차, 기본 끔) DB 상대 회전이 10° 넘게 다른 걸음을 궤적 튐에 더함. 실제 2,582 짝 중 220 bad -> 오탐
-    # 마무리 뒤 자세 vs 처음 바깥 자세 (excursion.drift_guard): 둘레 차이보다 위치 external_guard_pos_m(도면 m)·회전 external_guard_rot_deg
-    # 넘게 벗어난 사진 -> 앞뒤 프레임 재정합 대상 (예측 = 앞뒤 정상 사진, 없으면 바깥 자세 + 둘레 차이), 못 붙이면 뺌. #612~618 대책
+    # db (uncertain only if both boundaries have strong DB evidence, else
+    # warn only) | warn (always warn only) | always (12-04 pass 1)
+    external_clean_long: str = "db"
+    # (pass 1, off by default) add steps whose DB relative rotation differs by over 10° to trajectory jumps. Real: 220
+    # bad of 2,582 pairs -> false positives
+    external_clean_db: bool = False
+    # Post-finish poses vs. initial external poses (excursion.drift_guard): frames deviating beyond the neighborhood
+    # difference by position external_guard_pos_m (floor plan m)·rotation external_guard_rot_deg -> neighbor-frame
+    # re-registration targets (prediction = good neighbors, else external pose + neighborhood difference); dropped if
+    # they can't be attached. Fix for #612~618
     external_guard: bool = True
     external_guard_pos_m: float = 0.5
     external_guard_rot_deg: float = 15.0
-    # 마무리(자세 고정 삼각측량 뒤)에서 관측 부족으로 뺀 사진을 다시 붙일 때 예측 근처에서만 (12-04 3차, external·anchored 의 ba/windowed/none):
-    # 예측 = 처음 자세(바깥 자세·자세 그래프)를 지금 모델에 맞춘 것, 없으면 앞뒤 보간. 짝은 앞뒤 recover_window 장 + 예측 recover_near_m 안만
-    # (db_final.db), 붙은 자세가 예측에서 recover_pos_tol_m·recover_rot_tol_deg(+앞뒤 회전 절반) 넘으면 빼서 앞뒤 프레임 재정합·진단에 넘김.
-    # BA 전에도 같은 방식으로 먼저 붙이고 (빈틈 메움), BA 한 번마다 처음 자세와 덩어리째 1 m 넘게 달라지면 그 BA 를 안 씀
+    # When re-attaching frames dropped in finish (after fixed-pose triangulation) for too few observations, only near
+    # the prediction (12-04 pass 3, external·anchored ba/windowed/none): prediction = initial poses (external poses·pose
+    # graph) fitted to the current model, else neighbor interpolation. Pairs only within recover_window neighbors +
+    # within recover_near_m of the prediction (db_final.db); if the attached pose is over
+    # recover_pos_tol_m·recover_rot_tol_deg (+ half the neighbor rotation) from the prediction, drop it and pass to
+    # neighbor-frame re-registration·diagnosis. Also attached this way before BA (filling gaps); a BA round is discarded
+    # if the block moves over 1 m from initial poses
     finish_guard: bool = True
-    # poses 단계 (LingBot 자동 실행, register.mode external + 직접 준 바깥 자세 없을 때. stages/poses.py)
-    lingbot_compile: bool | None = None  # torch.compile. null = 자동 (Windows 끔 -> --no-compile, 12-03 실습실 PC 와 같음)
-    lingbot_args: list[str] = field(default_factory=list)  # infer.py 에 그대로 덧붙임 (이름은 --help 로 확인한 것만)
-    lingbot_timeout_min: float = 180.0   # 이보다 오래 걸리면 멈춤 (5090 1,100장 3~5분)
-    # LingBot 깊이 (12-05, depth_cues.py, experiments/lingbot/RESULTS_depth.md). 켜면 poses 가 --no-depth 를 빼고 돌려
-    # lingbot_depth_stride 장마다 깊이를 float16 으로 간추림 -> register 끝에 프레임별 축척(정합 점 기준)으로 모델 좌표 점
-    # (colmap/depth_points.npz) + 바닥·천장 면 (register.json depth_planes, colmap/depth_planes.json). merge 축척에는 아직 안 씀 (기록만)
+    # poses stage (automatic LingBot run, register.mode external without user-given external poses. stages/poses.py)
+    # torch.compile. null = auto (off on Windows -> --no-compile, same as the 12-03 lab PC)
+    lingbot_compile: bool | None = None
+    # appended to infer.py as-is (only names confirmed with --help)
+    lingbot_args: list[str] = field(default_factory=list)
+    lingbot_timeout_min: float = 180.0   # stop if it takes longer than this (5090: 1,100 frames 3~5 min)
+    # LingBot depth (12-05, depth_cues.py, experiments/lingbot/RESULTS_depth.md). When on, poses runs without --no-depth
+    # and keeps float16 depth every lingbot_depth_stride frames -> at the end of register, model-space points with
+    # per-frame scale (from registered points) (colmap/depth_points.npz) + floor·ceiling planes (register.json
+    # depth_planes, colmap/depth_planes.json). Not yet used for merge scale (record only)
     lingbot_depth: bool = False
-    lingbot_depth_stride: int = 4      # 깊이를 남길 간격 (1,100장 -> 275장, 약 160 MB)
-    depth_conf_q: float = 0.5          # 프레임 안 신뢰도 이 분위수 이상 화소만 (LingBot conf 는 절대 크기를 몰라 백분위로)
-    depth_px_step: int = 4             # 깊이 화소 몇 칸마다 점 하나
-    depth_max_dist: float = 8.0        # 카메라에서 이 거리(모델 단위) 넘는 깊이 점은 버림
-    ba_use_gpu: bool = False           # anchored 의 BA 를 Ceres GPU 로 (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA 빌드에서만
-    # 앞뒤 프레임으로 다시 정합 (12-03, colmap/recover.py, experiments/real_fixes/RESULTS_recover.md). 2차·재방문 보정 뒤
-    # 정합 안 된 사진 + 순간이동·회전 튐으로 자세가 틀린 사진을 앞뒤 정상 프레임 자세(slerp·직선)로 예측하고, 짝을 앞뒤
-    # recover_window 장 + 예측 위치 recover_near_m 안으로 줄인 DB 사본에서 image_registrator -> 예측에서 recover_pos_tol_m·
-    # recover_rot_tol_deg 안이고 관측·재투영 오차가 괜찮을 때만 받음 -> point_triangulator -> bundle_adjuster. 도면 좌표 모델만
+    lingbot_depth_stride: int = 4      # depth keep interval (1,100 frames -> 275, about 160 MB)
+    # only pixels at or above this in-frame confidence quantile (LingBot conf has no absolute scale, so percentile)
+    depth_conf_q: float = 0.5
+    depth_px_step: int = 4             # one point every this many depth pixels
+    depth_max_dist: float = 8.0        # drop depth points farther than this (model units) from the camera
+    # anchored BA on Ceres GPU (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA build only
+    ba_use_gpu: bool = False
+    # Re-register from neighbor frames (12-03, colmap/recover.py, experiments/real_fixes/RESULTS_recover.md). After
+    # pass 2·revisit refinement: unregistered frames + frames with wrong poses from teleports·rotation jumps are predicted
+    # from good neighbor poses (slerp·linear), pairs limited to recover_window neighbors + within recover_near_m of the
+    # predicted position in a DB copy, image_registrator -> accepted only if within recover_pos_tol_m·
+    # recover_rot_tol_deg of the prediction with acceptable observations·reprojection error -> point_triangulator ->
+    # bundle_adjuster. Floor-plan-coordinate models only
     recover_neighbors: bool = True
-    recover_max_gap: int = 12          # 양쪽 정상 이웃의 순번 간격이 이 이하일 때만 보간 (verify_loose_gap 과 같은 값)
-    recover_extrap: int = 3            # 한쪽만 있으면 이 장수 안에서만 연장
-    recover_pos_tol_m: float = 0.3     # 받을 위치 차이 (도면 좌표 m). 닮은 다른 곳·순간이동은 1 m 넘게 틀림
-    recover_rot_tol_deg: float = 10.0  # 받을 회전 차이 (도)
-    recover_window: int = 10           # 대상 사진 짝: 앞뒤 이 장수 안 (verify_seq_keep 과 같은 값)
-    recover_near_m: float = 1.5        # 대상 사진 짝: 예측 위치에서 이 거리 안 정상 사진 (다시 지나간 곳)
-    recover_rounds: int = 2            # image_registrator -> point_triangulator 를 몇 번 (긴 빈 구간 가운데 사진)
+    # interpolate only if the index gap of good neighbors on both sides is <= this (same as verify_loose_gap)
+    recover_max_gap: int = 12
+    recover_extrap: int = 3            # with only one side, extrapolate within this many frames
+    # accepted position difference (floor plan m). Similar-looking places·teleports are over 1 m off
+    recover_pos_tol_m: float = 0.3
+    recover_rot_tol_deg: float = 10.0  # accepted rotation difference (deg)
+    recover_window: int = 10           # target frame pairs: within this many neighbors (same as verify_seq_keep)
+    # target frame pairs: good frames within this distance of the predicted position (revisited places)
+    recover_near_m: float = 1.5
+    # how many image_registrator -> point_triangulator rounds (frames in the middle of long gaps)
+    recover_rounds: int = 2
 
 
 @dataclass
 class DiagnoseCfg:
-    """진단 (stages/diagnose.py). 재방문 일관성: 시간이 revisit_min_gap 장 넘게 떨어졌는데 일치점이 많은 짝(다시 찍은 곳)을
-    최종 모델로 에피폴라 오차·같은 점의 3D 어긋남을 재어, 사진 번호 50장 단위로 revisit_warn_px·revisit_warn_m 넘는 곳을 경고 (사진은 안 뺌).
-    PSNR·다른 검사가 통과해도 남는 이중상(복도 1 소화전, 보정 전 25~59 px)을 잡으려는 것. 3D 어긋남이
-    register.refine_max_offset_m 넘는 짝은 닮은 다른 곳으로 보고 안 셈. 도면 좌표 모델에서만"""
+    """Diagnosis (stages/diagnose.py). Revisit consistency: pairs more than revisit_min_gap frames apart with many
+    matches (re-captured places) are measured with the final model (epipolar error, same-point 3D offset); 50-frame
+    blocks over revisit_warn_px·revisit_warn_m get a warning (images are not removed).
+    Catches double images that pass PSNR and other checks (corridor 1 hydrant, 25~59 px before refinement). Pairs
+    with 3D offset over register.refine_max_offset_m are treated as lookalike places and not counted.
+    Floor-plan-coordinate models only."""
     revisit_check: bool = True
     revisit_min_gap: int = 30
     revisit_warn_px: float = 5.0
-    revisit_warn_m: float = 0.08       # 50장 묶음의 두 방문 3D 어긋남 중앙이 이보다 크면 경고 (도면 좌표 m. 이어진 모델 0, 합성 이중상 0.39~0.53 m)
-    # 12-03: 대충 그린 동선·도면과의 거리는 사진이 틀린 증거가 아님 (복도 1: "동선에서 멂" 75장을 뺌) -> 경고만.
-    # 동선에서 먼 사진(far_from_prior)·도면 방 밖 사진(outside_space)을: "auto" = register 가 모델을 접힘으로 판정했을 때만 뺌
-    # (접힌 조각은 사진끼리는 맞아 순간이동·재투영으로 안 걸림: 합성 A1 접힌 44장이 학습에 34장 들어갔음), true = 늘 뺌 (예전),
-    # false = 안 뺌. 사진 자체 증거(재투영 오차 큼·순간이동·회전 튐·관측 부족)로는 그대로 뺌
+    # warn if the median two-visit 3D offset of a 50-frame block exceeds this (floor plan m. connected model 0,
+    # synthetic double image 0.39~0.53 m)
+    revisit_warn_m: float = 0.08
+    # 12-03: distance from a roughly drawn route·floor plan is not evidence a frame is wrong (corridor 1: 75 frames "far
+    # from route" were removed) -> warn only. Frames far from the route (far_from_prior)·outside floor plan rooms
+    # (outside_space): "auto" = removed only when register judged the model folded (folded pieces agree frame-to-frame
+    # so teleport·reprojection checks miss them: 34 of synthetic A1's 44 folded frames entered training), true = always
+    # remove (old), false = never. Frames with their own evidence (high reprojection error·teleport·rotation jump·too
+    # few observations) are still removed
     exclude_by_position: bool | str = "auto"
 
 
@@ -220,52 +308,73 @@ class DiagnoseCfg:
 class TrainCfg:
     trainer: str = "brush"           # brush | lichtfeld
     preset: str = "default"
-    # true = 8장마다 1장을 학습에서 빼고 평가 (Brush --eval-split-every 8 / LichtFeld --eval --test-every 8): 설정 비교·PSNR 잴 때.
-    # 12-03 기본 false (최종 = merge 로 가는 학습은 모든 사진, PSNR 없음). 복도 1 은 평가로 118장(11%)이 학습에서 빠져 구멍이 남.
-    # 두 번 학습(점수용 + 최종)은 LichtFeld 46~90분이 두 배라 기본으로 안 함. 기준선 PSNR 비교는 true 로 (명령은 예전과 같음)
+    # true = hold out 1 of every 8 frames from training for evaluation (Brush --eval-split-every 8 / LichtFeld --eval
+    # --test-every 8): for comparing settings·measuring PSNR. 12-03 default false (final = training feeding merge uses
+    # all frames, no PSNR). On corridor 1 evaluation removed 118 frames (11%) from training, leaving holes. Training
+    # twice (score + final) doubles LichtFeld's 46~90 min, so not by default.
+    # Use true for baseline PSNR comparisons (same command as before)
     eval_split: bool = False
-    # 평가 사진 고정 (12-04 N5, trainers/evalsplit.py, eval_split: true 일 때만). null = 예전 (등록 순번 8장마다 -> 등록 장수가 바뀌면
-    # 평가 사진이 밀려 실행끼리 PSNR 직접 비교 불가). "auto" = 프레임 순번(f_<순번>_..)이 8의 배수인 사진. 목록 = 사진 이름들,
-    # 또는 "eval.txt" (프로젝트 폴더 기준, 한 줄에 하나). data_eval/ (이름 바꾼 사진 링크) 로 학습해 학습기 8장마다 규칙에 맞춤
+    # Fixed evaluation frames (12-04 N5, trainers/evalsplit.py, only with eval_split: true). null = old (every 8th
+    # registered frame -> when the registered count changes evaluation frames shift, so PSNR can't be compared directly
+    # across runs). "auto" = frames whose frame index (f_<index>_..) is a multiple of 8. A list = image names, or
+    # "eval.txt" (relative to the project folder, one per line). Trains from
+    # data_eval/ (renamed image links) to match the trainer's every-8th rule
     eval_list: str | list | None = None
-    # 학습기 명령 끝에 그대로 덧붙일 옵션 (이름은 --help 로 확인한 것만). 예: LichtFeld ["--bg-mode=random"] (12-04 비침 시험).
-    # 같은 이름 옵션(--x=... 꼴)이 기본 명령에 있으면 기본 쪽을 빼고 이걸 씀
+    # Options appended as-is to the end of the trainer command (only names confirmed with --help). E.g. LichtFeld
+    # ["--bg-mode=random"] (12-04 see-through test).
+    # If an option of the same name (--x=... form) is in the base command, the base one is removed and this is used
     extra_args: list[str] = field(default_factory=list)
-    # LichtFeld --config 로 바꿀 학습 설정 (12-05, 예 {opacity_decay: 0}). 비면(기본) 예전 명령 그대로.
-    # 바탕 = lichtfeld_template (training_config.json 또는 그 폴더, 프로젝트 기준) > 이 구간(없으면 다른 구간)의 가장 최근
-    # LichtFeld 실행 training_config.json (평가 켠 실행만 생김). 아는 키만, 명령 옵션이 정하는 키(iterations 등)는 안 됨.
-    # run 폴더 lichtfeld_config.json -> --config=. trainers/lichtfeld.py build_config
+    # Training settings changed via LichtFeld --config (12-05, e.g. {opacity_decay: 0}). Empty (default) = old command
+    # as-is. Base = lichtfeld_template (training_config.json or its folder, project-relative) > most recent LichtFeld
+    # run of this section (else another section) training_config.json (only created by runs with evaluation on). Known
+    # keys only; keys set by command options (iterations etc.) are not allowed. run folder lichtfeld_config.json ->
+    # --config=. trainers/lichtfeld.py build_config
     lichtfeld_overrides: dict = field(default_factory=dict)
     lichtfeld_template: str | None = None
 
 
 @dataclass
 class FillCfg:
-    enabled: bool = True             # 학습이 못 덮은 곳 뒤에 바탕층(backdrop)을 깔아 뒤가 비치지 않게 (끄면 학습 결과 그대로)
-    holes_only: bool = True          # 예전 벽 바탕층(도면 경계)은 빼고 바닥·천장 구멍만 (복도 1 결론). walls 를 적으면 walls 가 이김
-    walls: str | None = None         # 벽 바탕층: off | fitted | legacy. 안 적으면(null) holes_only 에 따름 (True -> fitted, False -> legacy)
-    #   기본 = fitted (11-30 experiments/wall_backdrop: 테스트 PSNR 변화 -0.06~0.00 dB(잡음 안), 비침 렌더 0.94 -> 0.64%,
-    #   벽 구멍 낸 장면 +6.0 dB). 맞춘 면이 없으면(도면 좌표 아님, planes.json 없음·다른 모델) 저절로 off. 예전 기본은 walls: off
-    #   fitted = walls/planes.json 의 맞춘 벽 면 뒤에, 학습 카메라가 본 칸 중 학습 스플랫이 안 덮은 곳만, 사진 투영 색 원판
-    #   (fillcore/wall_backdrop.py, 도면 좌표 구간만. 아니면 off). legacy = 예전 도면 경계·점 추정 벽 (복도 1: 80% 가 5 cm 넘게 어긋남)
-    wall_behind: float = 0.015       # fitted: 면 뒤(방 밖)로 미는 거리 (m)
-    wall_spacing: float = 0.025      # fitted: 원판 간격 (m) = 텍스처 해상도
-    wall_min_cover: float = 0.5      # fitted: 덮임이 이보다 낮은 칸에만 (벽 비침 % 와 같은 기준)
-    # 12-04 experiments/seethrough: 학습 시점 광선만으로는 겹친 반투명 스플랫이 불투명해 보여 (복도 1·2 '벽 비침 0.0%') 원판이 적었음
-    wall_judge: str = "novel"        # fitted 바탕층 판정: novel (학습 시점 + 학습 카메라를 옆·위아래로 옮기고 돌린 새 시점 광선) | train (학습 시점만, 예전)
-    wall_novel_frac: float = 0.33    # novel: 그 칸을 본 새 시점 광선(최대 3개) 중 이 비율 이상이 덮임 < wall_min_cover 면 깜 (0.33 = 하나라도, 0.5 = 둘 이상)
-    # 도면 자리 그대로인 벽(SfM 점이 모자라 못 맞춤)을 학습 스플랫으로 다시 맞춰 바탕층 대상에 넣기 (12-07 J2 fill09: 맞춘 면 3개뿐이라
-    # 기준 0.9 로도 원판 0개). 도면 면 ±wall_refit_band m 안 작은 스플랫의 법선 방향 거리 봉우리 = 실제 면. 기본 끔 (실험)
+    # lay a backdrop layer behind places training didn't cover so nothing shows through (off = training result as-is)
+    enabled: bool = True
+    # skip the old wall backdrop (floor plan boundary), floor·ceiling
+    # holes only (corridor 1 conclusion). walls wins if set
+    holes_only: bool = True
+    # wall backdrop: off | fitted | legacy. Unset (null) follows holes_only (True -> fitted, False -> legacy)
+    walls: str | None = None
+    #   default = fitted (11-30 experiments/wall_backdrop: test PSNR change -0.06~0.00 dB (within noise),
+    #   see-through render 0.94 -> 0.64%, scene with wall holes +6.0 dB). Without fitted planes (not floor plan coords,
+    #   no planes.json·other model) it is off automatically. Old default was walls: off
+    #   fitted = behind fitted wall planes in walls/planes.json, only on cells seen by training cameras but not covered
+    #   by training splats, discs with projected photo color (fillcore/wall_backdrop.py, floor-plan-coordinate sections
+    #   only, else off). legacy = old floor plan boundary·point-estimated walls (corridor 1: 80% off by over 5 cm)
+    wall_behind: float = 0.015       # fitted: push distance behind the plane (outside the room) (m)
+    wall_spacing: float = 0.025      # fitted: disc spacing (m) = texture resolution
+    # fitted: only cells with coverage below this (same criterion as wall see-through %)
+    wall_min_cover: float = 0.5
+    # 12-04 experiments/seethrough: with training-view rays only, overlapping semi-transparent splats look opaque
+    # (corridor 1·2 'wall see-through 0.0%') so few discs were placed
+    # fitted backdrop judgment: novel (training views + novel views with training cameras shifted sideways·up/down and
+    # rotated) | train (training views only, old)
+    wall_judge: str = "novel"
+    # novel: place if at least this fraction of novel-view rays (max 3) seeing the cell have coverage < wall_min_cover
+    # (0.33 = any, 0.5 = two or more)
+    wall_novel_frac: float = 0.33
+    # Refit walls left at their floor plan position (too few SfM points to fit) from training splats and include them as
+    # backdrop targets (12-07 J2 fill09: only 3 fitted planes,
+    # 0 discs even at threshold 0.9). Peak of normal-direction distance of small splats within ±wall_refit_band m of the
+    # floor plan plane = real plane. Off by default (experimental)
     wall_refit_splats: bool = False
     wall_refit_band: float = 0.5
-    wall_floor_ceiling: bool = True  # fitted: 맞춘 바닥·천장 면에도 같은 원판 (바닥·천장 구멍 바탕층(도면 높이)은 그대로 둠)
+    # fitted: same discs on fitted floor·ceiling planes too (floor·ceiling hole backdrop (floor plan height) kept)
+    wall_floor_ceiling: bool = True
 
 
 FILL_WALLS = ("off", "fitted", "legacy")
 
 
 def fill_walls_mode(fc: "FillCfg") -> str:
-    """fill.walls 가 비었으면 holes_only 로 정함 (holes_only: false 는 예전처럼 legacy)."""
+    """If fill.walls is empty, decide by holes_only (holes_only: false is legacy, as before)."""
     if fc.walls is None:
         return "fitted" if fc.holes_only else "legacy"
     return fc.walls
@@ -273,31 +382,52 @@ def fill_walls_mode(fc: "FillCfg") -> str:
 
 @dataclass
 class WallsCfg:
-    """벽 평탄화 (도면 좌표로 정합됐을 때만, = pose_prior_mapper). stages/walls.py, stages/snap.py"""
-    enabled: bool = True             # 정합 점으로 도면 면 위치 다시 맞추기 (walls/planes.json)
-    seed: bool = True                # 면 위에 초기 점 심기 -> data_seed/ 로 학습 (흰 벽 구멍·안개)
-    seed_spacing: float = 0.08       # 심는 점 간격 (m)
-    snap: bool = False               # 학습 후 벽 근처 스플랫을 면에 붙임 -> splat_walls.ply. 기본 끔 (근거 약함: seed+재학습과 함께 +0.24 dB, mini3dgs 1회 = 잡음 수준. 재학습 없이 붙이면 −4.4 dB)
-    band: float = 0.03               # 면에서 이 거리(m) 안의 스플랫만 붙임 (액자 등 입체감 보호, 지운 의견 ±3 cm)
-    color_tol: float = 0.12          # 그 자리 벽 색과 채널 최대 차이가 이보다 크면 안 붙임 (0..1, 벽에 붙은 물체 보호)
-    flatten: bool = False            # snap 때 법선 방향으로 납작하게도 (False = 옮기기만). 기본 끔 (snap 과 같은 이유. 켤 때는 snap·finetune 과 함께, RESULTS2 E)
-    remove_behind: bool = False      # snap 때 벽 뒤(문 구멍 아닌 곳) 부유물 지우기 (RESULTS2: 학습된 벽 일부를 지워 비침 -> 기본 끔)
-    search: float = 0.30             # 도면 면에서 이 거리(m) 안의 정합 점으로 실제 면을 찾음
-    trust_plan_dims: bool = False    # 줄자로 잰 도면 치수를 믿음: 점이 없어 못 맞춘 벽을 맞춘 평행 벽 + 도면 폭으로 추정 ("infer")
-    scale_search: bool = True        # 못 맞춘 먼 면(끝 벽)을 맞춘 면 축척으로 옮긴 뒤 거리에 비례해 넓혀 다시 찾음 ("fit_scaled", e2e_v4)
-    seed_scaled: bool = False        # "fit_scaled" 면에도 초기 점 심기 (넓힌 탐색이라 다른 면을 잡을 위험 -> 기본 끔)
-    repair: bool = False             # snap 뒤 면에서 비치거나 빈 칸을 둘레 스플랫 복사로 메움 -> splat_repaired.ply (snap 필요, 기본 끔)
-    repair_min_cover: float = 0.5    # 덮임(0..1)이 이보다 낮은 칸을 메움
-    repair_max_hole_m2: float = 4.0  # 이보다 큰 구멍은 안 메움 (못 본 넓은 면을 지어내지 않도록)
-    # VR 시점 비침 (12-04 N1, walls/vrview.py): 학습 뒤 stats.json wall_seethrough.vr. 눈높이 1.6·1.2 m 격자에서 벽 정면·바닥 아래,
-    # 면 ±vr_band(m) 안 불투명도만 '막힘'. 300만 개 구간 CPU 1~2분 더 걸림 -> 끄려면 false
+    """Wall flattening (only when registered in floor plan coords, = pose_prior_mapper). stages/walls.py, stages/snap.py"""
+    enabled: bool = True             # refit floor plan plane positions with registered points (walls/planes.json)
+    seed: bool = True                # plant initial points on planes -> train from data_seed/ (white wall holes·fog)
+    seed_spacing: float = 0.08       # planted point spacing (m)
+    # after training snap splats near walls onto planes -> splat_walls.ply. Off by default (weak evidence: +0.24 dB
+    # with seed+retraining, mini3dgs 1 run = noise level. Snapping without retraining −4.4 dB)
+    snap: bool = False
+    # snap only splats within this distance (m) of the plane (protects depth of frames etc., removed opinion ±3 cm)
+    band: float = 0.03
+    # don't snap if max channel difference from the local wall color exceeds this (0..1, protects objects on walls)
+    color_tol: float = 0.12
+    # also flatten along the normal on snap (False = move only). Off by default
+    # (same reason as snap. When on, use with snap·finetune, RESULTS2 E)
+    flatten: bool = False
+    # on snap remove floaters behind walls (not at door openings) (RESULTS2: removed parts of trained walls causing
+    # see-through -> off by default)
+    remove_behind: bool = False
+    # find the real plane from registered points within this distance (m) of the floor plan plane
+    search: float = 0.30
+    # trust tape-measured floor plan dimensions: estimate walls lacking
+    # points from a fitted parallel wall + floor plan width ("infer")
+    trust_plan_dims: bool = False
+    # move unfitted far planes (end walls) by fitted plane scale, then search
+    # again with a distance-proportional wider band ("fit_scaled", e2e_v4)
+    scale_search: bool = True
+    # plant initial points on "fit_scaled" planes too (wider search risks catching another plane -> off by default)
+    seed_scaled: bool = False
+    # after snap fill see-through or empty cells on planes by copying
+    # surrounding splats -> splat_repaired.ply (needs snap, off by default)
+    repair: bool = False
+    repair_min_cover: float = 0.5    # fill cells with coverage (0..1) below this
+    repair_max_hole_m2: float = 4.0  # holes larger than this are not filled (don't invent large unseen surfaces)
+    # VR-view see-through (12-04 N1, walls/vrview.py): after training, stats.json wall_seethrough.vr. From eye-height
+    # 1.6·1.2 m grids, wall fronts·below the floor, only opacity within plane ±vr_band (m) counts as 'blocked'. 3M-splat
+    # sections take 1~2 more CPU minutes -> false to disable
     vr_seethrough: bool = True
     vr_band: float = 0.05
-    texture: bool = True             # 메울 색을 면 텍스처에서: 실제 사진 투영 > PatchMatch 메우기 (walls/tex/*.png, 고쳐도 됨)
-    plan_align: bool = True          # 마주 보는 맞춘 면 쌍으로 모델->도면 닮음 변환(축척·수평)을 다시 맞춰 merge 때 곱함 (planes.json plan_align, 학습엔 영향 없음. 합성 v4: 카메라 도면 오차 중앙 0.31 -> 0.08 m)
-    # LingBot 깊이로 초기 점 (12-05, depth_cues.seed_from_depth, register.lingbot_depth 결과 colmap/depth_points.npz 필요).
-    # 맞춘 면(fit·infer·fit_scaled) 또는 깊이 바닥·천장에서 depth_seed_plane_tol 안인 깊이 점만, depth_seed_cell 칸 중
-    # SfM·면 초기 점이 depth_seed_min_sfm 개 미만이고 깊이가 depth_seed_min_frames 장 이상에서 온 칸에 1개. 상한 SfM 점 x max_frac
+    # fill color from plane textures: real photo projection > PatchMatch fill (walls/tex/*.png, may be edited)
+    texture: bool = True
+    # refit model->floor plan similarity (scale·level) from facing fitted plane pairs, applied in merge (planes.json
+    # plan_align, no effect on training. synthetic v4: camera floor plan error median 0.31 -> 0.08 m)
+    plan_align: bool = True
+    # Initial points from LingBot depth (12-05, depth_cues.seed_from_depth, needs colmap/depth_points.npz from
+    # register.lingbot_depth). Only depth points within depth_seed_plane_tol of fitted planes (fit·infer·fit_scaled) or
+    # depth floor·ceiling; one per depth_seed_cell cell with fewer than depth_seed_min_sfm SfM·plane seed points and
+    # depth from at least depth_seed_min_frames frames. Cap: SfM points x max_frac
     depth_seed: bool = False
     depth_seed_cell: float = 0.10
     depth_seed_min_sfm: int = 2
@@ -306,114 +436,161 @@ class WallsCfg:
     depth_seed_min_frames: int = 2
 
 
-CLEANUP_STEPS = ("floaters", "huge", "needles", "sh")   # walls/cleanup.STEPS 와 같은 이름
+CLEANUP_STEPS = ("floaters", "huge", "needles", "sh")   # same names as walls/cleanup.STEPS
 
 
 @dataclass
 class CleanupCfg:
-    """학습 후 자동 정리 (모든 구간, snap 뒤·repair 앞). stages/snap.Cleanup, walls/cleanup.py.
-    바늘 쪼개기로 스플랫 수가 늘어남 (기본값에서 바늘 1개 -> 보통 7~8 조각). 증가는 clean.json·보고서에 기록만."""
-    # splat_clean.ply 를 만들고 repair·fill·merge 가 그것을 씀. auto(기본) = 학습기가 CLEANUP_AUTO_TRAINERS 일 때만 켬
-    # (12-01 실제 영상: LichtFeld 결과에 floaters 를 쓰면 벽 색을 만들던 스플랫까지 지워 벽이 번짐 -> LichtFeld 는 끔.
-    #  Brush 는 11-28 RESULTS2 그대로 켬). true/false 로 적으면 학습기와 상관없이 그대로
+    """Automatic post-training cleanup (all sections, after snap, before repair). stages/snap.Cleanup, walls/cleanup.py.
+    Needle splitting increases the splat count (defaults: 1 needle -> usually 7~8 pieces). The increase is only
+    recorded in clean.json and the report."""
+    # Writes splat_clean.ply, used by repair·fill·merge. auto (default) = on only when the trainer is in
+    # CLEANUP_AUTO_TRAINERS (12-01 real video: floaters on LichtFeld results also removed splats forming wall color,
+    # smearing walls -> off for LichtFeld.
+    #  Brush stays on per 11-28 RESULTS2). If set to true/false, used as-is regardless of trainer
     enabled: bool | str = "auto"
-    steps: list[str] = field(default_factory=lambda: ["floaters"])   # 차례대로 (CLEANUP_STEPS 중). RESULTS2: floaters 만 이득, 나머지는 영향 없음
+    # in order (from CLEANUP_STEPS). RESULTS2: only floaters helps, the rest no effect
+    steps: list[str] = field(default_factory=lambda: ["floaters"])
 
 
-CLEANUP_AUTO_TRAINERS = ("brush",)   # cleanup.enabled: auto 일 때 정리를 켜는 학습기
+CLEANUP_AUTO_TRAINERS = ("brush",)   # trainers that turn cleanup on when cleanup.enabled: auto
 
 
 def cleanup_on(cfg: "ProjectConfig") -> bool:
-    """정리를 실제로 하는지: cleanup.enabled 가 true/false 면 그대로, auto 면 학습기로 (CLEANUP_AUTO_TRAINERS)."""
+    """Whether cleanup actually runs: cleanup.enabled true/false as-is, auto by trainer (CLEANUP_AUTO_TRAINERS)."""
     e = cfg.cleanup.enabled
     if isinstance(e, bool):
         return e
     return cfg.train.trainer in CLEANUP_AUTO_TRAINERS
 
 
-FINETUNE_TRAINERS = ("brush",)   # finetune 을 지원하는 학습기 (trainers/*.finetune_unsupported == "")
+FINETUNE_TRAINERS = ("brush",)   # trainers that support finetune (trainers/*.finetune_unsupported == "")
 
 
 @dataclass
 class FinetuneCfg:
-    """후처리(snap·cleanup·repair·fill) 뒤 짧은 재학습. stages/finetune.py. Brush 만 (LichtFeld 는 건너뜀).
-    처리한 PLY 를 init.ply 로 두고 원래 반복 번호에서 이어 iters 반복, 밀도 조절 없음, 위치·크기 학습률 고정.
-    wall_ab RESULTS2 E: 후처리 + 1000 반복 > raw + 같은 재학습 (600 반복 이상에서)."""
-    enabled: bool = True             # 켜면 merge 가 train/<run>/finetune/splat_ft.ply 를 씀 (유효할 때)
-    iters: int = 1000                # 300 은 후처리 손해를 다 못 메움 (RESULTS2 E)
-    lr_mean: float = 1e-6            # 위치 학습률 (시작 = 끝 = 이 값). Brush 기본 일정의 끝 값 (--lr-mean-end 기본)
-    lr_scale: float = 6e-3           # 크기 학습률 (시작 = 끝). Brush 기본 일정의 끝 값 (--lr-scale-end 기본)
-    refine: bool = False             # True 면 죽은 스플랫 지우고 다시 뽑기(Brush refine)는 둠. 늘리기는 어느 쪽이든 없음
+    """Short retraining after post-processing (snap·cleanup·repair·fill). stages/finetune.py. Brush only (LichtFeld
+    is skipped). The processed PLY is used as init.ply and training continues iters iterations from the original
+    iteration number, no densification, position·scale learning rates fixed.
+    wall_ab RESULTS2 E: post-processing + 1000 iterations > raw + same retraining (at 600+ iterations)."""
+    enabled: bool = True             # when on, merge uses train/<run>/finetune/splat_ft.ply (when valid)
+    iters: int = 1000                # 300 doesn't fully recover the post-processing loss (RESULTS2 E)
+    # position learning rate (start = end = this). End value of Brush's default schedule (--lr-mean-end default)
+    lr_mean: float = 1e-6
+    # scale learning rate (start = end). End value of Brush's default schedule (--lr-scale-end default)
+    lr_scale: float = 6e-3
+    # if True, keep pruning dead splats and resampling (Brush refine). No growth either way
+    refine: bool = False
 
 
 @dataclass
 class MergeCfg:
-    """합치기 (stages/merge.py, seams.py). 12-01 실제 영상(복도 1·2, docs/RESULT_5070_CORRIDOR12.md) 뒤 기본 바꿈:
-    방 단위 자르기 끔 -> 촬영 위치 기준 나누기, 도면 좌표 구간은 바닥 수평·벽 방향·이음부 벽으로 맞춤, 문 ICP 는 수평만."""
-    split: str = "trajectory"        # trajectory: 스플랫마다 카메라 중심이 수평으로 더 가까운 구간 것만 남김 (구간 둘 이상, 카메라 있는 구간) | off
-    split_band: float = 0.5          # 가까운 구간과 거리 차이가 이 안(m)인 이음부는 그 자리를 본 카메라가 많은 구간이 가짐
-    split_bias: dict = field(default_factory=dict)   # {구간: m} 그 구간 거리에 더함 (음수 = 그 구간이 더 가짐, 손 보정)
-    # 남 몫으로 판정된 스플랫도 그 구간이 이 거리(m) 안에 남긴 스플랫이 없으면 남김 (벽 뒤 배경막 보호, 12-05). 0 = 예전 (다 뺌)
+    """Merge (stages/merge.py, seams.py). Defaults changed after the 12-01 real videos (corridors 1·2,
+    docs/RESULT_5070_CORRIDOR12.md): per-room cropping off -> split by capture position; floor-plan-coordinate
+    sections aligned by floor level, wall direction and seam walls; door ICP horizontal only."""
+    # trajectory: each splat kept only by the section whose camera centers are
+    # horizontally closer (2+ sections, sections with cameras) | off
+    split: str = "trajectory"
+    # seams where the distance difference to the nearest section is within
+    # this (m) go to the section with more cameras seeing that spot
+    split_band: float = 0.5
+    # {section: m} added to that section's distance (negative = that section gets more, manual tweak)
+    split_bias: dict = field(default_factory=dict)
+    # Splats judged to belong to another section are still kept if that section kept no splats within this distance (m)
+    # (protects backdrops behind walls, 12-05). 0 = old (drop all)
     split_cover: float = 0.15
-    # 위 남김은 모든 구간 카메라 중심(걸어간 길)에서 3D 로 이 거리(m)보다 먼 것만 = 벽 뒤·바닥 밑 배경막 (v5 수평 거리는 바닥 밑까지 지움). 길 가까운 공중의 뜬 덩어리는 예전처럼 뺌
+    # The keeping above applies only to splats farther than this (m) in 3D from all section camera centers (walked path)
+    # = backdrops behind walls·below the floor (v5 horizontal distance removed even below the floor). Floating blobs in
+    # the air near the path are dropped as before
     split_cover_cam_m: float = 0.8
-    crop_to_scope: bool = False      # 예전 방식: 구간 촬영 범위 방 밖 스플랫을 뺌. 12-01 기본 끔 (벽 색 만들던 방 밖 스플랫까지 버려 검은 구멍)
-    crop_margin: float = 0.3         # crop_to_scope: 방 다각형 바깥으로 이만큼(m)은 남김 (벽 두께·도면 오차)
-    crop_door: float = 1.0           # crop_to_scope: 범위 방의 문 중심에서 문 폭/2 + 이 거리(m) 안은 늘 남김 (문 이음매)
-    level_floor: bool = True         # 도면 좌표 구간: 스플랫 바닥 평면을 도면 floor_z 수평면으로 (기울기 3도·높이 0.3 m 까지)
-    seam_align: bool = True          # 도면 좌표 구간: 주된 벽 방향을 도면 벽 방향에 (수평 회전), 뒤 구간은 앞 구간과 이음부 벽 단면으로 수평 이동
-    # 수평 회전 한도 (도). 넘으면 안 돌림. 12-01(체크포인트 전) 복도 1 은 4.9도 필요해 8 이었음. 12-03 5차: 동선 제약만으로
-    # 벽이 도면 축과 맞는데(합치기 전 그림) 벽 방향 추정이 실행마다 0.6 / 3.2 / 5.4 / 8 넘음으로 흔들려 구간을 비틂 -> 2
+    # old method: drop splats outside the section's capture scope rooms. Off by default since 12-01 (also discarded
+    # splats forming wall color -> black holes)
+    crop_to_scope: bool = False
+    # crop_to_scope: keep this much (m) outside the room polygon (wall thickness·floor plan error)
+    crop_margin: float = 0.3
+    # crop_to_scope: always keep within door width/2 + this distance (m) of scope room door centers (door seams)
+    crop_door: float = 1.0
+    # floor-plan-coordinate sections: splat floor plane to the floor plan
+    # floor_z horizontal plane (up to 3° tilt·0.3 m height)
+    level_floor: bool = True
+    # floor-plan-coordinate sections: main wall direction to floor plan wall direction (horizontal rotation), later
+    # section shifted horizontally to the earlier one by seam wall cross-section
+    seam_align: bool = True
+    # Horizontal rotation limit (deg). Not rotated beyond it. 12-01 (before checkpoints) corridor 1 needed 4.9° so it
+    # was 8. 12-03 5th scan: with route priors alone walls already match the floor plan axes (pre-merge view) but the
+    # wall direction estimate wobbled per run 0.6 / 3.2 / 5.4 / over 8, twisting sections -> 2
     seam_max_yaw: float = 2.0
-    # 이음부 수평 이동 한도 (m). 12-01(체크포인트 전) 복도 1 은 약 1.8 m 어긋나 2.5 였음. 12-03 5차(꺾임 체크포인트 필수):
-    # 동선만으로 구간 위치 오차 약 0.2 m, 2.5 m 한도에서는 복도 폭만큼 옆 벽에 잘못 붙음(1.98 m) -> 0.5
+    # Seam horizontal shift limit (m). 12-01 (before checkpoints) corridor 1 was about 1.8 m off, so 2.5. 12-03 5th scan
+    # (turn checkpoints required): section position error from the route alone about 0.2 m; with a 2.5 m limit it
+    # wrongly snapped to the side wall by a corridor width (1.98 m) -> 0.5
     seam_max_shift: float = 0.5
-    # 도면 벽 기준 변환(walls/planes.json plan_align)의 축척이 1 에서 이만큼 넘게 다른 구간이 하나라도 있으면 모든 구간에서 안 씀
-    # (도면이 대피도 사진처럼 거칠면 복도 폭이 실제와 달라 구간을 늘이고 옮김. 12-03 5차: 복도 2 x1.119 -> 이음부 2 m 어긋남)
-    plan_align_max_scale: float = 0.08     # 5차: 복도 1 1.021 (씀), 복도 2 1.119 (안 씀). 합성 시험 1.05
-    # 멀리 떠다니는 스플랫 빼기 (12-01 실제 복도 1·2: 촬영한 곳 바깥 멀리 뜬 것). 구간 하나여도 함.
-    # 도면 좌표 구간: 찍은 방(구간 촬영 범위의 합, 모르면 도면 모든 방) 바닥 + far_margin(m) 밖, 또는 바닥 - far_z ~ 천장 + far_z 밖,
-    # 또는 모든 구간 카메라에서 수평 far_cam_m 넘게 먼 스플랫을 뺌 (안 찍은 방 자리에 뜬 것도).
-    # 도면 없는 구간: 카메라에서 수평 far_cam_m 넘게, 또는 카메라 높이 범위 ± far_cam_z 밖이면 뺌.
+    # If any section's floor-plan-wall transform (walls/planes.json plan_align) scale differs from 1 by more than this,
+    # it's not used for any section (a rough floor plan like an evacuation map photo has corridor widths differing from
+    # reality, stretching and moving sections. 12-03 5th scan: corridor 2 x1.119 -> 2 m seam offset)
+    # 5th scan: corridor 1 1.021 (used), corridor 2 1.119 (not used). Synthetic test 1.05
+    plan_align_max_scale: float = 0.08
+    # Remove splats floating far away (12-01 real corridors 1·2: floating far outside captured places). Done even with
+    # one section.
+    # Floor-plan-coordinate sections: remove splats outside captured rooms' floor (union of section capture scopes, else
+    # all floor plan rooms) + far_margin (m), or outside floor - far_z ~ ceiling + far_z, or horizontally more than
+    # far_cam_m from all section cameras (including ones floating where uncaptured rooms are).
+    # Sections without a floor plan: remove if horizontally more than far_cam_m from cameras, or outside camera height
+    # range ± far_cam_z.
     far_crop: bool = True
-    far_margin: float = 3.0          # 12-05 merge_v4: 1 m 는 벽 뒤 배경막까지 지움, 3 m 밖 뜬 것은 2,410개뿐
-    # 높이로 자르기 (m, null = 안 자름 = 기본). 12-06 J2: 바닥 2 m 아래·천장 3 m 위 큰 배경막 8.2만 개를 지워 천장·벽에 사각 구멍.
-    # VR 은 건물 안에서만 보므로 위아래 것은 반투명 바닥·천장 너머 배경 역할만 함
+    # 12-05 merge_v4: 1 m removed even backdrops behind walls; only 2,410 floating beyond 3 m
+    far_margin: float = 3.0
+    # Crop by height (m, null = no crop = default). 12-06 J2: removing 82k large backdrop splats 2 m below the floor·3 m
+    # above the ceiling left square holes in ceiling·walls. VR is viewed only inside the building, so things above/below
+    # only serve as background beyond semi-transparent floors·ceilings
     far_z: float | None = None
     far_cam_m: float = 8.0
-    far_cam_z: float | None = None   # 카메라 높이 범위 ± 이 값 밖 빼기 (null = 안 자름, 위 far_z 와 같은 이유)
-    # 도면 방 다각형 + far_margin / 높이 far_z 로도 자르기. 12-05 구멍 진단(복도 2): 벽·바닥 뒤 큰 '배경막' 스플랫을 지워
-    # 반투명 면이 비침 (도면 축척이 실제와 몇 % 달라 1 m 여유로는 모자람). 끄면 카메라 거리(far_cam_m·far_cam_z)만
-    # 위 판정으로 '먼 것'이 된 스플랫을 어떻게 할지 (12-06 J2: 그것은 학습이 만든 배경 껍질 = 안에서 반투명 면 뒤를 가려 줌):
-    #   keep (기본, A) = 그대로 둠 (VR 안에서 가장 깨끗, 밖에서 보면 멀리 떠 있음)
-    #   pull (B) = 가장 가까운 카메라 쪽으로 같은 방향에서 도면 방 밖 far_pull_behind(m) 까지 당기고 크기도 같은 비율로 줄임
-    #              (그 카메라에서 같은 자리·크기로 보임, 도면 없으면 카메라에서 far_pull_m)
-    #   drop = 뺌 (예전, 천장·벽 사각 구멍)
+    # remove outside camera height range ± this (null = no crop, same reason as far_z above)
+    far_cam_z: float | None = None
+    # Also crop by floor plan room polygons + far_margin / height far_z. 12-05 hole diagnosis (corridor 2): removing
+    # large 'backdrop' splats behind walls·floor made semi-transparent surfaces see-through (floor plan scale is a few %
+    # off from reality, so a 1 m margin isn't enough). Off = camera distance only (far_cam_m·far_cam_z)
+    # What to do with splats judged 'far' above (12-06 J2: they are a background shell made by training = from inside
+    # they hide what's behind semi-transparent surfaces):
+    #   keep (default, A) = leave as-is (cleanest inside VR, floating far away seen from outside)
+    #   pull (B) = pull toward the nearest camera along the same direction to far_pull_behind (m) outside the floor
+    #              plan room, shrinking size by the same ratio
+    #              (looks the same place·size from that camera; without a floor plan, far_pull_m from the camera)
+    #   drop = remove (old, square holes in ceiling·walls)
     far_action: str = "keep"
     far_pull_behind: float = 0.5
     far_pull_m: float = 4.0
-    far_plan: bool = True            # merge_v4(끔): 둘레 8 m 안 뜬 것이 다시 생김 -> 켜되 여유를 넓힘 (far_margin 3, far_z 2)
-    # 입력 layout.json 이 layout_v4 형식(예전 Unity·Brush 배치, "_convention" y-down)일 때 (12-05, placement.py):
-    # layout_axes: auto = 도면(plan.json)이 있으면 y-down -> z-up(도면 좌표: x=X, y=Z, z=-Y)으로 바꿈, 없으면 그대로(예전 그대로)
-    #              | z_up = 늘 바꿈 | keep = 안 바꿈
-    # layout_to_plan: auto = 입력의 to_plan_4x4·to_plan 이 없으면 찍은 방(scope.json)이 있는 layout 구간 카메라 중심 -> 방 중심으로
-    #                 수평 회전·이동 추정 (방 2개 이상, 1개면 이동만) | off = 안 함 (to_plan 을 주면 그것만)
+    # merge_v4 (off): floaters within 8 m around came back -> on but with wider margins (far_margin 3, far_z 2)
+    far_plan: bool = True
+    # When the input layout.json is in layout_v4 format (old Unity·Brush layout, "_convention" y-down) (12-05,
+    # placement.py):
+    # layout_axes: auto = with a floor plan (plan.json) convert y-down -> z-up (floor plan coords: x=X, y=Z, z=-Y),
+    #              else unchanged (as before) | z_up = always convert | keep = never convert
+    # layout_to_plan: auto = if the input has no to_plan_4x4·to_plan, estimate horizontal rotation·translation from
+    #                 layout section camera centers with captured rooms (scope.json) -> room centers
+    #                 (2+ rooms; translation only with 1) | off = don't (if to_plan is given, only that)
     layout_axes: str = "auto"
     layout_to_plan: str = "auto"
-    # 배치 없는 구간(도면 좌표 아님·layout.json 에 없음)이 찍은 방을 고르면 그 방에 대충 놓기 (placement.room_hint):
-    # 수평(짐벌) + 카메라 높이로 축척 + 방 중심 + 벽 맞춤 방향 4개 중 가장 나은 것. 그 뒤 이음부 사진 맞춤이 다듬음
+    # If a section without placement (not floor plan coords·not in layout.json) picks a captured room, roughly place it
+    # in that room (placement.room_hint): level (gimbal) + scale from camera height + room center + best of 4
+    # wall-aligned orientations. Seam image alignment refines it afterward
     room_hint: bool = True
-    write_parts: bool = True         # 구간별 결과도 merged/parts/<구간>.ply 로 (같은 자르기·건물 좌표, 디스크 약 2배)
-    door_icp: bool = True            # 문 근처 ICP 미세 정렬. 결과에서 수평 회전·수평 이동만 씀 (겹침 적을 때 높이를 12 cm 틀어 놓은 일)
-    # 이음부 사진 맞춤 (12-04, colmap/seam_register.py): 카메라가 가까운 두 구간의 이음부 사진을 뒤 구간(B) -> 앞 구간(A)
-    # 모델에 image_registrator 로 붙이고 닮음 변환을 구해 M_B = M_A S 로 씀 (도면 기준 변환·벽 선·문 ICP 대신, 못 하면 그것들로).
-    # 합성: 도면 거칠기(축척 1.1·1.5도·15 cm) 이음부 오차 65 cm -> 2 cm (벽 선은 축척을 못 고침). tools.colmap 필요
+    # also write per-section results to merged/parts/<section>.ply (same cropping·building coords, about 2x disk)
+    write_parts: bool = True
+    # ICP fine alignment near doors. Only horizontal rotation·translation used
+    # from the result (once shifted height by 12 cm with little overlap)
+    door_icp: bool = True
+    # Seam image alignment (12-04, colmap/seam_register.py): attach seam images of the later section (B) to the earlier
+    # section (A) model, for two sections with nearby cameras, via image_registrator, solve a similarity transform and
+    # use M_B = M_A S (instead of floor plan transform·wall lines·door ICP; falls back to those if it fails). Synthetic:
+    # rough floor plan (scale 1.1·1.5°·15 cm) seam error 65 cm -> 2 cm (wall lines can't fix scale). Needs tools.colmap
     seam_image_align: bool = True
-    seam_image_dist: float = 3.0     # 이음부 사진: 시작 배치에서 다른 구간 카메라와 수평 거리 (m)
-    seam_image_max: int = 40         # 구간당 이음부 사진 최대 수
-    seam_image_min: int = 6          # 맞춤에 쓸 B 사진 최소 수 (inlier)
-    seam_image_max_resid: float = 0.05     # 자세 잔차 RMS 한도 (m). 넘으면 안 씀
-    seam_image_max_change: float = 3.0     # 시작 배치와 이음부 위치 차이 한도 (m). 넘으면 잘못 붙은 것으로 보고 안 씀
+    # seam images: horizontal distance to the other section's cameras in the starting layout (m)
+    seam_image_dist: float = 3.0
+    seam_image_max: int = 40         # max seam images per section
+    seam_image_min: int = 6          # min B images (inliers) for alignment
+    seam_image_max_resid: float = 0.05     # pose residual RMS limit (m). Not used beyond it
+    # seam position change limit vs. starting layout (m). Beyond it, treated as wrongly attached and not used
+    seam_image_max_change: float = 3.0
 
 
 MERGE_SPLITS = ("trajectory", "off")
@@ -421,16 +598,20 @@ MERGE_SPLITS = ("trajectory", "off")
 
 @dataclass
 class ScaleCfg:
-    """실제 크기 자동 (colmap/scale_cue.py, space/plan_scale.py). 도면 축척이 추정(plan.json source.scale.source 가
-    estimated·default)일 때만: register 가 바닥을 z = 0 으로 옮기고, merge 가 카메라 높이로 최종 크기를 고침.
-    실측 도면(기록 없음 포함)은 예전 그대로 (카메라 높이는 확인용으로 기록만)."""
+    """Automatic real-world scale (colmap/scale_cue.py, space/plan_scale.py). Only when the floor plan scale is
+    estimated (plan.json source.scale.source is estimated·default): register moves the floor to z = 0, merge fixes
+    the final size from camera height. Measured floor plans (including unrecorded) are unchanged (camera height is
+    recorded for checking only)."""
     auto: bool = True
-    camera_height_sigma: float = 0.12   # 들고 찍은 카메라 높이(path.json camera_height) 불확실 (m). 사람·자세 따라 1.2~1.6
-    min_floor_points: int = 150         # 바닥 봉우리 점이 이보다 적으면 단서로 안 씀
-    # 줄자 실측 (12-04 N5, colmap/known_length.py). 있으면 merge 크기를 이것만으로 (가장 먼저, 도면 출처·auto 와 무관).
-    # [{kind: corridor_width|ceiling_height|door_height|points, value_m, section?, where?, model_m?, building_factor?}]
+    # uncertainty of handheld camera height (path.json camera_height) (m). 1.2~1.6 depending on person·pose
+    camera_height_sigma: float = 0.12
+    min_floor_points: int = 150         # not used as a cue if floor peak points are fewer than this
+    # Tape measurements (12-04 N5, colmap/known_length.py). If present, merge size uses only these (first priority,
+    # regardless of floor plan source·auto). [{kind: corridor_width|ceiling_height|door_height|points, value_m,
+    # section?, where?, model_m?, building_factor?}]
     known_length: list = field(default_factory=list)
-    consistency_tol: float = 0.02       # merge 뒤 구간끼리 천장 높이·복도 폭이 이 비율 넘게 다르면 경고
+    # after merge, warn if ceiling height·corridor width differ between sections by more than this ratio
+    consistency_tol: float = 0.02
 
 
 @dataclass
@@ -476,16 +657,16 @@ def _build(cls, data: dict | None, where: str):
     known = {f.name for f in fields(cls)}
     unknown = set(data) - known
     if unknown:
-        raise ConfigError(f"{where}: 모르는 항목 {sorted(unknown)} (가능: {sorted(known)})")
+        raise ConfigError(f"{where}: unknown key {sorted(unknown)} (allowed: {sorted(known)})")
     return cls(**data)
 
 
 def parse(data: dict) -> ProjectConfig:
     if not isinstance(data, dict):
-        raise ConfigError("project.yaml 최상위는 표(매핑)여야 함")
+        raise ConfigError("project.yaml top level must be a table (mapping)")
     raw_sections = data.get("sections") or []
     if not raw_sections:
-        raise ConfigError("sections 가 비어 있음: 구간을 하나 이상 적어야 함")
+        raise ConfigError("sections is empty: list at least one section")
     sections, names = [], set()
     for i, s in enumerate(raw_sections):
         sec = _build(Section, s, f"sections[{i}]")
@@ -493,17 +674,17 @@ def parse(data: dict) -> ProjectConfig:
             sec.rooms = []
         if not isinstance(sec.rooms, list) or not all(isinstance(r, str) and r for r in sec.rooms) \
                 or len(set(sec.rooms)) != len(sec.rooms):
-            raise ConfigError(f"sections[{i}].rooms = {sec.rooms!r}: plan.json 방 id 목록 (겹치지 않게, 비면 자동)")
+            raise ConfigError(f"sections[{i}].rooms = {sec.rooms!r}: plan.json room id list (unique, empty = auto)")
         if not sec.name.replace("_", "").replace("-", "").isalnum() or not sec.name.isascii():
-            raise ConfigError(f"sections[{i}].name '{sec.name}': 영문·숫자·_·- 만 (폴더 이름이 됨)")
+            raise ConfigError(f"sections[{i}].name '{sec.name}': ASCII letters·digits·_·- only (becomes a folder name)")
         if sec.name in names:
-            raise ConfigError(f"구간 이름 중복: {sec.name}")
+            raise ConfigError(f"duplicate section name: {sec.name}")
         if sec.video is None:
             sec.video = ""
         if not isinstance(sec.video, str):
-            raise ConfigError(f"sections[{i}].video: 영상 경로 (글자, 비면 자리 표시 구간)")
+            raise ConfigError(f"sections[{i}].video: video path (string, empty = placeholder section)")
         if sec.import_model is not None and (not isinstance(sec.import_model, str) or not sec.import_model.strip()):
-            raise ConfigError(f"sections[{i}].import_model: 정합 폴더 경로 (글자)")
+            raise ConfigError(f"sections[{i}].import_model: registration folder path (string)")
         names.add(sec.name)
         sections.append(sec)
     cfg = ProjectConfig(
@@ -524,9 +705,9 @@ def parse(data: dict) -> ProjectConfig:
     extra = set(data) - {"sections", "tools", "gpu_profile", "extract", "register", "diagnose", "train", "fill",
                          "walls", "cleanup", "finetune", "merge", "scale"}
     if extra:
-        raise ConfigError(f"모르는 최상위 항목 {sorted(extra)}")
+        raise ConfigError(f"unknown top-level key {sorted(extra)}")
     ft = cfg.finetune
-    for k in ("lr_mean", "lr_scale"):          # PyYAML 은 1e-6 (점 없음) 을 글자로 읽음
+    for k in ("lr_mean", "lr_scale"):          # PyYAML reads 1e-6 (no dot) as a string
         v = getattr(ft, k)
         if isinstance(v, str):
             try:
@@ -535,12 +716,13 @@ def parse(data: dict) -> ProjectConfig:
                 pass
     if not isinstance(ft.iters, int) or ft.iters < 1 or not all(
             isinstance(v, (int, float)) and v > 0 for v in (ft.lr_mean, ft.lr_scale)):
-        raise ConfigError(f"finetune: iters 는 1 이상 정수, lr_mean·lr_scale 은 0 보다 큰 수 ({ft})")
-    # walls.snap·flatten 은 적은 값 그대로, 기본 끔 (11-29: 예전에는 finetune(Brush)+seed 면 자동으로 켰으나 근거가
-    # mini3dgs 256px 1회 +0.24 dB(잡음 수준)뿐이라 끔. 켜려면 project.yaml 에 snap: true, flatten: true. docs/USAGE.md 사다리 3단계)
+        raise ConfigError(f"finetune: iters is an integer >= 1, lr_mean·lr_scale are numbers > 0 ({ft})")
+    # walls.snap·flatten are used as written, off by default (11-29: previously auto-on with finetune (Brush)+seed, but
+    # the evidence was only mini3dgs 256px 1 run +0.24 dB (noise level), so off. To enable: snap: true, flatten: true in
+    # project.yaml. docs/USAGE.md ladder step 3)
     st = cfg.cleanup.steps
     if not isinstance(st, list) or any(x not in CLEANUP_STEPS for x in st) or len(set(st)) != len(st):
-        raise ConfigError(f"cleanup.steps = {st!r}: {list(CLEANUP_STEPS)} 중에서 겹치지 않게 (목록)")
+        raise ConfigError(f"cleanup.steps = {st!r}: from {list(CLEANUP_STEPS)}, no duplicates (list)")
     if cfg.fill.walls is False:                # YAML 1.1: off -> False
         cfg.fill.walls = "off"
     for path, allowed in _ENUMS.items():
@@ -548,50 +730,50 @@ def parse(data: dict) -> ProjectConfig:
         for p in path:
             v = getattr(v, p)
         if v not in allowed:
-            raise ConfigError(f"{'.'.join(path)} = {v!r}: {sorted(allowed, key=str)} 중 하나")
+            raise ConfigError(f"{'.'.join(path)} = {v!r}: one of {sorted(allowed, key=str)}")
     for k in ("extract_args", "match_args"):
         v = getattr(cfg.register, k)
         if not isinstance(v, list) or not all(isinstance(a, (str, int, float)) for a in v):
-            raise ConfigError(f"register.{k}: 옵션과 값을 차례로 적은 목록 (예: [\"--옵션\", \"값\"])")
+            raise ConfigError(f"register.{k}: list of options and values in order (e.g. [\"--option\", \"value\"])")
     lb = cfg.register
     if not isinstance(lb.lingbot_args, list) or not all(isinstance(a, (str, int, float)) for a in lb.lingbot_args) \
             or not (lb.lingbot_compile is None or isinstance(lb.lingbot_compile, bool)) \
             or isinstance(lb.lingbot_timeout_min, bool) or not isinstance(lb.lingbot_timeout_min, (int, float)) \
             or lb.lingbot_timeout_min <= 0:
-        raise ConfigError("register.lingbot_*: lingbot_args 는 목록, lingbot_compile 은 true/false/null(자동), "
-                          "lingbot_timeout_min 은 0 보다 큰 수")
+        raise ConfigError("register.lingbot_*: lingbot_args is a list, lingbot_compile is true/false/null (auto), "
+                          "lingbot_timeout_min is a number > 0")
     if not isinstance(lb.lingbot_depth, bool) or isinstance(lb.lingbot_depth_stride, bool) \
             or not isinstance(lb.lingbot_depth_stride, int) or lb.lingbot_depth_stride < 1 \
             or isinstance(lb.depth_px_step, bool) or not isinstance(lb.depth_px_step, int) or lb.depth_px_step < 1 \
             or isinstance(lb.depth_conf_q, bool) or not isinstance(lb.depth_conf_q, (int, float)) \
             or not 0 <= lb.depth_conf_q < 1 or isinstance(lb.depth_max_dist, bool) \
             or not isinstance(lb.depth_max_dist, (int, float)) or lb.depth_max_dist <= 0:
-        raise ConfigError("register: lingbot_depth 는 true/false, lingbot_depth_stride·depth_px_step 은 1 이상 정수, "
-                          "depth_conf_q 는 0 이상 1 미만, depth_max_dist 는 0 보다 큰 수")
+        raise ConfigError("register: lingbot_depth true/false, lingbot_depth_stride·depth_px_step integers >= 1, "
+                          "depth_conf_q is >= 0 and < 1, depth_max_dist is a number > 0")
     wd = cfg.walls
     if not isinstance(wd.depth_seed, bool) or any(isinstance(v, bool) or not isinstance(v, int) or v < lo for v, lo in (
             (wd.depth_seed_min_sfm, 1), (wd.depth_seed_min_frames, 1))) or any(
             isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0
             for v in (wd.depth_seed_cell, wd.depth_seed_max_frac, wd.depth_seed_plane_tol)):
-        raise ConfigError("walls.depth_seed*: depth_seed 는 true/false, min_sfm·min_frames 는 1 이상 정수, "
-                          "cell·max_frac·plane_tol 은 0 보다 큰 수")
+        raise ConfigError("walls.depth_seed*: depth_seed is true/false, min_sfm·min_frames are integers >= 1, "
+                          "cell·max_frac·plane_tol are numbers > 0")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
-        raise ConfigError(f"extract.max_frames = {mf!r}: 0(제한 없음) 또는 50 이상 정수")
+        raise ConfigError(f"extract.max_frames = {mf!r}: 0 (no limit) or an integer >= 50")
     st = cfg.register.pass1_stride
     if isinstance(st, bool) or not isinstance(st, int) or st < 1:
-        raise ConfigError(f"register.pass1_stride = {st!r}: 1 이상 정수")
+        raise ConfigError(f"register.pass1_stride = {st!r}: integer >= 1")
     fr = cfg.register.fold_retries
     if fr is not None and (isinstance(fr, bool) or not isinstance(fr, int) or fr < 0):
-        raise ConfigError(f"register.fold_retries = {fr!r}: 0 이상 정수 또는 null(자동)")
+        raise ConfigError(f"register.fold_retries = {fr!r}: integer >= 0 or null (auto)")
     dg = cfg.diagnose
     if not isinstance(dg.revisit_check, bool) or isinstance(dg.revisit_min_gap, bool) \
             or not isinstance(dg.revisit_min_gap, int) or dg.revisit_min_gap < 1 \
             or isinstance(dg.revisit_warn_px, bool) or not isinstance(dg.revisit_warn_px, (int, float)) \
             or dg.revisit_warn_px <= 0 or isinstance(dg.revisit_warn_m, bool) \
             or not isinstance(dg.revisit_warn_m, (int, float)) or dg.revisit_warn_m <= 0:
-        raise ConfigError(f"diagnose: revisit_check 는 true/false, revisit_min_gap 은 1 이상 정수, "
-                          f"revisit_warn_px·revisit_warn_m 은 0 보다 큰 수 ({dg})")
+        raise ConfigError(f"diagnose: revisit_check is true/false, revisit_min_gap is an integer >= 1, "
+                          f"revisit_warn_px·revisit_warn_m are numbers > 0 ({dg})")
     if not (isinstance(dg.exclude_by_position, bool) or dg.exclude_by_position == "auto"):
         raise ConfigError(f"diagnose.exclude_by_position = {dg.exclude_by_position!r}: auto | true | false")
     rg = cfg.register
@@ -600,9 +782,9 @@ def parse(data: dict) -> ProjectConfig:
                 (rg.recover_max_gap, 2), (rg.recover_extrap, 0), (rg.recover_window, 1), (rg.recover_rounds, 1))) \
             or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in (
                 rg.recover_pos_tol_m, rg.recover_rot_tol_deg, rg.recover_near_m)):
-        raise ConfigError("register.recover_*: recover_neighbors 는 true/false, recover_max_gap 2 이상·recover_extrap 0 이상·"
-                          "recover_window·recover_rounds 1 이상 정수, recover_pos_tol_m·recover_rot_tol_deg·recover_near_m 은 "
-                          "0 보다 큰 수")
+        raise ConfigError("register.recover_*: recover_neighbors true/false, integers recover_max_gap >= 2·"
+                          "recover_extrap >= 0·recover_window·recover_rounds >= 1, "
+                          "recover_pos_tol_m·recover_rot_tol_deg·recover_near_m numbers > 0")
     if rg.verify_unknown not in ("drop", "loose", "keep"):
         raise ConfigError(f"register.verify_unknown = {rg.verify_unknown!r}: drop | loose | keep")
     sch = rg.refine_schedule
@@ -613,9 +795,9 @@ def parse(data: dict) -> ProjectConfig:
                        for v in (rg.refine_max_offset_m, rg.refine_epi_keep_px, rg.fold_far_sigma)) \
             or isinstance(rg.verify_unknown_max_m, bool) or not isinstance(rg.verify_unknown_max_m, (int, float)) \
             or rg.verify_unknown_max_m < 0:
-        raise ConfigError("register: verify_loose_gap 는 2 이상 정수, verify_unknown_max_m 은 0 이상 수, "
-                          "refine_schedule 은 0 보다 큰 수 목록, "
-                          "refine_max_offset_m·refine_epi_keep_px·fold_far_sigma 는 0 보다 큰 수 "
+        raise ConfigError("register: verify_loose_gap is an integer >= 2, verify_unknown_max_m is a number >= 0, "
+                          "refine_schedule is a list of numbers > 0, "
+                          "refine_max_offset_m·refine_epi_keep_px·fold_far_sigma are numbers > 0 "
                           f"({rg.verify_loose_gap!r}, {sch!r}, {rg.refine_max_offset_m!r}, {rg.refine_epi_keep_px!r}, "
                           f"{rg.fold_far_sigma!r})")
     es, ef = rg.external_scale, rg.external_min_frac
@@ -626,20 +808,21 @@ def parse(data: dict) -> ProjectConfig:
             or not isinstance(rg.external_guard, bool) or not isinstance(rg.finish_guard, bool) or any(
                 isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0
                 for v in (rg.external_guard_pos_m, rg.external_guard_rot_deg)):
-        raise ConfigError(f"register: external_scale 는 0 보다 큰 수 또는 null, external_min_frac 은 0~1, "
-                          f"external_poses 는 경로 글자, external_clean·external_clean_db·external_guard·finish_guard 는 true/false, "
-                          f"external_guard_pos_m·external_guard_rot_deg 는 0 보다 큰 수 "
+        raise ConfigError(f"register: external_scale is a number > 0 or null, external_min_frac is 0~1, "
+                          f"external_poses is a path string, "
+                          f"external_clean·external_clean_db·external_guard·finish_guard are true/false, "
+                          f"external_guard_pos_m·external_guard_rot_deg are numbers > 0 "
                           f"({es!r}, {ef!r}, {rg.external_poses!r}, {rg.external_clean!r}, {rg.external_clean_db!r}, "
                           f"{rg.external_guard!r}, {rg.external_guard_pos_m!r}, {rg.external_guard_rot_deg!r})")
     ev = cfg.register.strata_every
     if isinstance(ev, bool) or not isinstance(ev, int) or ev < 1 or not (
             cfg.register.strata_band_m > 0 and cfg.register.strata_near_m >= 0):
-        raise ConfigError(f"register.strata_*: every 1 이상 정수, band_m > 0, near_m >= 0 "
+        raise ConfigError(f"register.strata_*: every is an integer >= 1, band_m > 0, near_m >= 0 "
                           f"({ev!r}, {cfg.register.strata_band_m!r}, {cfg.register.strata_near_m!r})")
     if cfg.cleanup.enabled is None:
         cfg.cleanup.enabled = "auto"
     if not (isinstance(cfg.cleanup.enabled, bool) or cfg.cleanup.enabled == "auto"):
-        raise ConfigError(f"cleanup.enabled = {cfg.cleanup.enabled!r}: auto, true, false 중 하나")
+        raise ConfigError(f"cleanup.enabled = {cfg.cleanup.enabled!r}: one of auto, true, false")
     mg = cfg.merge
     if mg.split is False:                      # YAML 1.1: off -> False
         mg.split = "off"
@@ -647,51 +830,53 @@ def parse(data: dict) -> ProjectConfig:
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
                        for v in (mg.crop_margin, mg.crop_door, mg.split_band, mg.seam_max_yaw, mg.seam_max_shift,
                                  mg.plan_align_max_scale)):
-        raise ConfigError(f"merge: crop_to_scope·level_floor·seam_align·door_icp 는 true/false, 거리·각도는 0 이상 수 ({mg})")
+        raise ConfigError(f"merge: crop_to_scope·level_floor·seam_align·door_icp true/false, "
+                          f"distances·angles numbers >= 0 ({mg})")
     if not isinstance(mg.seam_image_align, bool) or not all(
             isinstance(v, int) and not isinstance(v, bool) and v >= 2 for v in (mg.seam_image_max, mg.seam_image_min)) \
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
                        for v in (mg.seam_image_dist, mg.seam_image_max_resid, mg.seam_image_max_change)):
-        raise ConfigError("merge: seam_image_align 은 true/false, seam_image_max·seam_image_min 은 2 이상 정수, "
-                          "seam_image_dist·max_resid·max_change 는 0 보다 큰 수")
+        raise ConfigError("merge: seam_image_align is true/false, seam_image_max·seam_image_min are integers >= 2, "
+                          "seam_image_dist·max_resid·max_change are numbers > 0")
     if mg.split not in MERGE_SPLITS:
-        raise ConfigError(f"merge.split = {mg.split!r}: {list(MERGE_SPLITS)} 중 하나")
+        raise ConfigError(f"merge.split = {mg.split!r}: one of {list(MERGE_SPLITS)}")
     if mg.far_action not in ("keep", "pull", "drop"):
         raise ConfigError(f"merge.far_action = {mg.far_action!r}: keep | pull | drop")
     if isinstance(mg.split_cover, bool) or not isinstance(mg.split_cover, (int, float)) or mg.split_cover < 0:
-        raise ConfigError(f"merge.split_cover = {mg.split_cover!r}: 0 이상 m (0 = 남 몫이면 다 뺌)")
+        raise ConfigError(f"merge.split_cover = {mg.split_cover!r}: m >= 0 (0 = drop everything owned by others)")
     if not isinstance(mg.split_bias, dict) or not all(
             isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) for k, v in mg.split_bias.items()):
-        raise ConfigError(f"merge.split_bias = {mg.split_bias!r}: {{구간 이름: m}} (음수 = 그 구간이 더 가짐)")
+        raise ConfigError(f"merge.split_bias = {mg.split_bias!r}: {{section name: m}} (negative = section gets more)")
     unknown = set(mg.split_bias) - {s.name for s in cfg.sections}
     if unknown:
-        raise ConfigError(f"merge.split_bias: 모르는 구간 {sorted(unknown)}")
+        raise ConfigError(f"merge.split_bias: unknown section {sorted(unknown)}")
     sc = cfg.scale
     if not isinstance(sc.auto, bool) or not isinstance(sc.camera_height_sigma, (int, float)) \
             or isinstance(sc.camera_height_sigma, bool) or sc.camera_height_sigma <= 0 \
             or not isinstance(sc.min_floor_points, int) or sc.min_floor_points < 1:
-        raise ConfigError(f"scale: auto 는 true/false, camera_height_sigma 는 0 보다 큰 수, min_floor_points 는 1 이상 정수 ({sc})")
+        raise ConfigError(f"scale: auto true/false, camera_height_sigma number > 0, min_floor_points integer >= 1 ({sc})")
     _check_n1_n5(cfg)
     return cfg
 
 
 def _check_n1_n5(cfg: ProjectConfig) -> None:
-    """12-04 N1·N5 항목 검사 (walls.vr_*, train.eval_list, scale.known_length·consistency_tol)."""
+    """12-04 N1·N5 checks (walls.vr_*, train.eval_list, scale.known_length·consistency_tol)."""
     wc = cfg.walls
     if not isinstance(wc.vr_seethrough, bool) or isinstance(wc.vr_band, bool) \
             or not isinstance(wc.vr_band, (int, float)) or not 0 < wc.vr_band <= 0.3:
-        raise ConfigError(f"walls: vr_seethrough 는 true/false, vr_band 는 0 초과 0.3 이하 (m) ({wc.vr_seethrough}, {wc.vr_band})")
+        raise ConfigError(f"walls: vr_seethrough true/false, vr_band > 0 and <= 0.3 m ({wc.vr_seethrough}, {wc.vr_band})")
+
     el = cfg.train.eval_list
     if not (el is None or el == "auto" or (isinstance(el, str) and el.strip())
             or (isinstance(el, list) and el and all(isinstance(x, str) and x for x in el))):
-        raise ConfigError(f"train.eval_list = {el!r}: null, \"auto\", 사진 이름 목록, 또는 목록 파일 경로")
+        raise ConfigError(f"train.eval_list = {el!r}: null, \"auto\", a list of image names, or a list file path")
     lo, lt = cfg.train.lichtfeld_overrides, cfg.train.lichtfeld_template
     if not isinstance(lo, dict) or not all(isinstance(k, str) and k and not isinstance(v, dict) for k, v in lo.items()):
-        raise ConfigError(f"train.lichtfeld_overrides = {lo!r}: {{키: 값}} 표 (예: {{opacity_decay: 0}})")
+        raise ConfigError(f"train.lichtfeld_overrides = {lo!r}: {{key: value}} table (e.g. {{opacity_decay: 0}})")
     if lo and cfg.train.trainer != "lichtfeld":
-        raise ConfigError("train.lichtfeld_overrides 는 trainer: lichtfeld 일 때만")
+        raise ConfigError("train.lichtfeld_overrides only with trainer: lichtfeld")
     if not (lt is None or (isinstance(lt, str) and lt.strip())):
-        raise ConfigError(f"train.lichtfeld_template = {lt!r}: null 또는 training_config.json (폴더) 경로")
+        raise ConfigError(f"train.lichtfeld_template = {lt!r}: null or path to training_config.json (folder)")
     sc = cfg.scale
     from .colmap import known_length
     errs = known_length.validate(sc.known_length, {s.name for s in cfg.sections})
@@ -699,7 +884,7 @@ def _check_n1_n5(cfg: ProjectConfig) -> None:
         raise ConfigError("; ".join(errs))
     if isinstance(sc.consistency_tol, bool) or not isinstance(sc.consistency_tol, (int, float)) \
             or not 0 < sc.consistency_tol < 0.5:
-        raise ConfigError(f"scale.consistency_tol = {sc.consistency_tol!r}: 0 초과 0.5 미만")
+        raise ConfigError(f"scale.consistency_tol = {sc.consistency_tol!r}: > 0 and < 0.5")
 
 
 def load(path: str | Path) -> ProjectConfig:

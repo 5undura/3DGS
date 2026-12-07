@@ -1,1 +1,2 @@
-"""벽 평탄화: 도면(plan.json) 면으로 정합 후 벽 위치 맞추기·초기 점 심기, 학습 후 스플랫을 벽에 붙이기."""
+"""Wall flattening: register to floor plan (plan.json) planes, then fit wall positions and seed initial points; after
+training, snap splats onto walls."""

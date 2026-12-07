@@ -1,4 +1,4 @@
-"""walls·snap 단계를 프로젝트 폴더에서 끝까지: 도면 좌표 모델 -> planes.json·data_seed -> splat_walls.ply."""
+"""walls/snap stages end to end in a project folder: plan-coords model -> planes.json/data_seed -> splat_walls.ply."""
 import json
 
 import numpy as np
@@ -14,7 +14,7 @@ from a_fixtures import make_model, make_project
 PLAN = {"version": 1, "units": "m", "rooms": [
     {"id": "A", "floor": [[0, 0], [6, 0], [6, 3], [0, 3]], "floor_z": 0.0, "ceiling_z": 2.6}],
     "doors": [{"id": "d", "rooms": ["A"], "center": [3.0, 0.0], "width": 1.0, "height": 2.1}]}
-TRUE_NORTH_Y = 3.05          # 실제 북쪽 벽은 도면보다 5 cm 바깥
+TRUE_NORTH_Y = 3.05          # real north wall is 5 cm outside the plan
 
 
 def wall_points(rng):
@@ -22,8 +22,8 @@ def wall_points(rng):
     n = 3000
     u = rng.uniform(0.3, 5.7, n)
     v = rng.uniform(0.2, 2.4, n)
-    pts.append(np.column_stack([u, np.full(n, TRUE_NORTH_Y), v]))       # 북 (y=3.05)
-    pts.append(np.column_stack([u, np.zeros(n), v])[np.abs(u - 3.0) > 0.7])  # 남 (문 구멍 빼고)
+    pts.append(np.column_stack([u, np.full(n, TRUE_NORTH_Y), v]))       # north (y=3.05)
+    pts.append(np.column_stack([u, np.zeros(n), v])[np.abs(u - 3.0) > 0.7])  # south (minus door hole)
     w = rng.uniform(0.3, 2.7, n)
     pts.append(np.column_stack([np.zeros(n), w, v]))
     pts.append(np.column_stack([np.full(n, 6.0), w, v]))
@@ -32,8 +32,9 @@ def wall_points(rng):
     return P + rng.normal(0, 0.005, P.shape)
 
 
-# 11-28 RESULTS2 로 기본값이 바뀜 (snap·repair·remove_behind·flatten 끔, cleanup 은 floaters 만). 이 단계 테스트들은
-# 전체 사슬(snap -> cleanup -> repair)을 확인하므로 예전 값을 명시적으로 켬. extra 의 같은 항목이 이것보다 우선.
+# Defaults changed with 11-28 RESULTS2 (snap/repair/remove_behind/flatten off, cleanup floaters only). These stage tests
+# check the whole chain (snap -> cleanup -> repair), so the old values are enabled explicitly. Same keys in extra take
+# precedence.
 FULL_CHAIN = {"walls": {"snap": True, "repair": True, "remove_behind": True, "flatten": True},
               "cleanup": {"steps": ["floaters", "huge", "needles", "sh"]}}
 
@@ -77,7 +78,7 @@ def test_walls_stage_refits_and_seeds(tmp_path, monkeypatch):
     assert st.applies(ctx)
 
     def fake_seed(planes, model, image_dir, **kw):
-        n = {q.id: q for q in planes}["A:w2"]          # 북쪽 벽 (다시 맞춘 면)
+        n = {q.id: q for q in planes}["A:w2"]          # north wall (refit plane)
         xyz = n.point(np.linspace(0.5, 5.5, 20), np.full(20, 1.0))
         return xyz, np.full((20, 3), 180, np.uint8), {"n_added": 20}
     monkeypatch.setattr(seed_mod, "seed_points", fake_seed)
@@ -86,7 +87,7 @@ def test_walls_stage_refits_and_seeds(tmp_path, monkeypatch):
     assert res.ok, res.message
     d = schemas.read_json(ctx.paths.planes_json)
     fit = {i["id"]: i for i in d["fit"]}
-    assert fit["A:w2"]["source"] == "fit" and abs(fit["A:w2"]["shift_m"] + 0.05) < 0.01   # 바깥으로 5 cm
+    assert fit["A:w2"]["source"] == "fit" and abs(fit["A:w2"]["shift_m"] + 0.05) < 0.01   # 5 cm outward
     north = [q for q in d["planes"] if q["id"] == "A:w2"][0]
     assert abs(north["n"][1] * TRUE_NORTH_Y - north["d"]) < 0.01
     seeded = cm.read_model(ctx.paths.data_seed / "sparse" / "0")
@@ -94,7 +95,7 @@ def test_walls_stage_refits_and_seeds(tmp_path, monkeypatch):
     assert len(seeded.points) == len(orig.points) + 20
     assert (ctx.paths.data_seed / "images").exists()
     assert st.is_done(ctx)
-    # 학습 입력은 data_seed 우선
+    # training input prefers data_seed
     assert "walls" in [s.name for s in base.all_stages()]
 
 
@@ -119,7 +120,7 @@ def test_snap_stage(tmp_path, monkeypatch):
     n = 500
     ply = plyio.make(n, plyio.brush_names(2))
     P = np.column_stack([rng.uniform(0.5, 5.5, n), TRUE_NORTH_Y + rng.uniform(-0.02, 0.02, n), rng.uniform(0.3, 2.3, n)])
-    P[-5:] = [[3, 3.6, 1], [3, 3.7, 1], [2, 3.5, 1.5], [1, 3.8, 1], [4, 4, 1]]     # 벽 뒤 부유물
+    P[-5:] = [[3, 3.6, 1], [3, 3.7, 1], [2, 3.5, 1.5], [1, 3.8, 1], [4, 4, 1]]     # floaters behind the wall
     for k, c in enumerate("xyz"):
         ply.data[c] = P[:, k]
     ply.data["rot_0"] = 1.0
@@ -133,26 +134,26 @@ def test_snap_stage(tmp_path, monkeypatch):
     assert res.ok, res.message
     out = plyio.read(run / snap_stage.SNAP_PLY)
     assert out.n == n - 5
-    assert np.abs(out.data["y"] - TRUE_NORTH_Y).max() < 0.012     # 다시 맞춘 면 위
+    assert np.abs(out.data["y"] - TRUE_NORTH_Y).max() < 0.012     # on the refit plane
     info = json.loads((run / snap_stage.SNAP_JSON).read_text(encoding="utf-8"))
     assert info["n_removed"] == 5
     assert info["flatness_after"]["thick_m"] < info["flatness_before"]["thick_m"]
-    assert plyio.read(run / "splat.ply").n == n                     # 원본 그대로
-    # fill·merge 는 붙인 것을 씀
+    assert plyio.read(run / "splat.ply").n == n                     # original untouched
+    # fill/merge use the snapped PLY
     from indoorgs.stages import fill, merge
     assert fill.train_ply(ctx).name == snap_stage.SNAP_PLY
     assert merge.section_ply(p, ctx.section, ctx.paths).name == snap_stage.SNAP_PLY
-    # 보고서에 벽 평탄화 줄
+    # wall flattening line in the report
     from indoorgs.stages import report
     html = report.build_html(p)
-    assert "벽 평탄화" in html and "다시 맞춤" in html and "부유물 지움 5" in html
+    assert "Wall flattening" in html and "refit to registration points" in html and "floaters removed 5" in html
 
 
 def test_repair_stage_fills_hole(tmp_path):
     p, ctx, _ = setup(tmp_path, extra="walls: {seed: false}\n")
     assert walls_stage.Walls().run(ctx).ok
     run = ctx.paths.train_run("brush", "default")
-    # 북쪽 벽을 촘촘히 덮되 가운데 0.6 m 구멍
+    # cover the north wall densely but leave a 0.6 m hole in the middle
     g = np.mgrid[0.3:5.7:0.04, 0.2:2.4:0.04].reshape(2, -1).T
     g = g[np.hypot(g[:, 0] - 3.0, g[:, 1] - 1.3) > 0.3]
     n = len(g)
@@ -177,7 +178,7 @@ def test_repair_stage_fills_hole(tmp_path):
     assert fill.train_ply(ctx).name == snap_stage.REPAIR_PLY
 
 
-# ---------------- 11-28 검토 회귀 ----------------
+# ---------------- 11-28 review regressions ----------------
 import os
 
 
@@ -198,7 +199,8 @@ def _wall_ply(extra=None):
 
 
 def test_snap_stage_uses_only_fitted_faces(tmp_path):
-    """천장은 정합 점이 없어 도면 그대로(2.6 m). 실제 천장 스플랫(2.8 m)을 지우거나 2.6 m 로 끌어내리지 않음."""
+    """The ceiling has no registration points, so it stays at plan height (2.6 m). Real ceiling splats (2.8 m) are
+    neither removed nor pulled down to 2.6 m."""
     p, ctx, logs = setup(tmp_path, extra="walls: {seed: false}\n")
     assert walls_stage.Walls().run(ctx).ok
     fit = {i["id"]: i["source"] for i in schemas.read_json(ctx.paths.planes_json)["fit"]}
@@ -210,12 +212,12 @@ def test_snap_stage_uses_only_fitted_faces(tmp_path):
     res = snap_stage.Snap().run(ctx)
     assert res.ok, res.message
     out = plyio.read(run / snap_stage.SNAP_PLY)
-    assert np.sum(np.abs(out.data["z"] - 2.8) < 1e-6) == 3000           # 실제 천장 그대로
+    assert np.sum(np.abs(out.data["z"] - 2.8) < 1e-6) == 3000           # real ceiling untouched
     info = schemas.read_json(run / snap_stage.SNAP_JSON)
     assert "A:ceiling" not in info["planes_used"] and "A:w2" in info["planes_used"]
     assert "A:ceiling" in info["unfitted_planes"]
-    assert "A:floor" not in info["planes_used"]                            # 바닥 스플랫 없음 -> 밀도 확인 실패
-    assert any("맞추지 못한 면" in m for m in logs)
+    assert "A:floor" not in info["planes_used"]                            # no floor splats -> density check fails
+    assert any("unfitted planes" in m for m in logs)
 
 
 def test_snap_stage_skips_ply_not_in_plan_coords(tmp_path):
@@ -261,19 +263,19 @@ def test_best_ply_respects_mtime_and_config(tmp_path):
     _touch(run / snap_stage.REPAIR_PLY, base_t + 20)
     from indoorgs.stages import fill, merge
     assert fill.train_ply(ctx).name == snap_stage.REPAIR_PLY
-    _touch(run / snap_stage.SNAP_PLY, base_t + 30)                     # snap 을 다시 돌림 -> repaired 는 낡음
+    _touch(run / snap_stage.SNAP_PLY, base_t + 30)                     # snap rerun -> repaired is stale
     assert fill.train_ply(ctx).name == snap_stage.SNAP_PLY
-    _touch(run / "splat.ply", base_t + 40)                              # 학습 결과를 바꿈 -> 둘 다 낡음
+    _touch(run / "splat.ply", base_t + 40)                              # training result changed -> both stale
     assert fill.train_ply(ctx).name == "splat.ply"
     assert merge.section_ply(p, ctx.section, ctx.paths).name == "splat.ply"
     _touch(run / snap_stage.SNAP_PLY, base_t + 50)
     _touch(run / snap_stage.REPAIR_PLY, base_t + 60)
-    assert snap_stage.best_ply(run, True, False).name == snap_stage.SNAP_PLY    # repair 꺼짐
+    assert snap_stage.best_ply(run, True, False).name == snap_stage.SNAP_PLY    # repair off
     p2, ctx2, _ = setup(tmp_path / "b", extra="walls: {snap: false}\n")
     run2 = ctx2.paths.train_run("brush", "default")
     for i, nm in enumerate(("splat.ply", snap_stage.SNAP_PLY, snap_stage.REPAIR_PLY)):
         _touch(run2 / nm, base_t + i)
-    assert fill.train_ply(ctx2).name == "splat.ply"                    # 설정이 꺼지면 예전 결과 안 씀
+    assert fill.train_ply(ctx2).name == "splat.ply"                    # setting off -> old results not used
     (ctx2.paths.colmap / "register.json").write_text(json.dumps({"version": 1, "mapper": "mapper"}))
     assert fill.train_ply(ctx2).name == "splat.ply"
 
@@ -304,32 +306,33 @@ def test_train_uses_data_seed_only_when_valid(tmp_path, monkeypatch):
     assert (ctx.paths.data_seed / "sparse" / "0").exists()
     ok, why = walls_stage.seed_usable(ctx)
     assert ok, why
-    # 설정을 끔 -> 안 씀
+    # setting turned off -> not used
     p2 = Project(p.root)
     p2.cfg.walls.seed = False
     ok, why = walls_stage.seed_usable(StageContext(p2, ctx.section, ctx.paths, logs.append))
     assert not ok and "seed" in why
-    # 도면 좌표가 아니게 됨 -> 안 씀
+    # no longer plan coords -> not used
     reg = ctx.paths.colmap / "register.json"
     reg.write_text(json.dumps({"version": 1, "mapper": "mapper"}))
     assert not walls_stage.seed_usable(ctx)[0]
     reg.write_text(json.dumps({"version": 1, "mapper": "pose_prior_mapper"}))
-    # data_clean 이 바뀜 (diagnose 다시) -> 안 씀
+    # data_clean changed (diagnose rerun) -> not used
     m = cm.read_model(ctx.paths.data_clean / "sparse" / "0")
     new, _ = cm.remove_images(m, {next(iter(m.images.values())).name})
     import shutil
     shutil.rmtree(ctx.paths.data_clean / "sparse" / "0")
     cm.write_model(new, ctx.paths.data_clean / "sparse" / "0")
     ok, why = walls_stage.seed_usable(ctx)
-    assert not ok and "다름" in why
+    assert not ok and "differs" in why
 
 
 def test_train_stage_falls_back_to_data_clean(tmp_path, monkeypatch):
-    """Train.run 이 쓸모없는 data_seed 대신 data_clean 을 학습기에 넘기는지 (학습기 명령만 가로챔)."""
+    """Train.run passes data_clean instead of a useless data_seed to the trainer (only the trainer command is
+    intercepted)."""
     from indoorgs.stages import train as train_stage
     from indoorgs.trainers import REGISTRY
     p, ctx, logs = setup(tmp_path, extra="walls: {seed: false}\n")
-    (ctx.paths.data_seed / "sparse" / "0").mkdir(parents=True)        # 예전 실행이 남긴 data_seed
+    (ctx.paths.data_seed / "sparse" / "0").mkdir(parents=True)        # data_seed left by an earlier run
     seen = {}
     ad = REGISTRY[p.cfg.train.trainer]
 
@@ -346,11 +349,12 @@ def test_train_stage_falls_back_to_data_clean(tmp_path, monkeypatch):
     except RuntimeError:
         pass
     assert seen["data"] == ctx.paths.data_clean
-    assert any("data_seed 안 씀" in m for m in logs)
+    assert any("data_seed not used" in m for m in logs)
 
 
 def test_rerun_moves_walls_outputs_when_walls_no_longer_applies(tmp_path, monkeypatch):
-    """register 를 다시 돌려 도면 좌표가 아니게 되면 walls/·data_seed 는 Walls 가 적용 안 돼도 _prev_ 로 옮겨짐."""
+    """If register is rerun and the section leaves plan coords, walls/ and data_seed move to _prev_ even though Walls
+    doesn't apply."""
     p, ctx, _ = setup(tmp_path)
     ctx.paths.walls.mkdir(parents=True)
     ctx.paths.planes_json.write_text("{}")
@@ -364,7 +368,8 @@ def test_rerun_moves_walls_outputs_when_walls_no_longer_applies(tmp_path, monkey
 
 
 def test_plan_coords_same_rule_for_all_stages(tmp_path):
-    """fill·merge 도 diagnose 와 같은 판정 (register.json mapper). priors.json 이 남아 있어도 mapper 면 도면 좌표 아님."""
+    """fill/merge use the same test as diagnose (register.json mapper). Even with priors.json left over, a mapper
+    section is not plan coords."""
     from indoorgs.stages import fill, diagnose
     p, ctx, _ = setup(tmp_path)
     schemas.write_json(ctx.paths.priors, {"version": 1, "coordinate_system": "CARTESIAN", "frames": []})
@@ -373,7 +378,7 @@ def test_plan_coords_same_rule_for_all_stages(tmp_path):
     ctx.paths.priors.unlink()
     (ctx.paths.colmap / "register.json").write_text(json.dumps({"version": 1, "mapper": "pose_prior_mapper"}))
     assert fill.in_plan_coords(ctx)
-    # merge: 도면 좌표가 아닌 구간은 floorplan 배치로 치지 않음 (구간 하나면 single)
+    # merge: non-plan-coords sections don't count as floorplan layout (single section -> single)
     run = ctx.paths.train_run("brush", "default")
     plyio.write(run / "splat.ply", _wall_ply())
     (ctx.paths.colmap / "register.json").write_text(json.dumps({"version": 1, "mapper": "mapper"}))

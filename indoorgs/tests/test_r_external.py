@@ -1,4 +1,4 @@
-"""바깥 자세 (LingBot-Map 2.0 형식) 읽기, 자세 비교 도구, register.mode external (12-02)."""
+"""Reading external poses (LingBot-Map 2.0 format), pose comparison tools, register.mode external (12-02)."""
 from __future__ import annotations
 
 import importlib.util
@@ -20,14 +20,15 @@ from indoorgs.colmap.pair_verify import rot2qvec
 ROOT = Path(__file__).resolve().parents[1]
 
 
-# ---------------------------------------------------------------- 합성 데이터
+# ---------------------------------------------------------------- synthetic data
 def _rz(a):
     c, s = math.cos(a), math.sin(a)
     return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
 
 
 def loop_traj(n=120, laps=2, w=6.0, h=3.0, z=1.4):
-    """직사각형 둘레를 laps 번 도는 짐벌 카메라 (월드 z 위). 돌려줌 (R_wc (n,3,3), C (n,3)). 두 번째 바퀴 = 재방문."""
+    """Gimbal camera going around a rectangle laps times (world z up). Returns (R_wc (n,3,3), C (n,3)). Second lap
+    = revisit."""
     per = 2 * (w + h)
     s = np.linspace(0, laps * per, n, endpoint=False) % per
     C, yaw = [], []
@@ -49,14 +50,15 @@ def names_for(n):
 
 
 def to_lingbot_frame(R, C, s=0.37, ang=0.8, t=(2.0, -1.0, 0.5)):
-    """바깥 출처의 제멋대로 좌표: 월드 z 위 -> 첫 카메라처럼 y 아래 + 축척·회전·이동."""
-    Q = np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]]) @ _rz(ang)          # z 위 -> -y 위 (y 아래)
+    """Arbitrary coordinates of an external source: world z up -> y down like the first camera + scale, rotation,
+    translation."""
+    Q = np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]]) @ _rz(ang)          # z up -> -y up (y down)
     return np.array([Q @ r for r in R]), s * C @ Q.T + np.asarray(t), (s, Q, np.asarray(t))
 
 
 def write_lingbot(out: Path, names, R, C, *, in_wh=(512, 288), fx=400.0, status="complete", first=8,
                   win_paths=True, drop_files=0):
-    """LingBot infer.py 출력 흉내: manifest.json + 첫 묶음 first 장, 그 뒤 1장씩 npz."""
+    """Mimics LingBot infer.py output: manifest.json + npz of first images in the first batch, then 1 at a time."""
     out.mkdir(parents=True, exist_ok=True)
     n = len(names)
     T = np.tile(np.eye(4), (n, 1, 1))
@@ -92,7 +94,7 @@ def model_from(R, C, names, cam=None) -> cm.Model:
     return cm.Model({cam.id: cam}, ims, {})
 
 
-# ---------------------------------------------------------------- 1. 읽기
+# ---------------------------------------------------------------- 1. reading
 def test_read_lingbot_names_poses_and_K_rescale(tmp_path):
     R, C = loop_traj(20, laps=1)
     nm = names_for(20)
@@ -109,7 +111,7 @@ def test_read_lingbot_names_poses_and_K_rescale(tmp_path):
 
 
 def test_rescale_K_center_crop_keeps_principal_point_centered():
-    # 4:3 원본 -> 512x288: 위아래가 잘림. 가운데 주점은 원래 가운데로
+    # 4:3 source -> 512x288: top and bottom cropped. Center principal point maps back to the original center
     K = np.array([[300.0, 0, 256], [0, 300, 144], [0, 0, 1]])
     K2 = xp.rescale_K(K, (1920, 1440), (512, 288))
     sx, sy, left, top = xp.cover_crop((1920, 1440), (512, 288))
@@ -120,22 +122,22 @@ def test_rescale_K_center_crop_keeps_principal_point_centered():
 def test_read_lingbot_status_and_errors(tmp_path):
     R, C = loop_traj(12, laps=1)
     nm = names_for(12)
-    with pytest.raises(xp.ExternalPoseError, match="끝나지 않음"):
+    with pytest.raises(xp.ExternalPoseError, match="did not finish"):
         xp.read_lingbot(write_lingbot(tmp_path / "a", nm, R, C, status="running"))
     with pytest.raises(xp.ExternalPoseError, match="boom"):
         xp.read_lingbot(write_lingbot(tmp_path / "b", nm, R, C, status="failed"))
-    with pytest.raises(xp.ExternalPoseError, match="없음"):
+    with pytest.raises(xp.ExternalPoseError, match="missing"):
         xp.read_lingbot(write_lingbot(tmp_path / "c", nm, R, C, drop_files=1))
-    with pytest.raises(xp.ExternalPoseError, match="manifest.json 없음"):
+    with pytest.raises(xp.ExternalPoseError, match="manifest.json missing"):
         (tmp_path / "e").mkdir()
         xp.read_lingbot(tmp_path / "e")
-    with pytest.raises(xp.ExternalPoseError, match="겹침"):
+    with pytest.raises(xp.ExternalPoseError, match="Duplicate"):
         xp.read_lingbot(write_lingbot(tmp_path / "f", [nm[0]] * 12, R, C))
     bad = R.copy()
     bad[3] = bad[3] * 3.0
-    with pytest.raises(xp.ExternalPoseError, match="회전"):
+    with pytest.raises(xp.ExternalPoseError, match="rotation"):
         xp.read_lingbot(write_lingbot(tmp_path / "g", nm, bad, C))
-    # 끝나지 않은 출력도 allow_incomplete 면 있는 만큼
+    # incomplete output is read as far as it goes with allow_incomplete
     d = write_lingbot(tmp_path / "h", nm, R, C, status="running")
     m = json.loads((d / "manifest.json").read_text())
     (d / m["completed_outputs"][-1]).unlink()
@@ -143,14 +145,14 @@ def test_read_lingbot_status_and_errors(tmp_path):
     (d / "manifest.json").write_text(json.dumps(m))
     ep = xp.read_lingbot(d, allow_incomplete=True)
     assert len(ep) == 11 and ep.info["missing"] == 1 and not ep.info["K_scaled"]
-    with pytest.raises(xp.ExternalPoseError, match="경로가 없음"):
+    with pytest.raises(xp.ExternalPoseError, match="path not found"):
         xp.read_external(tmp_path / "nope")
 
 
 def test_pose_json_roundtrip_and_scale_K_to(tmp_path):
     R, C = loop_traj(10, laps=1)
     nm = names_for(10)
-    ep = xp.read_lingbot(write_lingbot(tmp_path / "lb", nm, R, C))     # 사진 없음 -> K 는 처리 크기
+    ep = xp.read_lingbot(write_lingbot(tmp_path / "lb", nm, R, C))     # no images -> K stays at processing size
     assert not ep.info["K_scaled"] and ep.focal() == pytest.approx(400)
     ep.scale_K_to((1024, 576))
     assert ep.focal() == pytest.approx(800) and ep.K[nm[0]][0, 2] == pytest.approx(512)
@@ -172,12 +174,12 @@ def test_read_lingbot_image_size_from_frames(tmp_path):
     assert ep.image_wh == (256, 144) and ep.focal() == pytest.approx(200)
 
 
-# ---------------------------------------------------------------- 2. 비교 핵심
+# ---------------------------------------------------------------- 2. comparison core
 def test_align_sim3_recovers_similarity_with_outliers():
     R, C = loop_traj(80, laps=1)
     nm = names_for(80)
     RL, CL, (s, Q, t) = to_lingbot_frame(R, C)
-    CL[10] += 5.0                                    # 바깥 출처 순간이동
+    CL[10] += 5.0                                    # external source teleport
     src = {n: (RL[k], CL[k]) for k, n in enumerate(nm)}
     dst = {n: (R[k], C[k]) for k, n in enumerate(nm)}
     s2, A2, b2, st = pc.align_sim3(src, dst)
@@ -204,13 +206,13 @@ def test_teleports_and_rotation_jumps():
     R, C = loop_traj(60, laps=1)
     nm = names_for(60)
     C2 = C.copy()
-    C2[30:] += [0, 3.0, 0]                           # 한 번 튀고 그 뒤로 어긋남
+    C2[30:] += [0, 3.0, 0]                           # one jump, offset from then on
     R2 = R.copy()
     R2[45] = A.yaw_pitch_to_R(2.5)
     t = pc.teleports({n: (R2[k], C2[k]) for k, n in enumerate(nm)})
     assert t["teleports"] == 1 and t["list"][0]["b"] == nm[30]
     assert t["rot_jumps"] >= 2 and any(x["b"] == nm[45] for x in t["rot_list"])
-    # 번호가 빠져도(정합 안 된 사진) 간격으로 나눔
+    # missing indices (unregistered images) are divided by the gap
     keep = [k for k in range(60) if k % 7 != 3]
     t2 = pc.teleports({nm[k]: (R[k], C[k]) for k in keep})
     assert t2["teleports"] == 0
@@ -223,7 +225,7 @@ def test_revisit_pairs_and_relative_drift():
     pairs = pc.revisit_pairs(P, min_gap=30, radius=0.3)
     assert pairs and all(abs(nm.index(a) - nm.index(b)) > 30 for a, b in pairs)
     assert pc.revisit_relative(P, P, pairs)["trans"]["max"] < 1e-9
-    D = {n: (R[k], C[k] + (np.array([0.2, 0, 0]) if k >= 60 else 0)) for k, n in enumerate(nm)}   # 둘째 바퀴 20 cm
+    D = {n: (R[k], C[k] + (np.array([0.2, 0, 0]) if k >= 60 else 0)) for k, n in enumerate(nm)}   # second lap 20 cm
     rr = pc.revisit_relative(D, P, pairs)
     assert rr["pairs"] == len(pairs) and rr["trans"]["median"] == pytest.approx(0.2, abs=1e-6)
 
@@ -233,14 +235,14 @@ def test_chunk_scale_detects_drift():
     nm = names_for(200)
     ref = {n: C[k] for k, n in enumerate(nm)}
     Cd = C.copy()
-    Cd[100:] = Cd[99] + 0.7 * (C[100:] - C[99])      # 뒤 절반 축척이 30% 작아짐
+    Cd[100:] = Cd[99] + 0.7 * (C[100:] - C[99])      # scale of the back half 30% smaller
     a = pc.chunk_scale({n: (R[k], C[k]) for k, n in enumerate(nm)}, ref, chunk=50)
     b = pc.chunk_scale({n: (R[k], Cd[k]) for k, n in enumerate(nm)}, ref, chunk=50)
     assert a["spread"] < 1e-6 and b["spread"] == pytest.approx(1 / 0.7 - 1, rel=1e-3)
 
 
 def _pair_data(R, C, names, pairs, f=400.0, n_pts=40, seed=0):
-    """두 사진이 같이 보는 3D 점의 정규 좌표 일치 -> revisit.PairData."""
+    """Normalized-coordinate matches of 3D points seen by both images -> revisit.PairData."""
     rng = np.random.default_rng(seed)
     kp, prs = {}, {}
     idx = {n: k + 1 for k, n in enumerate(names)}
@@ -270,7 +272,7 @@ def _pair_data(R, C, names, pairs, f=400.0, n_pts=40, seed=0):
 
 
 def test_revisit_epipolar_true_poses_low_drifted_high():
-    R, C = loop_traj(110, laps=2)                    # 둘째 바퀴가 첫 바퀴와 조금 어긋난 자리 (기선 있음)
+    R, C = loop_traj(110, laps=2)                    # second lap slightly off the first (has baseline)
     nm = names_for(110)
     P = {n: (R[k], C[k]) for k, n in enumerate(nm)}
     pairs = pc.revisit_pairs(P, min_gap=30, radius=1.0)
@@ -280,14 +282,16 @@ def test_revisit_epipolar_true_poses_low_drifted_high():
     good = pc.revisit_epipolar(P, pd, 400.0)
     assert good["pairs"] == len(pairs) and good["median_px"] < 1e-3 and good["ok_frac"] == 1.0
     D = {n: (_rz(math.radians(3)) @ R[k] if k >= 55 else R[k],
-             C[k] + (np.array([0.0, 0.3, 0]) if k >= 55 else 0)) for k, n in enumerate(nm)}   # 둘째 바퀴 3°·30 cm
+             C[k] + (np.array([0.0, 0.3, 0]) if k >= 55 else 0)) for k, n in enumerate(nm)}   # second lap 3° / 30 cm
     bad = pc.revisit_epipolar(D, pd, 400.0)
     assert bad["median_px"] > 5 and bad["ok_frac"] < 0.5
     cm_ = pc.common_epipolar({"a": good, "b": bad})
-    assert 10 <= cm_["pairs"] <= len(pairs) and cm_["a"]["median_px"] < cm_["b"]["median_px"]   # 기선 짧은 짝은 뺌
+    # short-baseline pairs excluded
+    assert 10 <= cm_["pairs"] <= len(pairs) and cm_["a"]["median_px"] < cm_["b"]["median_px"]
 
 
-# ---------------------------------------------------------------- 3. 비교 도구 (experiments/lingbot/compare_poses.py)
+# ---------------------------------------------------------------- 3. comparison tool
+# (experiments/lingbot/compare_poses.py)
 def _load_tool():
     spec = importlib.util.spec_from_file_location("compare_poses", ROOT / "experiments" / "lingbot" / "compare_poses.py")
     mod = importlib.util.module_from_spec(spec)
@@ -301,10 +305,11 @@ def test_compare_tool_end_to_end(tmp_path, monkeypatch):
     R, C = loop_traj(n, laps=2)
     nm = names_for(n)
     RL, CL, _ = to_lingbot_frame(R, C)
-    CL[60:] += np.array([0.0, 0.0, 0.08])            # LingBot 둘째 바퀴 드리프트 (바깥 좌표 0.08 = 도면 약 22 cm)
-    CL[90] += 2.0                                    # 순간이동 하나
+    # LingBot second-lap drift (external coords 0.08 = about 22 cm floor-plan)
+    CL[60:] += np.array([0.0, 0.0, 0.08])
+    CL[90] += 2.0                                    # one teleport
     lb = write_lingbot(tmp_path / "lb", nm, RL, CL)
-    # 프로젝트: priors + COLMAP 모델 (정답 자세)
+    # project: priors + COLMAP model (ground-truth poses)
     proj = tmp_path / "proj"
     col = proj / "sections" / "corridor1" / "colmap"
     col.mkdir(parents=True)
@@ -313,7 +318,7 @@ def test_compare_tool_end_to_end(tmp_path, monkeypatch):
     (col / "priors.json").write_text(json.dumps(pri), encoding="utf-8")
     cm.write_model(model_from(R, C, nm), col / "sparse_aligned" / "0")
     (col / "register.json").write_text(json.dumps({"model": "sparse_aligned/0"}), encoding="utf-8")
-    monkeypatch.setitem(__import__("sys").modules, "matplotlib", None)       # 손으로 쓴 SVG 쪽
+    monkeypatch.setitem(__import__("sys").modules, "matplotlib", None)       # hand-written SVG path
     out = tool.run(["--lingbot", str(lb), "--project", str(proj), "--out", str(tmp_path / "cmp")])
     res = json.loads((out / "compare.json").read_text(encoding="utf-8"))
     assert res["frame"] == "colmap" and res["inputs"]["colmap"].endswith("0")
@@ -327,7 +332,7 @@ def test_compare_tool_end_to_end(tmp_path, monkeypatch):
     assert "판단" in txt and "순간이동 LingBot" in txt and "CC BY-NC" in txt
     svg = (out / "trajectories.svg").read_text(encoding="utf-8")
     assert svg.startswith("<svg") and "polyline" in svg and "<circle" in svg
-    # 같은 --out 이면 새 폴더 (덮어쓰지 않음)
+    # same --out gives a new folder (no overwrite)
     out2 = tool.run(["--lingbot", str(lb), "--colmap", str(col / "sparse_aligned" / "0"), "--out", str(tmp_path / "cmp")])
     assert out2.name == "cmp_2"
 
@@ -367,7 +372,8 @@ def _priors(ctx, n=30):
 
 
 def _ext_setup(tmp_path, monkeypatch, yaml="", priors=True, n_ext=30, where=None, mutate=None, guard=False):
-    # guard=False: 예전 마무리 흐름 (finish_guard 끔, 명령 순서 확인용). 켠 흐름은 test_w_finish_guard
+    # guard=False: old finish flow (finish_guard off, for command-order checks). The enabled flow is in
+    # test_w_finish_guard
     yaml = yaml if guard else ", finish_guard: false" + yaml
     root = make_project(tmp_path / "p", extra_yaml=f"register: {{mode: external, refine_revisits: false{yaml}}}\n")
     ctx, logs = _ctx(root)
@@ -375,7 +381,7 @@ def _ext_setup(tmp_path, monkeypatch, yaml="", priors=True, n_ext=30, where=None
     n = len(names)
     R = np.array([A.yaw_pitch_to_R(0.0) for _ in range(n)])
     C = np.stack([0.1 * np.arange(n), np.zeros(n), np.full(n, 1.4)], 1)
-    if mutate:                                        # 바깥 자세 망가뜨리기 (test_u_excursion)
+    if mutate:                                        # corrupt external poses (test_u_excursion)
         R, C = mutate(R, C)
     RL, CL, _ = to_lingbot_frame(R, C)
     write_lingbot(where or (ctx.paths.root / "external"), names[:n_ext], RL[:n_ext], CL[:n_ext])
@@ -418,7 +424,8 @@ def test_register_external_flow_with_priors(tmp_path, monkeypatch):
         assert names.index(b) - names.index(a) > 20
     tri = fake.calls[3]
     assert arg(tri, "--database_path") == str(col / "db_external.db") and arg(tri, "--input_path") == str(col / "external" / "init")
-    # 초기 모델 = 바깥 자세를 동선에 맞춘 것, 초점은 바깥 자세(처리 크기 400 px -> DB 카메라 512x288 그대로)
+    # initial model = external poses fit to the route; focal from external poses (processing size 400 px -> DB camera
+    # 512x288 as is)
     init = cm.read_model(col / "external" / "init")
     assert next(iter(init.cameras.values())).params[0] == pytest.approx(400.0)
     Cs = np.array([init.images[i + 1].center for i in range(30)])
@@ -426,7 +433,7 @@ def test_register_external_flow_with_priors(tmp_path, monkeypatch):
     np.testing.assert_allclose(Cs[:, 2], 1.4, atol=1e-3)
     assert vp and vp[0][0] == str(col / "db_external.db") and vp[0][2]["drop_unknown"] is False
     assert len(vp[0][1].poses) == 30
-    assert wrote == []                                 # ba 마무리: 위치 제약 안 씀
+    assert wrote == []                                 # ba finish: no position priors written
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     assert info["mode"] == "external" and info["mapper"] == "external" and info["aligned"]
     assert info["model"] == "sparse_aligned/0" and info["external_finish"] == "ba"
@@ -444,7 +451,7 @@ def test_register_external_rerun_rules(tmp_path, monkeypatch):
     root, ctx, logs, names, fake, vp, wrote = _ext_setup(tmp_path, monkeypatch, yaml=", anchored_ba_rounds: 1")
     from indoorgs.stages.register import Register
     assert Register().run(ctx).ok
-    # 마무리 설정만 바꾸면 초기 모델부터
+    # changing only finish settings redoes from the initial model
     shutil.move(str(ctx.paths.data), str(ctx.paths.data.parent / "data_prev"))
     y = root / "project.yaml"
     y.write_text(y.read_text(encoding="utf-8").replace("anchored_ba_rounds: 1", "anchored_ba_rounds: 1, external_finish: none"),
@@ -453,8 +460,8 @@ def test_register_external_rerun_rules(tmp_path, monkeypatch):
     fake.calls.clear()
     assert Register().run(ctx).ok
     assert fake.names() == ["point_triangulator", "image_registrator", "point_triangulator", "image_undistorter"]
-    assert any("바깥 자세 정합 설정이 바뀜" in m for m in logs)
-    # 바깥 자세가 바뀌면 매칭부터 (짝이 db.db 에 이미 들어감)
+    assert any("external-pose settings changed" in m for m in logs)
+    # changed external poses redo from matching (pairs already in db.db)
     shutil.move(str(ctx.paths.data), str(ctx.paths.data.parent / "data_prev2"))
     d = ctx.paths.root / "external"
     z = dict(np.load(d / "000008_000009.npz"))
@@ -464,7 +471,7 @@ def test_register_external_rerun_rules(tmp_path, monkeypatch):
     fake.calls.clear()
     assert Register().run(ctx).ok
     assert fake.names()[:3] == ["feature_extractor", "sequential_matcher", "matches_importer"]
-    assert any("바깥 자세나 짝 후보 설정이 바뀜" in m for m in logs)
+    assert any("external poses or pair candidate settings changed" in m for m in logs)
 
 
 def test_register_external_prior_mapper_finish_uses_loose_route_priors(tmp_path, monkeypatch):
@@ -489,11 +496,11 @@ def test_register_external_without_priors_and_custom_path(tmp_path, monkeypatch)
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
     assert not info["aligned"] and info["model"] == "sparse/0" and info["external_finish"] == "ba"
     assert info["external"]["to_plan"] == {"how": "level_only", "scale": 2.0}
-    assert any("동선(priors.json)이 있어야" in m for m in logs)
+    assert any("needs a route (priors.json)" in m for m in logs)
     init = cm.read_model(ctx.paths.colmap / "external" / "init")
     C = np.array([init.images[i + 1].center for i in range(30)])
     assert np.linalg.norm(C[-1] - C[0]) == pytest.approx(2.0 * 0.37 * 2.9, rel=1e-6)
-    assert np.ptp(C[:, 2]) < 1e-6                     # 수평 맞춤: 높이 일정
+    assert np.ptp(C[:, 2]) < 1e-6                     # leveling: constant height
 
 
 def test_register_external_refine_step_runs(tmp_path, monkeypatch):
@@ -517,7 +524,7 @@ def test_register_external_fails_early_without_poses(tmp_path, monkeypatch):
     shutil.rmtree(ctx.paths.root / "external")
     from indoorgs.stages.register import Register
     r = Register().run(ctx)
-    assert not r.ok and "바깥 자세" in r.message and fake.calls == []
+    assert not r.ok and "external poses" in r.message and fake.calls == []
 
 
 def test_register_external_fails_on_low_coverage(tmp_path, monkeypatch):

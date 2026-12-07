@@ -1,4 +1,4 @@
-// 공통: API 호출, 알림
+// common: API calls, toasts
 export const $ = s => document.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -8,7 +8,7 @@ export async function api(url, opt = {}) {
   const res = await fetch(url, init);
   if (!res.ok) {
     let msg = `${res.status}`;
-    try { const j = await res.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch { /* 본문 없음 */ }
+    try { const j = await res.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch { /* no body */ }
     const e = new Error(msg); e.status = res.status; throw e;
   }
   return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
@@ -21,7 +21,7 @@ export function toast(msg, err = false) {
   clearTimeout(tid); tid = setTimeout(() => t.classList.remove('show'), err ? 6000 : 2500);
 }
 
-// 테마 색: style.css 의 --cv-* 등 CSS 변수를 한 번 읽어 캔버스·SVG·three.js 가 같이 씀
+// theme colors: read CSS variables such as --cv-* from style.css once, shared by canvas, SVG and three.js
 const THEME_VARS = {
   bg: 'cv-bg', grid: 'cv-grid', gridMajor: 'cv-grid-major', axisX: 'cv-axis-x', axisY: 'cv-axis-y',
   room: 'cv-room', roomDim: 'cv-room-dim', roomFill: 'cv-room-fill', roomFillDim: 'cv-room-fill-dim',

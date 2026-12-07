@@ -1,5 +1,6 @@
-"""평가 렌더와 원본 사진 비교 (저장소 tools/eval_renders.py 와 같은 정의).
-원본을 렌더 크기로 줄여(INTER_AREA) 비교. SSIM: 가우시안 11x11, sigma 1.5, 채널 평균. 한글 경로 지원."""
+"""Compare evaluation renders with source images (same definition as tools/eval_renders.py in the repo).
+Source images are downscaled to render size (INTER_AREA). SSIM: Gaussian 11x11, sigma 1.5, channel mean.
+Supports non-ASCII paths."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -34,7 +35,7 @@ def psnr(a, b) -> float:
 
 
 def compare_dir(render_dir: Path, images_dir: Path) -> list[tuple[str, float, float]]:
-    """render_dir/*.png 를 images_dir 의 같은 이름(확장자 무관) 사진과 비교 -> [(이름, psnr, ssim)]"""
+    """Compare render_dir/*.png with same-name images (any extension) in images_dir -> [(name, psnr, ssim)]"""
     import cv2
     rows = []
     for r in sorted(Path(render_dir).glob("*.png")):

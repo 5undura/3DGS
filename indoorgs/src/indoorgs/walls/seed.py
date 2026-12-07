@@ -1,20 +1,21 @@
-"""학습 전에 도면 면(맞춘 면) 위에 초기 점 심기.
+"""Seed initial points on floor plan planes (fitted planes) before training.
 
-Brush·LichtFeld 는 sparse/0/points3D.bin 의 xyz·rgb 로 가우시안을 시작함. 흰 벽에는 점이 거의 없어
-구멍·안개가 생기므로, 면 위를 격자로 뽑은 점에 사진 색을 입혀 더함.
+Brush/LichtFeld start Gaussians from the xyz/rgb in sparse/0/points3D.bin. White walls have almost no points, which
+causes holes and fog, so we add grid-sampled points on the planes, colored from the photos.
 
-공개 API
-  sample_faces(planes, spacing, rng)        -> (xyz, 면 번호)   격자 + 작은 흔들림, 문 구멍·다각형 밖 제외
+Public API
+  sample_faces(planes, spacing, rng)        -> (xyz, plane index)   grid + small jitter, excluding door holes/outside
+    polygon
   seed_points(planes, model, image_dir, ...) -> (xyz, rgb uint8, info)
-  write_seeded_model(model, xyz, rgb, out_dir) 새 모델 폴더 (원래 점 + 새 점; 원래 모델은 건드리지 않음)
+  write_seeded_model(model, xyz, rgb, out_dir) new model folder (original points + new points; original model untouched)
 
-보임 판정 (점 하나 x 카메라 하나)
-  카메라 앞 (z_cam > 0.1), 사진 안에 투영, 거리 < max_dist, 면 법선과 입사각 < max_incidence_deg,
-  카메라가 면 안쪽 (signed_dist(C) > 0), 다른 면에 가리지 않음: 카메라->점 선분이 다른 면(contains_uv,
-  여백 0, 문 구멍은 열림)을 점보다 2 cm 넘게 앞에서 지나면 가림.
-  카메라가 max_cameras 보다 많으면 k 번째마다 하나씩만 씀 (k = ceil(개수 / max_cameras)), 이름 순.
-  min_views 이상에서 보인 점만 남기고, 색 = 점수(cos 입사각 / 거리) 가 높은 max_views 개 보기의 채널별 중앙값
-  (쌍선형 보간, BGR->RGB).
+Visibility test (one point x one camera)
+  In front of the camera (z_cam > 0.1), projects inside the photo, distance < max_dist, incidence to plane normal <
+  max_incidence_deg, camera on the inner side of the plane (signed_dist(C) > 0), not occluded by another plane:
+  occluded if the camera->point segment crosses another plane (contains_uv, margin 0, door holes open) more than 2 cm
+  in front of the point. If there are more than max_cameras cameras, use only every k-th (k = ceil(count /
+  max_cameras)), in name order. Keep only points seen from >= min_views; color = per-channel median of the max_views
+  views with the highest score (cos incidence / distance) (bilinear interpolation, BGR->RGB).
 """
 from __future__ import annotations
 
@@ -33,7 +34,8 @@ EPS_OCC = 0.02
 
 
 def sample_faces(planes: list[Plane], spacing: float = 0.08, rng=0, jitter: float = 0.25) -> tuple[np.ndarray, np.ndarray]:
-    """면마다 spacing 격자 (칸 가운데) + ±jitter·spacing 흔들림. contains_uv 밖(문 구멍, 다각형 밖)은 버림."""
+    """Per-plane spacing grid (cell centers) + ±jitter·spacing jitter. Points outside contains_uv (door holes, outside
+    polygon) are dropped."""
     rng = np.random.default_rng(rng)
     P, F = [], []
     for k, p in enumerate(planes):
@@ -51,7 +53,7 @@ def sample_faces(planes: list[Plane], spacing: float = 0.08, rng=0, jitter: floa
         if len(uv) == 0:
             continue
         X = p.point(uv[:, 0], uv[:, 1])
-        X = X - (p.signed_dist(X))[:, None] * p.n     # 수치 오차 제거: 평면 위로 정확히
+        X = X - (p.signed_dist(X))[:, None] * p.n     # remove numeric error: exactly on the plane
         P.append(X)
         F.append(np.full(len(X), k, np.int64))
     if not P:
@@ -60,15 +62,15 @@ def sample_faces(planes: list[Plane], spacing: float = 0.08, rng=0, jitter: floa
 
 
 def camera_intrinsics(cam: cm.Camera) -> tuple[float, float, float, float]:
-    """fx, fy, cx, cy. 왜곡 없는 SIMPLE_PINHOLE(0)·PINHOLE(1) 만 (image_undistorter 결과)."""
+    """fx, fy, cx, cy. Only undistorted SIMPLE_PINHOLE(0)/PINHOLE(1) (image_undistorter output)."""
     if cam.model == 0:
         f, cx, cy = cam.params[:3]
         return float(f), float(f), float(cx), float(cy)
     if cam.model == 1:
         fx, fy, cx, cy = cam.params[:4]
         return float(fx), float(fy), float(cx), float(cy)
-    raise ValueError(f"왜곡 없는 카메라 모델만 지원 (SIMPLE_PINHOLE/PINHOLE): {cm.CAM_NAMES.get(cam.model, cam.model)}"
-                     " - image_undistorter 결과 모델을 쓰세요")
+    raise ValueError(f"unsupported camera model {cm.CAM_NAMES.get(cam.model, cam.model)}: "
+                     "need undistorted SIMPLE_PINHOLE/PINHOLE (use the image_undistorter output model)")
 
 
 def _bilinear(img: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -88,7 +90,7 @@ def _bilinear(img: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 
 def _near_existing(existing: np.ndarray, X: np.ndarray, r: float) -> np.ndarray:
-    """X 중 existing 점에서 r 안인 것 (scipy 있으면 cKDTree, 없으면 복셀 해시)."""
+    """Points of X within r of existing points (cKDTree if scipy is available, else a voxel hash)."""
     if len(existing) == 0 or len(X) == 0:
         return np.zeros(len(X), bool)
     try:
@@ -117,7 +119,7 @@ def seed_points(planes: list[Plane], model: cm.Model, image_dir, *, spacing: flo
                 max_views: int = 8, max_dist: float = 8.0, max_incidence_deg: float = 75.0,
                 skip_near_existing: float = 0.0, max_points: int = 1_500_000, max_cameras: int = 300,
                 rng=0) -> tuple[np.ndarray, np.ndarray, dict]:
-    """면 위 점 + 사진 색. 돌려줌 (xyz (M,3) float64, rgb (M,3) uint8, info)."""
+    """Points on planes + photo colors. Returns (xyz (M,3) float64, rgb (M,3) uint8, info)."""
     image_dir = Path(image_dir)
     gen = np.random.default_rng(rng)
     X, face = sample_faces(planes, spacing, gen)
@@ -134,10 +136,10 @@ def seed_points(planes: list[Plane], model: cm.Model, image_dir, *, spacing: flo
         X, face = X[keep], face[keep]
     N, M = len(X), len(planes)
 
-    # 면 법선·부호 거리 (점마다 자기 면)
+    # plane normals and signed distances (each point to its own plane)
     normals = np.array([p.n for p in planes]) if M else np.zeros((0, 3))
     Nf = normals[face] if N else np.zeros((0, 3))
-    SD = np.stack([p.signed_dist(X) for p in planes], 1) if (M and N) else np.zeros((N, M))  # 점 x 면
+    SD = np.stack([p.signed_dist(X) for p in planes], 1) if (M and N) else np.zeros((N, M))  # point x plane
 
     names = sorted(model.images.values(), key=lambda im: im.name)
     step = max(1, math.ceil(len(names) / max_cameras)) if max_cameras else 1
@@ -159,11 +161,11 @@ def seed_points(planes: list[Plane], model: cm.Model, image_dir, *, spacing: flo
         info["n_cameras_used"] += 1
         cam = model.cameras[im.camera_id]
         fx, fy, cx, cy = camera_intrinsics(cam)
-        sx, sy = img.shape[1] / cam.width, img.shape[0] / cam.height   # 사진을 줄여 둔 경우
+        sx, sy = img.shape[1] / cam.width, img.shape[0] / cam.height   # when the photo was downscaled
         R, t = im.R, np.asarray(im.t, float)
         C = -R.T @ t
-        sdC = np.array([p.signed_dist(C) for p in planes])               # 카메라의 면별 부호 거리
-        # 1) 싼 판정
+        sdC = np.array([p.signed_dist(C) for p in planes])               # camera's signed distance to each plane
+        # 1) cheap tests
         D = X - C
         dist = np.linalg.norm(D, axis=1)
         cand = (dist < max_dist) & (dist > 1e-6) & (sdC[face] > 0)
@@ -179,11 +181,11 @@ def seed_points(planes: list[Plane], model: cm.Model, image_dir, *, spacing: flo
         idx, cosi, Xc, z = idx[front], cosi[front], Xc[front], z[front]
         px = fx * Xc[:, 0] / z + cx
         py = fy * Xc[:, 1] / z + cy
-        inside = (px >= 0) & (px <= cam.width) & (py >= 0) & (py <= cam.height)   # COLMAP: 픽셀 가운데 = i + 0.5
+        inside = (px >= 0) & (px <= cam.width) & (py >= 0) & (py <= cam.height)   # COLMAP: pixel center = i + 0.5
         idx, cosi, px, py = idx[inside], cosi[inside], px[inside], py[inside]
         if len(idx) == 0:
             continue
-        # 2) 가림: 선분이 면 q 를 지나려면 카메라와 점이 q 의 서로 반대편
+        # 2) occlusion: for the segment to cross plane q, camera and point must be on opposite sides of q
         occl = np.zeros(len(idx), bool)
         L = dist[idx]
         for q, pq in enumerate(planes):
@@ -194,7 +196,7 @@ def seed_points(planes: list[Plane], model: cm.Model, image_dir, *, spacing: flo
             j = np.flatnonzero(cross)
             if len(j) == 0:
                 continue
-            tt = sdC[q] / (sdC[q] - sp[j])                      # 선분 위 교점 비율 (0..1)
+            tt = sdC[q] / (sdC[q] - sp[j])                      # intersection fraction along the segment (0..1)
             before = tt * L[j] < L[j] - EPS_OCC
             j, tt = j[before], tt[before]
             if len(j) == 0:
@@ -229,15 +231,16 @@ def seed_points(planes: list[Plane], model: cm.Model, image_dir, *, spacing: flo
 
 
 def write_seeded_model(model: cm.Model, xyz: np.ndarray, rgb: np.ndarray, out_dir, overwrite: bool = False) -> Path:
-    """새 모델 폴더에 씀: cameras/images/frames/rigs 그대로, points3D = 원래 점 + 새 점 (새 id, error 0, 빈 트랙).
-    원래 모델은 바꾸지 않음. out_dir 에 이미 모델이 있으면 overwrite=True 일 때만 덮어씀."""
+    """Write to a new model folder: cameras/images/frames/rigs unchanged, points3D = original + new points (new ids,
+    error 0, empty tracks). The original model is not changed. If out_dir already has a model, it is overwritten only
+    when overwrite=True."""
     out = Path(out_dir)
     if not overwrite and ((out / "points3D.bin").exists() or (out / "images.bin").exists()):
-        raise FileExistsError(f"이미 모델이 있음 (덮어쓰기 금지): {out}")
+        raise FileExistsError(f"model already exists (no overwrite): {out}")
     xyz = np.asarray(xyz, float).reshape(-1, 3)
     rgb = np.asarray(rgb).reshape(-1, 3).astype(np.uint8)
     if len(xyz) != len(rgb):
-        raise ValueError("xyz 와 rgb 개수가 다름")
+        raise ValueError("xyz and rgb counts differ")
     points = dict(model.points)
     start = (max(points) + 1) if points else 1
     empty = np.zeros((0, 2), np.uint32)

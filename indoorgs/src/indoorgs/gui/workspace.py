@@ -1,10 +1,10 @@
-"""GUI 한 화면(포토샵식) 용 도우미: 영상 추가(구간 만들기), 새 프로젝트, 알림 모음, 결과 PLY 점, 정합 카메라.
+"""Helpers for the single-screen (Photoshop-style) GUI: add video (create section), new project, notices, result PLY points, registered cameras.
 
-- 영상은 읽기만 한다. 끌어다 놓은 영상은 <project>/videos/ 에 **복사**(새 이름, 덮어쓰기 없음),
-  경로로 추가하면 그 경로를 project.yaml 에 적기만 함 (원본 그대로).
-- project.yaml 은 sections 블록에 줄을 덧붙이는 식으로 고쳐 다른 줄·주석을 그대로 두고, config.parse 로 검사한 뒤 원자적으로 씀.
-- 새 프로젝트는 영상이 아직 없어서 자리 표시 구간(video: "") 하나로 만든다 (config 는 구간이 하나 이상 필요).
-  첫 영상을 넣으면 그 자리 표시 구간을 바꿈.
+- Videos are read only. A dropped video is **copied** into <project>/videos/ (new name, never overwrites);
+  adding by path only writes that path into project.yaml (original untouched).
+- project.yaml is edited by appending lines to the sections block, keeping other lines and comments; checked with config.parse, then written atomically.
+- A new project has no video yet, so it is created with one placeholder section (video: "") (config needs at least one section).
+  Adding the first video replaces that placeholder section.
 """
 from __future__ import annotations
 
@@ -22,14 +22,14 @@ VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".mts", ".m2ts", ".webm"}
 PLACEHOLDER = "video1"
 
 NEW_TEMPLATE = """\
-# IndoorGS 프로젝트 설정 (GUI 에서 만듦). 형식은 indoorgs/CONTRACT.md
+# IndoorGS project settings (created by the GUI). Format: indoorgs/CONTRACT.md
 tools:
   colmap: C:/tools/colmap/COLMAP.bat
   brush: C:/tools/brush/brush_app.exe
   lichtfeld: null
 gpu_profile: 8gb
 sections:
-  - name: video1             # 자리 표시: 첫 영상을 넣으면 바뀜
+  - name: video1             # placeholder: replaced when the first video is added
     video: ""
 extract: {min_diff: 4, sharp_ratio: 0.8}
 register: {matcher: sequential, mapper: incremental, use_floorplan_prior: true}
@@ -39,12 +39,12 @@ fill: {holes_only: true}
 
 
 class WorkspaceError(ValueError):
-    """사용자에게 보일 오류 (400)."""
+    """Error shown to the user (400)."""
 
 
-# ---------- 이름 ----------
+# ---------- names ----------
 def section_name_from(filename: str, taken: set[str]) -> str:
-    """파일 이름 -> 구간 이름 (영문·숫자·_·-). '1.MP4' -> 'video1', '복도 1.mp4' -> 'video1', 'corridor A.mp4' -> 'corridor_A'."""
+    """File name -> section name (ASCII letters, digits, _, -). '1.MP4' -> 'video1', '복도 1.mp4' (Korean "corridor 1") -> 'video1', 'corridor A.mp4' -> 'corridor_A'."""
     stem = Path(str(filename).replace("\\", "/")).stem
     s = re.sub(r"[^A-Za-z0-9_\-]+", "_", stem).strip("_-")
     s = re.sub(r"_+", "_", s)[:40]
@@ -59,7 +59,7 @@ def section_name_from(filename: str, taken: set[str]) -> str:
 
 
 def safe_file_name(filename: str) -> str:
-    """영상 복사본 이름: 영문 경로 권장 (COLMAP·OpenCV)."""
+    """Name for the video copy: ASCII paths recommended (COLMAP, OpenCV)."""
     p = Path(str(filename).replace("\\", "/"))
     ext = p.suffix.lower() if p.suffix.lower() in VIDEO_EXT else ".mp4"
     stem = re.sub(r"[^A-Za-z0-9_\-]+", "_", p.stem).strip("_-") or "video"
@@ -79,17 +79,17 @@ def is_placeholder(sec) -> bool:
     return not str(sec.video or "").strip() and not getattr(sec, "import_model", None)
 
 
-# ---------- project.yaml 에 구간 더하기 ----------
+# ---------- add a section to project.yaml ----------
 def _yaml_str(s: str) -> str:
-    return json.dumps(s, ensure_ascii=False)        # JSON 문자열 = YAML 따옴표 문자열
+    return json.dumps(s, ensure_ascii=False)        # JSON string = YAML quoted string
 
 
 def add_section(config_path: Path, video: str, name: str | None = None, root: Path | None = None) -> dict:
-    """project.yaml sections 에 {name, video} 추가 (자리 표시 구간이 있으면 그것을 바꿈). 돌려줌 {name, video, replaced}."""
+    """Add {name, video} to project.yaml sections (replaces the placeholder section if there is one). Returns {name, video, replaced}."""
     text = config_path.read_text(encoding="utf-8")
     raw = yaml.safe_load(text) or {}
     if not isinstance(raw, dict):
-        raise WorkspaceError("project.yaml 최상위가 표가 아님")
+        raise WorkspaceError("project.yaml top level is not a mapping")
     secs = list(raw.get("sections") or [])
     taken = {str(s.get("name")) for s in secs if isinstance(s, dict)}
     ph = next((i for i, s in enumerate(secs) if isinstance(s, dict) and not str(s.get("video") or "").strip()
@@ -98,7 +98,7 @@ def add_section(config_path: Path, video: str, name: str | None = None, root: Pa
         taken.discard(str(secs[ph].get("name")))
     nm = name or section_name_from(video, taken)
     if nm in taken:
-        raise WorkspaceError(f"구간 이름이 이미 있음: {nm}")
+        raise WorkspaceError(f"section name already exists: {nm}")
     item = {"name": nm, "video": video}
     want = dict(raw)
     if ph is not None:
@@ -114,7 +114,7 @@ def add_section(config_path: Path, video: str, name: str | None = None, root: Pa
     if new is None or yaml.safe_load(new) != want:
         new = _rewrite_sections(text, want["sections"])
         if yaml.safe_load(new) != want:
-            raise WorkspaceError("project.yaml 을 안전하게 고치지 못함 (sections 를 직접 고쳐 주세요)")
+            raise WorkspaceError("could not safely edit project.yaml (please edit sections by hand)")
     config_mod.parse(yaml.safe_load(new))
     tmp = config_path.with_suffix(config_path.suffix + ".tmp")
     tmp.write_text(new, encoding="utf-8")
@@ -135,7 +135,7 @@ def _sections_block(lines: list[str]) -> tuple[int, int] | None:
 
 
 def _edit_sections(text: str, secs: list, ph: int | None, item: dict) -> str | None:
-    """블록 형식 sections 에 항목 줄 덧붙이기 (또는 자리 표시 항목 줄 바꾸기). 모르는 모양이면 None."""
+    """Append item lines to a block-style sections list (or replace the placeholder item lines). None if the layout is unrecognized."""
     lines = text.splitlines()
     blk = _sections_block(lines)
     if blk is None:
@@ -179,18 +179,18 @@ def _rewrite_sections(text: str, secs: list) -> str:
     return "\n".join(lines) + "\n"
 
 
-# ---------- 새 프로젝트 ----------
+# ---------- new project ----------
 def new_project(folder: Path) -> Path:
     folder = Path(folder)
     cfg = folder / "project.yaml"
     if cfg.exists():
         return cfg
     if folder.exists() and any(folder.iterdir()):
-        raise WorkspaceError(f"폴더가 비어 있지 않고 project.yaml 도 없음: {folder}")
+        raise WorkspaceError(f"folder is not empty and has no project.yaml: {folder}")
     for d in ("floorplan", "sections", "merged", "logs", "videos"):
         (folder / d).mkdir(parents=True, exist_ok=True)
     text = NEW_TEMPLATE
-    try:                                   # 도구 자동 찾기 (cli init 과 같은 방식)
+    try:                                   # auto-detect tools (same way as cli init)
         from .. import tools_detect as td
         found = td.best(td.find_tools([]))
         for name, line in (("colmap", "  colmap: C:/tools/colmap/COLMAP.bat"),
@@ -199,16 +199,16 @@ def new_project(folder: Path) -> Path:
                 text = text.replace(line, f"  {name}: {td.yaml_path(found[name])}", 1)
         from .. import lingbot as lb
         text = lb.add_to_yaml(text, lb.discover())
-    except Exception:  # noqa: BLE001  (못 찾으면 기본값)
+    except Exception:  # noqa: BLE001  (defaults if not found)
         pass
     cfg.write_text(text, encoding="utf-8")
     return cfg
 
 
-# ---------- 알림 모음 ----------
-STAGE_KO = {"extract": "사진 뽑기", "prior": "길 계산", "poses": "빠른 위치 추정 (LingBot)", "register": "사진 위치 맞추기", "diagnose": "잘못 맞은 사진 빼기",
-            "walls": "벽 맞추기", "train": "3D 만들기", "snap": "벽에 붙이기", "cleanup": "정리", "repair": "구멍 메우기",
-            "fill": "빈 곳 채우기", "finetune": "마무리", "merge": "합치기", "report": "보고서"}
+# ---------- notices ----------
+STAGE_KO = {"extract": "Extract Frames", "prior": "Route Prior", "poses": "Fast Poses (LingBot)", "register": "Registration", "diagnose": "Drop Bad Frames",
+            "walls": "Fit Walls", "train": "Training", "snap": "Snap to Walls", "cleanup": "Cleanup", "repair": "Fill Holes",
+            "fill": "Fill Gaps", "finetune": "Finetune", "merge": "Merge", "report": "Report"}
 
 
 def _last_line(f: Path) -> str:
@@ -220,17 +220,17 @@ def _last_line(f: Path) -> str:
 
 
 def notices(project) -> list[dict]:
-    """쉬운 말 알림 목록: {level: info|warn|error, text, section?}."""
+    """Plain-language notice list: {level: info|warn|error, text, section?}."""
     out = [{"level": "warn", "text": w} for w in project.warnings()]
-    if project.logs.is_dir():                    # 실패한 단계 (기록 마지막 줄)
+    if project.logs.is_dir():                    # failed stages (last line of the log)
         for f in sorted(project.logs.glob("*.log"), key=lambda x: x.stat().st_mtime, reverse=True):
             sec, _, stage = f.stem.rpartition("_")
             if stage not in STAGE_KO:
                 continue
-            m = re.search(rf"{stage}: 실패\s*(.*)$", _last_line(f))
+            m = re.search(rf"{stage}: (?:failed|실패)\s*(.*)$", _last_line(f))  # stage failure line (실패 = old logs)
             if m:
-                who = "전체" if sec == "project" else sec
-                out.append({"level": "error", "section": sec, "text": f"{who}: {STAGE_KO[stage]} 실패 — {m.group(1).strip() or '기록을 보세요'}"})
+                who = "All" if sec == "project" else sec
+                out.append({"level": "error", "section": sec, "text": f"{who}: {STAGE_KO[stage]} failed: {m.group(1).strip() or 'see log'}"})
     for s, sp in project.sections():
         if is_placeholder(s):
             continue
@@ -238,7 +238,7 @@ def notices(project) -> list[dict]:
         if not v.is_absolute():
             v = project.root / v
         if not v.is_file():
-            out.append({"level": "error", "section": s.name, "text": f"{s.name}: 영상 파일을 찾을 수 없어요 ({s.video})"})
+            out.append({"level": "error", "section": s.name, "text": f"{s.name}: video not found ({s.video})"})
         pw = sp.colmap / "priors_warnings.json"
         if pw.is_file():
             try:
@@ -253,10 +253,10 @@ def notices(project) -> list[dict]:
                 if reg is not None and tot:
                     lvl = "warn" if reg / tot < 0.8 else "info"
                     out.append({"level": lvl, "section": s.name,
-                                "text": f"{s.name}: 사진 {tot}장 중 {reg}장 위치를 찾음" + (" (적어요. 영상을 천천히 다시 찍으면 좋아요)" if lvl == "warn" else "")})
+                                "text": f"{s.name}: {reg}/{tot} frames registered" + (". Low; consider re-shooting slower." if lvl == "warn" else "")})
                 n_tp = len(d.get("teleports") or [])
                 if n_tp:
-                    out.append({"level": "warn", "section": s.name, "text": f"{s.name}: 사진 위치가 갑자기 튄 곳 {n_tp}군데 (자동으로 뺐어요)"})
+                    out.append({"level": "warn", "section": s.name, "text": f"{s.name}: {n_tp} pose jumps removed"})
                 for w in (d.get("warnings") or [])[:3]:
                     out.append({"level": "warn", "section": s.name, "text": f"{s.name}: {w}"})
             except Exception:  # noqa: BLE001
@@ -265,7 +265,7 @@ def notices(project) -> list[dict]:
     return out
 
 
-# ---------- 사람이 고칠 곳 (12-02): 접힌 구간 -> 체크포인트 더, 이음부 못 맞춤 -> 위치 손보기 ----------
+# ---------- manual fixes (12-02): folded section -> add a checkpoint, seam not aligned -> Adjust position ----------
 RANGE = re.compile(r"#?(\d+)\s*~\s*#?(\d+)")
 
 
@@ -277,8 +277,8 @@ def _fps(sp) -> float | None:
 
 
 def frame_time(sp, name: str | None = None, seq: int | None = None) -> float | None:
-    """프레임 -> 영상 시간(초). 이름 f_<순번 5자리>_<원본 프레임 번호 6자리>.jpg (stages/extract.py), 시간 = 원본 번호 / fps.
-    이름이 없으면 순번(#)으로 frames/ 에서 찾음."""
+    """Frame -> video time (s). Name f_<5-digit index>_<6-digit source frame number>.jpg (stages/extract.py), time = source number / fps.
+    Without a name, look it up in frames/ by index (#)."""
     fps = _fps(sp)
     if not fps:
         return None
@@ -295,7 +295,7 @@ def frame_time(sp, name: str | None = None, seq: int | None = None) -> float | N
 
 
 def _chosen_fold(rj: dict) -> tuple[dict | None, bool | None]:
-    """register.json 에서 고른 2차 시도의 접힘 기록 (+ 접힘 판정). 최상위 fold 가 있으면 그것."""
+    """Fold record of the chosen 2nd-pass attempt in register.json (+ fold verdict). Top-level fold if present."""
     if isinstance(rj.get("fold"), dict):
         return rj["fold"], rj.get("folded", True)
     atts = [a for a in (rj.get("pass2_attempts") or []) if isinstance(a, dict) and "failed" not in a]
@@ -317,8 +317,8 @@ def _seg_fix(sp, sec: str, kind: str, rng: str, name0=None, name1=None, **extra)
 
 
 def fix_items(project) -> list[dict]:
-    """사람이 고칠 곳: 접힌 구간(register.json 고른 시도 fold.segments, 접힘 판정일 때),
-    재방문 어긋남(diagnose.json revisit.blocks, warn 일 때, 뒤 묶음), 이음부를 못 맞춘 구간(layout.json seam.shift)."""
+    """Manual fixes: folded segments (fold.segments of the chosen attempt in register.json, when judged folded),
+    revisit mismatch (diagnose.json revisit.blocks, when warn, later block), sections whose seam was not aligned (layout.json seam.shift)."""
     out = []
     for s, sp in project.sections():
         rjf = sp.colmap / "register.json"
@@ -352,7 +352,7 @@ def fix_items(project) -> list[dict]:
         for n, e in lay.items():
             sh = ((e or {}).get("seam") or {}).get("shift") or {}
             mo = project.root / "sections" / n / OFFSET_FILE
-            if mo.exists() and mo.stat().st_mtime > t_lay:      # 손 위치를 저장함 -> 합치기를 다시 할 때까지 안 알림
+            if mo.exists() and mo.stat().st_mtime > t_lay:      # manual position saved -> no notice until merge runs again
                 continue
             if sh and not sh.get("applied") and "2 cm" not in str(sh.get("reason", "")):
                 out.append({"kind": "seam", "section": n, "reason": sh.get("reason")})
@@ -364,16 +364,16 @@ def fix_notices(project) -> list[dict]:
     for f in fix_items(project):
         n = f["section"]
         if f["kind"] == "fold":
-            t = f"{n}: 사진 {f['range']} 구간 위치가 이상해요 → 그 구간에 체크포인트 하나 더 찍어 주세요"
+            t = f"{n}: frames {f['range']} misaligned. Add a checkpoint there."
         elif f["kind"] == "revisit":
-            t = f"{n}: 사진 {f['range']} 가 {f.get('other')} 와 같은 곳인데 어긋나요 → {f['range']} 구간에 체크포인트 하나 더 찍어 주세요"
+            t = f"{n}: frames {f['range']} do not match revisit {f.get('other')}. Add a checkpoint near {f['range']}."
         else:
-            t = f"{n}: 합칠 때 앞 구간과 이음부를 자동으로 못 맞췄어요 → 어긋나 보이면 \"위치 손보기\"로 옮겨 주세요"
+            t = f"{n}: seam with previous section not auto-aligned. Use Adjust Position if needed."
         out.append({"level": "warn", "section": n, "text": t, "fix": f})
     return out
 
 
-# ---------- 손 위치 (sections/<구간>/manual_offset.json, merge 가 자동 맞춤 앞에 곱함) ----------
+# ---------- manual position (sections/<section>/manual_offset.json, merge applies it before auto alignment) ----------
 OFFSET_FILE = "manual_offset.json"
 OFFSET_MAX_M = 50.0
 
@@ -386,16 +386,16 @@ def read_offset(sp) -> dict:
 
 
 def write_offset(sp, data: dict) -> dict:
-    """0.1 m · 1° 로 반올림해 씀. 잘못되면 WorkspaceError."""
+    """Written rounded to 0.1 m / 1°. WorkspaceError if invalid."""
     try:
         dx, dy, yaw = (float(data.get(k, 0.0)) for k in ("dx", "dy", "yaw_deg"))
         piv = [float(v) for v in (data.get("pivot") or [0.0, 0.0])]
     except (TypeError, ValueError, AttributeError):
-        raise WorkspaceError("dx, dy, yaw_deg, pivot 는 숫자여야 함")
+        raise WorkspaceError("dx, dy, yaw_deg, pivot must be numbers")
     if len(piv) != 2 or not all(np.isfinite([dx, dy, yaw, *piv])):
-        raise WorkspaceError("pivot 은 [x, y], 값은 유한한 숫자")
+        raise WorkspaceError("pivot must be [x, y] with finite numbers")
     if abs(dx) > OFFSET_MAX_M or abs(dy) > OFFSET_MAX_M:
-        raise WorkspaceError(f"이동은 {OFFSET_MAX_M:g} m 까지")
+        raise WorkspaceError(f"move is limited to {OFFSET_MAX_M:g} m")
     yaw = ((yaw + 180.0) % 360.0) - 180.0
     out = {"version": schemas.VERSION, "dx": round(dx, 1) + 0.0, "dy": round(dy, 1) + 0.0, "yaw_deg": round(yaw) + 0.0,
            "pivot": [round(v, 3) for v in piv]}
@@ -404,18 +404,18 @@ def write_offset(sp, data: dict) -> dict:
     return out
 
 
-# ---------- 결과 PLY ----------
+# ---------- result PLYs ----------
 def result_plys(project) -> list[dict]:
-    """볼 수 있는 결과 PLY: 합친 것 먼저, 그다음 구간별 최신 학습 폴더의 가장 다듬은 것."""
+    """Viewable result PLYs: the merged one first, then per section the most refined file in the latest training folder."""
     out = []
     if project.building_ply.is_file():
-        out.append({"id": "building", "label": "완성본 (전체 합침)", "path": "merged/building.ply"})
+        out.append({"id": "building", "label": "Merged (all)", "path": "merged/building.ply"})
     from . import post
     for s, sp in project.sections():
         runs = post.train_runs(sp)
         for run in reversed(runs):
-            for f, lbl in (("finetune/splat_ft.ply", "다듬음"), ("splat_repaired.ply", "메움"), ("splat_clean.ply", "정리"),
-                           ("splat_walls.ply", "벽 붙임"), ("splat.ply", "학습")):
+            for f, lbl in (("finetune/splat_ft.ply", "Refined"), ("splat_repaired.ply", "Holes Filled"), ("splat_clean.ply", "Cleaned"),
+                           ("splat_walls.ply", "Wall-Snapped"), ("splat.ply", "Trained")):
                 if (run / f).is_file():
                     out.append({"id": f"{s.name}:{run.name}:{f}", "label": f"{s.name} ({lbl})",
                                 "path": (run / f).relative_to(project.root).as_posix()})
@@ -427,10 +427,10 @@ def result_plys(project) -> list[dict]:
 
 
 def ply_points(project, path_rel: str, n: int = 150_000) -> bytes:
-    """PLY -> 점 n개 (float32 x,y,z + uint8 r,g,b,pad) 이진. 경로는 result_plys 목록에 있는 것만."""
+    """PLY -> n points (float32 x,y,z + uint8 r,g,b,pad) binary. Only paths listed by result_plys."""
     allowed = {p["path"] for p in result_plys(project)}
     if path_rel not in allowed:
-        raise WorkspaceError("결과 목록에 없는 파일")
+        raise WorkspaceError("file not in the results list")
     from ..stages.train import read_ply_fields
     f = project.root / path_rel
     names = ["x", "y", "z"]
@@ -457,7 +457,7 @@ def ply_points(project, path_rel: str, n: int = 150_000) -> bytes:
 
 
 def cameras_xy(sp, n: int = 400) -> list[list[float]]:
-    """정합된 카메라 위치 (도면 x, y), 많으면 솎음. 모델이 없으면 []."""
+    """Registered camera positions (floor plan x, y), thinned if many. [] if there is no model."""
     from .. import scope
     try:
         c = scope.camera_centers(sp)
@@ -469,20 +469,20 @@ def cameras_xy(sp, n: int = 400) -> list[list[float]]:
     return [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in c[::step]]
 
 
-# ---------- 만들기 전 확인 (12-01: 정합이 중단된 구간에서 만들기를 누르면 몇 시간짜리 정합이 말없이 다시 시작) ----------
-# 단계별 대략 시간 (분, 최소~최대). RTX 5070 실제 영상 1100장 기준 (docs/RESULT_5070_CORRIDOR12.md): 추출 17분,
-# 정합 2.5~6.6시간 (2차 정합 한 번 약 3시간 + 접힘 재시도), 학습 Brush 21~24분 / LichtFeld 46~52분.
+# ---------- pre-run check (12-01: pressing Build on a section with interrupted registration silently restarted hours of registration) ----------
+# rough time per stage (minutes, min~max). Based on 1100 real-video frames on an RTX 5070 (docs/RESULT_5070_CORRIDOR12.md): extraction 17 min,
+# registration 2.5~6.6 h (one 2nd-pass registration about 3 h + fold retries), training Brush 21~24 min / LichtFeld 46~52 min.
 STAGE_MINUTES = {"extract": (10, 30), "prior": (0, 1), "poses": (3, 15), "register": (120, 420), "diagnose": (1, 10), "walls": (1, 10),
                  "train": (20, 60), "snap": (1, 5), "cleanup": (1, 5), "repair": (1, 10), "fill": (2, 15),
                  "finetune": (5, 20), "merge": (1, 10), "report": (0, 2)}
 LONG_STAGES = ("register", "train")
-# register.mode external (빠른 정합): LingBot 5090 1,100장 3~5분 (poses) + 정합·진단 40분 (12-04 복도 1, experiments/lingbot/README.md 4절).
-# 느린 GPU·재방문 보정이 길면 늘어남
+# register.mode external (fast registration): LingBot on a 5090, 1,100 frames 3~5 min (poses) + registration/diagnosis 40 min (12-04 corridor 1, experiments/lingbot/README.md section 4).
+# longer on slow GPUs or with long revisit correction
 REGISTER_MINUTES_EXTERNAL = (30, 90)
 
 
 def stage_minutes(project, stage: str) -> tuple[float, float]:
-    """단계 대략 시간 (분). register 는 정합 방식 따라."""
+    """Rough stage time (minutes). register depends on the registration mode."""
     if stage == "register" and project.cfg.register.mode == "external":
         return REGISTER_MINUTES_EXTERNAL
     return STAGE_MINUTES.get(stage, (1, 10))
@@ -490,27 +490,27 @@ def stage_minutes(project, stage: str) -> tuple[float, float]:
 
 def _fmt_minutes(lo: float, hi: float) -> str:
     def one(m):
-        return f"{m / 60:.0f}시간" if m >= 90 else f"{m:.0f}분"
+        return f"{m / 60:.0f} h" if m >= 90 else f"{m:.0f} min"
     if hi < 5:
-        return "몇 분"
+        return "a few min"
     return f"{one(lo)}~{one(hi)}" if one(lo) != one(hi) else one(hi)
 
 
 def run_plan(project, section: str | None = None, until: str | None = None) -> dict:
-    """만들기를 누르면 돌 단계 (stages.base.status 의 todo) 와 대략 시간. 기록(logs/<구간>_<단계>.log)이 있는데 안 끝난
-    단계는 '처음부터 다시' 로 표시 (정합은 이어 하지 않음). 돌려줌 {sections: [{section, stages: [{stage, label, again,
+    """Stages that run when Build is pressed (todo in stages.base.status) and rough time. Unfinished stages with a log (logs/<section>_<stage>.log)
+    are marked 'restart from scratch' (registration does not resume). Returns {sections: [{section, stages: [{stage, label, again,
     minutes}], minutes, text}], minutes, long, text}."""
     from ..stages.base import all_stages, status
     names = [s.name for s in all_stages()]
     if until and until not in names:
-        raise KeyError(f"모르는 단계 {until}")
+        raise KeyError(f"unknown stage {until}")
     upto = names[: names.index(until) + 1] if until else names
     by: dict[str, list] = {}
     for sec, stage, state in status(project):
         if state != "todo" or stage not in upto or (section and sec not in (section, "*")):
             continue
         if section and sec == "*":
-            continue                              # 구간 하나만 돌리면 합치기·보고서는 안 돎 (run_all)
+            continue                              # running a single section skips merge and report (run_all)
         log = project.logs / f"{'project' if sec == '*' else sec}_{stage}.log"
         again = log.is_file() and log.stat().st_size > 0
         lo, hi = stage_minutes(project, stage)
@@ -523,14 +523,14 @@ def run_plan(project, section: str | None = None, until: str | None = None) -> d
         parts = []
         for r in rows:
             if r["stage"] in LONG_STAGES or r["again"]:
-                parts.append(f"{r['label']} {'처음부터 다시' if r['again'] else '처음부터'} "
+                parts.append(f"{r['label']} {'restart' if r['again'] else 'full run'} "
                              f"({_fmt_minutes(*r['minutes'])})")
         short = [r["label"] for r in rows if not (r["stage"] in LONG_STAGES or r["again"])]
         if short:
-            parts.append(", ".join(short) + " (몇 분씩)")
+            parts.append(", ".join(short) + " (a few min each)")
         long_ |= any(r["stage"] == "register" for r in rows)
-        who = "전체" if sec == "*" else sec
+        who = "All" if sec == "*" else sec
         out.append({"section": sec, "stages": rows, "minutes": [lo, hi], "text": f"{who}: " + "; ".join(parts)})
-    head = f"대략 {_fmt_minutes(tlo, thi)}" if out else "할 일 없음 (모두 끝남)"
+    head = f"About {_fmt_minutes(tlo, thi)}" if out else "Nothing to do (all done)"
     return {"sections": out, "minutes": [tlo, thi], "long": long_,
             "text": "\n".join([o["text"] for o in out] + [head])}

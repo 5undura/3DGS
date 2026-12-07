@@ -1,4 +1,5 @@
-"""앞뒤 프레임 재정합 (colmap/recover.py, register recover_neighbors) — 12-03 복도 1 사진 줄어듦 고침."""
+"""Neighbor-frame re-registration (colmap/recover.py, register recover_neighbors) — 12-03 fix for corridor 1 image
+loss."""
 import json
 import shutil
 import sqlite3
@@ -15,10 +16,11 @@ from a_fixtures import FakeRunner, arg, make_project
 
 F, W, H = 500.0, 640, 480
 N = 40
-R_LOOK = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])      # cam_from_world: +y 를 봄
-MISSING = {10, 11, 12, 37, 38, 39, 40}                            # 정합 안 됨 (37~39 는 한쪽 연장, 40 은 예측 못 함)
-TELE = 25                                                         # 2 m 옆으로 튄 사진
-WRONG = 11                                                        # 가짜 image_registrator 가 1 m 틀리게 붙이는 사진
+R_LOOK = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])      # cam_from_world: looking +y
+# unregistered (37~39 one-sided extrapolation, 40 unpredictable)
+MISSING = {10, 11, 12, 37, 38, 39, 40}
+TELE = 25                                                         # image jumped 2 m sideways
+WRONG = 11                                                        # image the fake image_registrator attaches 1 m off
 
 
 def _name(i):
@@ -64,7 +66,8 @@ def make_db(path: Path):
 
 
 def gt_model(ids, offsets=None) -> cm.Model:
-    """ids 사진들 (정답 자세 + offsets[i] 만큼 옮김) + 정답 3D 점 (관측은 정답 투영)."""
+    """ids images (ground-truth pose + shifted by offsets[i]) + ground-truth 3D points (observations = ground-truth
+    projection)."""
     offsets = offsets or {}
     P = _wall()
     cams = {1: cm.Camera(1, 1, W, H, np.array([F, F, W / 2, H / 2]))}
@@ -89,7 +92,7 @@ def gt_model(ids, offsets=None) -> cm.Model:
 BASE_IDS = set(range(1, N + 1)) - MISSING
 
 
-# ---------------------------------------------------------------- 순수 함수
+# ---------------------------------------------------------------- pure functions
 def test_predict_interp_extrap_and_limits():
     order = [_name(i) for i in range(1, N + 1)]
     good = rcv.poses_of(gt_model(BASE_IDS))
@@ -99,9 +102,9 @@ def test_predict_interp_extrap_and_limits():
         assert np.linalg.norm(pr[_name(i)]["C"] - _center(i)) < 1e-9
     for i in (37, 38, 39):
         assert pr[_name(i)]["how"] == "extrap" and np.linalg.norm(pr[_name(i)]["C"] - _center(i)) < 1e-9
-    assert _name(40) not in pr                                    # 정상 이웃에서 4장 (extrap 3 넘음)
-    assert rcv.predict(order, good, [_name(11)], max_gap=3, extrap=0) == {}   # 간격 4 > 3
-    # 회전도 slerp: 앞뒤 사진 요가 0 / 20° 면 가운데는 10°
+    assert _name(40) not in pr                                    # 4 images from good neighbors (beyond extrap 3)
+    assert rcv.predict(order, good, [_name(11)], max_gap=3, extrap=0) == {}   # gap 4 > 3
+    # rotation is slerped too: neighbor yaws 0 / 20° give 10° in the middle
     Ra, Rb = np.eye(3), np.array([[np.cos(0.349), -np.sin(0.349), 0], [np.sin(0.349), np.cos(0.349), 0], [0, 0, 1]])
     p2 = rcv.predict(["f_00001_000000.jpg", "f_00002_000010.jpg", "f_00003_000020.jpg"],
                      {"f_00001_000000.jpg": (Ra, np.zeros(3)), "f_00003_000020.jpg": (Rb, np.ones(3))},
@@ -110,7 +113,7 @@ def test_predict_interp_extrap_and_limits():
 
 
 def test_predict_uses_frame_numbers_for_uneven_spacing():
-    order = ["f_00001_000000.jpg", "f_00002_000030.jpg", "f_00003_000040.jpg"]      # 시간 간격 30 / 10
+    order = ["f_00001_000000.jpg", "f_00002_000030.jpg", "f_00003_000040.jpg"]      # time gaps 30 / 10
     good = {order[0]: (np.eye(3), np.zeros(3)), order[2]: (np.eye(3), np.array([4.0, 0, 0]))}
     assert np.allclose(rcv.predict(order, good, [order[1]], 12, 3)[order[1]]["C"], [3.0, 0, 0])
 
@@ -125,7 +128,8 @@ def test_split_suspects_keeps_consistent_and_flags_teleport():
 def test_restrict_db_keeps_neighbours_and_near_only(tmp_path):
     make_db(tmp_path / "db.db")
     shutil.copy2(tmp_path / "db.db", tmp_path / "dbr.db")
-    with closing(sqlite3.connect(str(tmp_path / "dbr.db"))) as c, c:           # 모델 DB 사본: 짝 검증이 10 의 짝을 지웠다고 봄
+    # model DB copy: assume pair verification deleted 10's pairs
+    with closing(sqlite3.connect(str(tmp_path / "dbr.db"))) as c, c:
         c.execute("DELETE FROM two_view_geometries WHERE pair_id IN (?, ?)",
                   (pair_verify.pair_id(9, 10), pair_verify.pair_id(10, 13)))
     order = [_name(i) for i in range(1, N + 1)]
@@ -136,12 +140,13 @@ def test_restrict_db_keeps_neighbours_and_near_only(tmp_path):
     with closing(sqlite3.connect(str(tmp_path / "dbr.db"))) as c, c:
         left = {r[0] for r in c.execute("SELECT pair_id FROM two_view_geometries")}
     pid = pair_verify.pair_id
-    assert pid(9, 10) in left and pid(8, 10) in left             # 앞뒤 2장 (db.db 에서 되살림)
-    assert pid(10, 13) not in left                               # 3장 뒤 (window 2 밖), 예측 위치에서 0.75 m (0.6 밖)
-    assert pid(10, 11) not in left                               # 11 은 예측 대상이 아님
-    assert pid(10, 20) not in left                               # 멀고 시간도 멂
-    assert all(pid(a, 40) not in left for a in range(1, 40))     # 예측 못 하는 빠진 사진은 짝 없음
-    assert pid(5, 6) in left                                     # 정상 사진끼리는 그대로
+    assert pid(9, 10) in left and pid(8, 10) in left             # 2 neighbors (restored from db.db)
+    # 3 later (outside window 2), 0.75 m from prediction (outside 0.6)
+    assert pid(10, 13) not in left
+    assert pid(10, 11) not in left                               # 11 is not a prediction target
+    assert pid(10, 20) not in left                               # far in space and time
+    assert all(pid(a, 40) not in left for a in range(1, 40))     # unpredictable missing image has no pairs
+    assert pid(5, 6) in left                                     # good-good pairs untouched
     assert st["restored"] == 2 and st["restored_temporal"] == 2 and st["targets_without_pairs"] == 0
 
 
@@ -156,7 +161,7 @@ def test_judge_reasons():
     assert rcv.ranges([_name(i) for i in (3, 4, 5, 9)]) == "#3~#5, #9"
 
 
-# ---------------------------------------------------------------- register 흐름
+# ---------------------------------------------------------------- register flow
 def _ctx(root):
     from indoorgs.project import Project
     p = Project(root)
@@ -185,7 +190,7 @@ def _setup(tmp_path, monkeypatch, yaml="register: {refine_revisits: false}\n", w
         with closing(sqlite3.connect(str(dbr))) as c, c:
             seen["pairs"] = {r[0] for r in c.execute("SELECT pair_id FROM two_view_geometries")}
         have = {im.id for im in cm.read_model(Path(arg(cmd, "--input_path"))).images.values()}
-        # 짝이 남은 사진만 붙음 (예측 못 한 40 은 짝이 없어 못 붙음)
+        # only images with remaining pairs attach (unpredicted 40 has no pairs)
         paired = {p // pair_verify.MAX_ID for p in seen["pairs"]} | {p % pair_verify.MAX_ID for p in seen["pairs"]}
         ids = have | {i for i in range(1, N + 1) if i in paired}
         off = {TELE: [0, 2.0, 0]} if TELE in have else {}
@@ -195,7 +200,8 @@ def _setup(tmp_path, monkeypatch, yaml="register: {refine_revisits: false}\n", w
 
     def tri(cmd):
         if arg(cmd, "--database_path").endswith("db_recover.db"):
-            assert arg(cmd, "--clear_points") == "0"           # 재정합은 있던 점을 둠 (재방문 보정은 1)
+            # re-registration keeps existing points (revisit correction uses 1)
+            assert arg(cmd, "--clear_points") == "0"
         cm.write_model(cm.read_model(Path(arg(cmd, "--input_path"))), Path(arg(cmd, "--output_path")))
 
     def ba(cmd):
@@ -240,25 +246,25 @@ def test_register_recover_flow_and_rerun(tmp_path, monkeypatch):
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     rv = info["recover"]
     assert info["model"] == "sparse_recovered/0" and rv["applied"] and rv["input"] == "sparse_aligned/0"
-    assert rv["unregistered"] == 7 and rv["bad_pose"] == 1 and rv["predicted"] == 7         # 40 은 예측 못 함
+    assert rv["unregistered"] == 7 and rv["bad_pose"] == 1 and rv["predicted"] == 7         # 40 is unpredictable
     assert rv["recovered_unregistered"] == 5 and rv["recovered_bad"] == 1                    # 10 12 37 38 39 + 25
-    assert rv["rejected"] == {"far": 1, "no_prediction": 1}                                  # 11 (1 m 틀림), 40
+    assert rv["rejected"] == {"far": 1, "no_prediction": 1}                                  # 11 (1 m off), 40
     m = cm.read_model(col / "sparse_recovered" / "0")
     names = {im.name for im in m.images.values()}
     assert _name(11) not in names and _name(40) not in names and len(names) == N - 2
     assert np.linalg.norm(next(im for im in m.images.values() if im.name == _name(TELE)).center - _center(TELE)) < 0.05
     pid = pair_verify.pair_id
     assert pid(9, 10) in seen["pairs"] and not any(pid(a, 40) in seen["pairs"] for a in range(1, 40))
-    assert (col / "recover.done").exists() and "앞뒤 프레임으로 6장 되살림" in res.message
-    assert any("앞뒤 프레임 재정합 씀" in x for x in logs)
+    assert (col / "recover.done").exists() and "recovered 6 from neighbor frames" in res.message
+    assert any("neighbor re-registration applied" in x for x in logs)
 
-    # data 만 옆으로 -> 다시: 재정합도 건너뜀
+    # move only data aside -> rerun: re-registration skipped too
     shutil.rmtree(ctx.paths.data)
     fake.calls.clear()
     assert Register().run(ctx).ok and fake.names() == ["image_undistorter"]
     assert json.loads((col / "register.json").read_text(encoding="utf-8"))["model"] == "sparse_recovered/0"
 
-    # 설정만 바뀜 -> 재정합만 다시, 이전 결과는 옆으로
+    # only settings changed -> redo re-registration only, previous output moved aside
     (root / "project.yaml").write_text((root / "project.yaml").read_text().replace(
         "register: {refine_revisits: false}", "register: {refine_revisits: false, recover_pos_tol_m: 1.5}"))
     ctx, logs = _ctx(root)
@@ -267,12 +273,12 @@ def test_register_recover_flow_and_rerun(tmp_path, monkeypatch):
     assert Register().run(ctx).ok
     assert fake.names()[0] == "image_registrator" and "pose_prior_mapper" not in fake.names()
     rv = json.loads((col / "register.json").read_text(encoding="utf-8"))["recover"]
-    # 1.5 m 면 위치로는 11 도 받지만, 1 m 틀린 자세라 재투영 오차로 뺌
+    # at 1.5 m, 11 passes on position, but its pose is 1 m off so it is rejected by reprojection error
     assert rv["recovered"] == 6 and rv["rejected"] == {"reprojection": 1, "no_prediction": 1}
     assert rv["input"] == "sparse_aligned/0"
     assert any(x.name.startswith("sparse_recovered_") for x in col.iterdir())
 
-    # 끄면 재정합 전 모델로
+    # off -> pre-re-registration model
     (root / "project.yaml").write_text((root / "project.yaml").read_text().replace(
         "recover_pos_tol_m: 1.5", "recover_neighbors: false"))
     ctx, logs = _ctx(root)
@@ -284,7 +290,8 @@ def test_register_recover_flow_and_rerun(tmp_path, monkeypatch):
 
 
 def test_register_recover_after_refine_follows_refined_model(tmp_path, monkeypatch):
-    """재방문 보정 뒤 모델에서 재정합. 보정 설정이 바뀌면 보정 -> 재정합 순서로 다시."""
+    """Re-register on the model after revisit correction. If correction settings change, redo correction then
+    re-registration."""
     root, ctx, logs, fake, seen = _setup(tmp_path, monkeypatch, yaml="register: {refine_schedule: [10, 4]}\n")
     assert Register().run(ctx).ok
     col = ctx.paths.colmap
@@ -299,7 +306,8 @@ def test_register_recover_after_refine_follows_refined_model(tmp_path, monkeypat
     assert Register().run(ctx).ok
     n = fake.names()
     assert n[:2] == ["point_triangulator", "bundle_adjuster"] and n[2] == "image_registrator"
-    assert arg(fake.calls[0], "--input_path").replace("\\", "/").endswith("sparse_aligned/0")   # 보정은 원래 모델에서
+    # correction from the original model
+    assert arg(fake.calls[0], "--input_path").replace("\\", "/").endswith("sparse_aligned/0")
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     assert info["recover"]["input"] == "sparse_refined/0" and info["model"] == "sparse_recovered/0"
 
@@ -310,12 +318,13 @@ def test_register_recover_failure_keeps_model(tmp_path, monkeypatch):
     assert Register().run(ctx).ok
     col = ctx.paths.colmap
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
-    assert info["model"] == "sparse_aligned/0" and "image_registrator 실패" in info["recover"]["failed"]
-    assert not (col / "recover.done").exists() and any("재정합 실패" in x for x in logs)
+    assert info["model"] == "sparse_aligned/0" and "image_registrator failed" in info["recover"]["failed"]
+    assert not (col / "recover.done").exists() and any("neighbor re-registration failed" in x for x in logs)
 
 
 def test_register_recover_skipped_when_not_plan_coords(tmp_path, monkeypatch):
-    root = make_project(tmp_path / "p", n_frames=N)          # priors 없음 -> 한 번 정합 (mapper), 도면 좌표 아님
+    # no priors -> single registration (mapper), not floor-plan coords
+    root = make_project(tmp_path / "p", n_frames=N)
     ctx, logs = _ctx(root)
     fake = FakeRunner({"feature_extractor": lambda c: make_db(Path(arg(c, "--database_path"))),
                        "mapper": lambda c: cm.write_model(gt_model(BASE_IDS), Path(arg(c, "--output_path")) / "0"),
@@ -325,13 +334,13 @@ def test_register_recover_skipped_when_not_plan_coords(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "run", fake)
     assert Register().run(ctx).ok
     assert "image_registrator" not in fake.names()
-    assert any("도면 좌표(m)가 아님" in x for x in logs)
+    assert any("not in floor plan coords" in x for x in logs)
 
 
 def test_register_recover_drops_image_that_moves_away_in_ba(tmp_path, monkeypatch):
     root, ctx, logs, fake, seen = _setup(tmp_path, monkeypatch, wrong=None)
 
-    def ba(cmd):                                     # 다듬기가 되살린 10 을 1 m 옮김
+    def ba(cmd):                                     # refinement moves the restored 10 by 1 m
         m = cm.read_model(Path(arg(cmd, "--input_path")))
         ims = dict(m.images)
         im = ims[10]
@@ -345,7 +354,7 @@ def test_register_recover_drops_image_that_moves_away_in_ba(tmp_path, monkeypatc
     assert _name(10) not in names and _name(11) in names
 
 
-# ---------------------------------------------------------------- 설정 · finetune 기록 호환
+# ---------------------------------------------------------------- settings / finetune record compatibility
 def test_config_recover_and_position_defaults_and_checks(tmp_path):
     import pytest
     from indoorgs import config
@@ -364,12 +373,13 @@ def test_finetune_old_record_without_eval_split_means_true(tmp_path):
     old = {"trainer": "brush", "preset": "default", "iters": 1000, "lr_mean": 1e-6, "lr_scale": 6e-3, "refine": False}
     p_true = Project(make_project(tmp_path / "a", extra_yaml="train: {eval_split: true}\n"))
     p_false = Project(make_project(tmp_path / "b"))
-    assert _same_config(old, p_true) and not _same_config(old, p_false)      # 예전 기록 = 예전 기본 true
+    assert _same_config(old, p_true) and not _same_config(old, p_false)      # old record = old default true
     assert fingerprint(p_false)["eval_split"] is False and _same_config(fingerprint(p_false), p_false)
 
 
 def test_section_path_fits_auto_end_like_prior(tmp_path):
-    """5c5893e 고침: register(anchored 동선 시간 검사·다시 나누기)도 prior 와 같은 동선 (자동 끝 = 영상 길이)."""
+    """Fix 5c5893e: register (anchored route timing check / retiming) uses the same route as prior (auto end = video
+    length)."""
     from indoorgs.project import Project
     from indoorgs.stages.prior import section_path, video_duration
     root = make_project(tmp_path / "p")
@@ -383,4 +393,4 @@ def test_section_path_fits_auto_end_like_prior(tmp_path):
     assert max(a.t for a in cam.anchors) == 52.5 and notes
     import indoorgs.stages.register as reg
     src = Path(reg.__file__).read_text(encoding="utf-8")
-    assert "schemas.load_path(p.path_json)" not in src          # register 는 section_path 만 씀
+    assert "schemas.load_path(p.path_json)" not in src          # register uses only section_path

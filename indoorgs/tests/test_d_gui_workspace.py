@@ -1,4 +1,4 @@
-"""GUI 한 화면용 API: 영상 추가(구간), 새 프로젝트·열기, 알림, 결과 PLY 점."""
+"""Single-screen GUI API: add video (section), new/open project, notices, result PLY points."""
 import shutil
 import struct
 from pathlib import Path
@@ -45,11 +45,11 @@ def test_add_section_by_path_keeps_comments(client, proj, tmp_path):
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "video3"
     text = (proj / "project.yaml").read_text(encoding="utf-8")
-    assert text.startswith("# 형식 예시")                       # 주석 그대로
+    assert text.startswith("# 형식 예시")                       # comments kept
     cfg = config_mod.parse(yaml.safe_load(text))
     assert [s.name for s in cfg.sections] == ["corridor1", "room_b117", "video3"]
     assert cfg.sections[-1].video == v.as_posix()
-    assert v.read_bytes() == before                            # 영상은 안 건드림
+    assert v.read_bytes() == before                            # video untouched
     names = [s["name"] for s in client.get("/api/project").json()["sections"]]
     assert names[-1] == "video3"
 
@@ -66,7 +66,7 @@ def test_upload_video_copies(client, proj):
     assert j["copied_to"] == "videos/1.mp4" and j["name"] == "video1"
     assert (proj / "videos" / "1.mp4").read_bytes() == data
     r2 = client.post("/api/videos/upload?filename=1.MP4", content=data)
-    assert r2.json()["copied_to"] == "videos/1_2.mp4" and r2.json()["name"] == "video1_2"    # 덮어쓰기 없음
+    assert r2.json()["copied_to"] == "videos/1_2.mp4" and r2.json()["name"] == "video1_2"    # no overwrite
     secs = client.get("/api/project").json()["sections"]
     assert secs[-1]["video_exists"]
     assert client.post("/api/videos/upload?filename=a.txt", content=b"x").status_code == 400
@@ -91,7 +91,7 @@ def test_switch_missing_is_404(client, tmp_path):
 
 def test_notices(client, proj):
     n = client.get("/api/notices").json()["notices"]
-    assert any("영상 파일을 찾을 수 없어요" in x["text"] for x in n)
+    assert any("video not found" in x["text"] for x in n)
 
 
 def _write_ply(path, xyz, dc, op):
@@ -124,7 +124,7 @@ def test_notices_failed_stage(client, proj):
     (proj / "logs").mkdir(exist_ok=True)
     (proj / "logs" / "room_b117_extract.log").write_text("[1] extract: 시작\n[2] extract: 실패 영상 없음: x.mp4\n", encoding="utf-8")
     n = client.get("/api/notices").json()["notices"]
-    assert any(x["level"] == "error" and "room_b117: 사진 뽑기 실패 — 영상 없음" in x["text"] for x in n)
+    assert any(x["level"] == "error" and "room_b117: Extract Frames failed: 영상 없음" in x["text"] for x in n)
 
 
 def test_upload_video_path_is_absolute(client, proj):

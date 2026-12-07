@@ -1,5 +1,5 @@
-"""COLMAP 바이너리 모델 읽기·쓰기 (cameras.bin, images.bin, points3D.bin). tools/fill/colmap_io.py 이식, numpy 만 씀.
-COLMAP 4.x 도 이 세 파일 형식은 3.x 와 같음 (rigs.bin, frames.bin 은 따로 추가된 파일)."""
+"""Read/write COLMAP binary models (cameras.bin, images.bin, points3D.bin). Port of tools/fill/colmap_io.py, numpy only.
+COLMAP 4.x uses the same format as 3.x for these three files (rigs.bin, frames.bin are separate, newer files)."""
 from __future__ import annotations
 
 import struct
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-# 모델 번호 -> 파라미터 수 (SIMPLE_PINHOLE=0, PINHOLE=1, ...)
+# model id -> number of parameters (SIMPLE_PINHOLE=0, PINHOLE=1, ...)
 NUM_PARAMS = {0: 3, 1: 4, 2: 4, 3: 5, 4: 8, 5: 8, 6: 12, 7: 5, 8: 4, 9: 5, 10: 12}
 MODEL_ID = {"SIMPLE_PINHOLE": 0, "PINHOLE": 1}
 
@@ -30,7 +30,7 @@ def read_cameras(path) -> dict:
 
 
 def read_images(path) -> list[dict]:
-    """[{id, q, R, t, cam, name}] (2D 점은 건너뜀). 카메라 중심 = -R^T t"""
+    """[{id, q, R, t, cam, name}] (2D points skipped). Camera center = -R^T t"""
     data = Path(path).read_bytes()
     off, out = 8, []
     for _ in range(struct.unpack_from("<Q", data, 0)[0]):
@@ -57,7 +57,7 @@ def read_points3D(path) -> dict:
 
 
 def write_model(folder, cams: dict, images: list[dict], xyz, rgb=None, err=None):
-    """테스트·도구용 최소 쓰기 (2D 점·트랙 없음). images 항목: {q, t, cam, name}"""
+    """Minimal writer for tests/tools (no 2D points or tracks). images entries: {q, t, cam, name}"""
     folder = Path(folder); folder.mkdir(parents=True, exist_ok=True)
     with open(folder / "cameras.bin", "wb") as f:
         f.write(struct.pack("<Q", len(cams)))
@@ -80,7 +80,7 @@ def write_model(folder, cams: dict, images: list[dict], xyz, rgb=None, err=None)
 
 
 def find_model(*folders) -> Path | None:
-    """cameras/images/points3D.bin 이 있는 첫 폴더 (폴더 자체 또는 sparse/0)."""
+    """First folder that holds cameras/images/points3D.bin (the folder itself or sparse/0)."""
     for d in folders:
         for sub in ("sparse/0", ""):
             p = Path(d) / sub

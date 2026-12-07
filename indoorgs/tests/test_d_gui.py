@@ -21,9 +21,9 @@ STATIC = Path(__file__).resolve().parents[1] / "src" / "indoorgs" / "gui" / "sta
 def proj(tmp_path):
     root = tmp_path / "demo"
     shutil.copytree(DEMO, root)
-    # 가짜 영상: room_b117 의 영상 경로를 프로젝트 안 파일로
+    # fake video: point room_b117's video path at a file inside the project
     video = root / "v.mp4"
-    video.write_bytes(bytes(range(256)) * 4)          # 1024 바이트
+    video.write_bytes(bytes(range(256)) * 4)          # 1024 bytes
     y = (root / "project.yaml").read_text(encoding="utf-8").replace("D:/capture/5.MP4", video.as_posix())
     (root / "project.yaml").write_text(y, encoding="utf-8")
     return root
@@ -44,7 +44,7 @@ def test_index_and_project(client):
 
 def test_plan_roundtrip(client, proj):
     plan = client.get("/api/plan").json()
-    plan["rooms"][0]["box"]["center"] = [1.0, 2.0]          # 박스 옮기기
+    plan["rooms"][0]["box"]["center"] = [1.0, 2.0]          # move the box
     plan["rooms"].append({"id": "r3", "box": {"center": [10, 0], "size": [3, 4], "yaw_deg": 15}, "floor_z": 0, "ceiling_z": 2.5})
     plan["doors"].append({"id": "d3", "rooms": ["r3"], "center": [8.5, 0], "width": 0.9, "height": 2.1})
     r = client.put("/api/plan", json=plan)
@@ -56,17 +56,17 @@ def test_plan_roundtrip(client, proj):
 
 
 @pytest.mark.parametrize("bad, msg", [
-    ({"version": 1, "rooms": []}, "비어"),
-    ({"version": 1, "rooms": [{"id": "a", "box": {"center": [0, 0], "size": [-1, 1]}}]}, "양수"),
+    ({"version": 1, "rooms": []}, "empty"),
+    ({"version": 1, "rooms": [{"id": "a", "box": {"center": [0, 0], "size": [-1, 1]}}]}, "positive"),
     ({"version": 1, "rooms": [{"id": "a", "box": {"center": [0, 0], "size": [1, 1]}}],
-      "doors": [{"id": "d", "rooms": ["x"], "center": [0, 0], "width": 1}]}, "없는 방"),
-    ({"version": 1, "rooms": [{"id": "a", "box": {"center": [0], "size": [1, 1]}}]}, "두 숫자"),
+      "doors": [{"id": "d", "rooms": ["x"], "center": [0, 0], "width": 1}]}, "unknown room"),
+    ({"version": 1, "rooms": [{"id": "a", "box": {"center": [0], "size": [1, 1]}}]}, "two numbers"),
 ])
 def test_plan_bad_is_400(client, proj, bad, msg):
     before = (proj / "floorplan" / "plan.json").read_bytes()
     r = client.put("/api/plan", json=bad)
     assert r.status_code == 400 and msg in r.json()["detail"]
-    assert (proj / "floorplan" / "plan.json").read_bytes() == before      # 안 바뀜
+    assert (proj / "floorplan" / "plan.json").read_bytes() == before      # unchanged
 
 
 def test_path_roundtrip(client, proj):
@@ -79,7 +79,7 @@ def test_path_roundtrip(client, proj):
     assert cam.camera_height == 1.5 and len(cam.anchors) == 2
     assert client.get("/api/sections/corridor1/path").json()["anchors"][1]["t"] == 30.5
     r = client.put("/api/sections/corridor1/path", json={"version": 1, "anchors": [{"t": 0, "point": [0, 0]}]})
-    assert r.status_code == 400 and "최소 2개" in r.json()["detail"]
+    assert r.status_code == 400 and "at least 2" in r.json()["detail"]
     assert client.get("/api/sections/nope/path").status_code == 404
 
 
@@ -123,7 +123,7 @@ def test_video_range(client):
     r = client.get("/api/sections/room_b117/video", headers={"Range": "bytes=-4"})
     assert r.content == bytes([252, 253, 254, 255])
     assert client.get("/api/sections/room_b117/video", headers={"Range": "bytes=5000-"}).status_code == 416
-    assert client.get("/api/sections/corridor1/video").status_code == 404        # 영상 없음
+    assert client.get("/api/sections/corridor1/video").status_code == 404        # no video
     assert client.get("/api/sections/..%2F..%2Fproject.yaml/video").status_code == 404
 
 
@@ -135,7 +135,7 @@ def test_run_in_background(client, proj):
         if not s["running"]:
             break
         time.sleep(0.05)
-    assert s["ok"] is False                             # extract 는 아직 빈 틀이거나 영상이 가짜
+    assert s["ok"] is False                             # extract is still a stub or the video is fake
     assert any("extract" in line for line in s["lines"])
     assert client.post("/api/run", json={"section": "nope"}).status_code == 404
     assert client.post("/api/run", json={"until": "zzz"}).status_code == 400
@@ -155,11 +155,11 @@ def test_run_only_one(client):
 
 def test_report_endpoint(client, proj):
     r = client.get("/api/report?rebuild=1")
-    assert r.status_code == 200 and "IndoorGS 보고서" in r.text
+    assert r.status_code == 200 and "IndoorGS report" in r.text
     assert (proj / "report.html").exists()
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node 없음")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not found")
 @pytest.mark.parametrize("js", sorted(p.name for p in STATIC.glob("*.js")))
 def test_js_syntax(js):
     r = subprocess.run(["node", "--check", str(STATIC / js)], capture_output=True, text=True)

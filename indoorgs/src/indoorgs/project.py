@@ -1,4 +1,4 @@
-"""프로젝트·구간 폴더 경로 (CONTRACT.md 2절). 경로는 여기서만 만든다."""
+"""Project and section folder paths (CONTRACT.md section 2). Paths are built only here."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -34,7 +34,7 @@ class SectionPaths:
     @property
     def data_clean(self) -> Path: return self.root / "data_clean"
     @property
-    def data_eval(self) -> Path: return self.root / "data_eval"      # train.eval_list: 평가 사진 고정용 링크 폴더
+    def data_eval(self) -> Path: return self.root / "data_eval"      # train.eval_list: link folder pinning evaluation images
     @property
     def walls(self) -> Path: return self.root / "walls"
     @property
@@ -48,8 +48,8 @@ class SectionPaths:
     def train_run(self, trainer: str, preset: str) -> Path: return self.train / f"{trainer}_{preset}"
 
     def train_runs(self, trainer: str, preset: str) -> list[tuple[int, Path]]:
-        """있는 학습 폴더 [(번호, 경로)] 번호순. <trainer>_<preset> = 1, _2, _3 ...
-        실패(_failed_<시각>)·이전(_prev_<시각>) 폴더는 이름이 숫자로 안 끝나므로 빠짐."""
+        """Existing training folders [(number, path)] by number. <trainer>_<preset> = 1, _2, _3 ...
+        Failed (_failed_<time>) and previous (_prev_<time>) folders are excluded since their names don't end in a number."""
         base = self.train_run(trainer, preset)
         out = []
         if self.train.is_dir():
@@ -65,8 +65,8 @@ class SectionPaths:
         return sorted(out)
 
     def latest_train_run(self, trainer: str, preset: str) -> Path:
-        """최신 학습 폴더 (fill·merge·report·train 이 같이 씀): splat.ply 가 있는 것 중 번호가 가장 큰 것.
-        없으면 번호가 가장 큰 폴더(끝나지 않은 것), 그것도 없으면 기본 폴더 (아직 없을 수 있음)."""
+        """Latest training folder (shared by fill, merge, report, train): highest number with splat.ply.
+        Else the highest-numbered folder (unfinished); else the default folder (may not exist yet)."""
         runs = self.train_runs(trainer, preset)
         done = [d for _, d in runs if (d / "splat.ply").exists()]
         if done:
@@ -74,7 +74,7 @@ class SectionPaths:
         return runs[-1][1] if runs else self.train_run(trainer, preset)
 
     def new_train_run(self, trainer: str, preset: str) -> Path:
-        """다시 학습할 새 폴더: 기존 가장 큰 번호 + 1 (하나도 없으면 기본 폴더). 기존 폴더는 안 건드림."""
+        """New folder for retraining: highest existing number + 1 (default folder if none). Existing folders untouched."""
         runs = self.train_runs(trainer, preset)
         if not runs:
             return self.train_run(trainer, preset)
@@ -116,7 +116,7 @@ class Project:
     def section(self, name: str) -> SectionPaths:
         names = [s.name for s in self.cfg.sections]
         if name not in names:
-            raise KeyError(f"구간 없음: {name} (있는 것: {names})")
+            raise KeyError(f"no section: {name} (available: {names})")
         return SectionPaths(self.root / "sections" / name)
 
     def sections(self) -> list[tuple[config_mod.Section, SectionPaths]]:
@@ -125,17 +125,17 @@ class Project:
     def warnings(self) -> list[str]:
         out = []
         if not str(self.root).isascii():
-            out.append(f"프로젝트 경로에 영문이 아닌 글자가 있음: {self.root} (COLMAP·OpenCV 가 실패할 수 있음)")
+            out.append(f"project path has non-ASCII characters: {self.root} (COLMAP/OpenCV may fail)")
         out += self.scope_warnings()
         return out
 
     def scope_warnings(self) -> list[str]:
-        """구간 촬영 범위(project.yaml rooms·scope.json) 검사: 도면에 없는 방, 두 곳에 다르게 적음."""
+        """Check section capture scope (project.yaml rooms, scope.json): rooms not in the floor plan, conflicting entries."""
         from . import schemas, scope
         out = []
         try:
             plan = schemas.load_plan(self.plan_json) if self.has_space else None
-        except Exception:  # noqa: BLE001  (도면 오류는 다른 곳에서 알림)
+        except Exception:  # noqa: BLE001  (floor plan errors are reported elsewhere)
             plan = None
         for s, sp in self.sections():
             try:
@@ -146,9 +146,9 @@ class Project:
             if not rooms:
                 continue
             if plan is None:
-                out.append(f"구간 {s.name}: 촬영 범위({origin}) {rooms} 가 있지만 plan.json 이 없어 안 씀")
+                out.append(f"section {s.name}: capture scope ({origin}) {rooms} set but no plan.json; ignored")
                 continue
             _, bad = scope.check_rooms(plan, rooms)
             if bad:
-                out.append(f"구간 {s.name}: 촬영 범위({origin})의 방 {bad} 이 plan.json 에 없음")
+                out.append(f"section {s.name}: capture scope ({origin}) rooms {bad} not in plan.json")
         return out

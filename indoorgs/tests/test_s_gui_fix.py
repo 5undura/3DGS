@@ -1,5 +1,5 @@
-"""12-02 사람이 고치는 흐름: 접힌 사진 구간 알림(시간·구간) -> 체크포인트 -> 이 구간만 다시 맞추기(realign.py, 매칭 그대로),
-이음부 2.5 m 넘게 어긋남 -> 위치 손보기(manual_offset.json, merge 가 자동 맞춤 앞에 곱함)."""
+"""12-02 manual fix flow: folded frame range notice (time, range) -> checkpoint -> re-align this section only (realign.py, matches kept),
+seam off by more than 2.5 m -> Adjust Position (manual_offset.json, merge applies it before auto alignment)."""
 import json
 import os
 import shutil
@@ -29,7 +29,7 @@ def test_marker_names_match_register():
         assert getattr(reg, k) == v, k
 
 
-# ---------------- 접힌 구간 -> 알림 (사진 번호 -> 영상 시간) ----------------
+# ---------------- folded range -> notice (frame number -> video time) ----------------
 def folded_register(sp, segs, folded=True):
     schemas.write_json(sp.colmap / "register.json", {
         "version": 1, "mode": "pair_verify", "mapper": "pose_prior_mapper", "aligned": True, "folded": folded,
@@ -40,21 +40,21 @@ def folded_register(sp, segs, folded=True):
 
 
 def test_fold_notice_times(tmp_path):
-    root = make_project(tmp_path / "p", n_frames=120)                  # f_<순번>_<원본 = (순번-1) x 10>, fps 10
+    root = make_project(tmp_path / "p", n_frames=120)                  # f_<index>_<source = (index-1) x 10>, fps 10
     pr = Project(root)
     sp = pr.section("s1")
     folded_register(sp, [{"from": "f_00064_000630.jpg", "to": "f_00105_001040.jpg", "range": "#64~#105",
                           "images": 42, "bad": 42, "resid_median_m": 4.56},
-                         {"range": "#110~#115", "images": 6, "bad": 6}])           # 이름 없음 -> 번호로 frames 에서
+                         {"range": "#110~#115", "images": 6, "bad": 6}])           # no name -> look up in frames by index
     items = workspace.fix_items(pr)
-    assert [i["kind"] for i in items] == ["fold", "fold"]                           # 고른 시도 것만
+    assert [i["kind"] for i in items] == ["fold", "fold"]                           # chosen attempt only
     a, b = items
     assert (a["range"], a["t0"], a["t1"], a["first"], a["last"]) == ("#64~#105", 63.0, 104.0, 64, 105)
     assert (b["t0"], b["t1"]) == (109.0, 114.0)
     texts = [n["text"] for n in workspace.notices(pr) if n.get("fix")]
-    assert texts[0] == "s1: 사진 #64~#105 구간 위치가 이상해요 → 그 구간에 체크포인트 하나 더 찍어 주세요"
+    assert texts[0] == "s1: frames #64~#105 misaligned. Add a checkpoint there."
     assert not a["path_changed"]
-    # 안 접혔으면 알림 없음
+    # no notice when not folded
     folded_register(sp, [{"range": "#64~#105", "images": 42, "bad": 42}], folded=False)
     assert workspace.fix_items(pr) == []
 
@@ -71,16 +71,16 @@ def test_revisit_and_seam_notices(tmp_path):
     rv = next(i for i in items if i["kind"] == "revisit")
     assert rv["range"] == "#40~#49" and rv["t0"] == 39.0 and rv["other"] == "#0~9"
     assert any(i["kind"] == "seam" and i["section"] == "s1" for i in items)
-    assert any("위치 손보기" in n["text"] for n in workspace.notices(pr))
-    workspace.write_offset(sp, {"dx": 1.0})                                       # 손 위치 저장 뒤엔 합칠 때까지 안 알림
+    assert any("Adjust Position" in n["text"] for n in workspace.notices(pr))
+    workspace.write_offset(sp, {"dx": 1.0})                                       # after saving a manual offset, no notice until merge runs again
     t = pr.layout_json.stat().st_mtime + 5
     os.utime(sp.root / "manual_offset.json", (t, t))
     assert not any(i["kind"] == "seam" for i in workspace.fix_items(pr))
 
 
-# ---------------- 이 구간만 다시 맞추기 ----------------
+# ---------------- re-align this section only ----------------
 def test_realign_keeps_matching_and_redoes_pass2(tmp_path, monkeypatch):
-    """실제 register.py 로: 다 끝난 정합 -> 새 동선 -> prepare -> register 는 특징점·매칭·1차·후보 짝 없이 2차부터."""
+    """With the real register.py: finished registration -> new walking route -> prepare -> register restarts from pass 2, without features, matching, pass 1 or candidate pairs."""
     root = make_project(tmp_path / "p")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
@@ -90,7 +90,7 @@ def test_realign_keeps_matching_and_redoes_pass2(tmp_path, monkeypatch):
     assert reg.Register().run(ctx).ok
     col = ctx.paths.colmap
     pass1_before = (col / "pass1.done").read_text()
-    # 체크포인트를 더 찍어 동선이 바뀜 (prior 가 새 priors.json 을 씀)
+    # more checkpoints change the walking route (prior writes a new priors.json)
     pri = json.loads(ctx.paths.priors.read_text())
     for f in pri["frames"]:
         f["xyz"][1] = 0.5
@@ -101,7 +101,7 @@ def test_realign_keeps_matching_and_redoes_pass2(tmp_path, monkeypatch):
     for m in ("verify.done", "mapper.done", "refine.done"):
         assert not (col / m).exists()
     assert (col / "pass1.done").read_text() != pass1_before
-    with sqlite3.connect(str(col / "db.db")) as c:                        # DB 위치 제약이 새 동선
+    with sqlite3.connect(str(col / "db.db")) as c:                        # DB position priors are the new walking route
         ys = [np.frombuffer(b, np.float64)[1] for (b,) in c.execute("SELECT position FROM pose_priors")]
     assert len(ys) == 30 and np.allclose(ys, 0.5)
     fake2 = FakeRunner(colmap_handlers())
@@ -112,10 +112,10 @@ def test_realign_keeps_matching_and_redoes_pass2(tmp_path, monkeypatch):
     called = fake2.names()
     assert "feature_extractor" not in called and not (set(called) & MATCHERS), called
     assert called[0] == "pose_prior_mapper" and arg(fake2.calls[0], "--database_path").endswith("db_verified.db")
-    assert seen["verify_db"].endswith("db_verified.db")                    # 짝 검증은 다시
+    assert seen["verify_db"].endswith("db_verified.db")                    # pair verification is redone
     assert ctx.paths.data_model.exists()
     assert any("sparse_prev" in f.name or "sparse_" in f.name for f in col.iterdir() if f.is_dir() and f.name != "sparse")
-    assert not any("매칭부터 다시" in m for m in logs)
+    assert not any("redo from matching" in m for m in logs)
 
 
 def realign_project(tmp_path):
@@ -139,18 +139,18 @@ def realign_project(tmp_path):
 def test_realign_check_and_run_order(tmp_path, monkeypatch):
     pr, sp = realign_project(tmp_path)
     c = realign.check(pr, "room_b117")
-    assert not c["ok"] and "체크포인트를 아직" in c["reason"]
+    assert not c["ok"] and "Checkpoints not changed yet" in c["reason"]
     os.utime(sp.path_json, None)
     os.utime(sp.priors, (sp.path_json.stat().st_mtime - 10,) * 2)
     assert realign.check(pr, "room_b117")["ok"]
-    assert "길" in realign.check(pr, "corridor1")["reason"]                           # 동선 없음
+    assert "walking route" in realign.check(pr, "corridor1")["reason"]                           # no walking route
     schemas.write_json(sp.colmap / "register.json", {"version": 1, "mode": "anchored"})
     assert not realign.check(pr, "room_b117")["ok"]
     schemas.write_json(sp.colmap / "register.json", {"version": 1, "mode": "pair_verify", "pair_verify": {"pairs": 1}})
     p = realign.plan(pr, "room_b117")
     assert p["ok"] and p["realign"] and p["sections"][0]["stages"][1]["stage"] == "register"
     assert p["sections"][0]["stages"][1]["minutes"] == list(realign.REGISTER_MINUTES)
-    assert "2차 정합부터" in p["text"] and "합치기는 나중에" in p["text"]       # corridor1 이 안 끝남
+    assert "from pass 2" in p["text"] and "merge later" in p["text"]       # corridor1 not finished
     calls = []
 
     def fake_run_all(project, only_section=None, until=None, echo=None, rerun=None, cancel=None):
@@ -181,9 +181,9 @@ def test_gui_realign_and_offset_api(tmp_path):
     j = cl.get("/api/run/plan", params={"section": "room_b117", "realign": 1}).json()
     assert j["realign"] and not j["ok"] and j["reason"]
     r = cl.post("/api/run/realign", json={"section": "room_b117"})
-    assert r.status_code == 400 and "체크포인트" in r.json()["detail"]
+    assert r.status_code == 400 and "Checkpoints" in r.json()["detail"]
     assert cl.post("/api/run/realign", json={"section": "nope"}).status_code == 404
-    # 손 위치
+    # manual offset
     assert cl.get("/api/sections/room_b117/offset").json()["exists"] is False
     r = cl.put("/api/sections/room_b117/offset", json={"dx": 1.234, "dy": -0.06, "yaw_deg": 12.6, "pivot": [1, 2]})
     assert r.status_code == 200 and (r.json()["dx"], r.json()["dy"], r.json()["yaw_deg"]) == (1.2, -0.1, 13.0)
@@ -193,24 +193,24 @@ def test_gui_realign_and_offset_api(tmp_path):
     assert cl.put("/api/sections/room_b117/offset", json={"dx": 99}).status_code == 400
 
 
-# ---------------- 위치 손보기 -> merge ----------------
+# ---------------- Adjust Position -> merge ----------------
 def test_manual_matrix(tmp_path):
     class P:
         root = tmp_path
     assert manual_matrix(P) == (None, {})
     schemas.write_json(tmp_path / "manual_offset.json", {"version": 1, "dx": 1.0, "dy": -2.0, "yaw_deg": 90.0, "pivot": [1, 1]})
     M, rec = manual_matrix(P)
-    assert np.allclose(align.apply(M, np.array([[2.0, 1.0, 0.5]])), [[2.0, 0.0, 0.5]])   # (1,1) 중심 90도 -> (1,2) + (1,-2)
+    assert np.allclose(align.apply(M, np.array([[2.0, 1.0, 0.5]])), [[2.0, 0.0, 0.5]])   # 90° about (1,1) -> (1,2) + (1,-2)
     assert rec["yaw_deg"] == 90.0
 
 
 def test_merge_applies_manual_offset_before_seams(tmp_path):
-    """b 가 3 m 옆·20도 더 틀어짐 (자동 한도 2.5 m·8도 밖). 손으로 대충 되돌리면 자동 이음부 맞춤이 나머지를 맞춤."""
-    pr, E = seam_project(tmp_path, "merge: {seam_max_shift: 2.5, seam_max_yaw: 8.0}\n")       # 예전 한도 (기본은 12-03 부터 0.5)
+    """b is shifted 3 m and rotated 20° more (outside the auto limits of 2.5 m / 8°). A rough manual undo lets automatic seam alignment do the rest."""
+    pr, E = seam_project(tmp_path, "merge: {seam_max_shift: 2.5, seam_max_yaw: 8.0}\n")       # old limits (default is 0.5 since 12-03)
     piv = (21.0, 1.0, 0.0)
     X = np.eye(4)
     X[0, 3] = 3.0
-    X = X @ seams.rot_z(20.0, piv)                                      # 추가 오차
+    X = X @ seams.rot_z(20.0, piv)                                      # extra error
     sp = pr.section("b")
     from indoorgs import plyio
     from indoorgs.colmap import model as cm
@@ -220,7 +220,7 @@ def test_merge_applies_manual_offset_before_seams(tmp_path):
     plyio.write(run / "splat.ply", ply)
     mdir = sp.data_clean / "sparse" / "0"
     mod = cm.read_model(mdir)
-    for im in mod.images.values():                                       # 카메라도 같이 옮김
+    for im in mod.images.values():                                       # move cameras too
         R, C = im.R, im.center
         R2 = R @ X[:3, :3].T
         im.q = plyio.mat_to_quat(R2[None])[0]
@@ -235,21 +235,21 @@ def test_merge_applies_manual_offset_before_seams(tmp_path):
 
     assert Merge().run(StageContext(pr, None, None, lambda m: None)).ok
     e0, lay0 = err()
-    assert e0 > 1.0 and "+manual" not in lay0["source"]                  # 자동만으로는 못 맞춤
+    assert e0 > 1.0 and "+manual" not in lay0["source"]                  # auto alone cannot align it
     ctx = StageContext(pr, None, None, lambda m: None)
     assert Merge().is_done(ctx)
-    # 손 위치: 20도 되돌리고 3 m 옆으로 (0.1 m·1° 단위면 충분)
+    # manual offset: undo 20° and move 3 m (0.1 m / 1° steps are enough)
     t = pr.building_ply.stat().st_mtime + 5
     workspace.write_offset(sp, {"dx": -3.0, "dy": 0.0, "yaw_deg": -20.0, "pivot": [24.0, 1.0]})
     os.utime(sp.root / "manual_offset.json", (t, t))
-    assert not Merge().is_done(ctx)                                      # 손 위치가 더 새것 -> 다시
+    assert not Merge().is_done(ctx)                                      # manual offset is newer -> rerun
     logs = []
     assert Merge().run(StageContext(pr, None, None, logs.append)).ok
-    assert any(f.name.startswith("building_prev_") for f in pr.merged.iterdir())   # 이전 결과 보존
+    assert any(f.name.startswith("building_prev_") for f in pr.merged.iterdir())   # previous result preserved
     e1, lay1 = err()
     assert "+manual" in lay1["source"] and lay1["manual"]["dx"] == -3.0
     assert lay1["seam"]["shift"]["applied"], lay1["seam"]
     assert e1 < 0.05, (e1, lay1)
-    assert any("손 위치 적용" in m for m in logs)
+    assert any("manual position" in m for m in logs)
     os.utime(pr.building_ply, (t + 1, t + 1))
     assert Merge().is_done(StageContext(pr, None, None, lambda m: None))

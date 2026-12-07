@@ -1,4 +1,4 @@
-"""colmap/strata.py + register.candidates strata (거리 띠별 후보 짝 -> matches_importer)."""
+"""colmap/strata.py + register.candidates strata (candidate pairs per distance band -> matches_importer)."""
 import json
 
 import numpy as np
@@ -15,16 +15,16 @@ def _line(n, step):
 
 
 def test_strata_pairs_bands_and_sequential_skip():
-    P = _line(200, 0.1)                     # 20 m 직선, 0.1 m 간격
+    P = _line(200, 0.1)                     # 20 m straight line, 0.1 m spacing
     pairs, st = strata.strata_pairs(P, seq_overlap=5, near_m=2.0, band_m=2.0, max_distance=6.0, every=3)
     assert all(j - i > 5 for i, j in pairs) and pairs == sorted(set(pairs))
     d = {(i, j): abs(P[j, 0] - P[i, 0]) for i, j in pairs}
     assert max(d.values()) <= 6.0 + 1e-9
     near = [(i, j) for (i, j), v in d.items() if v <= 2.0]
-    # near 는 모두 (2 m 안, 앞뒤 5장 밖)
+    # near: all (within 2 m, beyond 5 neighbors)
     assert len(near) == sum(1 for i in range(200) for j in range(i + 6, 200) if abs(P[j, 0] - P[i, 0]) <= 2.0)
     assert st["per_band"]["near"] == len(near)
-    # 먼 띠는 약 1/3 만
+    # far bands: about 1/3 only
     for b in ("band1", "band2"):
         assert st["per_band"][b] == pytest.approx(st["candidates_per_band"][b] / 3, rel=0.05)
     assert st["pairs"] == len(pairs)
@@ -32,7 +32,7 @@ def test_strata_pairs_bands_and_sequential_skip():
 
 def test_strata_pairs_every_one_equals_radius_all_and_ignores_z():
     P = _line(60, 0.25)
-    P[::2, 2] = 50.0                         # 높이는 안 봄 (spatial ignore_z 1 과 같음)
+    P[::2, 2] = 50.0                         # height ignored (same as spatial ignore_z 1)
     pairs, _ = strata.strata_pairs(P, seq_overlap=2, near_m=1.0, band_m=1.5, max_distance=5.0, every=1)
     exp = [(i, j) for i in range(60) for j in range(i + 3, 60) if abs(P[j, 0] - P[i, 0]) <= 5.0 + 1e-9]
     assert pairs == exp
@@ -49,7 +49,7 @@ def test_register_candidates_strata(tmp_path, monkeypatch):
     root = make_project(tmp_path / "p", extra_yaml="register: {candidates: strata, strata_near_m: 0.5, "
                                                    "strata_band_m: 0.5, strata_every: 2, verify_max_distance: 3.0}\n")
     ctx, logs = ctx_of(root)
-    names = _write_priors(ctx)                # 0.1 m 간격 30장
+    names = _write_priors(ctx)                # 30 images at 0.1 m spacing
     fake = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake)
     _patch_verify(monkeypatch, names, fake)
@@ -63,14 +63,15 @@ def test_register_candidates_strata(tmp_path, monkeypatch):
     assert arg(mi, "--match_list_path") == str(col / "strata_pairs.txt")
     got = [tuple(ln.split()) for ln in lst if ln]
     idx = {n: k for k, n in enumerate(names)}
-    assert got and all(idx[b] - idx[a] > 20 for a, b in got)      # seq_overlap 20 안은 뺌
+    assert got and all(idx[b] - idx[a] > 20 for a, b in got)      # within seq_overlap 20 excluded
     assert (col / "candidates.done").read_text(encoding="utf-8").startswith("sequential|strata|3.0|0.5|0.5|2|20")
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     assert info["candidates"]["method"] == "strata" and info["candidates"]["pairs"] == len(got)
 
 
 def test_register_candidates_strata_change_rematches(tmp_path, monkeypatch):
-    """2차 전에 멈춘 뒤 후보 방식을 spatial -> strata 로 바꾸면 db.db 매칭부터 다시 (짝이 이미 DB 에 들어감)."""
+    """Switching candidates spatial -> strata after stopping before pass 2 redoes db.db from matching (pairs already in
+    the DB)."""
     root = make_project(tmp_path / "p")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
@@ -87,7 +88,7 @@ def test_register_candidates_strata_change_rematches(tmp_path, monkeypatch):
     _patch_verify(monkeypatch, names, fake2)
     assert Register().run(ctx).ok
     assert fake2.names()[0] == "feature_extractor" and "matches_importer" in fake2.names()
-    assert any("후보 짝 설정이 바뀜" in m for m in logs)
+    assert any("candidate pair settings changed" in m for m in logs)
 
 
 def test_config_candidates_checked():

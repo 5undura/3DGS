@@ -1,5 +1,5 @@
-"""12-01 실제 영상(복도 1·2) 뒤 고침: 합치기 이음부(seams.py: 바닥 수평·벽 방향·이음부 이동·촬영 위치 나누기),
-LichtFeld 정리 기본 끔(cleanup.enabled auto), fill 입력 대조, GUI 만들기 전 확인(run/plan)."""
+"""Fixes after the 12-01 real video (corridors 1 and 2): merge seams (seams.py: floor leveling, wall direction, seam shift,
+trajectory split), LichtFeld cleanup off by default (cleanup.enabled auto), fill input check, GUI pre-build check (run/plan)."""
 import json
 import math
 import os
@@ -23,7 +23,7 @@ WALLS = [((0, 0), (22, 0)), ((0, 2), (20, 2)), ((0, 0), (0, 2)), ((22, 0), (22, 
 
 
 def scene(rng, sp=0.05, noise=0.01, xmin=0.0, ymax=12.0):
-    """ㄱ자 복도 (A x 0~22 y 0~2, B x 20~22 y 2~12) 벽·바닥 점. 게시판 두 개 (5 cm 튀어나옴)."""
+    """L-shaped corridor (A x 0..22 y 0..2, B x 20..22 y 2..12) wall and floor points. Two notice boards (protruding 5 cm)."""
     P = []
     for a, b in WALLS:
         a, b = np.array(a, float), np.array(b, float)
@@ -35,9 +35,9 @@ def scene(rng, sp=0.05, noise=0.01, xmin=0.0, ymax=12.0):
         x, y = np.meshgrid(np.arange(x0, x1, sp), np.arange(y0, y1, sp))
         P.append(np.c_[x.ravel(), y.ravel(), np.zeros(x.size)])
     y, z = np.meshgrid(np.arange(5, 6, sp), np.arange(0.9, 1.7, sp))
-    P.append(np.c_[np.full(y.size, 21.95), y.ravel(), z.ravel()])               # 게시판 (B 동쪽 벽)
+    P.append(np.c_[np.full(y.size, 21.95), y.ravel(), z.ravel()])               # notice board (B east wall)
     x, z = np.meshgrid(np.arange(15, 16.2, sp), np.arange(0.9, 1.7, sp))
-    P.append(np.c_[x.ravel(), np.full(x.size, 0.05), z.ravel()])               # 게시판 (A 남쪽 벽)
+    P.append(np.c_[x.ravel(), np.full(x.size, 0.05), z.ravel()])               # notice board (A south wall)
     P = np.concatenate(P)
     P = P[(P[:, 0] >= xmin) & (P[:, 1] <= ymax)]
     return P + rng.normal(0, noise, P.shape)
@@ -59,7 +59,7 @@ def rigid(yaw=0.0, tilt=0.0, dz=0.0, shift=(0.0, 0.0), pivot=(21.0, 1.0, 0.0)):
 PLAN_OBJ = schemas.parse_plan(PLAN)
 
 
-# ---------------- 1) 바닥 수평 ----------------
+# ---------------- 1) floor leveling ----------------
 def test_level_floor_recovers_tilt_and_height():
     rng = np.random.default_rng(0)
     P = scene(rng)
@@ -76,17 +76,17 @@ def test_level_floor_recovers_tilt_and_height():
 def test_level_floor_corridor_only_and_refusals():
     rng = np.random.default_rng(1)
     P = scene(rng, ymax=2.0)
-    P = P[P[:, 0] < 19]                                     # 곧은 복도만 (폭 2 m)
+    P = P[P[:, 0] < 19]                                     # straight corridor only (2 m wide)
     _, rec = seams.level_floor(align.apply(rigid(tilt=0.4, pivot=(10, 1, 0)), P), PLAN_OBJ)
-    assert rec["applied"]                                   # 옆 기울기도 (폭 2 m = 0.5 m 칸 4개)
-    _, rec = seams.level_floor(align.apply(rigid(dz=0.5), P), PLAN_OBJ)         # 0.45 m 창 밖 -> 바닥 못 찾음
+    assert rec["applied"]                                   # side tilt too (2 m wide = four 0.5 m cells)
+    _, rec = seams.level_floor(align.apply(rigid(dz=0.5), P), PLAN_OBJ)         # outside the 0.45 m window -> no floor found
     assert not rec["applied"]
     U = np.c_[rng.uniform(0, 20, 50000), rng.uniform(0, 2, 50000), rng.uniform(0, 2.6, 50000)]
-    L, rec = seams.level_floor(U, PLAN_OBJ)                 # 바닥 봉우리 없는 점 -> 안 고침
+    L, rec = seams.level_floor(U, PLAN_OBJ)                 # points without a floor peak -> unchanged
     assert not rec["applied"] and np.allclose(L, np.eye(4))
 
 
-# ---------------- 2) 수평 회전 ----------------
+# ---------------- 2) yaw ----------------
 def test_yaw_to_plan():
     rng = np.random.default_rng(2)
     P = scene(rng)
@@ -95,28 +95,28 @@ def test_yaw_to_plan():
         got, rec = seams.yaw_to_plan(Q, PLAN_OBJ)
         assert rec["applied"] and got == pytest.approx(-yaw, abs=0.1), rec
     got, rec = seams.yaw_to_plan(seams.wall_band(align.apply(rigid(yaw=12), P), PLAN_OBJ), PLAN_OBJ)
-    assert got == 0 and not rec["applied"] and "한도" in rec["reason"]
+    assert got == 0 and not rec["applied"] and "over limit" in rec["reason"]
     assert seams.plan_angles(PLAN_OBJ) == pytest.approx([0.0, 90.0], abs=0.05) or \
         sorted(seams.plan_angles(PLAN_OBJ)) == pytest.approx([0.0, 90.0], abs=0.05)
 
 
-# ---------------- 3) 이음부 이동 ----------------
+# ---------------- 3) seam shift ----------------
 def test_seam_shift_recovers_corner_and_refuses_corridor_axis():
     rng = np.random.default_rng(3)
-    A = seams.wall_band(scene(rng, ymax=6), PLAN_OBJ)                  # 복도 A + B 아래쪽
-    B = seams.wall_band(scene(rng, xmin=14), PLAN_OBJ)                 # 이음부 근처 A + B
+    A = seams.wall_band(scene(rng, ymax=6), PLAN_OBJ)                  # corridor A + lower part of B
+    B = seams.wall_band(scene(rng, xmin=14), PLAN_OBJ)                 # A near the seam + B
     d, rec = seams.seam_shift(B + [0.3, 1.2], A, 0.0)
     assert rec["applied"] and rec["used_uv"] == [True, True]
     assert d == pytest.approx([-0.3, -1.2], abs=0.02)
-    # 곧은 복도만 겹치면 길이 방향(x)은 안 정해짐 -> 그 축은 0, 폭 방향만
+    # if only a straight corridor overlaps, the lengthwise axis (x) is undetermined -> 0 on that axis, width axis only
     C1 = seams.wall_band(scene(rng, ymax=2.0), PLAN_OBJ)
     C1 = C1[(C1[:, 0] > 2) & (C1[:, 0] < 12)]
     C2 = C1 + rng.normal(0, 0.01, C1.shape)
     C2 = C2[(C2[:, 0] > 5) & (C2[:, 0] < 9)]
     d, rec = seams.seam_shift(C2 + [0.5, 0.15], C1, 0.0)
     assert rec["used_uv"] == [False, True] and d[0] == 0.0 and d[1] == pytest.approx(-0.15, abs=0.02)
-    d, rec = seams.seam_shift(B + [30, 0], A, 0.0)                     # 겹치지 않음
-    assert not rec["applied"] and "부족" in rec["reason"]
+    d, rec = seams.seam_shift(B + [30, 0], A, 0.0)                     # no overlap
+    assert not rec["applied"] and "too few" in rec["reason"]
 
 
 def test_planar_drops_tilt_and_height():
@@ -128,7 +128,7 @@ def test_planar_drops_tilt_and_height():
                                align.apply(T, np.array([[0, 0, 1.0]]))[0, :2], atol=1e-9)
 
 
-# ---------------- 4) 나누기 ----------------
+# ---------------- 4) split ----------------
 def track(kind, step=0.05):
     s = np.arange(0, 20.0001, step)
     if kind == "A":
@@ -146,15 +146,16 @@ def test_split_owner_nearest_trajectory_band_and_bias():
     P = np.array([[5.0, 0.0, 1.0], [21.0, 8.0, 1.0], [15.0, 1.0, 1.0], [21.0, 11.9, 1.0]])
     o, rec = seams.split_owner(P, cams, band=0.0)
     assert o.tolist() == [0, 1, 0, 1] and rec["seam_points"] == 0
-    o, _ = seams.split_owner(P, [cams[0], None], band=0.5)            # 카메라 없는 구간은 주인이 못 됨
+    o, _ = seams.split_owner(P, [cams[0], None], band=0.5)            # a section without cameras cannot own
     assert o.tolist() == [0, 0, 0, 0]
     assert (seams.split_owner(P, [None, None])[0] == -1).all()
-    # 이음부: 거리 차이 0.17 m -> 본 시점이 많은 쪽. A 끝 벽(x 22)은 A 가 정면으로 오래 봄 (16), B 는 옆으로 지나감 (12)
+    # seam: distance difference 0.17 m -> side with more views.
+    # A's end wall (x 22): A faces it long (16), B passes by sideways (12)
     Q = np.array([[21.95, 1.6, 1.2]])
     o0, _ = seams.split_owner(Q, cams, band=0.0)
     o1, rec = seams.split_owner(Q, cams, band=0.5)
     assert o0.tolist() == [1] and o1.tolist() == [0] and rec["seam_by_views"] == 1
-    # bias: B 거리에서 2 m 빼면 A 끝 근처도 B 것
+    # bias: subtracting 2 m from B's distance gives B the area near A's end too
     o2, _ = seams.split_owner(np.array([[19.5, 1.0, 1.0]]), cams, band=0.0, bias=[0.0, -2.0])
     assert o2.tolist() == [1]
 
@@ -162,15 +163,15 @@ def test_split_owner_nearest_trajectory_band_and_bias():
 def test_thin_views():
     C, F = track("A")
     c2, f2 = seams.thin_views(C, F)
-    assert len(c2) < len(C) / 4 and len(c2) >= 2 * 80                 # 25 cm x 방향 2개 (왕복)
+    assert len(c2) < len(C) / 4 and len(c2) >= 2 * 80                 # 25 cm x 2 headings (round trip)
 
 
-# ---------------- merge 통합: 카메라(정합 모델)가 있는 두 구간 ----------------
+# ---------------- merge integration: two sections with cameras (registration model) ----------------
 def look_R(f):
     f = np.asarray(f, float)
     down = np.array([0, 0, -1.0])
     right = np.cross(down, f)
-    return np.array([right, down, f])                                  # 행 = 카메라 축의 월드 방향 (cam_from_world)
+    return np.array([right, down, f])                                  # rows = world directions of camera axes (cam_from_world)
 
 
 def write_cams(folder: Path, C, F, step=10):
@@ -200,7 +201,7 @@ def seam_project(tmp_path, extra=""):
     pr = Project(root)
     schemas.write_json(pr.plan_json, PLAN)
     rng = np.random.default_rng(5)
-    E = rigid(yaw=5.0, tilt=0.4, dz=0.12, shift=(0.3, 1.2))           # b 정합 오차 (실제 복도 1 과 같은 크기)
+    E = rigid(yaw=5.0, tilt=0.4, dz=0.12, shift=(0.3, 1.2))           # b registration error (same size as real corridor 1)
     for n, kw, M in (("a", dict(ymax=6), np.eye(4)), ("b", dict(xmin=14), E)):
         sp = pr.section(n)
         schemas.write_json(sp.colmap / "register.json", {"version": 1, "mapper": "pose_prior_mapper"})
@@ -214,7 +215,7 @@ def seam_project(tmp_path, extra=""):
 def test_merge_aligns_and_splits(tmp_path):
     from indoorgs.stages.base import StageContext
     from indoorgs.stages.merge import Merge
-    # 1.2 m 어긋남 = 체크포인트 전(12-01) 크기 -> 예전 한도 2.5 m 로 (기본 0.5 는 12-03 5차 기준)
+    # 1.2 m offset = pre-checkpoint (12-01) size -> old limit 2.5 m (default 0.5 is from 12-03 scan 5)
     pr, E = seam_project(tmp_path, "merge: {seam_max_shift: 2.5, seam_max_yaw: 8.0}\n")
     logs = []
     res = Merge().run(StageContext(pr, None, None, logs.append))
@@ -223,19 +224,19 @@ def test_merge_aligns_and_splits(tmp_path):
     a, b = lay["sections"]["a"], lay["sections"]["b"]
     assert b["level"]["applied"] and b["seam"]["yaw"]["applied"] and b["seam"]["shift"]["applied"]
     assert "+seam" in b["source"]
-    M = np.array(b["matrix_4x4"]) @ E                                  # b 의 남은 오차 (정답 = 단위 행렬)
+    M = np.array(b["matrix_4x4"]) @ E                                  # remaining error of b (truth = identity)
     G = scene(np.random.default_rng(9), xmin=19, ymax=5)
     err = np.linalg.norm(align.apply(M, G) - G, axis=1)
     assert np.median(err) < 0.03 and np.percentile(err, 95) < 0.05, (np.median(err), b)
-    # 나누기: 각자 카메라 가까운 쪽만, 개수 기록, 합친 수 = 남긴 수 합
+    # split: each keeps only splats nearer its own cameras; counts recorded; merged count = sum kept
     for s in (a, b):
         assert s["split"]["applied"] and s["split"]["kept"] == s["count"] and s["split"]["dropped"] > 0
     assert lay["count"] == a["count"] + b["count"]
     out = plyio.read(pr.building_ply).xyz
     xa, xb = out[:a["count"]], out[a["count"]:]
-    assert not np.any((xa[:, 1] > 4.5))                                # B 복도 깊은 곳은 a 에서 빠짐
-    assert not np.any((xb[:, 0] < 17))                                 # A 복도 먼 곳은 b 에서 빠짐
-    assert any("나누기" in n for n in lay["notes"])
+    assert not np.any((xa[:, 1] > 4.5))                                # deep part of corridor B removed from a
+    assert not np.any((xb[:, 0] < 17))                                 # far part of corridor A removed from b
+    assert any("trajectory split" in n for n in lay["notes"])
 
 
 def test_merge_split_off_and_old_crop(tmp_path):
@@ -247,22 +248,22 @@ def test_merge_split_off_and_old_crop(tmp_path):
     assert "split" not in lay["sections"]["a"] and lay["sections"]["b"]["source"] == "floorplan"
     assert any("merge.split off" in n for n in lay["notes"])
     n_all = lay["count"]
-    pr2, _ = seam_project(tmp_path / "x", "merge: {crop_to_scope: true}\n")      # 예전 방 자르기 + 나누기
+    pr2, _ = seam_project(tmp_path / "x", "merge: {crop_to_scope: true}\n")      # old room crop + split
     assert Merge().run(StageContext(pr2, None, None, lambda m: None)).ok
     lay2 = schemas.read_json(pr2.layout_json)
     s = lay2["sections"]["a"]
     assert s["crop"]["applied"] and s["split"]["kept"] == s["count"] and lay2["count"] < n_all
 
 
-# ---------------- 정리: 학습기별 기본 ----------------
+# ---------------- cleanup: per-trainer default ----------------
 def test_cleanup_auto_by_trainer():
     base = {"sections": [{"name": "a", "video": "v.mp4"}]}
     c = config.parse(base)
-    assert c.cleanup.enabled == "auto" and config.cleanup_on(c)                       # Brush: 켬 (예전 그대로)
+    assert c.cleanup.enabled == "auto" and config.cleanup_on(c)                       # Brush: on (as before)
     c = config.parse({**base, "train": {"trainer": "lichtfeld"}})
-    assert not config.cleanup_on(c)                                                     # LichtFeld: 끔 (벽 번짐)
+    assert not config.cleanup_on(c)                                                     # LichtFeld: off (wall smearing)
     c = config.parse({**base, "train": {"trainer": "lichtfeld"}, "cleanup": {"enabled": True}})
-    assert config.cleanup_on(c)                                                         # 적으면 그대로
+    assert config.cleanup_on(c)                                                         # explicit value kept
     assert not config.cleanup_on(config.parse({**base, "cleanup": {"enabled": False}}))
     assert config.parse({**base, "cleanup": {"enabled": None}}).cleanup.enabled == "auto"
     with pytest.raises(config.ConfigError, match="cleanup.enabled"):
@@ -270,7 +271,8 @@ def test_cleanup_auto_by_trainer():
 
 
 def test_lichtfeld_skips_cleanup_and_fill_uses_raw(tmp_path):
-    """LichtFeld 기본: cleanup 건너뜀 -> fill·merge 입력 = splat.ply. 예전에 정리한 것으로 만든 fill 은 낡은 것으로 봄."""
+    """LichtFeld default: cleanup skipped -> fill/merge input = splat.ply.
+    A fill made from an old cleaned PLY counts as stale."""
     from indoorgs.stages import finetune, snap
     from indoorgs.stages.base import StageContext
     from indoorgs.stages.fill import Fill, fill_valid
@@ -282,7 +284,7 @@ def test_lichtfeld_skips_cleanup_and_fill_uses_raw(tmp_path):
     sp = pr.section("a")
     run = sp.train_run("lichtfeld", "default")
     plyio.write(run / "splat.ply", splats(np.zeros((3, 3))))
-    plyio.write(run / snap.CLEAN_PLY, splats(np.zeros((2, 3))))                       # 예전 (정리 켰을 때)
+    plyio.write(run / snap.CLEAN_PLY, splats(np.zeros((2, 3))))                       # old (cleanup on)
     schemas.write_json(run / snap.CLEAN_JSON, {"version": 1, "input": "splat.ply"})
     ctx = StageContext(pr, pr.cfg.sections[0], sp, lambda m: None)
     assert not snap.Cleanup().applies(ctx)
@@ -290,13 +292,13 @@ def test_lichtfeld_skips_cleanup_and_fill_uses_raw(tmp_path):
     plyio.write(sp.fill_ply, splats(np.zeros((4, 3))))
     schemas.write_json(sp.fill / "fill.json", {"version": 1, "source": str(run / snap.CLEAN_PLY)})
     assert not fill_valid(pr, sp) and not Fill().is_done(ctx)
-    assert finetune.section_ply(pr, sp) == run / "splat.ply"                          # merge 도 원본
+    assert finetune.section_ply(pr, sp) == run / "splat.ply"                          # merge uses the original too
     schemas.write_json(sp.fill / "fill.json", {"version": 1, "source": "C:\\x\\" + run.name + "\\splat.ply"})
     os.utime(sp.fill_ply, (run.stat().st_mtime + 10,) * 2)
-    assert fill_valid(pr, sp) and finetune.section_ply(pr, sp) == sp.fill_ply           # Windows 경로도 같은 파일로 봄
+    assert fill_valid(pr, sp) and finetune.section_ply(pr, sp) == sp.fill_ply           # Windows paths count as the same file
 
 
-# ---------------- GUI: 만들기 전 확인 ----------------
+# ---------------- GUI: pre-build check ----------------
 def test_run_plan_warns_restart(tmp_path):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
@@ -307,18 +309,18 @@ def test_run_plan_warns_restart(tmp_path):
     shutil.copytree(Path(__file__).resolve().parents[1] / "examples" / "demo", root)
     pr = Project(root)
     pr.logs.mkdir(parents=True, exist_ok=True)
-    (pr.logs / "room_b117_register.log").write_text("[10:00:00] register: 시작\n", encoding="utf-8")   # 중단된 정합
+    (pr.logs / "room_b117_register.log").write_text("[10:00:00] register: 시작\n", encoding="utf-8")   # interrupted registration (log text is data)
     plan = workspace.run_plan(pr)
     txt = {s["section"]: s["text"] for s in plan["sections"]}
-    assert "사진 위치 맞추기 처음부터 다시 (2시간~7시간)" in txt["room_b117"]
-    assert "사진 위치 맞추기 처음부터 (2시간~7시간)" in txt["corridor1"]
-    assert plan["long"] and plan["text"].endswith(plan["text"].splitlines()[-1]) and "대략" in plan["text"]
+    assert "Registration restart (2 h~7 h)" in txt["room_b117"]
+    assert "Registration full run (2 h~7 h)" in txt["corridor1"]
+    assert plan["long"] and plan["text"].endswith(plan["text"].splitlines()[-1]) and "About" in plan["text"]
     one = workspace.run_plan(pr, "room_b117", "register")
     assert [s["section"] for s in one["sections"]] == ["room_b117"]
     assert [r["stage"] for r in one["sections"][0]["stages"]][-1] == "register"
     c = TestClient(create_app(root))
     r = c.get("/api/run/plan", params={"section": "room_b117"})
-    assert r.status_code == 200 and "처음부터 다시" in r.json()["text"]
+    assert r.status_code == 200 and "Registration restart" in r.json()["text"]
     assert c.get("/api/run/plan", params={"section": "zz"}).status_code == 404
     assert c.get("/api/run/plan", params={"until": "zz"}).status_code == 400
 
@@ -332,7 +334,7 @@ def test_gui_cleanup_auto_setting(tmp_path):
     shutil.copytree(Path(__file__).resolve().parents[1] / "examples" / "demo", root)
     c = TestClient(create_app(root))
     s = c.get("/api/settings/post").json()["cleanup"]
-    assert s["enabled"] is True and s["effective"] and s["auto_trainers"] == ["brush"]     # 데모는 true 로 적혀 있음
+    assert s["enabled"] is True and s["effective"] and s["auto_trainers"] == ["brush"]     # demo has it set to true
     r = c.put("/api/settings/post", json={"cleanup": {"enabled": False}})
     assert r.status_code == 200 and r.json()["cleanup"]["enabled"] is False and not r.json()["cleanup"]["effective"]
     r = c.put("/api/settings/post", json={"cleanup": {"enabled": "auto"}})

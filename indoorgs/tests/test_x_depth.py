@@ -1,5 +1,6 @@
-"""LingBot 깊이 (12-05): 읽기·화소 매핑 (N2), 바닥·천장 면 (N2), 덮임 지도 (N3), 깊이 초기 점 (N4), poses·register·walls 연결.
-합성 = experiments/lingbot/depth_synth.py 의 깊이 그리기 (상자 방, 실제 LingBot npz 형식)."""
+"""LingBot depth (12-05): reading and pixel mapping (N2), floor/ceiling planes (N2), coverage map (N3),
+depth seed points (N4), poses/register/walls wiring.
+Synthetic = depth rendering from experiments/lingbot/depth_synth.py (box room, real LingBot npz format)."""
 from __future__ import annotations
 
 import importlib.util
@@ -51,7 +52,7 @@ def room_traj(n=48, z=1.5):
 
 @pytest.fixture(scope="module")
 def room(tmp_path_factory):
-    """상자 방 + 가짜 LingBot (축척 흐름 drift 6%) + 정합 모델. 한 번만 만듦."""
+    """Box room + fake LingBot (scale drift 6%) + registered model. Built once."""
     tmp = tmp_path_factory.mktemp("room")
     rng = np.random.default_rng(1)
     names, R, C = room_traj()
@@ -62,7 +63,7 @@ def room(tmp_path_factory):
     return SimpleNamespace(tmp=tmp, names=names, R=R, C=C, T=T, D=D, Cf=Cf, s=s, lb=lbdir, model=model)
 
 
-# ---------------------------------------------------------------- 읽기
+# ---------------------------------------------------------------- reading
 def test_read_depth_stride_store_and_dtype(room, tmp_path):
     ds = xp.read_lingbot_depth(room.lb, stride=4, image_wh=DS.IMG_WH)
     n = len(room.names)
@@ -70,13 +71,13 @@ def test_read_depth_stride_store_and_dtype(room, tmp_path):
     assert ds.depth.dtype == np.float16 and ds.depth.shape[1:] == (288, 512) and ds.depth_wh == (512, 288)
     k = room.names.index(ds.names[1])
     np.testing.assert_allclose(ds.depth[1].astype(float), room.D[k], rtol=2e-3, atol=1e-3)
-    # 간추림 저장 -> 같은 폴더면 읽을 때 그것을 씀, 간격 8 은 그 안에서 고름
+    # save decimated store -> reading the same folder uses it; stride 8 is picked within it
     import shutil
     d2 = tmp_path / "lb"
     shutil.copytree(room.lb, d2)
     xp.write_depth_store(ds, d2 / xp.DEPTH_STORE)
     for f in d2.glob("0*.npz"):
-        f.unlink()                                       # 원래 npz 없이도 읽힘 = 간추림을 씀
+        f.unlink()                                       # reads without the original npz = uses the decimated store
     d4 = xp.read_lingbot_depth(d2, stride=4)
     assert d4.names == ds.names and d4.image_wh == DS.IMG_WH
     d8 = xp.read_lingbot_depth(d2, stride=8)
@@ -88,7 +89,7 @@ def test_read_depth_errors_without_depth(tmp_path):
     R, C = loop_traj(10, laps=1)
     RL, CL, _ = to_lingbot_frame(R, C)
     d = write_lingbot(tmp_path / "lb", names_for(10), RL, CL)
-    for f in d.glob("*.npz"):                            # --no-depth 출력 흉내: depth 없음
+    for f in d.glob("*.npz"):                            # mimic --no-depth output: no depth
         z = dict(np.load(f))
         z.pop("depth")
         np.savez(f, **z)
@@ -97,19 +98,19 @@ def test_read_depth_errors_without_depth(tmp_path):
 
 
 def test_depth_pixel_mapping_cover_crop_roundtrip():
-    # 4:3 사진 -> 512x288 (위아래 자름)
+    # 4:3 image -> 512x288 (top/bottom cropped)
     raw, inw = (1440, 1080), (512, 288)
     sx, sy, left, top = xp.cover_crop(raw, inw)
     assert left == 0 and top > 0
     u = np.array([0.0, 255.5, 511.0])
     v = np.array([0.0, 143.5, 287.0])
     x, y = xp.depth_to_image_px(u, v, raw, inw)
-    np.testing.assert_allclose(x[1], 720.0, atol=0.01)           # 가운데 -> 가운데
+    np.testing.assert_allclose(x[1], 720.0, atol=0.01)           # center -> center
     np.testing.assert_allclose(y[1], 540.0, atol=0.01)
     u2, v2 = xp.image_to_depth_px(x, y, raw, inw)
     np.testing.assert_allclose(u2, u, atol=1e-9)
     np.testing.assert_allclose(v2, v, atol=1e-9)
-    # 깊이 크기가 input_wh 와 다르면 비율로
+    # depth size differs from input_wh -> by ratio
     x3, y3 = xp.depth_to_image_px(np.array([127.5]), np.array([71.5]), raw, inw, depth_wh=(256, 144))
     np.testing.assert_allclose([x3[0], y3[0]], [720.0, 540.0], atol=0.01)
 
@@ -137,18 +138,18 @@ def test_depth_planes_recover_floor_ceiling_and_rooms(room):
     assert rec["ok"]
     assert abs(rec["floor_z_model"]) < 0.02 and abs(rec["ceiling_z_model"] - H) < 0.02
     assert abs(rec["ceiling_height_model"] - H) < 0.02 and abs(rec["camera_height_model"] - 1.5) < 0.02
-    assert set(rec["rooms"]) == {"west", "east"}                        # far 는 카메라 없음
+    assert set(rec["rooms"]) == {"west", "east"}                        # far has no cameras
     hs = [g["ceiling_height"] for g in rec["rooms"].values() if "ceiling_height" in g]
     assert hs and all(abs(h - H) < 0.03 for h in hs)
     sr = rec["scale"]
     assert abs(sr["depth_pose_ratio"] - 1) < 0.05 and sr["frames_with_scale"] >= 8
-    assert sr["drift_rel"] > 0.03                                        # 흐름 6% 를 봄
-    # 점은 모델 좌표 면 위
+    assert sr["drift_rel"] > 0.03                                        # sees the 6% drift
+    # points lie on the planes in model coords
     P = dp["xyz"].astype(float)
     d = np.stack([np.abs(P[:, 2]), np.abs(P[:, 2] - H), np.abs(np.abs(P[:, 1]) - W / 2), np.abs(P[:, 0]),
                   np.abs(P[:, 0] - L)], 1).min(1)
     assert np.median(d) < 0.03
-    json.dumps(rec)                                                      # JSON 으로 쓸 수 있음
+    json.dumps(rec)                                                      # JSON serializable
 
 
 def test_frame_scale_better_than_global_under_drift(room):
@@ -185,14 +186,14 @@ def test_seed_from_depth_only_sparse_cells_capped(room):
     from collections import Counter
     cnt = Counter(map(tuple, np.floor(sfm / 0.1).astype(int)))
     occ = [cnt.get(tuple(k), 0) for k in np.floor(xyz / 0.1).astype(int)]
-    assert max(occ) < 2                                               # SfM 점이 2개 미만인 칸에만
+    assert max(occ) < 2                                               # only cells with fewer than 2 SfM points
     d = np.stack([np.abs(xyz[:, 2]), np.abs(xyz[:, 2] - H), np.abs(np.abs(xyz[:, 1]) - W / 2), np.abs(xyz[:, 0]),
                   np.abs(xyz[:, 0] - L)], 1).min(1)
     assert d.max() <= 0.04 + 1e-6
-    # 면 초기 점이 이미 있는 칸은 건너뜀: 모든 깊이 칸을 막으면 0개
+    # cells that already have plane seeds are skipped: blocking all depth cells gives 0
     _, _, info2 = dc.seed_from_depth(dp, _box_planes(), sfm, extra_xyz=dp["xyz"], min_sfm=1, max_frac=0.2)
     assert info2["n_added"] == 0
-    # 프레임 이름으로 거름 (data_clean 에서 빠진 사진 깊이는 안 씀)
+    # filter by frame name (depth of images dropped from data_clean is not used)
     _, _, info3 = dc.seed_from_depth(dp, _box_planes(), sfm, names=set(), max_frac=0.2)
     assert info3["n_added"] == 0
 
@@ -201,10 +202,10 @@ def test_seed_rejects_depth_off_planes(room):
     ds = xp.read_lingbot_depth(room.lb, stride=2, image_wh=DS.IMG_WH)
     rec, dp = dc.section_depth_cues(room.model, ds, log=lambda *_: None)
     sfm = np.array([p.xyz for p in room.model.points.values()])
-    moved = [p.shifted(0.15) for p in _box_planes()]                   # 면이 15 cm 틀림 -> 깊이와 안 맞음
+    moved = [p.shifted(0.15) for p in _box_planes()]                   # plane 15 cm off -> doesn't match depth
     xyz, _, info = dc.seed_from_depth(dp, moved, sfm, max_frac=1.0)
     assert len(xyz) == 0 and info["cells_off_plane"] > 0
-    # 깊이 바닥·천장 (horizontal) 만으로도 받음
+    # depth floor/ceiling (horizontal) alone also works
     xyz2, _, _ = dc.seed_from_depth(dp, [], sfm, horizontal=[{"kind": "floor", "z": 0.0}, {"kind": "ceiling", "z": H}],
                                     max_frac=1.0)
     assert len(xyz2) > 0 and np.all((np.abs(xyz2[:, 2]) < 0.05) | (np.abs(xyz2[:, 2] - H) < 0.05))
@@ -224,7 +225,7 @@ def test_coverage_fewer_frames_less_coverage_and_gain(room):
     assert sw["holes"] > sf["holes"] and sw["seen"] <= sf["seen"]
     g = cv.gain(planes, face, few, full, cfg, cfg.cell ** 2)
     assert g["holes_fixed"] > 0 and g["new_angle"] > 0 and 0 <= g["new_seen"] <= 1
-    # 바깥 자세(LingBot)로 extra: 닮음 변환 뒤 모델 카메라와 위치가 가까움
+    # extra from external poses (LingBot): close to model cameras after the similarity transform
     ep = xp.read_lingbot(room.lb, image_wh=DS.IMG_WH)
     ext, st = cv.cameras_from_external(ep, room.model)
     assert st["common"] == len(room.names) and np.median(np.linalg.norm(ext.C - allc.C, axis=1)) < 0.3
@@ -232,7 +233,8 @@ def test_coverage_fewer_frames_less_coverage_and_gain(room):
 
 def test_coverage_occlusion_and_run_outputs(tmp_path):
     z, x, y = np.array([0, 0, 1.0]), np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
-    # 카메라 앞 x=2 에 칸막이(앞뒤 두 면), 뒤 x=4 벽. 칸막이 뒤 벽 가운데는 안 보임
+    # partition at x=2 in front of the camera (front and back faces), wall behind at x=4.
+    # Center of the wall behind the partition is hidden
     planes = [Plane("p:front", WALL, "p", -x, -2.0, np.array([2.0, -1, 0]), y, z, (2.0, 2.5)),
               Plane("p:back", WALL, "p", x.copy(), 2.0, np.array([2.0, 1, 0]), -y, z, (2.0, 2.5)),
               Plane("w:far", WALL, "w", -x, -4.0, np.array([4.0, -3, 0]), y, z, (6.0, 2.5))]
@@ -247,11 +249,11 @@ def test_coverage_occlusion_and_run_outputs(tmp_path):
     side = far & (np.abs(X[:, 1]) > 2.2) & (np.abs(X[:, 1]) < 2.8) & (np.abs(X[:, 2] - 1.25) < 0.5)
     assert behind.any() and (c["n_views"][behind] == 0).all() and (c["n_views"][side] == 1).all()
     assert (c["n_views"][face == 0] == 1).all() or c["n_views"][face == 0].mean() > 0.9
-    assert (c["n_views"][face == 1] == 0).all()                          # 등진 면
+    assert (c["n_views"][face == 1] == 0).all()                          # back-facing side
     res = cv.run(planes, cams, cams, cfg, tmp_path / "cov", "t")
     for f in ("coverage.json", "topdown.png", "elevation.png", "holes_walls.png"):
         assert (tmp_path / "cov" / f).is_file()
-    assert res["gain"]["new_seen"] == 0 and res["gain"]["new_bin"] == 0     # 같은 카메라 더해도 새 덮임 없음
+    assert res["gain"]["new_seen"] == 0 and res["gain"]["new_bin"] == 0     # adding the same cameras gives no new coverage
 
 
 def test_new_views_script(room, tmp_path):
@@ -273,7 +275,7 @@ def test_new_views_script(room, tmp_path):
     assert r["union"]["holes"] <= r["base"]["holes"]
 
 
-# ---------------------------------------------------------------- 연결: lingbot 명령, poses, register, walls, 설정
+# ---------------------------------------------------------------- wiring: lingbot command, poses, register, walls, settings
 def test_command_depth_flag():
     r = {"python": "py", "infer": "infer.py", "weights": "w.pt", "config": "c.json"}
     assert "--no-depth" in lb.command(r, Path("f"), Path("o"), True)
@@ -318,14 +320,14 @@ def test_poses_stage_depth_store(tmp_path, monkeypatch):
     assert r.ok, (r.message, logs)
     out = out_dir(ctx.paths)
     st = out / xp.DEPTH_STORE
-    assert st.is_file() and "깊이" in r.message
+    assert st.is_file() and "depth" in r.message
     ds = xp.read_depth_store(st)
     assert len(ds) == len(xp.depth_order_pick(12, 3)) and ds.depth.dtype == np.float16
     d = json.loads((out / DONE).read_text(encoding="utf-8"))
     assert d["settings"]["no_depth"] is False
-    # 원래 npz 는 그대로 (깊이 포함)
+    # original npz untouched (with depth)
     assert "depth" in np.load(next(out.glob("000000_*.npz"))).files
-    # read_lingbot 은 간추림 파일을 자세 npz 로 안 봄
+    # read_lingbot does not treat the decimated store as a pose npz
     assert len(xp.read_lingbot(out)) == 12
 
 
@@ -350,8 +352,8 @@ def test_register_depth_step_writes_depth_planes(room, tmp_path):
     reg = schemas.read_json(paths.colmap / "register.json")
     assert reg["depth_planes"]["ceiling_height_model"] == dp["ceiling_height_model"]
     assert (paths.colmap / dc.DEPTH_POINTS).is_file() and (paths.colmap / dc.DEPTH_PLANES).is_file()
-    assert any("깊이 바닥" in m for m in logs)
-    # 꺼져 있으면 아무것도 안 함
+    assert any("depth floor" in m for m in logs)
+    # disabled -> does nothing
     pj2 = Project(make_project(tmp_path / "q", n_frames=3))
     s2, p2 = pj2.sections()[0]
     assert Register()._depth_step(StageContext(pj2, s2, p2, logs.append), {"a": 1}, best, ep) == {"a": 1}
@@ -362,7 +364,8 @@ def test_walls_stage_depth_seed(tmp_path, monkeypatch):
     from indoorgs.stages import walls as walls_stage
     p, ctx, logs = walls_setup(tmp_path, extra="walls: {seed: false, depth_seed: true}\n")
     col = ctx.paths.colmap
-    # 천장(z 2.6, SfM 점 없음)에 깊이 점: 두 프레임에서, 아래를 보는 법선. 20 cm 아래 잘못된 깊이도 섞음
+    # depth points on the ceiling (z 2.6, no SfM points): from two frames, down-facing normals,
+    # mixed with wrong depth 20 cm below
     rng = np.random.default_rng(0)
     n = 4000
     good = np.column_stack([rng.uniform(0.5, 5.5, n), rng.uniform(0.5, 2.5, n), rng.normal(2.6, 0.005, n)])
@@ -386,10 +389,10 @@ def test_walls_stage_depth_seed(tmp_path, monkeypatch):
     added = len(seeded.points) - len(orig.points)
     assert added == ds_["n_added"] > 0 and added <= int(0.2 * len(orig.points))
     new = np.array([q.xyz for pid, q in seeded.points.items() if pid not in orig.points])
-    assert np.all(np.abs(new[:, 2] - 2.6) < 0.04)                       # 잘못된 깊이(20 cm 아래)는 안 들어감
+    assert np.all(np.abs(new[:, 2] - 2.6) < 0.04)                       # wrong depth (20 cm below) not added
     ok, why = walls_stage.seed_usable(ctx)
     assert ok, why
-    assert any("깊이 초기 점" in m for m in logs)
+    assert any("depth seed points" in m for m in logs)
 
 
 def test_walls_depth_seed_without_points_is_harmless(tmp_path):
@@ -399,7 +402,7 @@ def test_walls_depth_seed_without_points_is_harmless(tmp_path):
     res = walls_stage.Walls().run(ctx)
     assert res.ok
     assert schemas.read_json(ctx.paths.planes_json)["depth_seed"]["n_added"] == 0
-    assert any("depth_points.npz 없음" in m for m in logs)
+    assert any("depth_points.npz missing" in m for m in logs)
 
 
 def test_config_depth_fields():

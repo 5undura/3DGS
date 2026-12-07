@@ -1,4 +1,4 @@
-// 3D 보기: 방 바닥 다각형 입체 + 결과 PLY 점. 방 바닥 다각형을 천장 높이까지 올린 벽, 문은 구멍. three.js 는 import map(CDN)
+// 3D view: extruded room floor polygons + result PLY points. Walls are floor polygons raised to ceiling height, doors are holes. three.js via import map (CDN)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { roomPoly } from './model.js';
@@ -11,7 +11,7 @@ export async function createPreview(wrap) {
   wrap.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 500);
-  camera.up.set(0, 0, 1);                                // 도면 좌표 그대로 (z 위)
+  camera.up.set(0, 0, 1);                                // plan coordinates as is (z up)
   const controls = new OrbitControls(camera, renderer.domElement);
   scene.add(new THREE.AmbientLight(0xffffff, 0.75));
   const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(-3, -5, 10); scene.add(sun);
@@ -31,7 +31,7 @@ export async function createPreview(wrap) {
   new ResizeObserver(resize).observe(wrap);
 
   let points = null;
-  // 결과 PLY 점 (서버 /api/results/points 이진: u32 개수, f32 xyz, u8 rgba). null 이면 지움. 돌려줌: 점 개수
+  // result PLY points (server /api/results/points binary: u32 count, f32 xyz, u8 rgba). null clears. Returns point count
   function showPoints(buf) {
     if (points) { scene.remove(points); points.geometry.dispose(); points = null; }
     if (!buf) return 0;
@@ -59,7 +59,7 @@ export async function createPreview(wrap) {
     const box = new THREE.Box3();
     for (const r of model.rooms) {
       const pts = roomPoly(r), z0 = r.floor_z || 0, z1 = r.ceiling_z ?? z0 + 2.6;
-      // 바닥
+      // floor
       const shape = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1])));
       if (!opt.wire) { const fl = new THREE.Mesh(new THREE.ShapeGeometry(shape), floorMat); fl.position.z = z0; group.add(fl); }
       for (let i = 0; i < pts.length && !opt.wire; i++) {
@@ -67,7 +67,7 @@ export async function createPreview(wrap) {
         if (L < 1e-6) continue;
         const ex = new THREE.Vector3((b[0] - a[0]) / L, (b[1] - a[1]) / L, 0), up = new THREE.Vector3(0, 0, 1);
         const n = new THREE.Vector3().crossVectors(ex, up);
-        // 벽 면 (u: 벽 따라, v: 위), 이 벽 위의 문은 구멍
+        // wall face (u: along the wall, v: up); doors on this wall are holes
         const ws = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(L, 0), new THREE.Vector2(L, z1 - z0), new THREE.Vector2(0, z1 - z0)]);
         for (const d of model.doors) {
           if (!d.rooms.includes(r.id)) continue;
@@ -86,7 +86,7 @@ export async function createPreview(wrap) {
         g.applyMatrix4(m);
         group.add(new THREE.Mesh(g, wallMat));
       }
-      // 모서리 선
+      // edge lines
       const edges = [];
       for (let i = 0; i < pts.length; i++) {
         const a = pts[i], b = pts[(i + 1) % pts.length];

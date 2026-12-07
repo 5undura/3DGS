@@ -1,8 +1,8 @@
-"""DXF 도면 -> 초안 공간 (ezdxf 1.4.5 로 확인). `pip install indoorgs[space]`.
+"""DXF floor plan -> draft space (verified with ezdxf 1.4.5). `pip install indoorgs[space]`.
 
-LINE, LWPOLYLINE, POLYLINE 만 읽는다. 닫힌 폴리라인은 방 후보, 흩어진 선은 끝점을 맞춰 닫힌 다각형으로.
-단위는 $INSUNITS 를 m 로 바꾼다 (0=단위 없음이면 unitless_scale 사용, 기본 mm 로 봄).
-호(bulge)·곡선은 직선으로 펴고 경고한다. 블록(INSERT) 안 선은 읽지 않는다.
+Reads LINE, LWPOLYLINE, POLYLINE only. Closed polylines are room candidates; loose lines are snapped into closed polygons.
+Units: $INSUNITS converted to m (0 = unitless uses unitless_scale, default assumes mm).
+Arcs (bulge) and curves are straightened with a warning. Lines inside blocks (INSERT) are not read.
 """
 from __future__ import annotations
 
@@ -11,18 +11,18 @@ from pathlib import Path
 from .draft import DraftOptions, DraftResult, build_draft
 from .geom import Pt, Seg
 
-# $INSUNITS 코드 -> m (ezdxf.units 와 같은 값)
+# $INSUNITS code -> m (same values as ezdxf.units)
 INSUNITS_M = {1: 0.0254, 2: 0.3048, 3: 1609.344, 4: 0.001, 5: 0.01, 6: 1.0, 7: 1000.0,
               8: 2.54e-8, 9: 2.54e-5, 10: 0.9144, 14: 0.1, 15: 10.0}
 
 
 def import_dxf(path: str | Path, opts: DraftOptions | None = None, *, layers: list[str] | None = None,
                unitless_scale: float = 0.001, scale: float | None = None) -> DraftResult:
-    """DXF 파일 -> DraftResult. layers 를 주면 그 레이어만. scale 을 주면 단위 무시하고 그 배율(m/도면단위)."""
+    """DXF file -> DraftResult. layers: only those layers. scale: ignore units and use this factor (m/drawing unit)."""
     try:
         import ezdxf
     except ImportError as e:
-        raise ImportError("DXF 를 읽으려면 ezdxf 가 필요함: pip install indoorgs[space]") from e
+        raise ImportError("ezdxf required to read DXF: pip install indoorgs[space]") from e
     doc = ezdxf.readfile(str(path))
     return import_dxf_doc(doc, opts, layers=layers, unitless_scale=unitless_scale, scale=scale, name=str(path))
 
@@ -37,7 +37,8 @@ def import_dxf_doc(doc, opts: DraftOptions | None = None, *, layers: list[str] |
             scale = INSUNITS_M[code]
         else:
             scale = unitless_scale
-            warnings.append(f"$INSUNITS={code} (단위 없음/모름): 1 도면단위 = {unitless_scale}m 로 봄. 크기가 이상하면 scale 을 줄 것")
+            warnings.append(f"$INSUNITS={code} (unitless/unknown): 1 unit = {unitless_scale}m assumed; "
+                            "pass scale if sizes look wrong")
     layer_set = {l.lower() for l in layers} if layers else None
 
     def m(p) -> Pt:
@@ -74,9 +75,9 @@ def import_dxf_doc(doc, opts: DraftOptions | None = None, *, layers: list[str] |
         else:
             skipped += 1
     if bulges:
-        warnings.append(f"호(bulge) {bulges}곳을 직선으로 폄")
+        warnings.append(f"straightened {bulges} arcs (bulge)")
     if skipped:
-        warnings.append(f"LINE/LWPOLYLINE/POLYLINE 아닌 요소 {skipped}개 무시 (블록·호·글자 등)")
+        warnings.append(f"ignored {skipped} entities other than LINE/LWPOLYLINE/POLYLINE (blocks, arcs, text, etc.)")
     source = {"kind": "dxf", "file": Path(name).name if name else "", "insunits": code, "scale_m": scale}
     res = build_draft(polygons, segments, opts, source, warnings)
     res.extra["n_polylines_closed"] = len(polygons)

@@ -1,42 +1,55 @@
-"""6. 합치기 (담당 C, 프로젝트 범위). 구간별 최종 PLY -> merged/building.ply + layout.json
+"""6. Merge (owner C, project scope). Final per-section PLY -> merged/building.ply + layout.json
 
-구간 PLY: 유효한 train/<run>/finetune/splat_ft.ply > fill/holes_backdrop.ply > 최신 train/<학습기>_<프리셋>[_N] 의 best_ply.
-구간 변환(모델 좌표 -> 건물 좌표, 4x4):
-1. 공간 정합 구간 (plan.json + 구간 register.json mapper = pose_prior_mapper): 이미 도면 좌표 -> 단위 행렬.
-   walls.plan_align 이고 walls/planes.json plan_align.apply 면 그 닮음 변환 (마주 보는 맞춘 면 쌍으로 동선 축척 오차·
-   기울기를 줄자 도면에 맞춤, plan_align_matrix). source "floorplan+walls".
-   이어서 (12-01 실제 영상 복도 1·2 뒤, seams.py, merge.level_floor·seam_align 기본 켬) 구간 순서대로
-   바닥 수평(스플랫 바닥 평면 -> 도면 floor_z, 기울기 3도·높이 0.3 m 까지) -> 수평 회전(주된 벽 방향 -> 도면 벽 방향,
-   seam_max_yaw 까지) -> 뒤 구간은 앞 구간들과 이음부 벽 단면 상호상관으로 수평 이동(축마다 뚜렷할 때만, seam_max_shift 까지).
-   layout.json sections[].level, seam, seam_correction_4x4 에 기록. source 에 "+seam".
-   plan.json 의 문 근처에서 겹치는 구간끼리 작은 강체 정렬(점-점 ICP, 회전 3도·이동 0.3m 이하,
-   나아지지 않으면 변환 안 함, merge.door_icp). 결과에서 수평 회전·수평 이동만 씀 (높이·기울기는 버림, icp_dropped_z_m:
-   실제로 겹침이 적을 때 높이를 12 cm 틀어 놓았음). 첫 구간이 기준, 뒤 구간을 앞 구간에 맞춤.
-2. 아니면 사용자가 둔 merged/layout.json:
-   - IndoorGS 형식 {"version":1, "sections": {"<구간>": {"matrix_4x4": [[..]]}}}
-   - 또는 tools/layout_v4.json 형식 {"<키>": {"matrix_4x4": [[..]], ...}}. 키가 구간 이름과 다르면
-     최상위 "section_keys": {"<구간>": "<키>"} 로 이어 줌. p_건물 = M[:3,:3] p + M[:3,3] (realign_layout.py 와 같은 수식).
-     unity_fix_4x4 (Unity 좌표에서 나중에 곱하던 보정)는 적용하지 않고 layout.json notes 에 적음.
-3. 구간이 하나뿐이면 단위 행렬.
-나누기 (merge.split = trajectory, 기본, 구간 둘 이상): 각 스플랫은 정합 카메라 중심이 수평으로 더 가까운 구간 것만 남김.
-거리 차이 split_band(0.5 m) 안 이음부는 그 자리를 본 카메라가 많은 구간, split_bias {구간: m} 로 손 보정 (seams.split_owner).
-카메라(정합 모델)가 없는 구간은 다 남김. layout.json sections[].split 에 kept·dropped. 배치를 곱한 뒤 판정.
-예전 방식 겹치는 곳 자르기 (merge.crop_to_scope, 12-01 부터 기본 끔: 벽 색을 만들던 방 밖 스플랫까지 버려 검은 구멍,
-같은 방을 두 구간이 가지면 겹침이 남음): 구간마다 촬영 범위 방(scope.json·project.yaml
-rooms = "manual", 없으면 카메라가 들어 있는 방 = "auto", scope.py)의 바닥 다각형 + crop_margin 밖 스플랫 중심을 뺌.
-범위 방의 문 중심 수평 문 폭/2 + crop_door 안은 늘 남김. 높이로는 안 자름. layout.json sections[].crop 에
-kept·dropped 기록. 켜면 자른 뒤 나누기. layout.json 배치(도면 좌표 아님) 구간은 안 자름.
-쓰기 전에 사용자가 둔 layout.json 은 merged/layout_input_<시각>.json 으로 옮겨 보존.
-손 위치 (12-02, GUI "위치 손보기"): sections/<구간>/manual_offset.json {"dx", "dy", "yaw_deg", "pivot": [x, y]} 이 있으면
-구간 변환(plan_align 등) 뒤·바닥 수평·이음부 맞춤 앞에 곱함 (도면 좌표 x' = R(yaw)(x - pivot) + pivot + (dx, dy)).
-자동 이음부 맞춤은 거기서 다듬음 (2.5 m 넘게 어긋난 것을 사람이 대충 옮기면 됨). layout.json sections[].manual, source "+manual".
-manual_offset.json 이 building.ply 보다 새것이면 merge 는 안 끝난 것으로 봄. 다시 돌 때 이전 building.ply 는 _prev_ 로.
-이음부 사진 맞춤 (12-04, merge.seam_image_align 기본 켬, colmap/seam_register.py): 손 위치까지 곱한 시작 배치로 카메라가
-seam_image_dist(3 m) 안에서 앞 구간과 가까운 뒤 구간(B)은 이음부 사진을 앞 구간(A) 모델에 image_registrator 로 붙여 닮음 변환 S
-(B 모델 -> A 모델)를 구하고 M_B = M_A S (A 의 바닥 수평·ICP 등이 끝난 최종 배치에 이음). 되면 B 는 도면 기준 변환·바닥 수평·
-벽 방향·이음부 이동·문 ICP 를 안 함 (그 대신). 안 되면(COLMAP 없음, 사진 부족, 잔차 큼, 시작 배치와 너무 다름) 예전 방식 그대로.
-layout.json sections[].seam_image_align, source 에 "+seamimg". 시작 배치(도면·layout.json·손 위치)는 이음부 사진 고르기와
-"너무 다름" 판정에만 쓰임 -> 손 위치·layout_v4 행렬은 대충이면 됨. 임시 작업 merged/seam_work/<B>__<A>/ (구간 출력은 안 건드림).
+Section PLY: valid train/<run>/finetune/splat_ft.ply > fill/holes_backdrop.ply > best_ply of the newest
+train/<trainer>_<preset>[_N].
+Section transform (model coordinates -> building coordinates, 4x4):
+1. Spatially registered section (plan.json + section register.json mapper = pose_prior_mapper): already in floor plan
+   coordinates -> identity.
+   If walls.plan_align and walls/planes.json plan_align.apply, that similarity (fits route scale error and tilt to the
+   measured floor plan using pairs of facing fitted planes, plan_align_matrix). source "floorplan+walls".
+   Then (after the 12-01 real-video corridors 1 and 2; seams.py; merge.level_floor and seam_align on by default),
+   in section order: floor leveling (splat floor plane -> plan floor_z, up to 3 deg tilt / 0.3 m height) -> yaw
+   (dominant wall direction -> plan wall direction, up to seam_max_yaw) -> later sections shifted horizontally by
+   cross-correlating seam wall slices with earlier sections (per axis, only when distinct, up to seam_max_shift).
+   Recorded in layout.json sections[].level, seam, seam_correction_4x4. source gets "+seam".
+   Sections overlapping near plan.json doors get a small rigid alignment (point-to-point ICP, rotation <= 3 deg,
+   shift <= 0.3 m, no transform unless it improves, merge.door_icp). Only yaw and horizontal shift are used (height
+   and tilt dropped, icp_dropped_z_m: with little overlap it actually skewed height by 12 cm). The first section is
+   the reference; later sections are fitted to earlier ones.
+2. Otherwise a user-provided merged/layout.json:
+   - IndoorGS format {"version":1, "sections": {"<section>": {"matrix_4x4": [[..]]}}}
+   - or tools/layout_v4.json format {"<key>": {"matrix_4x4": [[..]], ...}}. If keys differ from section names,
+     map them with top-level "section_keys": {"<section>": "<key>"}. p_building = M[:3,:3] p + M[:3,3]
+     (same formula as realign_layout.py).
+     unity_fix_4x4 (a correction applied later in Unity coordinates) is not applied; noted in layout.json notes.
+3. A single section gets the identity.
+Split (merge.split = trajectory, default, 2+ sections): each splat is kept only by the section whose registered camera
+centers are horizontally closer. Seams within split_band (0.5 m) of distance difference go to the section with more
+cameras viewing the spot; split_bias {section: m} for manual correction (seams.split_owner).
+Sections without cameras (registration model) keep everything. layout.json sections[].split gets kept/dropped.
+Decided after applying the placement.
+Old overlap crop (merge.crop_to_scope, off by default since 12-01: it also dropped out-of-room splats that gave walls
+their color (black holes), and overlap remained when two sections owned the same room): per section, drop splat
+centers outside the floor polygons + crop_margin of the scope rooms (scope.json, project.yaml rooms = "manual",
+else rooms containing cameras = "auto", scope.py). Within door width/2 + crop_door of scope room door centers is
+always kept. No height crop. layout.json sections[].crop records kept/dropped. When on, crop runs before the split.
+Sections placed by layout.json (not plan coordinates) are not cropped.
+Before writing, a user-provided layout.json is moved to merged/layout_input_<time>.json and kept.
+Manual position (12-02, GUI "manual position adjust"): sections/<section>/manual_offset.json
+{"dx", "dy", "yaw_deg", "pivot": [x, y]} is applied after the section transform (plan_align etc.) and before floor
+leveling and seam alignment (plan coordinates x' = R(yaw)(x - pivot) + pivot + (dx, dy)).
+Automatic seam alignment refines from there (a rough manual move is enough for offsets over 2.5 m).
+layout.json sections[].manual, source "+manual".
+If manual_offset.json is newer than building.ply, merge counts as not done. On re-run the old building.ply -> _prev_.
+Seam image alignment (12-04, merge.seam_image_align on by default, colmap/seam_register.py): for a later section (B)
+whose cameras, in the start placement including the manual position, are within seam_image_dist (3 m) of an earlier
+section (A), seam images are attached to A's model with image_registrator to get a similarity S (B model -> A model),
+and M_B = M_A S (joined to A's final placement after its floor leveling, ICP etc.). On success, B skips the plan
+transform, floor leveling, wall direction, seam shift and door ICP (replaced by this). On failure (no COLMAP, too few
+images, large residual, too far from the start placement), the old path is used.
+layout.json sections[].seam_image_align, source gets "+seamimg". The start placement (floor plan, layout.json,
+manual position) is only used to pick seam images and for the "too far" check -> the manual position and layout_v4
+matrices can be rough. Temp work in merged/seam_work/<B>__<A>/ (section outputs untouched).
 """
 from __future__ import annotations
 
@@ -54,20 +67,20 @@ from ..fillcore import align
 from ..walls import planes
 from .base import Stage, StageContext, StageResult
 
-DOOR_RADIUS = 1.5      # 문 중심에서 이 수평 거리 안 스플랫을 ICP 에 씀 (m)
+DOOR_RADIUS = 1.5      # splats within this horizontal distance of a door center are used for ICP (m)
 ICP_MAX_PTS = 20000
 ICP_MIN_PTS = 200
 
 
 def section_ply(project, sec, paths) -> Path:
-    """유효한 재학습 결과(train/<run>/finetune/splat_ft.ply) > fill/holes_backdrop.ply > 최신 학습 (_2, _3 ...) 의
-    메운 것 > 정리한 것 > 벽에 붙인 것 > splat.ply (설정·시각·입력 확인, stages/finetune.section_ply)."""
+    """Valid fine-tune result (train/<run>/finetune/splat_ft.ply) > fill/holes_backdrop.ply > newest training (_2, _3 ...):
+    filled > cleaned > wall-snapped > splat.ply (checks settings, time and inputs, stages/finetune.section_ply)."""
     from .finetune import section_ply as pick
     return pick(project, paths)
 
 
 def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], list[str]]:
-    """{구간: 4x4}, 메모. 형식은 모듈 주석."""
+    """{section: 4x4}, notes. Format in the module docstring."""
     d = schemas.read_json(path)
     notes = []
     if isinstance(d.get("sections"), dict):
@@ -83,20 +96,22 @@ def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], li
         if e is None:
             continue
         if fmt == "indoorgs" and str(e.get("source", "")).startswith("room_hint"):
-            continue                          # 방 힌트로 놓은 것은 매번 다시 구함 (찍은 방을 바꿀 수 있음)
-        # 지난 merge 결과를 다시 읽을 때: 손 위치·자동 맞춤 전 시작 배치 (없으면 예전처럼 최종 행렬)
+            continue                          # room-hint placements are recomputed each time (captured room may change)
+        # re-reading the last merge result: start placement before manual position / auto alignment
+        # (else the final matrix, as before)
         M = np.array(e.get("input_matrix_4x4") or e["matrix_4x4"], float)
-        plyio.similarity_parts(M)             # 닮음 변환인지 검사 (아니면 ValueError)
+        plyio.similarity_parts(M)             # check it is a similarity (else ValueError)
         out[n] = M
         if "unity_fix_4x4" in e:
-            notes.append(f"{n}: unity_fix_4x4 는 적용 안 함 (Unity 좌표에서 따로 곱하던 보정)")
-    notes.insert(0, f"입력 layout 형식: {fmt}")
+            notes.append(f"{n}: unity_fix_4x4 not applied (correction applied separately in Unity coordinates)")
+    notes.insert(0, f"input layout format: {fmt}")
     return out, notes
 
 
 def door_points(ply: plyio.GaussianPly, door, plan, seed: int = 0, matrix: np.ndarray | None = None) -> np.ndarray:
-    """문 중심 수평 DOOR_RADIUS 안, 바닥~문 높이+0.5m, 불투명도 > 0.5 인 스플랫 중심 (최대 ICP_MAX_PTS).
-    matrix: 구간 배치(4x4, 예: plan_align)를 먼저 곱한 위치로 고름 (돌려주는 점도 그 좌표)."""
+    """Splat centers within DOOR_RADIUS of a door center horizontally, floor to door height + 0.5 m, opacity > 0.5
+    (max ICP_MAX_PTS).
+    matrix: section placement (4x4, e.g. plan_align) applied before selecting (returned points are in that frame too)."""
     rooms = [r for r in plan.rooms if r.id in door.rooms]
     fz = min((r.floor_z for r in rooms), default=0.0)
     P = ply.xyz if matrix is None else align.apply(matrix, ply.xyz)
@@ -110,16 +125,16 @@ def door_points(ply: plyio.GaussianPly, door, plan, seed: int = 0, matrix: np.nd
 
 def refine_at_doors(names: list[str], door_pts: dict[str, dict[str, np.ndarray]], log=lambda m: None,
                     fixed: set | None = None, **icp_kw) -> dict[str, tuple[np.ndarray, dict]]:
-    """door_pts[구간][문 id] = 점. 첫 구간 기준, 뒤 구간을 이미 정한 앞 구간에 맞춤.
-    fixed: 맞추지 않는 구간 (이음부 사진 맞춤이 된 구간, 다른 구간의 기준으로는 씀).
-    반환 {구간: (보정 4x4, 기록)}"""
+    """door_pts[section][door id] = points. First section is the reference; later sections are fitted to earlier ones.
+    fixed: sections not fitted (seam-image-aligned; still used as reference for others).
+    Returns {section: (correction 4x4, record)}"""
     out: dict[str, tuple[np.ndarray, dict]] = {}
     for i, n in enumerate(names):
         if i == 0:
-            out[n] = (np.eye(4), {"icp": "기준 구간"})
+            out[n] = (np.eye(4), {"icp": "reference section"})
             continue
         if fixed and n in fixed:
-            out[n] = (np.eye(4), {"icp": "이음부 사진 맞춤 구간이라 안 함"})
+            out[n] = (np.eye(4), {"icp": "skipped: seam-image-aligned"})
             continue
         best = None
         for m in names[:i]:
@@ -131,52 +146,53 @@ def refine_at_doors(names: list[str], door_pts: dict[str, dict[str, np.ndarray]]
                 if best is None or k > best[0]:
                     best = (k, m, did)
         if best is None:
-            out[n] = (np.eye(4), {"icp": "겹치는 문 없음"})
+            out[n] = (np.eye(4), {"icp": "no overlapping door"})
             continue
         _, m, did = best
         T, info = align.icp(door_pts[n][did], align.apply(out[m][0], door_pts[m][did]), **icp_kw)
         rec = {"icp_door": did, "icp_to": m, **info}
         if T is None:
-            log(f"{n}: 문 {did} 에서 {m} 에 맞추기 안 함 ({info.get('reason')})")
+            log(f"{n}: door {did}: ICP to {m} skipped ({info.get('reason')})")
             out[n] = (np.eye(4), rec)
         else:
-            log(f"{n}: 문 {did} 에서 {m} 에 맞춤 (회전 {info['rot_deg']}도, 이동 {info['trans']}m, "
-                f"거리 중앙값 {info['median_before']} -> {info['median_after']})")
+            log(f"{n}: door {did}: ICP to {m} (rot {info['rot_deg']} deg, shift {info['trans']} m, "
+                f"median dist {info['median_before']} -> {info['median_after']})")
             out[n] = (T, rec)
     return out
 
 
 def plan_align_matrix(project, paths) -> tuple[np.ndarray | None, str]:
-    """도면 좌표 구간의 walls/planes.json plan_align (맞춘 면 -> 도면 면 닮음 변환, walls/plan_align.py).
-    쓰는 조건: walls.plan_align 켜짐, planes.json 이 있고 plan_align.apply, planes.json 의 원본 모델 정체가
-    지금 data_clean(없으면 data) 과 같음 (학습한 PLY 와 같은 모델 좌표). 돌려줌 (4x4 또는 None, 이유)."""
+    """walls/planes.json plan_align of a plan-coordinate section
+    (fitted planes -> plan planes similarity, walls/plan_align.py).
+    Used when: walls.plan_align is on, planes.json exists with plan_align.apply, and the source model id in planes.json
+    matches the current data_clean (else data) (same model coordinates as the trained PLY). Returns (4x4 or None, reason)."""
     if not project.cfg.walls.plan_align:
-        return None, "walls.plan_align 꺼짐"
+        return None, "walls.plan_align off"
     if not paths.planes_json.exists():
-        return None, "walls/planes.json 없음"
+        return None, "no walls/planes.json"
     try:
         d = schemas.read_json(paths.planes_json)
     except Exception as e:  # noqa: BLE001
-        return None, f"planes.json 읽기 실패 {e}"
+        return None, f"planes.json read failed: {e}"
     pal = d.get("plan_align") or {}
     if not pal:
-        return None, "planes.json 에 plan_align 없음 (walls 를 다시 돌리면 생김)"
+        return None, "no plan_align in planes.json (re-run walls)"
     if not pal.get("apply"):
-        return None, "적용 안 함: " + str(pal.get("message", ""))
+        return None, "not applied: " + str(pal.get("message", ""))
     from .walls import model_identity
     src = paths.data_clean if (paths.data_clean / "sparse" / "0").exists() else paths.data
     if d.get("source_identity") != model_identity(src / "sparse" / "0"):
-        return None, "planes.json 을 만든 모델이 지금 data_clean 과 다름 (walls 다시)"
+        return None, "planes.json model differs from current data_clean (re-run walls)"
     M = np.asarray(pal["matrix_4x4"], float)
     plyio.similarity_parts(M)
-    return M, (f"축척 {pal.get('scale')}, 회전 {pal.get('rot_deg')}도, 이동 {pal.get('shift_m')} m, "
-               f"면 잔차 RMS {pal.get('rms_before_m')} -> {pal.get('rms_after_m')} m")
+    return M, (f"scale {pal.get('scale')}, rot {pal.get('rot_deg')} deg, shift {pal.get('shift_m')} m, "
+               f"plane residual RMS {pal.get('rms_before_m')} -> {pal.get('rms_after_m')} m")
 
 
 def scope_rooms(sec, paths, plan, log=lambda m: None) -> tuple[list[str], str, dict]:
-    """자를 범위 방. 수동(scope.resolve) > walls/planes.json rooms(자동으로 만든 것) > 카메라 위치. 기록 dict."""
+    """Crop scope rooms. Manual (scope.resolve) > walls/planes.json rooms (auto-generated) > camera positions. Record dict."""
     from .. import scope
-    rooms, source, rec = scope.resolve(plan, sec, paths, None, log)      # 수동 아니면 rooms = []
+    rooms, source, rec = scope.resolve(plan, sec, paths, None, log)      # rooms = [] unless manual
     if source == "manual":
         return rooms, source, rec
     if paths.planes_json.exists():
@@ -191,12 +207,13 @@ def scope_rooms(sec, paths, plan, log=lambda m: None) -> tuple[list[str], str, d
     from ..walls.planes import rooms_for_cameras
     C = scope.camera_centers(paths)
     if C is None or not len(C):
-        return [], "auto", {"rooms_source": "auto", "basis": "카메라 없음 (정합 모델 없음)"}
+        return [], "auto", {"rooms_source": "auto", "basis": "no cameras (no registration model)"}
     return rooms_for_cameras(plan, C), "auto", {"rooms_source": "auto", "basis": "cameras"}
 
 
 def crop_mask(P: np.ndarray, plan, rooms, margin: float, door_m: float) -> tuple[np.ndarray, list[str]]:
-    """도면 좌표 점 P (N, 3) 중 rooms 바닥 다각형 + margin 안, 또는 그 방들 문 근처(문 폭/2 + door_m)인 것. (mask, 문 id)"""
+    """Points P (N, 3) in plan coordinates inside room floor polygons + margin, or near those rooms' doors
+    (door width/2 + door_m). (mask, door ids)"""
     from ..walls.planes import DOOR_TOL_ROOM, in_polygon
     keep = np.zeros(len(P), bool)
     polys = [r.floor for r in plan.rooms if r.id in rooms]
@@ -213,8 +230,9 @@ def crop_mask(P: np.ndarray, plan, rooms, margin: float, door_m: float) -> tuple
 
 
 def section_geometry(secs, layout: dict) -> tuple[dict, dict]:
-    """구간마다 맞춘 면(walls/planes.json, source fit·fit_scaled)과 카메라 중심 중앙 xy 를 지금 배치(layout 행렬)로 옮김.
-    돌려줌 ({구간: [Plane]}, {구간: (x, y)}). planes.json·모델이 없는 구간은 빠짐 (known_length·일치 검사용)."""
+    """Per section, fitted planes (walls/planes.json, source fit/fit_scaled) and median camera xy, moved by the current
+    placement (layout matrix). Returns ({section: [Plane]}, {section: (x, y)}). Sections without planes.json or model
+    are skipped (for known_length and consistency checks)."""
     from ..colmap import known_length as kl
     from ..colmap import model as cm
     from ..walls.plan_align import apply_to_plane
@@ -238,12 +256,12 @@ def section_geometry(secs, layout: dict) -> tuple[dict, dict]:
                 if ims:
                     C = np.array([im.center for im in ims.values()]) @ M[:3, :3].T + M[:3, 3]
                     ref[sec.name] = (float(np.median(C[:, 0])), float(np.median(C[:, 1])))
-            if sec.name not in ref and sec.name in sp:        # 모델이 없으면 바닥 면 가운데 (없으면 면 원점 평균)
+            if sec.name not in ref and sec.name in sp:        # no model: floor plane center (else mean plane origin)
                 fl = [q for q in sp[sec.name] if q.kind == "floor"]
                 c = (fl[0].point(fl[0].size[0] / 2, fl[0].size[1] / 2) if fl
                      else np.mean([q.point(q.size[0] / 2, q.size[1] / 2) for q in sp[sec.name]], 0))
                 ref[sec.name] = (float(c[0]), float(c[1]))
-        except Exception:  # noqa: BLE001  (기록용 측정이라 merge 를 멈추지 않음)
+        except Exception:  # noqa: BLE001  (measurement for the record only; do not stop merge)
             continue
     return sp, ref
 
@@ -258,13 +276,16 @@ def _scaled(sp: dict, ref: dict, f: float) -> tuple[dict, dict]:
 
 
 def scale_correction(project, secs, on_plan: list[str], layout: dict, log=lambda m: None) -> dict:
-    """실제 크기 (colmap/scale_cue.py, colmap/known_length.py). 돌려줌 layout.json "scale" 기록.
-    "applied" 면 모든 구간 변환 앞에 원점 기준 factor 배 (바닥 z = 0 은 그대로).
-    1. scale.known_length (줄자 실측) 가 있으면 그것만으로 (가장 먼저, 도면 출처·scale.auto 와 무관). 항목별 남은 차이 기록.
-    2. 없으면 예전 그대로: 도면 축척이 추정(plan.json source.scale)이고 scale.auto 면 구간별 카메라 높이 단서
-       (register.json scale_cue.cue.k = 모델/실제)에 구간 변환 축척(plan_align·ICP)을 곱해 도면 좌표/실제 k_i 를 모으고
-       도면 추정 사전과 합쳐(scale_cue.combine) factor = 1/k.
-    늘: 최종 배치에서 구간끼리 천장 높이·복도 폭 일치 검사 ("consistency", 2% 넘게 다르면 warn)."""
+    """Real scale (colmap/scale_cue.py, colmap/known_length.py). Returns the layout.json "scale" record.
+    If "applied", every section transform is preceded by scaling by factor about the origin (floor z = 0 unchanged).
+    1. If scale.known_length (tape measurements) exists, use only that (first; independent of plan source and
+       scale.auto). Per-item residuals recorded.
+    2. Otherwise as before: if the plan scale is estimated (plan.json source.scale) and scale.auto, collect
+       per-section camera height cues (register.json scale_cue.cue.k = model/real) times the section transform
+       scale (plan_align, ICP) as plan/real k_i, combine with the plan estimate prior (scale_cue.combine),
+       factor = 1/k.
+    Always: ceiling height / corridor width consistency check across sections in the final placement
+    ("consistency", warn if > 2% apart)."""
     sp, ref = section_geometry(secs, layout)
     rec = _scale_correction(project, secs, on_plan, layout, log, sp, ref)
     f = float(rec.get("factor") or 1.0) if rec.get("applied") else 1.0
@@ -272,7 +293,7 @@ def scale_correction(project, secs, on_plan: list[str], layout: dict, log=lambda
     con = kl.consistency(*_scaled(sp, ref, f), tol=project.cfg.scale.consistency_tol)
     rec["consistency"] = con
     if con.get("warn"):
-        log("경고: " + con["warn"])
+        log("warning: " + con["warn"])
     elif con.get("message"):
         log(con["message"])
     return rec
@@ -284,7 +305,7 @@ def _known(project, sp: dict, ref: dict, log) -> dict | None:
     if not entries:
         return None
     cur = 1.0
-    if project.layout_json.exists():          # 지난 merge 결과 (building_factor 를 안 적은 항목용)
+    if project.layout_json.exists():          # last merge result (for items without building_factor)
         try:
             ps = schemas.read_json(project.layout_json).get("scale") or {}
             cur = float(ps.get("factor") or 1.0) if ps.get("applied") else 1.0
@@ -293,9 +314,9 @@ def _known(project, sp: dict, ref: dict, log) -> dict | None:
     items = [kl.measure(e, sp, ref, cur) for e in entries]
     for it in items:
         if it.get("error"):
-            log(f"경고: 줄자 {it['kind']} {it['value_m']} m: {it['error']}")
+            log(f"warning: tape {it['kind']} {it['value_m']} m: {it['error']}")
         elif it.get("warn"):
-            log(f"참고: 줄자 {it['kind']}: {it['warn']}")
+            log(f"note: tape {it['kind']}: {it['warn']}")
     comb = kl.combine(items)
     return {"items": items, **(comb or {"used": 0})}
 
@@ -310,13 +331,13 @@ def _scale_correction(project, secs, on_plan: list[str], layout: dict, log, sp: 
         log(known["message"])
         for it in known["items"]:
             if it.get("k"):
-                log(f"  {it['kind']} 실측 {it['value_m']} m, 보정 뒤 {it['after_m']} m ({it['resid_pct']:+.1f}%) [{it['how']}]")
+                log(f"  {it['kind']} measured {it['value_m']} m, corrected {it['after_m']} m ({it['resid_pct']:+.1f}%) [{it['how']}]")
         return out
     if not (project.has_space and on_plan):
-        out = {"applied": False, "reason": "도면 좌표 구간 없음"}
+        out = {"applied": False, "reason": "no plan-coordinate section"}
         if known:
             out["known_length"] = known
-            out["warn"] = "줄자 실측이 있지만 하나도 못 잼 (layout.json scale.known_length 의 error 참고) -> 크기 그대로"
+            out["warn"] = "no tape measurement usable (layout.json scale.known_length errors), scale unchanged"
         return out
     plan = schemas.load_plan(project.plan_json)
     pinfo = plan_scale.plan_scale_info(plan.source)
@@ -328,7 +349,7 @@ def _scale_correction(project, secs, on_plan: list[str], layout: dict, log, sp: 
         rec = (schemas.read_json(f).get("scale_cue") or {}) if f.exists() else {}
         cue = rec.get("cue")
         if not cue:
-            per[sec.name] = {"used": False, "reason": rec.get("reason", "카메라 높이 기록 없음 (register 다시 돌리면 생김)")}
+            per[sec.name] = {"used": False, "reason": rec.get("reason", "no camera height record (re-run register)")}
             continue
         sM = float(np.cbrt(np.linalg.det(np.asarray(layout[sec.name]["matrix"], float)[:3, :3])))
         k = float(cue["k"]) * sM
@@ -337,22 +358,22 @@ def _scale_correction(project, secs, on_plan: list[str], layout: dict, log, sp: 
                          "rel_sigma": cue["rel_sigma"], "h_model": cue.get("h_model"), "h_assumed": cue.get("h_assumed")}
     comb = scale_cue.combine(pinfo["rel_sigma"], cues)
     out = {"plan_scale": pinfo, "sections": per, **{k: (round(v, 5) if isinstance(v, float) else v) for k, v in comb.items()}}
-    if known:          # 줄자 항목이 있었지만 하나도 못 잼 -> 기록하고 예전 방식
+    if known:          # tape items given but none measured -> record and fall back
         out["known_length"] = known
-        out["known_warn"] = "줄자 실측을 하나도 못 잼 (layout.json scale.known_length.items 의 error) -> 카메라 높이·도면 방식"
-        log("경고: " + out["known_warn"])
+        out["known_warn"] = "no tape measurement usable (layout.json scale.known_length.items errors), using camera height/plan"
+        log("warning: " + out["known_warn"])
     if pinfo["source"] == "measured":
-        out.update(applied=False, factor=1.0, reason="도면이 실측 크기 (예전 그대로, 카메라 높이는 확인용)")
+        out.update(applied=False, factor=1.0, reason="plan is measured scale (unchanged; camera height for checking only)")
         if cues and abs(math.log(comb.get("k_cues", 1.0))) > 0.15:
-            out["warn"] = f"카메라 높이로 보면 도면 크기가 {comb['k_cues']:.2f} 배: 도면 치수나 path.json camera_height 확인"
-            log("참고: " + out["warn"])
+            out["warn"] = f"camera height gives plan scale x{comb['k_cues']:.2f}: check plan dimensions or path.json camera_height"
+            log("note: " + out["warn"])
         return out
     if not project.cfg.scale.auto:
-        out.update(applied=False, factor=1.0, reason="scale.auto 꺼짐")
+        out.update(applied=False, factor=1.0, reason="scale.auto off")
         return out
     if not cues:
         out.update(applied=False, factor=1.0, reason=comb["message"])
-        log("경고: " + comb["message"])
+        log("warning: " + comb["message"])
         return out
     out["applied"] = True
     log(comb["message"])
@@ -363,7 +384,7 @@ MANUAL_OFFSET = "manual_offset.json"
 
 
 def manual_matrix(paths) -> tuple[np.ndarray | None, dict]:
-    """sections/<구간>/manual_offset.json -> (도면 좌표 4x4, 기록). 없거나 모두 0 이면 (None, 기록)."""
+    """sections/<section>/manual_offset.json -> (plan-coordinate 4x4, record). (None, record) if missing or all zero."""
     f = paths.root / MANUAL_OFFSET
     if not f.exists():
         return None, {}
@@ -380,7 +401,7 @@ def manual_matrix(paths) -> tuple[np.ndarray | None, dict]:
 
 
 def convert_input_layout(pr, mats: dict, plan, secmap: dict, log=lambda m: None) -> tuple[dict, dict | None]:
-    """layout_v4 형식 입력이면 위 축 y-down -> z-up, 예전 건물 -> 도면 (placement.convert_layout). 다른 형식은 그대로."""
+    """For layout_v4 input: up axis y-down -> z-up, old building -> plan (placement.convert_layout). Other formats unchanged."""
     from .. import placement, scope
     d = schemas.read_json(pr.layout_json)
     if isinstance(d.get("sections"), dict) or not mats:
@@ -402,7 +423,8 @@ def convert_input_layout(pr, mats: dict, plan, secmap: dict, log=lambda m: None)
 
 
 def room_hint_section(pr, sec, paths, plan, log=lambda m: None) -> tuple[np.ndarray | None, dict]:
-    """배치가 없는 구간: 찍은 방(수동)이 있으면 placement.room_hint 로 대충 놓음 (이음부 사진 맞춤이 다듬음)."""
+    """Section without placement: if a captured room (manual) is set, place roughly with placement.room_hint
+    (refined by seam image alignment)."""
     from .. import placement, scope
     from ..colmap import model as cmodel
     try:
@@ -410,7 +432,7 @@ def room_hint_section(pr, sec, paths, plan, log=lambda m: None) -> tuple[np.ndar
     except Exception as e:  # noqa: BLE001
         return None, {"applied": False, "reason": str(e)}
     if not ids:
-        return None, {"applied": False, "reason": "찍은 방을 안 고름"}
+        return None, {"applied": False, "reason": "no captured room chosen"}
     model = None
     for src in (paths.data_clean, paths.data):
         try:
@@ -419,21 +441,22 @@ def room_hint_section(pr, sec, paths, plan, log=lambda m: None) -> tuple[np.ndar
         except FileNotFoundError:
             continue
     if model is None:
-        return None, {"applied": False, "reason": "정합 모델 없음"}
+        return None, {"applied": False, "reason": "no registration model"}
     reg = schemas.read_json(paths.colmap / "register.json") if (paths.colmap / "register.json").exists() else {}
     h = float(pr.cfg.register.route_free_camera_height)
     M, rec = placement.room_hint_model(model, plan, ids, h_cam=h)
     if M is not None:
         rec["register_mode"] = reg.get("mode")
-        log(f"{sec.name}: 찍은 방 {ids} 에 대충 놓음 (방향 {rec['yaw_deg']}도, 벽 맞음 {rec['fit']:.0%}, 축척 x{rec['scale']}"
-            + (", 180° 반대도 비슷 -> 이음부 사진 맞춤·위치 손보기로 확인" if rec.get("ambiguous") else "") + ")")
+        log(f"{sec.name}: rough placement in captured room {ids} (yaw {rec['yaw_deg']} deg, wall fit {rec['fit']:.0%}, "
+            f"scale x{rec['scale']}" + (", 180° flip similar, check seam alignment/manual position"
+                                        if rec.get("ambiguous") else "") + ")")
     else:
-        log(f"{sec.name}: 찍은 방으로 놓기 못 함 ({rec.get('reason')})")
+        log(f"{sec.name}: captured-room placement failed ({rec.get('reason')})")
     return M, rec
 
 
 class _Points:
-    """door_points 에 넘기는 가벼운 점 묶음 (PLY 전체를 읽지 않으려고)."""
+    """Lightweight point set for door_points (avoids reading the whole PLY)."""
 
     def __init__(self, xyz: np.ndarray, opacity_logit: np.ndarray):
         self.xyz, self._o = xyz, opacity_logit
@@ -444,15 +467,17 @@ class _Points:
 
 def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=lambda m: None,
                    img: dict | None = None) -> None:
-    """도면 좌표 구간마다 (순서대로) 바닥 수평 -> 수평 회전(도면 벽 방향) -> 앞 구간들과 이음부 수평 이동.
-    layout[n]["matrix"] 앞에 곱하고 layout[n]["level"], ["seam"] 에 기록 (seams.py 주석).
-    img {구간: (기준 구간, S)}: 이음부 사진 맞춤이 된 구간은 M = M_기준 S 로 두고 위 셋을 안 함 (뒤 구간 이동의 기준으로는 씀)."""
+    """Per plan-coordinate section (in order): floor leveling -> yaw (plan wall direction) -> seam shift against
+    earlier sections.
+    Prepended to layout[n]["matrix"] and recorded in layout[n]["level"], ["seam"] (see seams.py docstring).
+    img {section: (reference section, S)}: seam-image-aligned sections get M = M_ref S and skip the three steps
+    (still a reference for later shifts)."""
     placed: list[np.ndarray] = []
     for n in on_plan:
         if img and n in img:
             ref, S = img[n]
             layout[n]["matrix"] = layout[ref]["matrix"] @ S
-            layout[n]["seam"] = {"skipped": f"이음부 사진 맞춤 ({ref} 에 붙임)"}
+            layout[n]["seam"] = {"skipped": f"seam image alignment (attached to {ref})"}
             if mc.seam_align:
                 placed.append(seams.wall_band(align.apply(layout[n]["matrix"], seams.read_cloud(plys[n])), plan))
             continue
@@ -464,9 +489,9 @@ def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=l
             layout[n]["level"] = rec
             if rec.get("applied"):
                 T, P = L @ T, align.apply(L, P)
-                log(f"{n}: 바닥 수평 (기울기 {rec['tilt_deg']}도, 높이 {rec['dz_m']:+.3f} m, 바닥 칸 {rec['cells']})")
+                log(f"{n}: floor level (tilt {rec['tilt_deg']} deg, dz {rec['dz_m']:+.3f} m, {rec['cells']} floor cells)")
             else:
-                log(f"{n}: 바닥 수평 안 함 ({rec.get('reason')})")
+                log(f"{n}: floor level skipped ({rec.get('reason')})")
         if mc.seam_align:
             Q = seams.wall_band(P, plan)
             ref = np.concatenate(placed) if placed else None
@@ -478,12 +503,12 @@ def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=l
                 R = seams.rot_z(yaw, piv)
                 T, P, Q = R @ T, align.apply(R, P), align.apply(R, np.c_[Q, np.zeros(len(Q))])[:, :2]
                 yrec["pivot"] = [round(float(v), 3) for v in piv]
-                log(f"{n}: 수평 회전 {yaw:+.2f}도 (벽 {yrec['wall_deg']}도 -> 도면 {yrec['plan_deg']}, 중심 {yrec['pivot']})")
+                log(f"{n}: yaw {yaw:+.2f} deg (wall {yrec['wall_deg']} deg -> plan {yrec['plan_deg']}, pivot {yrec['pivot']})")
             elif yrec.get("reason"):
-                log(f"{n}: 수평 회전 안 함 ({yrec['reason']})")
-            if ref is not None and "한도" in str(yrec.get("reason", "")):
-                srec["shift"] = {"applied": False, "reason": "수평 회전이 한도를 넘어 안 돌림 -> 벽 단면 상관을 못 믿음"}
-                log(f"{n}: 이음부 이동 안 함 (수평 회전 한도 넘음)")
+                log(f"{n}: yaw skipped ({yrec['reason']})")
+            if ref is not None and "over limit" in str(yrec.get("reason", "")):
+                srec["shift"] = {"applied": False, "reason": "yaw over limit, not rotated; wall slice correlation untrusted"}
+                log(f"{n}: seam shift skipped (yaw over limit)")
             elif ref is not None:
                 axis = yrec["wall_deg"] + yaw if "wall_deg" in yrec else (seams.plan_angles(plan) or [0.0])[0]
                 d, shrec = seams.seam_shift(Q, ref, axis, mc.seam_max_shift)
@@ -492,9 +517,9 @@ def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=l
                     S = np.eye(4)
                     S[:2, 3] = d
                     T, Q = S @ T, Q + d
-                    log(f"{n}: 이음부 벽 맞춤 이동 {shrec['shift_m']} m (축별 뚜렷함 {shrec['ratio_uv']})")
+                    log(f"{n}: seam wall shift {shrec['shift_m']} m (per-axis peak ratio {shrec['ratio_uv']})")
                 else:
-                    log(f"{n}: 이음부 이동 안 함 ({shrec.get('reason')})")
+                    log(f"{n}: seam shift skipped ({shrec.get('reason')})")
             layout[n]["seam"] = srec
             placed.append(Q)
         if not np.allclose(T, np.eye(4)):
@@ -505,8 +530,9 @@ def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=l
 
 def _seam_leaves_room(n: str, cams_start, lay: dict, M_new: np.ndarray, plan, min_in: float = 0.4,
                       max_drop: float = 0.2) -> str | None:
-    """찍은 방(room_hint)으로 놓은 구간이 사진 맞춤 뒤 그 방을 벗어나면 이유 (12-07 final_v2 room4: 비슷한 다른 문에
-    붙어 카메라 90% 가 복도 안, 방 안 3%). 시작 배치 방 안 비율보다 max_drop 넘게 줄고 min_in 미만이면 거절."""
+    """Reason if a section placed by captured room (room_hint) leaves that room after image alignment
+    (12-07 final_v2 room4: attached to a similar other door, 90% of cameras in the corridor, 3% in the room).
+    Rejected if the in-room fraction drops by more than max_drop from the start placement and is below min_in."""
     from ..walls.planes import in_polygon
     ids = set((lay.get("room_hint") or {}).get("rooms") or [])
     rooms = [r for r in plan.rooms if r.id in ids]
@@ -524,16 +550,18 @@ def _seam_leaves_room(n: str, cams_start, lay: dict, M_new: np.ndarray, plan, mi
         return float(k.mean())
     f0, f1 = frac(C0), frac(C1)
     if f1 < min_in and f1 < f0 - max_drop:
-        return (f"맞춘 뒤 카메라가 찍은 방 {sorted(ids)} 을 벗어남 (방 안 {f0:.0%} -> {f1:.0%}, 비슷한 다른 문에 붙은 듯)"
-                " -> 안 씀")
+        return (f"left captured room {sorted(ids)} ({f0:.0%} -> {f1:.0%} in room, likely a similar door)"
+                ", rejected")
     return None
 
 
 def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: Path,
                 log=lambda m: None) -> dict[str, tuple[str, np.ndarray]]:
-    """이음부 사진 맞춤 (모듈 주석, colmap/seam_register.py). 뒤 구간마다 시작 배치로 카메라가 seam_image_dist 안에 가까운
-    (또는 같은 도면 문 근처에 둘 다 카메라가 있는) 앞 구간 중 가까운 카메라가 많은 순으로 두 개까지 해 봄.
-    돌려줌 {구간: (기준 구간, S = 구간 모델 -> 기준 모델 4x4)}. layout[n]["seam_image_align"] 에 기록."""
+    """Seam image alignment (module docstring, colmap/seam_register.py). For each later section, try up to two
+    earlier sections whose cameras are within seam_image_dist in the start placement (or both have cameras near
+    the same plan door), most nearby cameras first.
+    Returns {section: (reference section, S = section model -> reference model 4x4)}.
+    Recorded in layout[n]["seam_image_align"]."""
     from scipy.spatial import cKDTree
     mc = cfg.merge
     out: dict[str, tuple[str, np.ndarray]] = {}
@@ -555,7 +583,7 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
         if i == 0:
             continue
         if cams[n] is None:
-            layout[n]["seam_image_align"] = {"applied": False, "reason": "정합 모델 없음"}
+            layout[n]["seam_image_align"] = {"applied": False, "reason": "no registration model"}
             continue
         cand = []
         for m in names[:i]:
@@ -566,7 +594,7 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
                 cand.append((close, m))
         if not cand:
             layout[n]["seam_image_align"] = {"applied": False,
-                                             "reason": f"시작 배치에서 {opts.dist} m 안에 카메라가 가까운 앞 구간 없음"}
+                                             "reason": f"no earlier section with cameras within {opts.dist} m (start placement)"}
             continue
         cand.sort(key=lambda t: -t[0])
         tried = []
@@ -583,12 +611,12 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
                 out[n] = (m, S)
                 layout[n]["seam_image_align"] = rec
                 vs = rec.get("vs_start", {})
-                log(f"{n}: 이음부 사진 맞춤 -> {m} (B 사진 {rec.get('registered_b')}장 중 inlier {rec.get('inliers')}, "
-                    f"잔차 {rec['resid_cm']['rms']} cm / {rec['resid_deg']['median']}도, 시작 배치와 이음부 {vs.get('shift_m')} m·"
-                    f"회전 {vs.get('rot_deg')}도·축척 x{vs.get('scale_ratio')})")
+                log(f"{n}: seam image alignment -> {m} ({rec.get('inliers')} inliers of {rec.get('registered_b')} B images, "
+                    f"resid {rec['resid_cm']['rms']} cm / {rec['resid_deg']['median']} deg, vs start {vs.get('shift_m')} m, "
+                    f"rot {vs.get('rot_deg')} deg, scale x{vs.get('scale_ratio')})")
                 break
             tried.append(rec)
-            log(f"{n}: 이음부 사진 맞춤 ({m}) 안 함: {rec.get('reason')}")
+            log(f"{n}: seam image alignment ({m}) rejected: {rec.get('reason')}")
         else:
             layout[n]["seam_image_align"] = {**tried[0], "applied": False,
                                              "tried": [t.get("ref") for t in tried]}
@@ -597,29 +625,32 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
 
 def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, masks: dict, mc, notes: list,
                    log=lambda m: None) -> None:
-    """각 스플랫을 카메라 중심이 수평으로 더 가까운 구간 것만 남기는 masks (seams.split_owner). 카메라(정합 모델)가
-    없는 구간은 주인이 못 되고 제 스플랫은 다 남김. layout[n]["split"] 에 kept·dropped."""
+    """Masks keeping each splat only in the section whose camera centers are horizontally closer
+    (seams.split_owner). Sections without cameras (registration model) cannot own and keep all their splats. layout[n]["split"] gets kept/dropped."""
     cams = []
     for n in names:
         c = seams.section_cameras(secmap[n][1])
         cams.append(None if c is None else seams.place_cameras(c, layout[n]["matrix"]))
     have = [n for n, c in zip(names, cams) if c is not None]
     if len(have) < 2:
-        notes.append(f"나누지 않음: 카메라(정합 모델)가 있는 구간이 둘 미만 ({have})")
+        notes.append(f"no split: fewer than two sections with cameras (registration model) ({have})")
         return
     bias = [float(mc.split_bias.get(n, 0.0)) for n in names]
-    # 1차: 구간마다 주인 판정 (배치 곱한 좌표)
+    # pass 1: owner per section (in placed coordinates)
     pts, owners, recs = {}, {}, {}
     for i, n in enumerate(names):
         if cams[i] is None:
             continue
         pts[n] = align.apply(layout[n]["matrix"], plyio.read_xyz(plys[n]))
         owners[n], recs[n] = seams.split_owner(pts[n], cams, mc.split_band, bias)
-    # 2차 (12-05 구멍 진단): 남 몫으로 넘긴 스플랫은 그 주인 구간이 그 자리(split_cover m 안)에 실제로 남긴 스플랫이
-    # 있을 때만 뺌. 벽 뒤 '배경막'처럼 다른 구간에는 없는 스플랫을 빼면 반투명 면 뒤가 비침 (복도 2: 27만 개 뺌).
+    # pass 2 (12-05 hole diagnosis): splats handed to another owner are dropped only if that owner actually kept
+    # splats there (within split_cover m). Dropping splats other sections lack, like the 'backdrop' behind walls,
+    # makes semi-transparent surfaces see-through (corridor 2: 270k dropped).
     cover = float(getattr(mc, "split_cover", 0.0) or 0.0)
-    # 걸어간 길(모든 구간 카메라 중심)에서 3D split_cover_cam_m 안은 복도 안 공중 -> 남기지 않음 (merge_v4: 이음부 뜬 덩어리 되살아남).
-    # 3D 거리: merge_v5 는 수평 거리라 길 바로 아래 바닥 밑 배경막까지 지워 바닥 분홍이 늘었음
+    # Within 3D split_cover_cam_m of the walked path (all section camera centers) is open corridor air -> not kept
+    # (merge_v4: floating seam blobs came back).
+    # 3D distance: merge_v5 used horizontal distance and also erased the backdrop under the floor below the path
+    # (more pink floor).
     near_m = float(getattr(mc, "split_cover_cam_m", 0.0) or 0.0)
     trees, camtree = {}, None
     if cover > 0:
@@ -632,8 +663,8 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
                 trees[i] = cKDTree(pts[n][own]) if own.any() else None
     for i, n in enumerate(names):
         if cams[i] is None:
-            layout[n]["split"] = {"applied": False, "reason": "정합 모델 없음 (다 남김)"}
-            notes.append(f"{n}: 나누지 않음 (정합 모델 없음)")
+            layout[n]["split"] = {"applied": False, "reason": "no registration model (all kept)"}
+            notes.append(f"{n}: no split (no registration model)")
             continue
         owner, rec, P = owners[n], recs[n], pts[n]
         keep = owner == i
@@ -666,9 +697,9 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
         masks[n] = keep
         layout[n]["split"] = {"applied": True, "kept": k, "dropped": int(len(keep) - k), "cameras": int(len(cams[i][0])),
                               "bias_m": bias[i], "cover_m": cover, "kept_no_cover": int(rescued), **rec}
-        msg = (f"{n}: 촬영 위치 기준 나누기 {k:,}개 남김, {len(keep) - k:,}개 뺌 "
-               f"(이음부 {rec['seam_points']:,}개 중 본 카메라 수로 바꾼 것 {rec['seam_by_views']:,}"
-               + (f", 남의 몫이지만 그 구간에 {cover} m 안 스플랫이 없어 남김 {rescued:,}" if cover > 0 else "") + ")")
+        msg = (f"{n}: trajectory split kept {k:,}, dropped {len(keep) - k:,} "
+               f"(seam {rec['seam_points']:,}, decided by view count {rec['seam_by_views']:,}"
+               + (f", kept {rescued:,} owned elsewhere with no splat within {cover} m there" if cover > 0 else "") + ")")
         notes.append(msg)
         log(msg)
     del pts, trees
@@ -676,9 +707,9 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
 
 def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin: float = 1.0, z_pad: float | None = 0.5,
              cam_m: float = 8.0, cam_z: float | None = 3.0) -> tuple[np.ndarray | None, str]:
-    """촬영한 곳 바깥 멀리 떠다니는 스플랫 빼기 (True = 남김). P 는 건물(도면) 좌표.
-    도면이 있으면 모든 방 바닥 다각형 + margin 안, 높이는 가장 낮은 바닥 - z_pad ~ 가장 높은 천장 + z_pad.
-    도면이 없으면 카메라 중심에서 수평 cam_m 안, 높이는 카메라 높이 범위 ± cam_z. 둘 다 없으면 (None, 이유)."""
+    """Drop splats floating far outside the captured area (True = keep). P in building (plan) coordinates.
+    With a floor plan: inside all room floor polygons + margin, height from lowest floor - z_pad to highest ceiling + z_pad.
+    Without: within horizontal cam_m of camera centers, height within camera height range ± cam_z. Neither: (None, reason)."""
     if plan is not None and plan.rooms:
         x, y = P[:, 0], P[:, 1]
         lo = np.array([np.min(np.asarray(r.floor)[:, :2], 0) for r in plan.rooms]).min(0) - margin
@@ -686,31 +717,32 @@ def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin
         keep = np.zeros(len(P), bool)
         box = (x >= lo[0]) & (x <= hi[0]) & (y >= lo[1]) & (y <= hi[1])
         idx = np.flatnonzero(box)
-        for r in plan.rooms:                                   # 상자 밖은 계산 안 함 (멀리 뜬 것 대부분)
+        for r in plan.rooms:                                   # skip outside the bbox (most far floaters)
             if not len(idx):
                 break
             inside = planes.in_polygon(x[idx], y[idx], r.floor, margin)
             keep[idx[inside]] = True
             idx = idx[~inside]
         if z_pad is None:
-            return keep, f"도면 방 + {margin} m (높이는 안 자름)"
+            return keep, f"plan rooms + {margin} m (no height crop)"
         fz = min(r.floor_z for r in plan.rooms)
         cz = max((r.ceiling_z if r.ceiling_z is not None else r.floor_z + 3.0) for r in plan.rooms)
         keep &= (P[:, 2] >= fz - z_pad) & (P[:, 2] <= cz + z_pad)
-        return keep, f"도면 방 + {margin} m, 높이 {fz - z_pad:.2f}~{cz + z_pad:.2f} m"
+        return keep, f"plan rooms + {margin} m, height {fz - z_pad:.2f}..{cz + z_pad:.2f} m"
     if cams is not None and len(cams):
         from scipy.spatial import cKDTree
         d, _ = cKDTree(cams[:, :2]).query(P[:, :2], distance_upper_bound=cam_m + 1e-6)
         keep = np.isfinite(d) & (d <= cam_m)
         if cam_z is None:
-            return keep, f"카메라에서 수평 {cam_m} m (높이는 안 자름)"
+            return keep, f"horizontal {cam_m} m from cameras (no height crop)"
         keep &= (P[:, 2] >= cams[:, 2].min() - cam_z) & (P[:, 2] <= cams[:, 2].max() + cam_z)
-        return keep, f"카메라에서 수평 {cam_m} m, 높이 ±{cam_z} m"
-    return None, "도면·정합 모델 없음"
+        return keep, f"horizontal {cam_m} m from cameras, height ±{cam_z} m"
+    return None, "no floor plan or registration model"
 
 
 def _space_exit(C: np.ndarray, D: np.ndarray, dist: np.ndarray, plan, step: float) -> np.ndarray:
-    """카메라 C 에서 방향 D(단위) 로 갈 때 도면 방(바닥 다각형 + 바닥~천장) 밖으로 처음 나가는 거리 (못 나가면 dist)."""
+    """Distance from camera C along unit direction D to where it first leaves the plan rooms
+    (floor polygon + floor..ceiling); dist if never."""
     fz = min(r.floor_z for r in plan.rooms)
     cz = max((r.ceiling_z if r.ceiling_z is not None else r.floor_z + 3.0) for r in plan.rooms)
     out = dist.copy()
@@ -734,9 +766,10 @@ def _space_exit(C: np.ndarray, D: np.ndarray, dist: np.ndarray, plan, step: floa
 
 
 def pull_far(n, plys, layout, far: np.ndarray, plan, cams: np.ndarray | None, mc, out_dir: Path | None) -> dict:
-    """merge.far_action pull (12-06 B): 먼 껍질 스플랫을 가장 가까운 카메라 쪽으로 같은 방향에서 당겨옴.
-    새 거리 = 도면 방 밖으로 처음 나가는 거리 + far_pull_behind (도면 없으면 far_pull_m), 원래보다 멀어지지는 않음.
-    크기도 같은 비율로 줄여 그 카메라에서 보이는 자리·크기가 같음. 결과는 out_dir/<구간>.ply (구간 좌표) 로 plys[n] 바꿈."""
+    """merge.far_action pull (12-06 B): pull far shell splats toward the nearest camera along the same direction.
+    New distance = distance to first leaving the plan rooms + far_pull_behind (far_pull_m without a plan),
+    never farther than before. Size is scaled by the same ratio, so position and size seen from that camera
+    are unchanged. Result: out_dir/<section>.ply (section coordinates) replaces plys[n]."""
     from scipy.spatial import cKDTree
     M = layout[n]["matrix"]
     s, R, t = plyio.similarity_parts(M)
@@ -746,7 +779,7 @@ def pull_far(n, plys, layout, far: np.ndarray, plan, cams: np.ndarray | None, mc
     P = np.stack([d["x"][idx], d["y"][idx], d["z"][idx]], 1).astype(np.float64)
     Pb = s * P @ R.T + t
     if cams is None or not len(cams):
-        return {"pulled": 0, "reason": "카메라 없음", "dist_before_median_m": None, "dist_after_median_m": None}
+        return {"pulled": 0, "reason": "no cameras", "dist_before_median_m": None, "dist_after_median_m": None}
     _, j = cKDTree(cams).query(Pb, k=1)
     C = cams[j]
     V = Pb - C
@@ -760,7 +793,7 @@ def pull_far(n, plys, layout, far: np.ndarray, plan, cams: np.ndarray | None, mc
     new = np.minimum(new, dist)
     f = new / np.maximum(dist, 1e-9)
     Qb = C + V * f[:, None]
-    Q = ((Qb - t) @ R) / s                                  # 건물 -> 구간 좌표
+    Q = ((Qb - t) @ R) / s                                  # building -> section coordinates
     d = d.copy()
     d["x"][idx], d["y"][idx], d["z"][idx] = Q[:, 0], Q[:, 1], Q[:, 2]
     lf = np.log(np.maximum(f, 1e-6)).astype(d["scale_0"].dtype)
@@ -778,10 +811,11 @@ def pull_far(n, plys, layout, far: np.ndarray, plan, cams: np.ndarray | None, mc
 
 def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=lambda m: None,
              out_dir: Path | None = None) -> None:
-    """구간마다 far_mask 를 masks 에 곱함. layout[n]["far_crop"] 에 남김·뺀 수.
-    도면 기준은 **찍은 방**(모든 도면 구간 촬영 범위의 합, scope_rooms)만 씀 — 대피도의 안 찍은 방 자리에 뜬 것도 뺌.
-    찍은 방을 모르면 도면 모든 방. 그리고 모든 구간 카메라에서 수평 far_cam_m 넘게 먼 것도 뺌 (도면이 넓게 틀린 경우)."""
-    sub, room_note = plan, "도면 모든 방"
+    """Multiply far_mask into masks per section. layout[n]["far_crop"] records kept/dropped.
+    The plan basis uses **captured rooms** only (union of all plan sections' scope rooms, scope_rooms), so floaters
+    over uncaptured rooms of the evacuation map are dropped too. If captured rooms are unknown, all plan rooms.
+    Also drops anything farther than horizontal far_cam_m from all section cameras (for a badly wrong plan)."""
+    sub, room_note = plan, "all plan rooms"
     if plan is not None and on_plan:
         ids: set[str] = set()
         for n in on_plan:
@@ -792,7 +826,7 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
             ids |= set(rooms)
         if ids:
             sub = schemas.Plan(rooms=[r for r in plan.rooms if r.id in ids], doors=list(plan.doors))
-            room_note = f"찍은 방 {sorted(ids)}"
+            room_note = f"captured rooms {sorted(ids)}"
     allcams = []
     for n in names:
         c = seams.section_cameras(secmap[n][1])
@@ -814,7 +848,7 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
         del P
         if keep is None:
             layout[n]["far_crop"] = {"applied": False, "reason": how}
-            notes.append(f"{n}: 멀리 뜬 스플랫 빼기 안 함 ({how})")
+            notes.append(f"{n}: far floater crop skipped ({how})")
             continue
         before = np.ones(len(keep), bool) if n not in masks else masks[n]
         far = before & ~keep
@@ -822,17 +856,17 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
         action = getattr(mc, "far_action", "drop")
         if action == "keep":
             layout[n]["far_crop"] = {"applied": False, "action": "keep", "basis": how, "far": nfar}
-            msg = (f"{n}: 촬영한 곳 바깥 먼 스플랫 {nfar:,}개 그대로 둠 (merge.far_action keep: 안에서 보면 반투명 면 뒤를 "
-                   f"가려 주는 배경 껍질, 12-06 J2) ({how})")
+            msg = (f"{n}: kept {nfar:,} far splats outside captured area (merge.far_action keep: backdrop shell, "
+                   f"12-06 J2) ({how})")
         elif action == "pull" and nfar:
             rec = pull_far(n, plys, layout, far, sub if use_plan is not None else None, allcams, mc, out_dir)
             layout[n]["far_crop"] = {"applied": True, "action": "pull", "basis": how, **rec}
-            msg = (f"{n}: 촬영한 곳 바깥 먼 스플랫 {nfar:,}개를 가까운 카메라 쪽으로 당겨옴 (방향·보이는 크기 그대로, "
-                   f"거리 중앙값 {rec['dist_before_median_m']} -> {rec['dist_after_median_m']} m) ({how})")
+            msg = (f"{n}: pulled {nfar:,} far splats outside captured area toward nearest camera (same direction/apparent size, "
+                   f"median dist {rec['dist_before_median_m']} -> {rec['dist_after_median_m']} m) ({how})")
         else:
             masks[n] = keep if n not in masks else masks[n] & keep
             layout[n]["far_crop"] = {"applied": True, "action": "drop", "basis": how, "dropped": nfar}
-            msg = f"{n}: 촬영한 곳 바깥 멀리 뜬 스플랫 {nfar:,}개 뺌 ({how})"
+            msg = f"{n}: dropped {nfar:,} far floating splats outside captured area ({how})"
         notes.append(msg)
         log(msg)
 
@@ -847,26 +881,26 @@ class Merge(Stage):
     def is_done(self, ctx: StageContext) -> bool:
         if not super().is_done(ctx):
             return False
-        t = ctx.project.building_ply.stat().st_mtime      # 손 위치·찍은 방(방 힌트·예전 배치 -> 도면)을 바꿨으면 다시
+        t = ctx.project.building_ply.stat().st_mtime      # re-run if manual position or captured room changed
         return not any(f.exists() and f.stat().st_mtime > t
                        for _, p in ctx.project.sections() for f in (p.root / MANUAL_OFFSET, p.scope_json))
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
-        # layout.json 은 다음 merge 의 입력이기도 함 -> 그대로 두고 run 이 layout_input_<시각>.json 으로 보존
+        # layout.json is also the next merge's input -> keep it; run preserves it as layout_input_<time>.json
         return [ctx.project.building_ply]
 
     def run(self, ctx: StageContext) -> StageResult:
         pr = ctx.project
         secs = pr.sections()
-        if pr.building_ply.exists():                      # 손 위치를 바꿔 다시 도는 경우 (덮어쓰지 않음)
+        if pr.building_ply.exists():                      # re-run after changing manual position (no overwrite)
             from ..colmap.runner import move_aside
             old = move_aside(pr.building_ply, "prev")
-            ctx.log(f"이전 결과 {pr.building_ply.name} -> {old.name}")
+            ctx.log(f"previous result {pr.building_ply.name} -> {old.name}")
         names = [s.name for s, _ in secs]
         plys = {s.name: section_ply(pr, s, p) for s, p in secs}
         missing = [f"{n} ({p})" for n, p in plys.items() if not p.exists()]
         if missing:
-            return StageResult(False, "구간 PLY 없음: " + ", ".join(missing))
+            return StageResult(False, "missing section PLY: " + ", ".join(missing))
         from .diagnose import paths_in_plan_coords
         on_plan = [s.name for s, p in secs if pr.has_space and paths_in_plan_coords(p)]
         user_layout, notes = {}, []
@@ -878,21 +912,21 @@ class Merge(Stage):
                 user_layout, notes = read_layout(pr.layout_json, [n for n in names if n not in on_plan])
                 user_layout, layout_input = convert_input_layout(pr, user_layout, plan_any, secmap, ctx.log)
             except (ValueError, KeyError) as e:
-                return StageResult(False, f"merged/layout.json 읽기 실패: {e}")
+                return StageResult(False, f"merged/layout.json read failed: {e}")
             if layout_input:
                 tp = layout_input.get("to_plan") or {}
-                notes.append(f"layout_v4 변환: 위 축 {layout_input.get('axes_applied') or '그대로'}, 도면 맞춤 "
-                             + (f"{tp.get('how')} (회전 {tp.get('yaw_deg')}도, 이동 {tp.get('shift')})" if tp.get("applied")
-                                else f"안 함 ({tp.get('reason', '-')})"))
+                notes.append(f"layout_v4 conversion: up axis {layout_input.get('axes_applied') or 'unchanged'}, plan fit "
+                             + (f"{tp.get('how')} (rot {tp.get('yaw_deg')} deg, shift {tp.get('shift')})" if tp.get("applied")
+                                else f"skipped ({tp.get('reason', '-')})"))
         layout: dict[str, dict] = {}
         pal_by = {s.name: plan_align_matrix(pr, p) for s, p in secs if s.name in on_plan}
-        # 도면이 거칠면(대피도 사진 등) 벽 맞춤 축척이 1 에서 크게 벗어남 -> 한 구간이라도 그러면 모든 구간에서 안 씀
-        # (일부만 쓰면 구간끼리 축척·위치가 달라짐. 동선 제약으로 이미 도면 좌표라 안 써도 놓임)
+        # With a rough plan (evacuation map photo etc.) the wall-fit scale strays far from 1 -> if any section does,
+        # use it for none (partial use makes scale/position differ between sections; route priors already place them)
         far_scale = {n: round(float(np.cbrt(np.linalg.det(M[:3, :3]))), 4) for n, (M, _) in pal_by.items()
                      if M is not None and abs(np.cbrt(np.linalg.det(M[:3, :3])) - 1) > pr.cfg.merge.plan_align_max_scale}
         if far_scale:
-            why = (f"도면 벽 기준 변환 안 씀: 축척이 1 ± {pr.cfg.merge.plan_align_max_scale} 밖인 구간 {far_scale} "
-                   "(도면 복도 폭·치수가 실제와 다름, 동선 제약 좌표 그대로)")
+            why = (f"plan wall transform not used: scale outside 1 ± {pr.cfg.merge.plan_align_max_scale} in {far_scale} "
+                   "(plan dimensions off, keeping route-prior coordinates)")
             ctx.log(why)
             notes.append(why)
             pal_by = {n: (None, why) for n in pal_by}
@@ -901,7 +935,7 @@ class Merge(Stage):
                 M, why = pal_by[n]
                 if M is not None:
                     layout[n] = {"matrix": M, "source": "floorplan+walls", "plan_align": why}
-                    ctx.log(f"{n}: 도면 벽 기준 변환 적용 ({why})")
+                    ctx.log(f"{n}: plan wall transform applied ({why})")
                 else:
                     layout[n] = {"matrix": np.eye(4), "source": "floorplan", "plan_align": why}
             elif n in user_layout:
@@ -914,27 +948,29 @@ class Merge(Stage):
                     layout[n] = {"matrix": M, "source": "room_hint", "room_hint": hrec}
         lost = [n for n in names if n not in layout]
         if lost:
-            return StageResult(False, f"배치가 없는 구간 {lost}: 도면 정합(plan.json + pose_prior_mapper)이나 "
-                                      "merged/layout.json 에 구간별 matrix_4x4 를 넣거나, GUI 에서 찍은 방(\"이 영상은 어느 방?\")을 고를 것")
-        # 손 위치 (GUI "위치 손보기"): 자동 맞춤 앞에 곱함
+            return StageResult(False, f"sections without placement {lost}: need plan registration (plan.json + "
+                                      "pose_prior_mapper), per-section matrix_4x4 in merged/layout.json, or a captured "
+                                      "room picked in the GUI (\"Which room is this video?\")")
+        # manual position (GUI "manual position adjust"): applied before auto alignment
         for s, p in secs:
             try:
                 Mm, mrec = manual_matrix(p)
             except (ValueError, TypeError, KeyError) as e:
-                return StageResult(False, f"{s.name}: {MANUAL_OFFSET} 읽기 실패: {e}")
+                return StageResult(False, f"{s.name}: {MANUAL_OFFSET} read failed: {e}")
             if Mm is not None:
                 layout[s.name]["matrix"] = Mm @ layout[s.name]["matrix"]
                 layout[s.name]["source"] += "+manual"
                 layout[s.name]["manual"] = mrec
-                ctx.log(f"{s.name}: 손 위치 적용 (이동 {mrec['dx']:+.2f}, {mrec['dy']:+.2f} m, 회전 {mrec['yaw_deg']:+.1f}도)")
+                ctx.log(f"{s.name}: manual position (shift {mrec['dx']:+.2f}, {mrec['dy']:+.2f} m, yaw {mrec['yaw_deg']:+.1f} deg)")
         mc = pr.cfg.merge
         plan = plan_any if on_plan else None
-        # 이음부 사진 맞춤 (시작 배치 = 위까지): 되면 그 구간은 아래 벽 선·ICP 대신 M = M_기준 S
+        # seam image alignment (start placement = everything above): on success the section uses M = M_ref S
+        # instead of the wall lines / ICP below
         img = image_seams(names, secmap, layout, plan, pr.cfg, pr.merged, ctx.log)
-        # 바닥 수평·벽 방향·이음부 이동 (도면 좌표 구간, seams.py)
+        # floor leveling, wall direction, seam shift (plan-coordinate sections, seams.py)
         if plan is not None and (mc.level_floor or mc.seam_align):
             align_sections(on_plan, plys, layout, plan, mc, ctx.log, img)
-        # 문 근처 미세 정렬 (도면 좌표 구간끼리): 수평 회전·수평 이동만 (높이·기울기는 바닥 수평이 정함)
+        # fine alignment near doors (plan-coordinate sections): yaw and horizontal shift only (height/tilt from floor leveling)
         if plan is not None and len(on_plan) > 1 and plan.doors and mc.door_icp:
             pts = {}
             for n in on_plan:
@@ -957,24 +993,25 @@ class Merge(Stage):
                     layout[n]["source"] += "+icp"
                 layout[n]["matrix"] = T @ layout[n]["matrix"]
                 layout[n].update(rec)
-        # 이음부 사진 맞춤 구간: 기준 구간 최종 배치에 이음 (순서대로라 기준이 먼저 정해짐. 도면 밖 구간도 여기서)
+        # seam-image-aligned sections: join to the reference section's final placement
+        # (in order, so the reference is set first; also off-plan sections)
         for n in names:
             if n in img:
                 ref, S = img[n]
                 layout[n]["matrix"] = layout[ref]["matrix"] @ S
                 if "+seamimg" not in layout[n]["source"]:
                     layout[n]["source"] += "+seamimg"
-        # 예전 방식: 촬영 범위 방 밖 자르기 (merge.crop_to_scope, 기본 끔)
+        # old: crop outside scope rooms (merge.crop_to_scope, off by default)
         masks: dict[str, np.ndarray] = {}
         if mc.crop_to_scope and plan is not None and len(on_plan) > 1:
             for n in on_plan:
                 try:
                     rooms, src_kind, rec = scope_rooms(*secmap[n], plan, ctx.log)
-                except Exception as e:  # noqa: BLE001  (scope.ScopeError, scope.json 오류)
-                    return StageResult(False, f"{n}: 촬영 범위 오류: {e}")
+                except Exception as e:  # noqa: BLE001  (scope.ScopeError, scope.json error)
+                    return StageResult(False, f"{n}: capture scope error: {e}")
                 if not rooms:
-                    layout[n]["crop"] = {"applied": False, **rec, "reason": "범위 방 없음"}
-                    notes.append(f"{n}: 자르지 않음 (범위 방 없음, {rec.get('basis', '')})")
+                    layout[n]["crop"] = {"applied": False, **rec, "reason": "no scope rooms"}
+                    notes.append(f"{n}: no crop (no scope rooms, {rec.get('basis', '')})")
                     continue
                 M = layout[n]["matrix"]
                 P = plyio.read_xyz(plys[n])
@@ -986,22 +1023,22 @@ class Merge(Stage):
                 layout[n]["crop"] = {"applied": True, "rooms": rooms, **rec, "doors_kept": doors_kept,
                                      "margin_m": mc.crop_margin, "door_m": mc.crop_door,
                                      "kept": k, "dropped": dropped}
-                msg = (f"{n}: 범위 밖 스플랫 {dropped:,}개 뺌, {k:,}개 남김 (방 {rooms}, {src_kind}, "
-                       f"여유 {mc.crop_margin} m, 문 {doors_kept})")
+                msg = (f"{n}: dropped {dropped:,} splats outside scope, kept {k:,} (rooms {rooms}, {src_kind}, "
+                       f"margin {mc.crop_margin} m, doors {doors_kept})")
                 notes.append(msg)
                 ctx.log(msg)
                 del P
         elif mc.crop_to_scope and on_plan:
-            notes.append("방 자르기 안 함: 도면 좌표 구간이 하나뿐 (겹칠 구간 없음)")
-        # 촬영 위치 기준 나누기 (merge.split = trajectory, 기본)
+            notes.append("room crop skipped: only one plan-coordinate section (nothing overlaps)")
+        # trajectory split (merge.split = trajectory, default)
         if mc.split == "trajectory" and len(names) > 1:
             split_sections(names, plys, layout, secmap, masks, mc, notes, ctx.log)
         elif len(names) > 1:
-            notes.append("나누지 않음: merge.split off")
-        # 촬영한 곳 바깥 멀리 떠다니는 스플랫 빼기 (merge.far_crop, 기본 켬, 구간 하나여도)
+            notes.append("no split: merge.split off")
+        # drop splats floating far outside the captured area (merge.far_crop, on by default, even for one section)
         if mc.far_crop:
             far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, ctx.log, out_dir=pr.merged / "far_pull")
-        # 실제 크기 (도면 축척이 추정일 때): 모든 구간에 원점 기준 같은 배율 (자르기는 도면 좌표에서 끝남)
+        # real scale (plan scale estimated): same factor about the origin for all sections (cropping done in plan coords)
         scale_rec = scale_correction(pr, secs, on_plan, layout, ctx.log)
         if scale_rec.get("applied"):
             S = np.diag([scale_rec["factor"]] * 3 + [1.0])
@@ -1014,14 +1051,14 @@ class Merge(Stage):
             notes.append(scale_rec["known_warn"])
         if (scale_rec.get("consistency") or {}).get("warn"):
             notes.append(scale_rec["consistency"]["warn"])
-        # 합치기
+        # merge
         items = [(plys[n], None if np.allclose(layout[n]["matrix"], np.eye(4)) else layout[n]["matrix"]) for n in names]
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", plyio.ShNotRotatedWarning)
             res = plyio.merge_files(pr.building_ply, items,
                                     comments=["comment IndoorGS merged building", "comment Vertical axis: see layout.json"],
                                     masks=[masks.get(n) for n in names])
-        if mc.write_parts:     # 구간별로도 (같은 변환·자르기, 건물 좌표) -> merged/parts/<구간>.ply
+        if mc.write_parts:     # also per section (same transform and crop, building coordinates) -> merged/parts/<section>.ply
             parts = pr.merged / "parts"
             parts.mkdir(parents=True, exist_ok=True)
             for n, it in zip(names, items):
@@ -1031,14 +1068,14 @@ class Merge(Stage):
                     move_aside(outp, "prev")
                 plyio.merge_files(outp, [it], comments=[f"comment IndoorGS section {n} (building coords)"],
                                   warn_sh=False, masks=[masks.get(n)])
-            notes.append(f"구간별 PLY: merged/parts/<구간>.ply ({len(names)}개)")
+            notes.append(f"per-section PLY: merged/parts/<section>.ply ({len(names)})")
         for w in {str(w.message) for w in caught}:
-            ctx.log("경고: " + w)
+            ctx.log("warning: " + w)
             notes.append(w)
         if pr.layout_json.exists():
             keep = pr.merged / f"layout_input_{dt.datetime.now():%Y%m%d_%H%M%S}.json"
             shutil.move(str(pr.layout_json), str(keep))
-            notes.append(f"입력 layout.json 은 {keep.name} 로 옮겨 보존")
+            notes.append(f"input layout.json moved to {keep.name}")
         out = {"version": 1, "count": res["count"], "notes": notes, "scale": scale_rec, "sections": {}}
         if layout_input:
             out["layout_input"] = layout_input
@@ -1047,7 +1084,7 @@ class Merge(Stage):
             out["sections"][n] = {"matrix_4x4": [[round(float(v), 8) for v in row] for row in e["matrix"]],
                                   "source": e["source"], "ply": str(plys[n]), "count": k,
                                   **{a: b for a, b in e.items() if a not in ("matrix", "source", "input")}}
-            if e.get("input") is not None:      # 다음 merge 가 시작 배치로 다시 읽음 (손 위치를 두 번 곱하지 않게)
+            if e.get("input") is not None:      # next merge reads it as start placement (manual position not applied twice)
                 out["sections"][n]["input_matrix_4x4"] = [[round(float(v), 10) for v in row] for row in e["input"]]
         schemas.write_json(pr.layout_json, out)
-        return StageResult(True, f"{len(names)}개 구간 {res['count']:,}개 스플랫", [pr.building_ply, pr.layout_json])
+        return StageResult(True, f"{len(names)} sections, {res['count']:,} splats", [pr.building_ply, pr.layout_json])

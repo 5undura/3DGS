@@ -1,105 +1,138 @@
-"""2. 정합 (담당 A). frames/ (+ colmap/priors.json) -> colmap/db.db, colmap/sparse/<n>, data/
+"""2. Registration (owner A). frames/ (+ colmap/priors.json) -> colmap/db.db, colmap/sparse/<n>, data/
 
-저장소 2_register/register_all.ps1 를 옮김:
+Port of the repo's 2_register/register_all.ps1:
   feature_extractor(single_camera=1, camera_model=cfg) -> {sequential|exhaustive}_matcher
-  -> mapper (priors 있으면 pose_prior_mapper, 실패하면 mapper 로 자동 전환)
-  -> 등록 사진이 가장 많은 모델 -> image_undistorter -> data/ (+ data/sparse/0)
-복도 1 실험: global_mapper 는 사진 9장이 수천 단위 밖으로 튀어 못 씀 -> 기본 incremental.
+  -> mapper (pose_prior_mapper if priors exist, falls back to mapper on failure)
+  -> model with the most registered images -> image_undistorter -> data/ (+ data/sparse/0)
+Corridor 1 test: global_mapper threw 9 images thousands of units away -> default incremental.
 
-위치 제약(priors.json)이 있고 register.pair_verify 이면 "두 번 정합 + 동선 자세로 짝 검증"
-(experiments/prior_matching/RESULTS.md 4·5절. 합성 복도에서 255/255장, 틀린 사진 0, 순간이동 0):
-  1) feature_extractor -> sequential_matcher(앞뒤 seq_overlap 장, quadratic_overlap 0, loop_detection 0)
+With position priors (priors.json) and register.pair_verify: two-pass registration + pair verification by route poses
+(experiments/prior_matching/RESULTS.md sections 4·5. Synthetic corridor: 255/255 images, 0 wrong, 0 teleports):
+  1) feature_extractor -> sequential_matcher(seq_overlap neighbors, quadratic_overlap 0, loop_detection 0)
   2) write_pose_priors -> pose_prior_mapper -> colmap/sparse_pass1           (pass1.done)
-  3) 같은 db.db 에 후보 짝 추가: spatial_matcher (matcher=exhaustive 면 exhaustive_matcher)  (candidates.done)
-     register.candidates strata 면 위치 제약으로 거리 띠별로 솎은 짝 목록 colmap/strata_pairs.txt -> matches_importer
-     (colmap/strata.py. spatial_matcher 는 사진마다 가까운 순 max_num_neighbors 장만 = 4.2.1 controllers/pairing.cc
-     SpatialPairGenerator 의 faiss kNN, max_distance 넘으면 끊음 -> 촘촘한 영상에서 먼 짝이 빠짐). 통계 colmap/candidates.json
-  4) db.db -> db_verified.db 복사, 사본에서 1차 자세와 안 맞는 짝 삭제 (colmap/pair_verify.py)  (verify.done = 통계 JSON)
-     ※ 사본에는 매처를 다시 돌리지 않는다 (지운 짝이 되살아남: 4.2.1 controllers/feature_matching_utils.cc)
-  5) pose_prior_mapper --database_path db_verified.db -> colmap/sparse (실패하면 mapper).
-     register.pass2_priors false 면 일반 mapper 먼저 (실패하면 pose_prior_mapper; gimbal_level 이 꺼져 있으면 위 방향을 몰라
-     도면에 못 맞추므로 그래도 제약 먼저). 일반 mapper 는 2.6~3배 빠르지만 3배 촘촘한 복도에서 seed 3개 중 2번 접힘,
-     pose_prior_mapper 는 3/3 맞음 -> 기본 true (experiments/e2e_v4/SPEED.md 4·5절)
-  6) 가장 큰 모델을 수평 맞추고 제약에 다시 맞춤 -> colmap/sparse_aligned/0
-     -> 접힘 검사 (colmap/fold.py: 제약에서 먼 사진 비율(동선 오차에 맞춘 far_m), 맞춤 잔차, 순간이동, 1차 기준 자세와
-     회전 차(1차 조각마다 요 차이를 빼고)) + 문제 구간(사진 번호 범위)을 register.json·로그에.
-     접혔으면 --Mapper.random_seed 1, 2, ... 로 5)~6) 다시 (최대 register.fold_retries 번, 기본 자동 = pose_prior_mapper 면 0).
-     앞 시도와 수치가 사실상 같으면 더 안 함. 접힌 시도는 sparse_fold<k>_<시각>·sparse_aligned_fold<k>_<시각> 로 옆으로,
-     모두 접히면 가장 나은 시도를 되돌림. register.json pass2_attempts·folded  (mapper.done)
-  7) 재방문 보정 (register.refine_revisits, colmap/revisit.py): db.db 의 먼 짝을 2차 모델로 다시 고름 (같은 특징점 3D 어긋남
-     < refine_max_offset_m) -> db_refine.db -> point_triangulator + bundle_adjuster 를 refine_schedule px 로 반복 (colmap/refine/)
-     -> 원래 좌표에 닮음 변환 -> colmap/sparse_refined/0. 재방문 짝 에피폴라 오차가 나빠지면 안 씀. register.json refine
-     (refine.done = 설정 JSON, 바뀌면 보정만 다시)
-  8) 앞뒤 프레임으로 다시 정합 (register.recover_neighbors, colmap/recover.py, 도면 좌표 모델만): 정합 안 된 사진 + 순간이동·회전 튐
-     으로 걸리고 앞뒤 예측과 다른 사진 -> 앞뒤 정상 프레임으로 자세 예측 (slerp·직선, 양쪽 간격 recover_max_gap 장 이하, 한쪽만이면
-     recover_extrap 장 안) -> 모델 DB 사본 db_recover.db 에서 대상 짝을 앞뒤 recover_window 장 + 예측 위치 recover_near_m 안으로만
-     (db.db 원본 짝에서) -> image_registrator -> 예측에서 recover_pos_tol_m·recover_rot_tol_deg 안·관측·재투영 괜찮은 것만 받음
-     -> point_triangulator (점 유지) x recover_rounds -> bundle_adjuster -> 원래 좌표 -> 다시 판정 -> colmap/sparse_recovered/0.
-     register.json recover (되살림·뺌·이유), recover.done = 설정 + 입력 모델 지문 (바뀌면 이것만 다시) -> image_undistorter
-  기준 자세가 사진의 절반 미만이거나 검증이 실패하면 1차 결과를 그대로 씀 (경고). 1차가 실패하면 db.db 로 mapper.
-속도 (experiments/e2e_v4/SPEED.md):
-  register.pass1_stride N > 1 (기본 3, v4 seed 3개에서 1 보다 접힘이 적음): 2) 의 1차를 N장마다만 (--Mapper.image_list_path colmap/pass1_images.txt).
-    4) 에서 빠진 사진의 기준 자세는 같은 1차 모델 안 앞뒤 이웃으로 보간 (회전 slerp, 중심 직선, 순서 간격 2N 이하만).
-  register.pass2_mapper global (실험용: v4 에서 seed 따라 크게 접힘): 5) 를 db_verified.db 사본(db_global.db)에 view_graph_calibrator -> global_mapper.
-    global_mapper 는 위치 제약을 안 씀 (명령줄 옵션 없음, 4.2.1 sfm/global_mapper.cc 는 끝에 Normalize) -> 좌표가 제멋대로라
-    6) 수평 맞추기(gimbal_level) + 제약에 다시 맞춤이 꼭 필요. 실패하면 5) 의 incremental 순서로.
-동선 고정 정합 register.mode: anchored (실험용, experiments/anchored/RESULTS.md, colmap/anchored.py). 위치 제약이 있을 때만:
-  1) feature_extractor -> sequential_matcher (위와 같음)                                  (matching.done = "anchored")
-  2) 앞뒤 짝만으로 회전 -> 요. 동선 위치 거리 anchored_max_dist_m·요 차이 anchored_max_yaw_deg 안 짝 목록
+  3) add candidate pairs to the same db.db: spatial_matcher (exhaustive_matcher if matcher=exhaustive)
+     (candidates.done). With register.candidates strata: pairs thinned per distance band by position priors,
+     colmap/strata_pairs.txt -> matches_importer (colmap/strata.py. spatial_matcher keeps only the
+     max_num_neighbors nearest per image = 4.2.1 controllers/pairing.cc SpatialPairGenerator faiss kNN, cut at
+     max_distance -> far pairs are lost in dense videos). Stats colmap/candidates.json
+  4) copy db.db -> db_verified.db, delete pairs inconsistent with pass-1 poses in the copy (colmap/pair_verify.py)
+     (verify.done = stats JSON)
+     Note: matchers are never rerun on the copy (deleted pairs come back: 4.2.1 controllers/feature_matching_utils.cc)
+  5) pose_prior_mapper --database_path db_verified.db -> colmap/sparse (mapper on failure).
+     With register.pass2_priors false, plain mapper first (pose_prior_mapper on failure; with gimbal_level off the
+     up direction is unknown and can't be fitted to the floor plan, so priors first anyway). Plain mapper is 2.6~3x
+     faster but folded 2 of 3 seeds in a 3x denser corridor, pose_prior_mapper got 3/3 -> default true
+     (experiments/e2e_v4/SPEED.md sections 4·5)
+  6) level the largest model and refit to priors -> colmap/sparse_aligned/0
+     -> fold check (colmap/fold.py: fraction of images far from priors (far_m scaled to route error), fit residual,
+     teleports, rotation difference vs. pass-1 reference poses (minus per-piece yaw offset)) + problem spans
+     (image index ranges) to register.json·log.
+     If folded, redo 5)~6) with --Mapper.random_seed 1, 2, ... (max register.fold_retries, default auto = 0 for
+     pose_prior_mapper). Stops if numbers match the previous attempt. Folded attempts are moved aside to
+     sparse_fold<k>_<time>·sparse_aligned_fold<k>_<time>; if all fold, the best attempt is restored.
+     register.json pass2_attempts·folded  (mapper.done)
+  7) revisit refinement (register.refine_revisits, colmap/revisit.py): re-select far pairs of db.db with the pass-2
+     model (same-feature 3D offset < refine_max_offset_m) -> db_refine.db -> repeat point_triangulator +
+     bundle_adjuster over refine_schedule px (colmap/refine/) -> similarity transform to original coords
+     -> colmap/sparse_refined/0. Not used if revisit-pair epipolar error gets worse. register.json refine
+     (refine.done = settings JSON, change redoes refinement only)
+  8) re-register from neighbor frames (register.recover_neighbors, colmap/recover.py, floor-plan-coordinate models
+     only): unregistered images + images flagged by teleport·rotation jump and inconsistent with neighbors
+     -> predict pose from good neighbor frames (slerp·linear, gap <= recover_max_gap on both sides, or within
+     recover_extrap with one side) -> in model DB copy db_recover.db, limit target pairs to recover_window neighbors
+     + within recover_near_m of the predicted position (from db.db's original pairs) -> image_registrator -> accept
+     only within recover_pos_tol_m·recover_rot_tol_deg of the prediction with OK observations·reprojection
+     -> point_triangulator (keep points) x recover_rounds -> bundle_adjuster -> original coords -> re-judge
+     -> colmap/sparse_recovered/0. register.json recover (recovered·dropped·reasons), recover.done = settings +
+     input model fingerprint (change redoes only this) -> image_undistorter
+  If reference poses cover under half the images or verification fails, the pass-1 result is used as-is (warning). If
+  pass 1 fails, mapper on db.db.
+Speed (experiments/e2e_v4/SPEED.md):
+  register.pass1_stride N > 1 (default 3, fewer folds than 1 on 3 v4 seeds): pass 1 of 2) on every Nth image only
+  (--Mapper.image_list_path colmap/pass1_images.txt).
+    In 4), reference poses of skipped images are interpolated from neighbors in the same pass-1 model
+    (rotation slerp, center linear, order gap <= 2N only).
+  register.pass2_mapper global (experimental: folds badly depending on seed on v4): 5) runs view_graph_calibrator
+  -> global_mapper on a db_verified.db copy (db_global.db).
+    global_mapper ignores position priors (no CLI option, 4.2.1 sfm/global_mapper.cc ends with Normalize)
+    -> arbitrary coordinates, so 6) leveling (gimbal_level) + refit to priors is required. On failure, falls back to
+    5)'s incremental order.
+Route-anchored registration register.mode: anchored (experimental, experiments/anchored/RESULTS.md,
+colmap/anchored.py). Only with position priors:
+  1) feature_extractor -> sequential_matcher (same as above)                (matching.done = "anchored")
+  2) rotations -> yaw from neighbor pairs only. Pairs within route-position distance anchored_max_dist_m and yaw
+     difference anchored_max_yaw_deg
      -> colmap/anchored_pairs.txt -> matches_importer --match_type pairs                    (candidates.done)
-  3) 자세 그래프 (점 없음): 상대 회전 평균 + 짐벌 수평 + 약한 동선 요, 이동 방향 + 동선 위치 -> colmap/anchored/init
-     db.db -> db_anchored.db 사본에서 그래프 회전과 안 맞는 짝 삭제 (anchored_verify_rot_deg)
-  4) point_triangulator (자세 고정) -> 관측 적은 사진 빼기 -> 마무리 anchored_finish:
-     prior_mapper = pose_prior_mapper --input_path (나머지 사진 등록 + 위치 제약 전역 BA, 기본)
+  3) pose graph (no points): relative rotation averaging + gimbal level + weak route yaw, travel direction + route
+     position -> colmap/anchored/init
+     in db.db -> db_anchored.db copy, delete pairs inconsistent with graph rotations (anchored_verify_rot_deg)
+  4) point_triangulator (fixed poses) -> remove images with few observations -> finish anchored_finish:
+     prior_mapper = pose_prior_mapper --input_path (register remaining images + global BA with position priors,
+                    default)
      ba = (bundle_adjuster -> point_triangulator) x anchored_ba_rounds -> image_registrator -> point_triangulator
-     windowed = 영상 순서 창마다 bundle_adjuster (창 입력 자세에 닮음 맞춤) -> point_triangulator -> image_registrator -> ...
+     windowed = bundle_adjuster per video-order window (similarity fit to window input poses) -> point_triangulator
+                -> image_registrator -> ...
      none = image_registrator -> point_triangulator
-     finish_guard (ba·windowed·none, 12-04 3차): 빠진 사진은 예측(처음 자세를 지금 모델에 맞춘 것 / 앞뒤 보간) 근처 짝만 남긴
-     db_pre.db·db_final.db 로 붙이고 예측에서 먼 것은 뺌 (BA 전에도 먼저), BA 한 번마다 처음 자세와 덩어리째 1 m 넘게 달라지면 그 BA 안 씀
-     -> colmap/sparse/0 -> 6) 과 같이 수평·제약 맞춤 -> sparse_aligned/0
-  5) 동선 시간 검사 (anchored_timing_warn > 0, path.json 있을 때): 2) 에서 반대 방향 짝 후보(anchored_cross.txt, 요 차이
-     anchored_max_yaw_deg 넘고 시선이 앞에서 만남)도 같이 매칭해 두고 (그래프·db_anchored.db 에서는 뺌), 모델 회전으로 검사한 짝의
-     3D 점으로 조각끼리 축척 비 + 조각 안 고정점 구간마다 동선 거리/모델 거리 -> 구간 k 가 서로 다르면 경고 (register.json
-     anchored_timing). anchored_retime 이면 고정점 선 위 거리를 다시 나눈 동선(priors_retimed.json)과 반대 방향 짝으로
-     3)~4) 한 번 더 (1차 결과는 anchored/pass1_*) -> image_undistorter  (mapper.done)
-바깥 자세 정합 register.mode: external (실험용, experiments/lingbot/README.md, colmap/external_poses.py). 위치 제약은 없어도 됨:
-  0) 바깥 자세 읽기 (register.external_poses: LingBot-Map 2.0 출력 폴더 또는 poses.json). 사진의 external_min_frac 미만이면 실패
-  1) feature_extractor -> sequential_matcher (anchored 와 같음)                              (matching.done = "external")
-  2) 바깥 자세를 도면 좌표로: 동선이 있으면 짐벌 수평 + 요·축척·이동을 동선에 맞춤 (pair_verify.similarity_to_priors),
-     없으면 수평만 + external_scale. 그 위치·요로 anchored 와 같은 짝 후보 -> colmap/external_pairs.txt -> matches_importer
-                                                                                          (candidates.done = 설정 + 자세 지문)
-  3) db.db -> db_external.db 사본에서 바깥 자세 회전과 anchored_verify_rot_deg 넘게 다른 짝 삭제
-     -> 초기 모델 colmap/external/init (바깥 자세, DB 카메라에 바깥 자세 초점) -> point_triangulator (자세 고정)
-     -> 관측 anchored_min_obs 미만 사진 빼기 -> 마무리 external_finish (ba | prior_mapper | none, anchored 와 같은 명령)
-     -> colmap/sparse/0 -> 동선이 있으면 수평·제약 맞춤 sparse_aligned/0 -> 바닥 (scale_cue) -> 재방문 보정 (7) 과 같음)
-     -> image_undistorter  (mapper.done, register.json external·external_settings, 바뀌면 3) 부터)
-  4) register.lingbot_depth (12-05): undistort 뒤 LingBot 깊이 -> 프레임별 축척(정합 점) -> 모델 좌표 점 colmap/depth_points.npz
-     + 바닥·천장 면 register.json depth_planes (depth_cues.py). 기록만, 실패는 경고만. merge 축척은 안 바꿈
+     finish_guard (ba·windowed·none, 12-04 pass 3): missing images are attached via db_pre.db·db_final.db keeping
+     only pairs near the prediction (initial poses fitted to the current model / neighbor interpolation); ones far
+     from the prediction are dropped (also before BA). A BA round is discarded if the block moves over 1 m from initial
+     poses
+     -> colmap/sparse/0 -> leveling·prior fit as in 6) -> sparse_aligned/0
+  5) route timing check (anchored_timing_warn > 0, with path.json): in 2) opposite-direction candidates
+     (anchored_cross.txt, yaw difference over anchored_max_yaw_deg and lines of sight meet ahead) are also matched
+     (excluded from the graph·db_anchored.db). From 3D points of pairs checked with model rotations: scale ratio
+     between pieces + per anchor span route distance/model distance -> warn if span k values differ
+     (register.json anchored_timing). With anchored_retime, redo 3)~4) once with the route re-split by along-line
+     anchor distance (priors_retimed.json) and opposite-direction pairs (pass-1 results in anchored/pass1_*) ->
+     image_undistorter  (mapper.done)
+External-pose registration register.mode: external (experimental, experiments/lingbot/README.md,
+colmap/external_poses.py). Position priors optional:
+  0) read external poses (register.external_poses: LingBot-Map 2.0 output folder or poses.json). Fails below
+     external_min_frac of images
+  1) feature_extractor -> sequential_matcher (same as anchored)              (matching.done = "external")
+  2) external poses to floor plan coords: with a route, gimbal level + yaw·scale·translation fitted to the route
+     (pair_verify.similarity_to_priors), else level only + external_scale. Same pair candidates as anchored from
+     those positions·yaws -> colmap/external_pairs.txt -> matches_importer
+                                                                  (candidates.done = settings + pose fingerprint)
+  3) in db.db -> db_external.db copy, delete pairs whose rotation differs from external poses by over
+     anchored_verify_rot_deg
+     -> initial model colmap/external/init (external poses, external focal on DB cameras) -> point_triangulator
+     (fixed poses) -> remove images with fewer than anchored_min_obs observations -> finish external_finish
+     (ba | prior_mapper | none, same commands as anchored)
+     -> colmap/sparse/0 -> with a route, leveling·prior fit sparse_aligned/0 -> floor (scale_cue) -> revisit refinement
+     (same as 7))
+     -> image_undistorter  (mapper.done, register.json external·external_settings, redone from 3) on change)
+  4) register.lingbot_depth (12-05): after undistort, LingBot depth -> per-frame scale (registered points)
+     -> model-space points colmap/depth_points.npz + floor·ceiling planes register.json depth_planes
+     (depth_cues.py). Record only, failures only warn. merge scale unchanged
 
-확인한 버전·출처 (2026-11-27)
-- COLMAP 4.2.1 (태그 4.2.1, 커밋 bd1fcf6 = 사용자 PC 버전과 같음) 소스 github.com/colmap/colmap
-  - src/colmap/exe/colmap.cc: 명령 feature_extractor, sequential_matcher, exhaustive_matcher, spatial_matcher, mapper,
-    pose_prior_mapper, image_undistorter, view_graph_calibrator, global_mapper, image_deleter, model_analyzer
-  - src/colmap/exe/sfm.cc RunPosePriorMapper: --database_path --image_path --input_path --output_path(필수, 있는 폴더)
-    --overwrite_priors_covariance --prior_position_std_x/y/z --use_robust_loss_on_prior_position
-    --prior_position_loss_scale. use_prior_position 은 자동으로 켜짐. 끝에 모델을 priors 좌표로 맞춤
-    (controllers/incremental_pipeline.cc AlignReconstructionToPosePriors) -> 결과가 도면 좌표
-  - controllers/option_manager.cc AddMapperOptions: --Mapper.image_list_path (PostParse 에서 ReadTextFileLines ->
-    mapper->image_names; util/file.cc 는 줄 앞뒤 공백 자르고 빈 줄 건너뜀). RunPosePriorMapper 는 AddMapperOptions 를 부름.
-    controllers/incremental_pipeline.cc CreateDatabaseCacheOptions: image_names 의 사진만 DB 에서 읽음
-  - exe/sfm.cc RunGlobalMapper: --database_path --image_path --output_path(필수, 있는 폴더) + GlobalMapper.*.
-    RunViewGraphCalibrator: --database_path (+ 선택 옵션). controllers/global_pipeline.cc: 초점거리 사전값이 없으면
-    view_graph_calibrator 를 먼저 돌리라고 경고
+Verified versions·sources (2026-11-27)
+- COLMAP 4.2.1 (tag 4.2.1, commit bd1fcf6 = same as the user's PC) source github.com/colmap/colmap
+  - src/colmap/exe/colmap.cc: commands feature_extractor, sequential_matcher, exhaustive_matcher, spatial_matcher,
+    mapper, pose_prior_mapper, image_undistorter, view_graph_calibrator, global_mapper, image_deleter, model_analyzer
+  - src/colmap/exe/sfm.cc RunPosePriorMapper: --database_path --image_path --input_path --output_path(required,
+    existing folder) --overwrite_priors_covariance --prior_position_std_x/y/z --use_robust_loss_on_prior_position
+    --prior_position_loss_scale. use_prior_position is enabled automatically. At the end the model is aligned to
+    priors coordinates (controllers/incremental_pipeline.cc AlignReconstructionToPosePriors) -> result is in floor plan
+    coords
+  - controllers/option_manager.cc AddMapperOptions: --Mapper.image_list_path (PostParse ReadTextFileLines ->
+    mapper->image_names; util/file.cc trims line whitespace and skips empty lines). RunPosePriorMapper calls
+    AddMapperOptions. controllers/incremental_pipeline.cc CreateDatabaseCacheOptions: reads only image_names images from
+    the DB
+  - exe/sfm.cc RunGlobalMapper: --database_path --image_path --output_path(required, existing folder) + GlobalMapper.*.
+    RunViewGraphCalibrator: --database_path (+ optional options). controllers/global_pipeline.cc: without focal
+    length priors it warns to run view_graph_calibrator first
   - controllers/option_manager.cc: --ImageReader.camera_model, --ImageReader.single_camera,
     --SequentialMatching.overlap/quadratic_overlap/loop_detection/vocab_tree_path,
-    --SpatialMatching.max_distance/max_num_neighbors/ignore_z (2026-11-28, 4.2.1 소스 사본 + pycolmap 4.2.1 바이너리 문자열로 확인)
+    --SpatialMatching.max_distance/max_num_neighbors/ignore_z (2026-11-28, checked against a 4.2.1 source copy +
+    pycolmap 4.2.1 binary strings)
   - exe/feature.cc RunSpatialMatcher: AddSpatialPairingOptions + --database_path. controllers/pairing.cc
-    SpatialPairingOptions::Check: max_num_neighbors > 0 (0 = 제한 없음이 아님)
+    SpatialPairingOptions::Check: max_num_neighbors > 0 (0 does not mean unlimited)
   - exe/image.cc RunImageUndistorter: --image_path --input_path --output_path --output_type {COLMAP,...}
-  - pose_priors 표 스키마: colmap/database.py 주석 (pycolmap 4.2.1 로 실제 DB 만들어 확인)
-- 저장소 3_train/PROGRESS.md "도구 확인": 사용자 PC COLMAP 4.2.1 에서 ImageReader.*, view_graph_calibrator,
-  global_mapper 있음 확인
-아래 상수 중 PC 에서 직접 -h 로 안 본 것은 TODO 표시.
+  - pose_priors table schema: comments in colmap/database.py (checked by building a real DB with pycolmap 4.2.1)
+- repo 3_train/PROGRESS.md "tool check": the user's PC COLMAP 4.2.1 has ImageReader.*, view_graph_calibrator,
+  global_mapper
+Constants below not checked with -h on the PC are marked TODO.
 """
 from __future__ import annotations
 
@@ -117,45 +150,58 @@ from ..colmap import anchored, database, fold, model as cmodel, pair_verify, rev
 from ..colmap.runner import move_aside
 from .base import Stage, StageContext, StageResult
 
-# ---- COLMAP 명령·옵션 이름 (4.2.1 소스로 확인) ----
+# ---- COLMAP command·option names (checked against 4.2.1 source) ----
 CMD_FEATURES = "feature_extractor"
 CMD_MAPPER = "mapper"
-CMD_PRIOR_MAPPER = "pose_prior_mapper"          # PC -h 확인 (COLMAP 4.2.1, 11-29)
+CMD_PRIOR_MAPPER = "pose_prior_mapper"          # checked with -h on PC (COLMAP 4.2.1, 11-29)
 CMD_UNDISTORT = "image_undistorter"
 CMD_VGC = "view_graph_calibrator"
-CMD_GLOBAL = "global_mapper"                    # PC -h 확인 (COLMAP 4.2.1, 11-29)
-CMD_SPATIAL = "spatial_matcher"                 # PC -h 확인 (COLMAP 4.2.1, 11-29)
+CMD_GLOBAL = "global_mapper"                    # checked with -h on PC (COLMAP 4.2.1, 11-29)
+CMD_SPATIAL = "spatial_matcher"                 # checked with -h on PC (COLMAP 4.2.1, 11-29)
 OPT_SINGLE_CAMERA = "--ImageReader.single_camera"
 OPT_CAMERA_MODEL = "--ImageReader.camera_model"
 OPT_SEQ_OVERLAP = "--SequentialMatching.overlap"
-# 4.2.1 기본값 quadratic_overlap=1 이면 앞뒤 overlap 장을 다 잇지 않고 1, 2, 4, ... 2^(overlap-1) 장 떨어진 사진만 잇는다
-# (controllers/pairing.cc SequentialPairGenerator). 64·128·512 장 떨어진 짝이 가짜 짝이 됨 -> 항상 0.
+# With the 4.2.1 default quadratic_overlap=1, only images 1, 2, 4, ... 2^(overlap-1) apart are linked instead of all
+# overlap neighbors (controllers/pairing.cc SequentialPairGenerator).
+# Pairs 64·128·512 apart become fake pairs -> always 0.
 OPT_SEQ_QUADRATIC = "--SequentialMatching.quadratic_overlap"
 OPT_SEQ_LOOP = "--SequentialMatching.loop_detection"
-# 어휘 트리: 4.2.1 controllers/pairing.cc 는 vocab_tree_path 가 비면 retrieval/resources.h 의 기본 URI
-# (github.com/colmap/colmap/releases/download/3.11.1/vocab_tree_faiss_flickr100K_words256K.bin) 를 받아
-# ~/.cache/colmap 에 저장해 씀 (util/file.cc). 오프라인이면 실패 -> register.vocab_tree 로 받아 둔 파일 지정,
-# 그래도 실패하면 loop_detection 0 으로 한 번 더 (아래 run).
+# Vocabulary tree: with an empty vocab_tree_path, 4.2.1 controllers/pairing.cc downloads the default URI from
+# retrieval/resources.h (github.com/colmap/colmap/releases/download/3.11.1/vocab_tree_faiss_flickr100K_words256K.bin)
+# and caches it in ~/.cache/colmap (util/file.cc). Fails offline -> point register.vocab_tree to a downloaded file; if
+# it still fails, retry once with loop_detection 0 (run below).
 OPT_SEQ_VOCAB = "--SequentialMatching.vocab_tree_path"
 OPT_SPA_MAX_DIST = "--SpatialMatching.max_distance"
 OPT_SPA_MAX_NN = "--SpatialMatching.max_num_neighbors"
 OPT_SPA_IGNORE_Z = "--SpatialMatching.ignore_z"
-CMD_MATCHES_IMPORTER = "matches_importer"       # PC -h 확인 (COLMAP 4.2.1, 11-29): --match_list_path, --match_type {pairs,raw,inliers}
-OPT_MATCH_LIST = "--match_list_path"            # 필수. 줄마다 '이름1 이름2' (controllers/pairing.cc ReadImagePairsText)
-OPT_MATCH_TYPE = "--match_type"                 # {pairs, raw, inliers}. pairs = 짝만 주고 매칭·기하 검증은 COLMAP
-CMD_TRIANGULATOR = "point_triangulator"         # PC -h 확인 (COLMAP 4.2.1, 11-29): --Mapper.fix_existing_frames 있음. 자세 고정(fix_existing_frames) + 점만 BA
-CMD_BA = "bundle_adjuster"                      # PC -h 확인 (COLMAP 4.2.1, 11-29) (--input_path --output_path + BundleAdjustment*)
-CMD_REGISTRATOR = "image_registrator"           # PC -h 확인 (COLMAP 4.2.1, 11-29) (--database_path --input_path --output_path + Mapper.*, --image_path 없음)
+# checked with -h on PC (COLMAP 4.2.1, 11-29): --match_list_path, --match_type {pairs,raw,inliers}
+CMD_MATCHES_IMPORTER = "matches_importer"
+# required. One 'name1 name2' per line (controllers/pairing.cc ReadImagePairsText)
+OPT_MATCH_LIST = "--match_list_path"
+# {pairs, raw, inliers}. pairs = give pairs only, COLMAP does matching·geometric verification
+OPT_MATCH_TYPE = "--match_type"
+# checked with -h on PC (COLMAP 4.2.1, 11-29): has --Mapper.fix_existing_frames. Fixed poses (fix_existing_frames) +
+# points-only BA
+CMD_TRIANGULATOR = "point_triangulator"
+# checked with -h on PC (COLMAP 4.2.1, 11-29) (--input_path --output_path + BundleAdjustment*)
+CMD_BA = "bundle_adjuster"
+# checked with -h on PC (COLMAP 4.2.1, 11-29) (--database_path --input_path --output_path + Mapper.*, no --image_path)
+CMD_REGISTRATOR = "image_registrator"
 OPT_BA_ITERS = "--BundleAdjustmentCeres.max_num_iterations"   # option_manager.cc AddBundleAdjustmentOptions
-OPT_BA_GPU = "--BundleAdjustmentCeres.use_gpu"                 # PC -h 확인 (COLMAP 4.2.1, 11-29). CUDA 빌드여야 함 (아니면 CPU 로 경고 후 계속, bundle_adjustment_ceres.cc)
+# checked with -h on PC (COLMAP 4.2.1, 11-29). Needs a CUDA build (else
+# warns and continues on CPU, bundle_adjustment_ceres.cc)
+OPT_BA_GPU = "--BundleAdjustmentCeres.use_gpu"
 OPT_MAPPER_GPU = "--Mapper.ba_use_gpu"                         # option_manager.cc AddMapperOptions
-# 2차 다시(접힘)용 seed. 4.2.1 controllers/option_manager.cc AddMapperOptions "Mapper.random_seed" (기본 -1 = 매번 다름),
-# AddGlobalMapperOptions "GlobalMapper.random_seed". mapper·pose_prior_mapper 는 AddMapperOptions 를 부름 (exe/sfm.cc)
-OPT_MAPPER_SEED = "--Mapper.random_seed"         # PC -h 확인 (COLMAP 4.2.1, 11-29) (mapper·pose_prior_mapper)
-OPT_GLOBAL_SEED = "--GlobalMapper.random_seed"   # PC -h 확인 (COLMAP 4.2.1, 11-29)
-OPT_MAPPER_IMAGE_LIST = "--Mapper.image_list_path"   # PC -h 확인 (COLMAP 4.2.1, 11-29)
-# 재방문 보정 (point_triangulator·bundle_adjuster). 팀원이 RTX 5070 PC 의 COLMAP 4.2.1 로 실제로 돌린 옵션 그대로
-# (experiments/real_corridor12/1_refine_poses.py iterate, 12-01, 복도 1 6번 반복 약 25분). 다른 이름은 쓰지 않음
+# Seed for pass-2 retries (folds). 4.2.1 controllers/option_manager.cc AddMapperOptions "Mapper.random_seed" (default -1
+# = different each run), AddGlobalMapperOptions "GlobalMapper.random_seed".
+# mapper·pose_prior_mapper call AddMapperOptions (exe/sfm.cc)
+# checked with -h on PC (COLMAP 4.2.1, 11-29) (mapper·pose_prior_mapper)
+OPT_MAPPER_SEED = "--Mapper.random_seed"
+OPT_GLOBAL_SEED = "--GlobalMapper.random_seed"   # checked with -h on PC (COLMAP 4.2.1, 11-29)
+OPT_MAPPER_IMAGE_LIST = "--Mapper.image_list_path"   # checked with -h on PC (COLMAP 4.2.1, 11-29)
+# Revisit refinement (point_triangulator·bundle_adjuster). Exactly the options a teammate actually ran with COLMAP 4.2.1
+# on the RTX 5070 PC (experiments/real_corridor12/1_refine_poses.py iterate,
+# 12-01, corridor 1 6 iterations about 25 min). No other names used
 OPT_TRI_CLEAR = "--clear_points"
 OPT_TRI_REFINE_INTR = "--refine_intrinsics"
 OPT_FILTER_REPROJ = "--Mapper.filter_max_reproj_error"
@@ -169,45 +215,55 @@ OPT_BA_REFINE_F = "--BundleAdjustment.refine_focal_length"
 OPT_BA_REFINE_EXTRA = "--BundleAdjustment.refine_extra_params"
 OPT_BA_REFINE_PP = "--BundleAdjustment.refine_principal_point"
 OPT_BA_SPARSE_MAX = "--BundleAdjustmentCeres.max_num_images_direct_sparse_cpu_solver"
-# priors.json 의 sigma 를 DB 에 넣으므로 공분산을 덮어쓰지 않음 (기본값도 false 이지만 명시).
-# exe/sfm.cc: bool overwrite_priors_covariance 를 AddDefaultOption 으로 등록 -> boost program_options 의 bool 값이라
-# 0/1/true/false 모두 받음 (다른 bool 옵션 --SiftExtraction.use_gpu 0 과 같은 방식)
+# priors.json sigma is written to the DB, so covariance is not overwritten (default is false too, but explicit).
+# exe/sfm.cc: bool overwrite_priors_covariance is registered with AddDefaultOption -> a boost program_options bool, so
+# accepts 0/1/true/false (same as other bool options like --SiftExtraction.use_gpu 0)
 PRIOR_MAPPER_EXTRA = ["--overwrite_priors_covariance", "0"]
 
-MATCH_DONE = "matching.done"      # 내용: 매칭 방식 ("plain" | "pair_verify"). 방식이 바뀌면 매칭부터 다시
-PASS1_DONE = "pass1.done"         # 내용: 1차에 쓴 priors.json 의 지문 (바뀌면 매칭부터 다시)
+# content: matching method ("plain" | "pair_verify"). Method change redoes from matching
+MATCH_DONE = "matching.done"
+PASS1_DONE = "pass1.done"         # content: fingerprint of the priors.json used in pass 1 (change redoes from matching)
 CAND_DONE = "candidates.done"
-VERIFY_DONE = "verify.done"       # 내용: 짝 검증 통계 JSON
+VERIFY_DONE = "verify.done"       # content: pair verification stats JSON
 MAPPER_DONE = "mapper.done"
-REFINE_DONE = "refine.done"       # 내용: 재방문 보정 설정 JSON (바뀌면 보정만 다시)
-RECOVER_DONE = "recover.done"     # 내용: 앞뒤 프레임 재정합 설정 + 입력 모델 지문 JSON (바뀌면 이것만 다시)
-INFO = "register.json"      # 어떤 mapper 를 썼는지 (diagnose 가 좌표가 도면 좌표인지 판단할 때 씀)
+REFINE_DONE = "refine.done"       # content: revisit refinement settings JSON (change redoes refinement only)
+# content: neighbor re-registration settings + input model fingerprint JSON (change redoes only this)
+RECOVER_DONE = "recover.done"
+INFO = "register.json"      # which mapper was used (diagnose uses it to decide if coords are floor plan coords)
 DB_VERIFIED = "db_verified.db"
 SPARSE_PASS1 = "sparse_pass1"
 SPARSE_ALIGNED = "sparse_aligned"
-SPARSE_FLOOR = "sparse_floor"   # 도면 축척이 추정일 때: 맞춘 모델을 바닥 z = 0 으로 올리거나 내린 것 (colmap/scale_cue.py)
+# estimated floor plan scale: fitted model shifted so the floor is at z = 0 (colmap/scale_cue.py)
+SPARSE_FLOOR = "sparse_floor"
 DB_GLOBAL = "db_global.db"
 PASS1_LIST = "pass1_images.txt"
-ANCH_DIR = "anchored"            # 동선 고정 정합 중간 결과 (init, tri, kept, ...)
+ANCH_DIR = "anchored"            # route-anchored registration intermediates (init, tri, kept, ...)
 ANCH_PAIRS = "anchored_pairs.txt"
-ANCH_CROSS = "anchored_cross.txt"   # 그중 반대 방향 짝 (그래프·1차 마무리에서 뺌, 동선 시간 검사·다시 정합에 씀)
-PRIORS_RETIMED = "priors_retimed.json"   # 동선 시간 경고로 고정점 거리를 다시 나눈 위치 제약 (diagnose 가 이것과 비교)
+# opposite-direction pairs among them (excluded from graph·pass-1 finish, used for timing check·re-registration)
+ANCH_CROSS = "anchored_cross.txt"
+# position priors with anchor distances re-split after a timing warning (diagnose compares against it)
+PRIORS_RETIMED = "priors_retimed.json"
 DB_ANCHORED = "db_anchored.db"
-EXT_DIR = "external"                   # 바깥 자세 정합 중간 결과 (init, tri, kept, ba*)
-EXT_PAIRS = "external_pairs.txt"       # 바깥 자세로 고른 짝 후보 (matches_importer 입력)
-EXT_PLAN = "external_plan.json"         # external/ 안: 처음 바깥 자세 (도면 좌표) + 안 믿는 사진 (마무리 뒤 비교용)
-DB_EXTERNAL = "db_external.db"         # 바깥 자세와 안 맞는 짝을 지운 db.db 사본
-FINISH_ROUNDS = 3                       # finish_guard: 예측 근처 등록 -> 받은 것만 점 만들기 를 몇 번 (빈 구간 가운데 사진)
-REASONS_FINISH = {"far": "예측 위치와 멂", "rotation": "예측 회전과 다름", "no_prediction": "예측 못 함"}
-STRATA_PAIRS = "strata_pairs.txt"      # register.candidates strata: 거리 띠별로 고른 후보 짝 (matches_importer 입력)
-CAND_INFO = "candidates.json"          # 후보 짝 통계 (strata 띠별 짝 수, 시간)
-DB_REFINE = "db_refine.db"             # 재방문 보정: db.db 사본에서 2차 모델로 다시 고른 짝만
-REFINE_DIR = "refine"                  # 재방문 보정 중간 결과 it<k>_tri, it<k>_ba
-SPARSE_REFINED = "sparse_refined"      # 재방문 보정 결과 (보정 전 모델 좌표)
-DB_RECOVER = "db_recover.db"           # 앞뒤 프레임 재정합: 모델 DB 사본, 대상 사진 짝은 앞뒤·가까운 곳만
-RECOVER_DIR = "recover"                # 앞뒤 프레임 재정합 중간 결과 in, r<k>_reg, r<k>_tri, ba
-SPARSE_RECOVERED = "sparse_recovered"  # 앞뒤 프레임 재정합 결과 (입력 모델 좌표)
-MIN_REF_FRAC = 0.5          # 기준 자세가 사진의 이 비율 미만이면 검증 안 하고 1차 결과를 씀
+EXT_DIR = "external"                   # external-pose registration intermediates (init, tri, kept, ba*)
+EXT_PAIRS = "external_pairs.txt"       # pair candidates chosen from external poses (matches_importer input)
+# in external/: initial external poses (floor plan coords) + untrusted images (for post-finish comparison)
+EXT_PLAN = "external_plan.json"
+DB_EXTERNAL = "db_external.db"         # db.db copy with pairs inconsistent with external poses deleted
+# finish_guard: rounds of register-near-prediction -> triangulate accepted only (images mid-gap)
+FINISH_ROUNDS = 3
+REASONS_FINISH = {"far": "far from prediction", "rotation": "rotation off prediction", "no_prediction": "no prediction"}
+# register.candidates strata: candidate pairs chosen per distance band (matches_importer input)
+STRATA_PAIRS = "strata_pairs.txt"
+CAND_INFO = "candidates.json"          # candidate pair stats (pairs per strata band, time)
+DB_REFINE = "db_refine.db"             # revisit refinement: db.db copy with only pairs re-selected by the pass-2 model
+REFINE_DIR = "refine"                  # revisit refinement intermediates it<k>_tri, it<k>_ba
+SPARSE_REFINED = "sparse_refined"      # revisit refinement result (pre-refinement model coords)
+# neighbor re-registration: model DB copy, target image pairs limited to neighbors·nearby
+DB_RECOVER = "db_recover.db"
+RECOVER_DIR = "recover"                # neighbor re-registration intermediates in, r<k>_reg, r<k>_tri, ba
+SPARSE_RECOVERED = "sparse_recovered"  # neighbor re-registration result (input model coords)
+# if reference poses cover less than this fraction of images, skip verification and use pass 1
+MIN_REF_FRAC = 0.5
 
 
 def colmap_exe(ctx: StageContext) -> str | None:
@@ -215,7 +271,7 @@ def colmap_exe(ctx: StageContext) -> str | None:
 
 
 def best_model(sparse: Path) -> tuple[Path | None, int]:
-    """등록 사진이 가장 많은 sparse/<n> (model_analyzer 대신 images.bin 을 직접 셈)."""
+    """sparse/<n> with the most registered images (counts images.bin directly instead of model_analyzer)."""
     best, n_best = None, -1
     if not sparse.is_dir():
         return None, 0
@@ -234,13 +290,13 @@ def _has_models(sparse: Path) -> bool:
 
 
 def _priors_tag(path: Path) -> str:
-    """priors.json 내용의 지문. 1차 정합·후보 짝·짝 검증·2차 정합이 모두 이 제약으로 만들어짐."""
+    """Fingerprint of priors.json. Pass 1, candidate pairs, pair verification and pass 2 all derive from it."""
     return hashlib.sha1(Path(path).read_bytes()).hexdigest()
 
 
 
 def _cand_tag(rc) -> str:
-    """후보 짝 단계 설정 지문 (바뀌면 후보 짝을 다시 찾아야 함). spatial 은 예전 지문 그대로."""
+    """Candidate pair settings fingerprint (change -> find candidates again). spatial keeps the old fingerprint."""
     if rc.matcher != "exhaustive" and rc.candidates == "strata":
         return (f"{rc.matcher}|strata|{rc.verify_max_distance}|{rc.strata_near_m}|{rc.strata_band_m}|"
                 f"{rc.strata_every}|{rc.seq_overlap}")
@@ -248,8 +304,8 @@ def _cand_tag(rc) -> str:
 
 
 def _verify_settings(rc) -> dict:
-    """짝 검증 설정 (verify.done 에 같이 적어 두고, 바뀌면 검증부터 다시).
-    pass1_stride 는 1 이 아닐 때만 넣음 (예전 verify.done 과 지문이 같게)."""
+    """Pair verification settings (also written to verify.done; change -> redo from verification).
+    pass1_stride is included only when not 1 (keeps old verify.done fingerprints equal)."""
     d = {"seq_keep": rc.verify_seq_keep, "rot_tol_deg": rc.verify_rot_tol_deg,
          "dir_tol_deg": rc.verify_dir_tol_deg, "max_far_m": rc.verify_max_far_m,
          "gimbal_level": rc.gimbal_level}
@@ -264,7 +320,7 @@ def _verify_settings(rc) -> dict:
 
 
 def _refine_settings(rc) -> dict:
-    """재방문 보정 설정 (refine.done 내용). 바뀌면 보정만 다시."""
+    """Revisit refinement settings (refine.done content). Change -> redo refinement only."""
     return {"max_offset_m": rc.refine_max_offset_m, "epi_keep_px": rc.refine_epi_keep_px,
             "schedule": [float(v) for v in rc.refine_schedule], "seq_keep": rc.verify_seq_keep,
             "ba_use_gpu": rc.ba_use_gpu, "auto_start": rc.refine_auto_start, "start_max_px": rc.refine_start_max_px}
@@ -272,8 +328,9 @@ def _refine_settings(rc) -> dict:
 
 def refine_schedule_for(schedule: list[float], worst_px: float | None, auto: bool = True,
                         start_max: float = 640.0, margin: float = 1.25) -> list[float]:
-    """재방문 보정 허용 오차 목록. auto 이고 가장 크게 어긋난 묶음(px) x margin 이 첫 값보다 크면 그 값(최대 start_max)부터
-    반씩 줄여 첫 값 직전까지 앞에 더함. 예: [80, 40, ...] + 411 px -> [514, 257, 128, 80, 40, ...]."""
+    """Revisit refinement tolerance list. If auto and the worst group (px) x margin exceeds the first value,
+    prepend values starting there (max start_max), halving until just above the first value.
+    E.g. [80, 40, ...] + 411 px -> [514, 257, 128, 80, 40, ...]."""
     sch = [float(v) for v in schedule]
     if not auto or not worst_px or not sch or worst_px * margin <= sch[0]:
         return sch
@@ -286,16 +343,17 @@ def refine_schedule_for(schedule: list[float], worst_px: float | None, auto: boo
 
 
 def _recover_settings(rc) -> dict:
-    """앞뒤 프레임 재정합 설정 (recover.done 내용의 일부). 바뀌면 재정합만 다시."""
+    """Neighbor re-registration settings (part of recover.done). Change -> redo re-registration only."""
     d = {k: getattr(rc, k) for k in ("recover_max_gap", "recover_extrap", "recover_pos_tol_m", "recover_rot_tol_deg",
                                      "recover_window", "recover_near_m", "recover_rounds", "ba_use_gpu")}
-    if rc.mode == "external":                  # 기본 two_pass 의 recover.done 은 예전과 같게
+    if rc.mode == "external":                  # keep default two_pass recover.done the same as before
         d.update({k: getattr(rc, k) for k in ("external_guard", "external_guard_pos_m", "external_guard_rot_deg")})
     return d
 
 
 def _model_tag(d: Path) -> str:
-    """모델 폴더 지문 (images.bin 크기·시각). 재방문 보정을 다시 해 같은 경로에 새 모델이 생기면 바뀜."""
+    """Model folder fingerprint (images.bin size·mtime). Changes when re-refinement writes a new model to the same
+    path."""
     try:
         f = cmodel.find_model(d)[0] / "images.bin"
         st = f.stat()
@@ -305,7 +363,8 @@ def _model_tag(d: Path) -> str:
 
 
 def _unrecover(info: dict) -> tuple[dict, dict | None]:
-    """register.json 에서 앞뒤 프레임 재정합을 떼어 냄: model 을 재정합 전 모델로. 돌려줌 (새 info, 떼어 낸 recover)."""
+    """Strip neighbor re-registration from register.json (model -> pre-re-registration model).
+    Returns (new info, stripped recover)."""
     rv = info.get("recover")
     if not rv:
         return info, None
@@ -317,12 +376,13 @@ def _unrecover(info: dict) -> tuple[dict, dict | None]:
 
 
 def plan_coords(info: dict) -> bool:
-    """register.json 이 도면 좌표 모델인지 (diagnose.paths_in_plan_coords 와 같은 판정)."""
+    """Whether register.json describes a floor-plan-coordinate model (same test as diagnose.paths_in_plan_coords)."""
     return bool(info.get("aligned")) or info.get("mapper") == CMD_PRIOR_MAPPER
 
 
 def fold_retries(rc) -> int:
-    """접힘 다시 횟수. null = 자동: 2차가 pose_prior_mapper(incremental + 제약 먼저)면 0, 아니면 1 (config.py 근거)."""
+    """Fold retry count. null = auto: 0 if pass 2 is pose_prior_mapper (incremental + priors first), else 1
+    (see config.py)."""
     if rc.fold_retries is not None:
         return max(0, int(rc.fold_retries))
     prior_first = rc.pass2_priors or not rc.gimbal_level
@@ -330,7 +390,8 @@ def fold_retries(rc) -> int:
 
 
 def _anch_cand_tag(rc) -> str:
-    """동선 고정 정합의 짝 후보 설정 지문 (바뀌면 db.db 매칭부터 다시: 짝이 이미 DB 에 들어감)."""
+    """Pair candidate settings fingerprint for route-anchored registration (change -> redo db.db matching: the
+    pairs are already in the DB)."""
     tag = f"anchored|{rc.seq_overlap}|{rc.anchored_max_dist_m}|{rc.anchored_max_yaw_deg}|{rc.anchored_pairs_per_image}"
     if rc.anchored_cross_pairs:
         tag += f"|cross|{rc.anchored_cross_max_dist_m}|{rc.anchored_cross_per_image}"
@@ -349,42 +410,44 @@ def _read_pair_names(path: Path) -> list[tuple[str, str]]:
 
 
 def _timing_message(tc: dict, knots_t: list[float]) -> str:
-    """동선 시간 검사 결과 -> 한국어 한 줄 (경고 아니면 요약)."""
+    """Route timing check result -> one log line (summary unless warning)."""
     ivs = [iv for iv in tc.get("intervals", []) if iv.get("k") is not None]
-    ktxt = ", ".join(f"{iv['t0']:g}~{iv['t1']:g}초 {iv['k']:.2f}" for iv in ivs)
+    ktxt = ", ".join(f"{iv['t0']:g}~{iv['t1']:g}s {iv['k']:.2f}" for iv in ivs)
     if not tc.get("warn"):
-        return f"동선 시간 검사 통과 (구간 축척 차이 {tc.get('spread', 0):.0%}" + (f": {ktxt})" if ktxt else ")")
+        return f"route timing check ok (span scale spread {tc.get('spread', 0):.0%}" + (f": {ktxt})" if ktxt else ")")
     sh = tc.get("anchor_shift_s") or []
     bad = [(a, t, d) for a, (t, d) in enumerate(zip(knots_t, sh)) if abs(d) >= 0.5]
     if bad:
-        who = ", ".join(f"{a + 1}번 고정점(t={t:g}초 -> 약 {t + d:.1f}초, {d:+.1f}초)" for a, t, d in bad)
+        who = ", ".join(f"anchor {a + 1} (t={t:g}s -> ~{t + d:.1f}s, {d:+.1f}s)" for a, t, d in bad)
     else:
         lo = min(ivs, key=lambda iv: iv["k"])
         hi = max(ivs, key=lambda iv: iv["k"])
-        who = f"{lo['t0']:g}~{lo['t1']:g}초 / {hi['t0']:g}~{hi['t1']:g}초 구간 앞뒤 고정점"
-    return (f"동선 시간이 틀렸을 수 있음: 고정점 구간마다 동선 간격과 영상 속 이동 거리 비가 최대 {tc['spread']:.0%} 다름"
-            f" ({ktxt}). 의심: {who}. 영상에서 그 고정점 시각을 다시 확인할 것")
+        who = f"anchors around spans {lo['t0']:g}~{lo['t1']:g}s / {hi['t0']:g}~{hi['t1']:g}s"
+    return (f"route timing may be wrong: route spacing vs. video travel distance differs up to {tc['spread']:.0%}"
+            f" between anchor spans ({ktxt}). suspect: {who}. recheck those anchor times in the video")
 
 
 def _anch_settings(rc) -> dict:
-    """짝 후보 뒤 단계 설정 (register.json 에 적고, 바뀌면 그 뒤만 다시)."""
+    """Post-candidate step settings (written to register.json; change -> redo only those steps)."""
     d = {k: getattr(rc, k) for k in ("anchored_verify_rot_deg", "anchored_min_obs", "anchored_finish",
                                      "anchored_prior_sigma_scale", "anchored_ba_rounds", "anchored_ba_iters", "anchored_window",
                                      "anchored_max_points_per_image", "anchored_focal", "ba_use_gpu",
                                      "gimbal_level", "anchored_timing_warn", "anchored_retime")}
-    if rc.anchored_finish != "prior_mapper":        # prior_mapper 마무리는 finish_guard 를 안 씀 (예전 결과 그대로 둠)
+    # prior_mapper finish doesn't use finish_guard (old results kept as-is)
+    if rc.anchored_finish != "prior_mapper":
         d["finish_guard"] = rc.finish_guard
     return d
 
 
 def _ext_cand_tag(rc, fp: str) -> str:
-    """바깥 자세 짝 후보 지문 (설정 + 바깥 자세 내용). 바뀌면 매칭부터 다시 (짝이 이미 db.db 에 들어감)."""
+    """External-pose pair candidate fingerprint (settings + external pose content). Change -> redo from matching
+    (pairs are already in db.db)."""
     return (f"external|{rc.seq_overlap}|{rc.anchored_max_dist_m}|{rc.anchored_max_yaw_deg}|{rc.anchored_pairs_per_image}|"
             f"{rc.gimbal_level}|{rc.external_scale}|{fp}")
 
 
 def _ext_settings(rc) -> dict:
-    """짝 후보 뒤 단계 설정 (register.json external_settings, 바뀌면 3) 부터 다시)."""
+    """Post-candidate step settings (register.json external_settings; change -> redo from step 3)."""
     d = {k: getattr(rc, k) for k in ("anchored_verify_rot_deg", "anchored_min_obs", "external_finish", "external_clean",
                                      "external_clean_db", "external_clean_long",
                                      "anchored_prior_sigma_scale", "anchored_ba_rounds", "anchored_ba_iters",
@@ -395,8 +458,9 @@ def _ext_settings(rc) -> dict:
 
 
 def external_path(ctx) -> Path:
-    """register.external_poses -> 경로. {section} 은 구간 이름, 상대 경로는 프로젝트 폴더 기준. 없으면 sections/<s>/external
-    (manifest.json·poses.json 이 있을 때, 직접 둔 것), 아니면 poses 단계가 만든 sections/<s>/external/lingbot."""
+    """register.external_poses -> path. {section} = section name, relative to the project folder. Default:
+    sections/<s>/external if it holds manifest.json·poses.json (placed by the user), else
+    sections/<s>/external/lingbot made by the poses stage."""
     v = ctx.project.cfg.register.external_poses
     if not v:
         from .poses import out_dir, user_external
@@ -406,13 +470,13 @@ def external_path(ctx) -> Path:
 
 
 def _pass1_tag(path: Path, rc) -> str:
-    """pass1.done 내용: priors.json 지문 (+ 1차 설정, 기본이면 안 붙임 -> 예전 pass1.done 과 같음)."""
+    """pass1.done content: priors.json fingerprint (+ pass-1 settings unless default -> same as old pass1.done)."""
     t = _priors_tag(path)
     return t if rc.pass1_stride == 1 else f"{t}|stride={rc.pass1_stride}"
 
 
 def pass1_image_list(names: list[str], stride: int) -> list[str]:
-    """1차에 쓸 사진 (이름 순으로 stride 장마다 + 마지막 사진). stride 1 이면 전부."""
+    """Pass-1 images (every stride-th in name order + the last one). All if stride is 1."""
     names = sorted(names)
     if stride <= 1 or not names:
         return names
@@ -422,15 +486,16 @@ def pass1_image_list(names: list[str], stride: int) -> list[str]:
     return out
 
 def import_spec(ctx) -> str | None:
-    """sections[].import_model (예전 정합 가져오기, colmap/import_model.py). 없으면 None."""
+    """sections[].import_model (old registration import, colmap/import_model.py). None if unset."""
     sec = ctx.section
     v = getattr(sec, "import_model", None) if sec is not None else None
     return str(v) if v and str(v).strip() else None
 
 
 def route_free(ctx) -> str | None:
-    """동선 없이 진행하는 구간인지: "import" (예전 정합 가져오기) | "external" (mode external 인데 동선 체크포인트가 없음) | None.
-    GUI 가 길 그리기 대신 "이 영상은 어느 방?" 을 보여 주고, prior 는 건너뜀."""
+    """Whether the section proceeds without a route: "import" (old registration import) | "external" (mode
+    external without route checkpoints) | None.
+    The GUI asks "which room is this video?" instead of route drawing, and prior is skipped."""
     if import_spec(ctx):
         return "import"
     if ctx.project.cfg.register.mode == "external":
@@ -455,7 +520,8 @@ class Register(Stage):
         return [ctx.paths.data_model]
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
-        # colmap/ 통째로 옮기면 priors.json 까지 빠지므로 register 결과만. 완료 표시 파일은 db 가 없으면 run 이 지움
+        # Moving colmap/ whole would take priors.json too, so register outputs
+        # only. Done markers are removed by run if db is missing
         p = ctx.paths
         c = p.colmap
         return [p.db, p.sparse, p.data, c / INFO, c / SPARSE_PASS1, c / DB_VERIFIED, c / SPARSE_ALIGNED,
@@ -478,12 +544,12 @@ class Register(Stage):
         p = ctx.paths
         exe = colmap_exe(ctx)
         if not exe or not Path(exe).exists():
-            return StageResult(False, f"COLMAP 없음: {exe} (project.yaml tools.colmap)")
+            return StageResult(False, f"COLMAP not found: {exe} (project.yaml tools.colmap)")
         if not p.frames_done.exists():
-            return StageResult(False, "frames/done.json 없음 (extract 먼저)")
+            return StageResult(False, "frames/done.json missing (run extract first)")
         frames = sorted(p.frames.glob("f_*.jpg"))
         if not frames:
-            return StageResult(False, "frames/ 에 사진 없음")
+            return StageResult(False, "no images in frames/")
         rc = ctx.project.cfg.register
         MA = [str(a) for a in rc.match_args]
         col, db, sparse, data = p.colmap, p.db, p.sparse, p.data
@@ -491,25 +557,25 @@ class Register(Stage):
         tool_log = ctx.project.logs / f"{ctx.section.name}_register_colmap.log"
         anch = self.anchored_mode(ctx)
         if rc.mode == "anchored" and not anch:
-            ctx.log("경고: register.mode anchored 는 위치 제약(priors.json)이 있어야 함 -> 기본 흐름으로")
+            ctx.log("warning: register.mode anchored needs position priors (priors.json) -> default flow")
         ext = rc.mode == "external"
         ext_poses = None
-        if ext:                                   # 몇 시간짜리 특징점·매칭 전에 먼저 읽어 봄
+        if ext:                                   # read before hours of features·matching
             from ..colmap import external_poses as xp
             src = external_path(ctx)
             try:
                 ext_poses = xp.read_external(src, frames_dir=p.frames)
             except xp.ExternalPoseError as e:
-                return StageResult(False, f"바깥 자세(register.external_poses) 못 읽음: {e}")
+                return StageResult(False, f"cannot read external poses (register.external_poses): {e}")
             have = sum(1 for f in frames if f.name in ext_poses.c2w)
             if have < rc.external_min_frac * len(frames):
-                return StageResult(False, f"바깥 자세가 있는 사진이 {have}/{len(frames)}장 ({src}). 같은 frames 폴더로 "
-                                          f"돌렸는지, 사진 이름이 같은지 확인 (external_min_frac {rc.external_min_frac})")
-            ctx.log(f"바깥 자세 {ext_poses.source}: {have}/{len(frames)}장 ({src})"
-                    + (" — LingBot-Map 2.0 은 CC BY-NC 4.0 (비상업)" if ext_poses.source == "lingbot" else ""))
+                return StageResult(False, f"external poses for {have}/{len(frames)} images ({src}). check frames folder "
+                                          f"and image names match (external_min_frac {rc.external_min_frac})")
+            ctx.log(f"external poses {ext_poses.source}: {have}/{len(frames)} images ({src})"
+                    + (" — LingBot-Map 2.0 is CC BY-NC 4.0 (non-commercial)" if ext_poses.source == "lingbot" else ""))
         verify = self.verify_mode(ctx) and not anch and not ext
         mode = "external" if ext else "anchored" if anch else "pair_verify" if verify else "plain"
-        if rc.extract_args or rc.match_args:      # 특징점·짝짓기 옵션이 바뀌면 매칭부터 다시
+        if rc.extract_args or rc.match_args:      # feature·matching options changed -> redo from matching
             mode += "|feat=" + json.dumps([list(map(str, rc.extract_args)), list(map(str, rc.match_args))],
                                           ensure_ascii=False)
 
@@ -521,38 +587,40 @@ class Register(Stage):
                                    RECOVER_DONE)}
         match_done, mapper_done = mk[MATCH_DONE], mk[MAPPER_DONE]
         pass1_dir, dbv, aligned_dir = col / SPARSE_PASS1, col / DB_VERIFIED, col / SPARSE_ALIGNED
-        # --rerun 으로 다시 돌리는 중이면 이어서 하지 않음 (앞 단계가 다시 돌아 사진·제약이 바뀌었을 수 있음.
-        # 끝난 결과는 run_all 이 _prev_ 로 옮겼고, 끝나지 않은 중간 결과는 아래에서 옆으로 치움)
+        # On --rerun, don't resume (an earlier stage may have rerun and changed images·priors.
+        # finished results were moved to _prev_ by run_all; unfinished intermediates are moved aside below)
         if ctx.rerun and any(f.exists() for f in mk.values()):
-            ctx.log("--rerun: 끝나지 않은 이전 실행은 이어서 하지 않고 처음부터")
+            ctx.log("--rerun: not resuming unfinished previous run, starting over")
             for f in mk.values():
                 f.unlink(missing_ok=True)
-        # 1차 정합 뒤에 위치 제약(priors.json)이 바뀌었으면 1차 자세·후보 짝·DB 의 제약이 모두 낡음 -> 매칭부터 다시
+        # If priors.json changed after pass 1, pass-1 poses·candidate
+        # pairs·DB priors are all stale -> redo from matching
         if verify and mk[PASS1_DONE].exists():
             tag = mk[PASS1_DONE].read_text(encoding="utf-8").strip()
             if tag and tag.split("|")[0] != _priors_tag(p.priors):
-                ctx.log("위치 제약(priors.json)이 1차 정합 뒤에 바뀜 -> 매칭부터 다시")
+                ctx.log("priors.json changed after pass 1 -> redo from matching")
                 match_done.unlink(missing_ok=True)
             elif tag and tag != _pass1_tag(p.priors, rc) and not mapper_done.exists():
-                # 1차는 앞뒤 짝만 있는 db.db 로 돌아야 함. 후보 짝을 이미 넣었으면 매칭부터 다시
+                # Pass 1 must run on db.db with neighbor pairs only. If
+                # candidates were already added, redo from matching
                 if mk[CAND_DONE].exists():
-                    ctx.log(f"1차 설정(pass1_stride {rc.pass1_stride})이 바뀜 -> 후보 짝이 이미 들어가 매칭부터 다시")
+                    ctx.log(f"pass-1 settings changed (pass1_stride {rc.pass1_stride}), candidates in db -> redo from matching")
                     match_done.unlink(missing_ok=True)
                 else:
-                    ctx.log(f"1차 설정(pass1_stride {rc.pass1_stride})이 바뀜 -> 1차부터 다시")
+                    ctx.log(f"pass-1 settings changed (pass1_stride {rc.pass1_stride}) -> redo from pass 1")
                     mk[PASS1_DONE].unlink()
         if anch and mk[CAND_DONE].exists() and mk[CAND_DONE].read_text(encoding="utf-8").strip() != _anch_cand_tag(rc):
-            ctx.log("동선 짝 후보 설정이 바뀜 -> 매칭부터 다시 (짝이 이미 db.db 에 들어감)")
+            ctx.log("route pair candidate settings changed -> redo from matching (pairs already in db.db)")
             match_done.unlink(missing_ok=True)
         if ext and mk[CAND_DONE].exists() and \
                 mk[CAND_DONE].read_text(encoding="utf-8").strip() != _ext_cand_tag(rc, ext_poses.fingerprint()):
-            ctx.log("바깥 자세나 짝 후보 설정이 바뀜 -> 매칭부터 다시 (짝이 이미 db.db 에 들어감)")
+            ctx.log("external poses or pair candidate settings changed -> redo from matching (pairs already in db.db)")
             match_done.unlink(missing_ok=True)
-        # 후보 짝·짝 검증 설정이 바뀌었으면 그 단계부터 다시 (끝난 register 는 mapper.done 으로 건너뜀)
+        # Candidate·verification settings changed -> redo from that step (finished register skipped via mapper.done)
         if verify and not mapper_done.exists():
             if mk[CAND_DONE].exists() and mk[CAND_DONE].read_text(encoding="utf-8").strip() not in (
                     "", _cand_tag(rc)):
-                ctx.log("후보 짝 설정이 바뀜 -> 후보 짝부터 다시 (db.db 는 매칭부터 다시)")
+                ctx.log("candidate pair settings changed -> redo from candidates (db.db from matching)")
                 match_done.unlink(missing_ok=True)
             if mk[VERIFY_DONE].exists():
                 try:
@@ -560,92 +628,93 @@ class Register(Stage):
                 except ValueError:
                     old_set = None
                 if old_set is not None and old_set != _verify_settings(rc):
-                    ctx.log("짝 검증 설정이 바뀜 -> 짝 검증부터 다시")
+                    ctx.log("pair verification settings changed -> redo from verification")
                     mk[VERIFY_DONE].unlink()
-        # 완료 표시 파일 정리: 앞 단계가 안 끝났으면 뒤 단계 표시도 무효
+        # Done marker cleanup: if an earlier step isn't done, later markers are invalid
         if match_done.exists() and match_done.read_text(encoding="utf-8").strip() not in (
                 (mode,) if (verify or anch or ext) else ("", mode)):
-            ctx.log(f"매칭 방식이 바뀜 (-> {mode}) -> 매칭부터 다시")
+            ctx.log(f"matching method changed (-> {mode}) -> redo from matching")
             match_done.unlink()
         if not db.exists():
             match_done.unlink(missing_ok=True)
         if not match_done.exists():
             for f in mk.values():
                 f.unlink(missing_ok=True)
-        # pair_verify 중간 단계: 앞 단계가 안 끝났으면 뒤 단계 표시도 무효
+        # pair_verify intermediate steps: if an earlier step isn't done, later markers are invalid
         steps = [MATCH_DONE, CAND_DONE] if (anch or ext) else [MATCH_DONE, PASS1_DONE, CAND_DONE, VERIFY_DONE]
         for a, b in zip(steps, steps[1:]):
             if not mk[a].exists():
                 mk[b].unlink(missing_ok=True)
-        # mapper.done 은 register.json 이 같은 방식으로 끝났다고 할 때만 (1차 실패로 mapper 만 돈 경우도 끝난 것)
+        # mapper.done only if register.json says it finished the same way (mapper-only after pass-1 failure also counts)
         info_path = col / INFO
         if mapper_done.exists() and not (info_path.exists()
                                          and schemas.read_json(info_path).get("mode", "plain") == mode):
             mapper_done.unlink()
-        # 2차 정합 방식이 바뀌었으면 2차부터 다시 (1차·후보 짝·검증은 그대로)
+        # pass-2 method changed -> redo from pass 2 (pass 1·candidates·verification kept)
         if verify and mapper_done.exists() and \
                 schemas.read_json(info_path).get("pass2_mapper", "incremental") != rc.pass2_mapper:
-            ctx.log(f"2차 정합 방식이 바뀜 (-> {rc.pass2_mapper}) -> 2차 정합부터 다시")
+            ctx.log(f"pass-2 mapper changed (-> {rc.pass2_mapper}) -> redo from pass 2")
             mapper_done.unlink()
-        # 2차 위치 제약 사용이 바뀌었으면 2차부터 다시 (pass2_priors 없는 예전 register.json = pose_prior_mapper = true)
+        # pass-2 prior use changed -> redo from pass 2 (old
+        # register.json without pass2_priors = pose_prior_mapper = true)
         if verify and mapper_done.exists() and \
                 bool(schemas.read_json(info_path).get("pass2_priors", True)) != bool(rc.pass2_priors):
-            ctx.log(f"2차 위치 제약 사용이 바뀜 (pass2_priors -> {rc.pass2_priors}) -> 2차 정합부터 다시")
+            ctx.log(f"pass-2 prior use changed (pass2_priors -> {rc.pass2_priors}) -> redo from pass 2")
             mapper_done.unlink()
         if anch and mapper_done.exists() and schemas.read_json(info_path).get("anchored_settings") != _anch_settings(rc):
-            ctx.log("동선 고정 정합 설정이 바뀜 -> 자세 그래프부터 다시 (매칭은 그대로)")
+            ctx.log("route-anchored settings changed -> redo from pose graph (matching kept)")
             mapper_done.unlink()
         if ext and mapper_done.exists() and schemas.read_json(info_path).get("external_settings") != _ext_settings(rc):
-            ctx.log("바깥 자세 정합 설정이 바뀜 -> 초기 모델부터 다시 (매칭은 그대로)")
+            ctx.log("external-pose settings changed -> redo from initial model (matching kept)")
             mapper_done.unlink()
         if not mapper_done.exists():
             mk[REFINE_DONE].unlink(missing_ok=True)
             mk[RECOVER_DONE].unlink(missing_ok=True)
-        # 표시 파일 없이 남은 결과 = 끊긴 실행 -> 옆으로 치움 (삭제 안 함)
+        # Results left without done markers = interrupted run -> move aside (never delete)
         if db.exists() and not match_done.exists():
-            ctx.log(f"끝나지 않은 db.db -> {move_aside(db).name}")
+            ctx.log(f"unfinished db.db -> {move_aside(db).name}")
         if verify and pass1_dir.exists() and not mk[PASS1_DONE].exists():
-            ctx.log(f"끝나지 않은 {SPARSE_PASS1} -> {move_aside(pass1_dir).name}")
+            ctx.log(f"unfinished {SPARSE_PASS1} -> {move_aside(pass1_dir).name}")
         if verify and dbv.exists() and not mk[VERIFY_DONE].exists():
-            ctx.log(f"끝나지 않은 {DB_VERIFIED} -> {move_aside(dbv).name}")
+            ctx.log(f"unfinished {DB_VERIFIED} -> {move_aside(dbv).name}")
         if verify and (col / DB_GLOBAL).exists() and not mapper_done.exists():
-            ctx.log(f"끝나지 않은 {DB_GLOBAL} -> {move_aside(col / DB_GLOBAL).name}")
+            ctx.log(f"unfinished {DB_GLOBAL} -> {move_aside(col / DB_GLOBAL).name}")
         for nm in (ANCH_DIR, DB_ANCHORED, PRIORS_RETIMED):
             if anch and (col / nm).exists() and not mapper_done.exists():
-                ctx.log(f"끝나지 않은 {nm} -> {move_aside(col / nm).name}")
+                ctx.log(f"unfinished {nm} -> {move_aside(col / nm).name}")
         for nm in (EXT_DIR, DB_EXTERNAL):
             if ext and (col / nm).exists() and not mapper_done.exists():
-                ctx.log(f"끝나지 않은 {nm} -> {move_aside(col / nm).name}")
+                ctx.log(f"unfinished {nm} -> {move_aside(col / nm).name}")
         if sparse.exists() and not mapper_done.exists():
-            ctx.log(f"끝나지 않은 sparse -> {move_aside(sparse).name}")
+            ctx.log(f"unfinished sparse -> {move_aside(sparse).name}")
         if aligned_dir.exists() and not mapper_done.exists():
-            ctx.log(f"끝나지 않은 {SPARSE_ALIGNED} -> {move_aside(aligned_dir).name}")
+            ctx.log(f"unfinished {SPARSE_ALIGNED} -> {move_aside(aligned_dir).name}")
         if (col / SPARSE_FLOOR).exists() and not mapper_done.exists():
-            ctx.log(f"끝나지 않은 {SPARSE_FLOOR} -> {move_aside(col / SPARSE_FLOOR).name}")
+            ctx.log(f"unfinished {SPARSE_FLOOR} -> {move_aside(col / SPARSE_FLOOR).name}")
         for nm in (REFINE_DIR, DB_REFINE, SPARSE_REFINED):
             if (col / nm).exists() and not mk[REFINE_DONE].exists():
-                ctx.log(f"끝나지 않은 {nm} -> {move_aside(col / nm).name}")
+                ctx.log(f"unfinished {nm} -> {move_aside(col / nm).name}")
         for nm in (RECOVER_DIR, DB_RECOVER, SPARSE_RECOVERED):
             if (col / nm).exists() and not mk[RECOVER_DONE].exists():
-                ctx.log(f"끝나지 않은 {nm} -> {move_aside(col / nm).name}")
+                ctx.log(f"unfinished {nm} -> {move_aside(col / nm).name}")
         if data.exists():
-            ctx.log(f"끝나지 않은 data -> {move_aside(data).name}")
+            ctx.log(f"unfinished data -> {move_aside(data).name}")
 
         def fail(msg: str) -> StageResult:
-            return StageResult(False, f"{msg} (COLMAP 출력: {tool_log})")
+            return StageResult(False, f"{msg} (COLMAP output: {tool_log})")
 
-        # 1) 특징점 + 매칭 (pair_verify 면 1차용 sequential 만)
+        # 1) features + matching (pair_verify: sequential only, for pass 1)
         if not match_done.exists():
             r = colmap(CMD_FEATURES, "--database_path", db, "--image_path", p.frames,
                        OPT_SINGLE_CAMERA, "1", OPT_CAMERA_MODEL, rc.camera_model, *map(str, rc.extract_args))
             if not r.ok:
                 move_aside(db)
-                return fail(f"{CMD_FEATURES} 실패 (코드 {r.code})")
+                return fail(f"{CMD_FEATURES} failed (code {r.code})")
             matcher = "sequential" if (verify or anch or ext) else rc.matcher
             loop = matcher == "sequential" and rc.loop_detection and not (verify or anch or ext)
 
             def seq_args(lp: bool) -> list:
-                # 옵션 이름: COLMAP 4.2.1 controllers/option_manager.cc
+                # option names: COLMAP 4.2.1 controllers/option_manager.cc
                 a = [OPT_SEQ_OVERLAP, str(rc.seq_overlap), OPT_SEQ_QUADRATIC, "0", OPT_SEQ_LOOP, "1" if lp else "0"]
                 if lp and rc.vocab_tree:
                     a += [OPT_SEQ_VOCAB, rc.vocab_tree]
@@ -653,17 +722,18 @@ class Register(Stage):
             margs = ["--database_path", db] + (seq_args(loop) if matcher == "sequential" else []) + MA
             r = colmap(f"{matcher}_matcher", *margs)
             if not r.ok and loop:
-                # 어휘 트리 다운로드 실패(오프라인) 등 -> 루프 검출 없이 다시. 매칭은 DB 에 이어 쓰므로 그대로 다시 돌림
-                ctx.log(f"경고: loop_detection 매칭 실패 (코드 {r.code}) -> loop_detection 0 으로 다시 "
-                        "(어휘 트리를 받아 두고 project.yaml register.vocab_tree 에 경로를 적으면 루프 검출 가능)")
+                # vocabulary tree download failed (offline) etc. -> retry without
+                # loop detection. Matching appends to the DB, so just rerun
+                ctx.log(f"warning: loop_detection matching failed (code {r.code}) -> retry with loop_detection 0 "
+                        "(set project.yaml register.vocab_tree to a downloaded vocab tree for loop detection)")
                 r = colmap(f"{matcher}_matcher", "--database_path", db, *seq_args(False), *MA)
             if not r.ok:
                 move_aside(db)
-                return fail(f"{matcher}_matcher 실패 (코드 {r.code})")
+                return fail(f"{matcher}_matcher failed (code {r.code})")
             match_done.write_text(mode, encoding="utf-8")
-            ctx.log("매칭 끝")
+            ctx.log("matching done")
 
-        # 2) 정합
+        # 2) registration
         info: dict = {}
         if mapper_done.exists():
             info = schemas.read_json(col / INFO) if (col / INFO).exists() else {}
@@ -688,39 +758,40 @@ class Register(Stage):
                 used = self._map(ctx, exe, colmap, db, sparse)
                 if used is None:
                     old = move_aside(sparse)
-                    return fail(f"정합 실패: 모델 없음 (중간 결과 {old.name if old else '-'})")
+                    return fail(f"registration failed: no model (intermediates {old.name if old else '-'})")
                 info = {"mapper": used, "pair_verify": None, "aligned": False}
             info = self._floor_scale(ctx, info)
             info = {"version": schemas.VERSION, **info, "matcher": rc.matcher, "camera_model": rc.camera_model,
                     "mode": mode}
             mapper_done.touch()
             schemas.write_json(col / INFO, info)
-        # 앞뒤 프레임 재정합은 재방문 보정 뒤 모델에서: 보정 판단 전에 재정합 전 모델로 되돌려 두고, 보정 뒤 다시 판단
+        # Neighbor re-registration runs on the post-refinement model: revert to the pre-re-registration model before
+        # the refinement decision, decide again after refinement
         info, rec_old = _unrecover(info)
         info = self._refine_step(ctx, colmap, info, mk, verify or ext)
         info = self._recover_step(ctx, colmap, info, mk, rec_old)
         used = info.get("mapper")
 
-        # 3) 사용할 모델 -> undistort
+        # 3) model to use -> undistort
         if info.get("model"):
             best = col / info["model"]
             try:
                 n = cmodel.count_images(best)
             except (FileNotFoundError, OSError, ValueError):
-                return fail(f"{info['model']} 에 모델 없음")
+                return fail(f"no model in {info['model']}")
         else:
             best, n = best_model(sparse)
         if best is None:
-            return fail("sparse 에 모델 없음")
-        ctx.log(f"사용할 모델: {best.relative_to(col)} ({n} / {len(frames)} 장), 정합 {used}"
-                + (", 제약에 직접 맞춤" if info.get("aligned") else ""))
+            return fail("no model in sparse")
+        ctx.log(f"model: {best.relative_to(col)} ({n} / {len(frames)} images), mapper {used}"
+                + (", fitted directly to priors" if info.get("aligned") else ""))
         r = colmap(CMD_UNDISTORT, "--image_path", p.frames, "--input_path", best,
                    "--output_path", data, "--output_type", "COLMAP")
         dsp = data / "sparse"
         if not r.ok or not any((dsp / f"images.{e}").exists() for e in ("bin", "txt")):
             old = move_aside(data)
-            return fail(f"{CMD_UNDISTORT} 실패 (코드 {r.code}, 중간 결과 {old.name if old else '-'})")
-        # image_undistorter 는 모델을 data/sparse/ 바로 아래에 씀 -> 학습기가 찾는 data/sparse/0/ 으로
+            return fail(f"{CMD_UNDISTORT} failed (code {r.code}, intermediates {old.name if old else '-'})")
+        # image_undistorter writes the model directly under data/sparse/ -> move to data/sparse/0/ where trainers look
         tmp = data / "sparse_0_tmp"
         tmp.mkdir()
         for f in [f for f in dsp.iterdir() if f.is_file()]:
@@ -728,52 +799,55 @@ class Register(Stage):
         tmp.rename(p.data_model)
         info = self._depth_step(ctx, info, best, ext_poses)
         pv = info.get("pair_verify") or {}
-        extra = f", 짝 검증 {pv['dropped']}개 삭제" if "dropped" in pv else ""
+        extra = f", pair verification removed {pv['dropped']}" if "dropped" in pv else ""
         rf = info.get("refine") or {}
         if rf.get("applied"):
-            extra += (f", 재방문 보정 {rf['before'].get('median_px')} -> {rf['after'].get('median_px')} px"
-                      if rf.get("before", {}).get("pairs") else ", 재방문 보정")
+            extra += (f", revisit refinement {rf['before'].get('median_px')} -> {rf['after'].get('median_px')} px"
+                      if rf.get("before", {}).get("pairs") else ", revisit refinement")
         rv = info.get("recover") or {}
         if rv.get("applied"):
-            extra += f", 앞뒤 프레임으로 {rv.get('recovered', 0)}장 되살림"
+            extra += f", recovered {rv.get('recovered', 0)} from neighbor frames"
         dpl = info.get("depth_planes") or {}
         if dpl.get("ceiling_height_model"):
-            extra += f", 깊이 천장 높이 {dpl['ceiling_height_model']:.2f}"
-        return StageResult(True, f"{n}/{len(frames)} 장 등록 ({used}{extra})", [p.data_model])
+            extra += f", depth ceiling height {dpl['ceiling_height_model']:.2f}"
+        return StageResult(True, f"{n}/{len(frames)} images registered ({used}{extra})", [p.data_model])
 
     def _run_import(self, ctx) -> StageResult:
-        """예전 정합 가져오기 (sections[].import_model): 다시 정합하지 않고 data/ 를 만듦. register.json mode import.
-        도면 좌표 아님 (aligned false) -> walls·snap 은 건너뛰고, fill 은 점으로 바닥·천장, merge 는 layout.json 배치."""
+        """Old registration import (sections[].import_model): build data/ without re-registering. register.json mode
+        import. Not floor plan coords (aligned false) -> walls·snap skipped, fill uses points for floor·ceiling,
+        merge uses layout.json."""
         from ..colmap import import_model as im
         p = ctx.paths
         p.colmap.mkdir(parents=True, exist_ok=True)
         if p.data.exists():
-            ctx.log(f"끝나지 않은 data -> {move_aside(p.data).name}")
+            ctx.log(f"unfinished data -> {move_aside(p.data).name}")
         spec = import_spec(ctx)
         try:
             rec = im.import_model(spec, ctx.project.root, ctx.section.name, p.data, colmap_exe(ctx), ctx.log,
                                   ctx.project.logs / f"{ctx.section.name}_register_colmap.log",
                                   hardlink=bool(getattr(ctx.project.cfg.register, "import_hardlink", False)))
         except (im.ImportError_, OSError, ValueError) as e:
-            return StageResult(False, f"예전 정합 가져오기 실패: {e}")
+            return StageResult(False, f"old registration import failed: {e}")
         plan = bool(rec.get("plan_coords")) and ctx.project.has_space
         info = {"version": schemas.VERSION, "mode": "import", "mapper": "import", "pair_verify": None, "aligned": plan,
                 "model": None, "import": rec}
         if plan:
-            ctx.log("같이 학습 묶음 (joint.json plan_coords): 도면 좌표로 봄 -> 벽 맞추기·바탕층 도면 기준, merge 배치 그대로")
+            ctx.log("joint training bundle (joint.json plan_coords): floor plan coords -> walls·backdrop from plan, "
+                    "merge layout kept")
         schemas.write_json(p.colmap / INFO, info)
-        return StageResult(True, f"{rec['registered']}장 가져옴 (다시 정합 안 함, 모델 좌표 그대로 -> 배치는 merge layout.json)",
+        return StageResult(True, f"{rec['registered']} images imported (no re-registration, model coords; "
+                                 f"layout via merge layout.json)",
                            [p.data_model])
 
     def _depth_step(self, ctx, info: dict, best: Path, ep) -> dict:
-        """register.lingbot_depth (12-05): LingBot 깊이 -> 모델 좌표 점 (colmap/depth_points.npz) + 바닥·천장
-        (register.json depth_planes, colmap/depth_planes.json). 실패는 경고만 (정합 결과는 그대로)."""
+        """register.lingbot_depth (12-05): LingBot depth -> model-space points (colmap/depth_points.npz) + floor·ceiling
+        (register.json depth_planes, colmap/depth_planes.json). Failures only warn (registration result kept)."""
         rc, p = ctx.project.cfg.register, ctx.paths
         if not rc.lingbot_depth:
             return info
         col = p.colmap
         if ep is None or ep.source != "lingbot":
-            ctx.log("참고: register.lingbot_depth 는 mode external + LingBot 출력일 때만 (깊이 바닥·천장 건너뜀)")
+            ctx.log("note: register.lingbot_depth needs mode external + LingBot output (depth floor·ceiling skipped)")
             return info
         from .. import depth_cues as dc
         from ..colmap import external_poses as xp
@@ -784,7 +858,7 @@ class Register(Stage):
             rec, dp = dc.section_depth_cues(cmodel.read_model(best), ds, ep=ep, frames_dir=p.frames, cfg=cfg,
                                             plan=plan, log=ctx.log)
         except Exception as e:  # noqa: BLE001
-            ctx.log(f"경고: LingBot 깊이 바닥·천장 실패 ({e})")
+            ctx.log(f"warning: LingBot depth floor·ceiling failed ({e})")
             info["depth_planes"] = {"ok": False, "reason": str(e)[:300]}
             schemas.write_json(col / INFO, info)
             return info
@@ -797,28 +871,28 @@ class Register(Stage):
         info["depth_planes"] = rec
         schemas.write_json(col / INFO, info)
         sr = rec.get("scale", {})
-        ctx.log(f"LingBot 깊이 {rec['frames']}장 -> 점 {rec['points']:,}개: {sr.get('message', '')}")
-        ctx.log(f"깊이 바닥 z {rec.get('floor_z_model')}, 천장 z {rec.get('ceiling_z_model')}, "
-                f"천장 높이 {rec.get('ceiling_height_model')}, 카메라 높이 {rec.get('camera_height_model')} (모델 단위)")
+        ctx.log(f"LingBot depth {rec['frames']} frames -> {rec['points']:,} points: {sr.get('message', '')}")
+        ctx.log(f"depth floor z {rec.get('floor_z_model')}, ceiling z {rec.get('ceiling_z_model')}, "
+                f"ceiling height {rec.get('ceiling_height_model')}, camera height {rec.get('camera_height_model')} (model)")
         return info
 
-    # ---------------------------------------------------------------- 두 번 정합 + 짝 검증
+    # ---------------------------------------------------------------- two-pass registration + pair verification
     def _map_verified(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:
-        """pair_verify 흐름의 2)~6). 돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
+        """Steps 2)~6) of the pair_verify flow. Returns the dict for register.json, or StageResult(False) on failure."""
         p, rc = ctx.paths, ctx.project.cfg.register
         MA = [str(a) for a in rc.match_args]
         col, db, sparse = p.colmap, p.db, p.sparse
         pass1_dir, dbv = col / SPARSE_PASS1, col / DB_VERIFIED
         priors = _read_priors(p.priors)
 
-        # 2) 1차: 앞뒤 짝만 + 위치 제약
+        # 2) pass 1: neighbor pairs only + position priors
         if not mk[PASS1_DONE].exists():
             try:
                 n, missing = database.write_pose_priors(db, priors)
-                ctx.log(f"위치 제약 {n}장 DB 에 씀" + (f", DB 에 없는 사진 {len(missing)}장" if missing else ""))
+                ctx.log(f"position priors written: {n} images" + (f", {len(missing)} not in DB" if missing else ""))
             except Exception as e:  # noqa: BLE001
                 n = 0
-                ctx.log(f"경고: 위치 제약 쓰기 실패 {e}")
+                ctx.log(f"warning: writing position priors failed: {e}")
             ok = False
             if n:
                 pass1_dir.mkdir(parents=True, exist_ok=True)
@@ -827,24 +901,26 @@ class Register(Stage):
                     sub = pass1_image_list([f.name for f in frames], rc.pass1_stride)
                     (col / PASS1_LIST).write_text("\n".join(sub) + "\n", encoding="utf-8")
                     extra = [OPT_MAPPER_IMAGE_LIST, col / PASS1_LIST]
-                    ctx.log(f"1차는 {rc.pass1_stride}장마다: {len(sub)}/{len(frames)}장 ({PASS1_LIST})")
+                    ctx.log(f"pass 1 every {rc.pass1_stride} images: {len(sub)}/{len(frames)} ({PASS1_LIST})")
                 r = colmap(CMD_PRIOR_MAPPER, "--database_path", db, "--image_path", p.frames,
                            "--output_path", pass1_dir, *PRIOR_MAPPER_EXTRA, *extra)
                 ok = r.ok and _has_models(pass1_dir)
             if not ok:
                 old = move_aside(pass1_dir)
-                ctx.log(f"경고: 1차 정합 실패 -> 짝 검증 없이 db.db 로 {CMD_MAPPER}. 중간 결과 {old.name if old else '-'}")
+                ctx.log(f"warning: pass 1 failed -> {CMD_MAPPER} on db.db, no pair verification. "
+                        f"intermediates {old.name if old else '-'}")
                 sparse.mkdir(parents=True, exist_ok=True)
                 r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse)
                 if not (r.ok and _has_models(sparse)):
                     old = move_aside(sparse)
-                    return StageResult(False, f"정합 실패: 모델 없음 (중간 결과 {old.name if old else '-'})")
-                return {"mapper": CMD_MAPPER, "pair_verify": {"skipped": "1차 정합 실패"}, "aligned": False,
+                    return StageResult(False, f"registration failed: no model "
+                                              f"(intermediates {old.name if old else '-'})")
+                return {"mapper": CMD_MAPPER, "pair_verify": {"skipped": "pass 1 failed"}, "aligned": False,
                         **self._pass2_tags(rc)}
             mk[PASS1_DONE].write_text(_pass1_tag(p.priors, rc), encoding="utf-8")
-            ctx.log(f"1차 정합 끝: {SPARSE_PASS1} 가장 큰 모델 {best_model(pass1_dir)[1]}장")
+            ctx.log(f"pass 1 done: largest model in {SPARSE_PASS1} has {best_model(pass1_dir)[1]} images")
 
-        # 3) 후보 짝 추가 (같은 db.db. 이미 매칭한 짝은 COLMAP 이 건너뜀)
+        # 3) add candidate pairs (same db.db; COLMAP skips already matched pairs)
         if not mk[CAND_DONE].exists():
             t0 = time.time()
             cinfo: dict = {"method": "exhaustive" if rc.matcher == "exhaustive" else rc.candidates}
@@ -857,7 +933,7 @@ class Register(Stage):
                                                  rc.strata_every)
                 anchored.write_pairs_file(col / STRATA_PAIRS, names, pairs)
                 cinfo.update(sst)
-                ctx.log(f"후보 짝 (거리 띠): {len(pairs)}개 ({STRATA_PAIRS}, 띠별 {sst['per_band']})")
+                ctx.log(f"candidate pairs (distance bands): {len(pairs)} ({STRATA_PAIRS}, per band {sst['per_band']})")
                 r = runner.ToolResult(0)
                 if pairs:
                     r = colmap(CMD_MATCHES_IMPORTER, "--database_path", db, OPT_MATCH_LIST, col / STRATA_PAIRS,
@@ -866,12 +942,12 @@ class Register(Stage):
                 r = colmap(CMD_SPATIAL, "--database_path", db, OPT_SPA_MAX_DIST, str(rc.verify_max_distance),
                            OPT_SPA_MAX_NN, str(rc.verify_max_neighbors), OPT_SPA_IGNORE_Z, "1", *MA)
             if not r.ok:
-                return StageResult(False, f"후보 짝 매칭 실패 (코드 {r.code}). 다시 실행하면 이어서 함")
+                return StageResult(False, f"candidate pair matching failed (code {r.code}). rerun to resume")
             cinfo["seconds"] = round(time.time() - t0, 1)
             schemas.write_json(col / CAND_INFO, cinfo)
             mk[CAND_DONE].write_text(_cand_tag(rc), encoding="utf-8")
 
-        # 4) 사본에서 짝 검증
+        # 4) verify pairs on the copy
         if not mk[VERIFY_DONE].exists():
             stats = self._verify(ctx, priors, [f.name for f in frames])
             stats["settings"] = _verify_settings(rc)
@@ -879,9 +955,10 @@ class Register(Stage):
         try:
             stats = json.loads(mk[VERIFY_DONE].read_text(encoding="utf-8"))
         except ValueError:
-            stats = {"skipped": "verify.done 을 못 읽음"}
+            stats = {"skipped": "cannot read verify.done"}
 
-        # 5) 2차 정합 (검증한 사본으로. 1차 결과를 그대로 쓰는 경우는 건너뜀) + 6) 수평·제약 맞춤 + 접힘 검사·다시
+        # 5) pass 2 (on the verified copy; skipped when the pass-1 result is
+        # used as-is) + 6) leveling·prior fit + fold check·retry
         if stats.get("skipped"):
             best, n = best_model(pass1_dir)
             out = {"mapper": CMD_PRIOR_MAPPER, "pair_verify": stats, "aligned": False,
@@ -897,23 +974,25 @@ class Register(Stage):
 
     @staticmethod
     def _pass2_tags(rc) -> dict:
-        """register.json 에 적는 2차 설정 (바뀌면 2차부터 다시)."""
+        """Pass-2 settings written to register.json (change -> redo from pass 2)."""
         return {"pass1_stride": rc.pass1_stride, "pass2_mapper": rc.pass2_mapper, "pass2_priors": rc.pass2_priors}
 
     def _pass2_chain(self, ctx) -> list[str]:
-        """2차 incremental 순서 (앞이 실패하면 다음). gimbal_level 이 꺼져 있으면 일반 mapper 결과의 위 방향을 몰라 제약 먼저."""
+        """Pass-2 incremental order (next on failure). With gimbal_level off, plain mapper results have unknown up
+        direction, so priors first."""
         rc = ctx.project.cfg.register
         if rc.pass2_priors or not rc.gimbal_level:
             return [CMD_PRIOR_MAPPER, CMD_MAPPER]
         return [CMD_MAPPER, CMD_PRIOR_MAPPER]
 
     def _pass2_once(self, ctx, colmap, seed: int | None) -> str | StageResult:
-        """db_verified.db -> colmap/sparse 한 번 (global -> incremental 순서로 실패하면 다음). 돌려줌: 쓴 명령 또는 실패."""
+        """One run db_verified.db -> colmap/sparse (global -> incremental order, next on failure). Returns the command
+        used or a failure."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col, sparse, dbv = p.colmap, p.sparse, p.colmap / DB_VERIFIED
         sparse.mkdir(parents=True, exist_ok=True)
         if rc.pass2_mapper == "global":
-            # view_graph_calibrator 가 DB 를 고치므로 사본에서 (db_verified.db 는 실패 시 incremental 이 그대로 씀)
+            # view_graph_calibrator modifies the DB, so use a copy (on failure incremental uses db_verified.db as-is)
             dbg = col / DB_GLOBAL
             if dbg.exists():
                 move_aside(dbg)
@@ -926,8 +1005,8 @@ class Register(Stage):
                 return CMD_GLOBAL
             old = move_aside(sparse, "global_failed")
             sparse.mkdir(parents=True, exist_ok=True)
-            ctx.log(f"경고: 2차 {CMD_GLOBAL} 실패 (코드 {r.code}) -> {self._pass2_chain(ctx)[0]} 로 다시. "
-                    f"중간 결과 {old.name if old else '-'}")
+            ctx.log(f"warning: pass 2 {CMD_GLOBAL} failed (code {r.code}) -> retry with {self._pass2_chain(ctx)[0]}. "
+                    f"intermediates {old.name if old else '-'}")
         chain = self._pass2_chain(ctx)
         seed_arg = [] if seed is None else [OPT_MAPPER_SEED, str(seed)]
         for k, cmd in enumerate(chain):
@@ -939,13 +1018,15 @@ class Register(Stage):
             old = move_aside(sparse, tag) if k + 1 < len(chain) else move_aside(sparse)
             if k + 1 < len(chain):
                 sparse.mkdir(parents=True, exist_ok=True)
-                ctx.log(f"경고: 2차 {cmd} 실패 (코드 {r.code}) -> {chain[k + 1]} 로 다시. 중간 결과 {old.name if old else '-'}")
+                ctx.log(f"warning: pass 2 {cmd} failed (code {r.code}) -> retry with {chain[k + 1]}. "
+                        f"intermediates {old.name if old else '-'}")
             else:
-                return StageResult(False, f"2차 정합 실패: 모델 없음 (중간 결과 {old.name if old else '-'})")
-        return StageResult(False, "2차 정합 실패")      # 닿지 않음
+                return StageResult(False, f"pass 2 failed: no model (intermediates {old.name if old else '-'})")
+        return StageResult(False, "pass 2 failed")      # unreachable
 
     def _fold_reference(self, ctx, priors: dict) -> pair_verify.Reference | None:
-        """접힘 검사의 회전 비교용 1차 기준 자세 (짝 검증과 같은 load_reference, 조각 번호 group 포함). 못 읽으면 None."""
+        """Pass-1 reference poses for fold-check rotation comparison (same load_reference as pair verification, with
+        piece group). None if unreadable."""
         p, rc = ctx.paths, ctx.project.cfg.register
         kw = {}
         if rc.pass1_stride > 1:
@@ -954,13 +1035,13 @@ class Register(Stage):
             return pair_verify.load_reference(p.colmap / SPARSE_PASS1, priors, max_far_m=rc.verify_max_far_m,
                                               level=rc.gimbal_level, **kw)
         except Exception as e:  # noqa: BLE001
-            ctx.log(f"접힘 검사: 1차 기준 자세 못 읽음 ({e}) -> 회전 비교 없이")
+            ctx.log(f"fold check: cannot read pass-1 reference poses ({e}) -> no rotation comparison")
             return None
 
     def _pass2_with_retries(self, ctx, colmap, priors: dict, stats: dict) -> dict | StageResult:
-        """2차 정합 -> 수평·제약 맞춤 -> 접힘 검사. 접혔으면 다른 seed 로 최대 fold_retries 번 더.
-        접힌 시도는 sparse_fold<k>_<시각>·sparse_aligned_fold<k>_<시각> 로 옆으로 (삭제 안 함).
-        모두 접히면 가장 나은 시도(fold.score)를 colmap/sparse·sparse_aligned 로 되돌림."""
+        """Pass 2 -> leveling·prior fit -> fold check. If folded, up to fold_retries more with other seeds.
+        Folded attempts are moved aside to sparse_fold<k>_<time>·sparse_aligned_fold<k>_<time> (never deleted).
+        If all fold, the best attempt (fold.score) is restored to colmap/sparse·sparse_aligned."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col, sparse, aligned_dir = p.colmap, p.sparse, p.colmap / SPARSE_ALIGNED
         ref = None
@@ -968,14 +1049,14 @@ class Register(Stage):
         outs: list[dict] = []
         nret = fold_retries(rc)
         for k in range(1 + nret):
-            seed = None if k == 0 else k            # 첫 시도는 COLMAP 기본 seed, 다시 할 때 1, 2, ...
+            seed = None if k == 0 else k            # first attempt uses COLMAP's default seed, retries 1, 2, ...
             t0 = time.time()
             used = self._pass2_once(ctx, colmap, seed)
             if isinstance(used, StageResult):
                 if not outs:
                     return used
                 attempts.append({"seed": seed, "failed": used.message, "seconds": round(time.time() - t0, 1)})
-                ctx.log(f"경고: 다시 한 2차 정합 실패 -> 앞 시도 중 가장 나은 것을 씀 ({used.message})")
+                ctx.log(f"warning: pass 2 retry failed -> using best previous attempt ({used.message})")
                 break
             best, n = best_model(sparse)
             out = {"mapper": used, "pair_verify": stats, "aligned": False, "model": str(best.relative_to(col).as_posix()),
@@ -995,31 +1076,32 @@ class Register(Stage):
                     m, why = {"error": str(e)}, []
                 att.update({"fold": m, "folded": bool(why), "why": why})
             else:
-                att.update({"fold": None, "folded": None, "why": ["제약에 맞추지 못해 접힘 검사 못 함"]})
+                att.update({"fold": None, "folded": None, "why": ["not fitted to priors, fold check skipped"]})
             attempts.append(att)
             outs.append(out)
             fm = att.get("fold") or {}
             loc = fold.where(fm)
             if fm.get("far_m"):
-                ctx.log(f"접힘 검사: 제약에서 {fm['far_m']:.2f} m 넘는 사진 {fm.get('far_n')}/{fm.get('n_priors')} "
-                        f"(동선 오차 {fm.get('sigma_eff')} m 기준), 잔차 중앙 {fm.get('resid_median_m')} m, "
-                        f"순간이동 {fm.get('teleports')}, 회전 다름 {fm.get('rot_bad', '-')}/{fm.get('rot_checked', '-')}")
+                ctx.log(f"fold check: >{fm['far_m']:.2f} m from priors {fm.get('far_n')}/{fm.get('n_priors')} "
+                        f"(route error {fm.get('sigma_eff')} m), median residual {fm.get('resid_median_m')} m, "
+                        f"teleports {fm.get('teleports')}, "
+                        f"rotation off {fm.get('rot_bad', '-')}/{fm.get('rot_checked', '-')}")
             if att["folded"]:
-                ctx.log(f"경고: 2차 결과가 접힌 것 같음 ({'; '.join(att['why'])})"
-                        + (f". 문제 구간: {loc}" if loc else ""))
+                ctx.log(f"warning: pass 2 result looks folded ({'; '.join(att['why'])})"
+                        + (f". problem spans: {loc}" if loc else ""))
             elif loc:
-                ctx.log(f"참고: 제약에서 먼 구간 (접힘 아님): {loc}")
+                ctx.log(f"note: spans far from priors (not folded): {loc}")
             if not att["folded"]:
-                break                                   # 안 접힘(또는 판정 불가: 다시 해도 같음)
+                break                                   # not folded (or undecidable: a retry gives the same)
             if k >= 1 and fold.same_result(attempts[k - 1].get("fold"), fm):
                 att["same_as_previous"] = True
-                ctx.log("다시 한 2차 결과의 수치가 앞 시도와 사실상 같음 -> 더 다시 하지 않음 (seed 문제가 아님: "
-                        "동선·짝 문제일 가능성. 위 문제 구간의 동선과 영상을 확인)")
+                ctx.log("pass 2 retry same as previous attempt -> no more retries (not a seed issue; "
+                        "likely route or pairs: check route and video at the problem spans)")
                 break
             if k < nret:
                 att["moved"] = self._move_attempt(ctx, k + 1)
-                ctx.log(f"다른 seed({k + 1})로 2차 다시 ({k + 1}/{nret}). 접힌 결과 {att['moved']}")
-        # 가장 나은 시도 고르기 (옆으로 안 옮긴 마지막 시도가 colmap/sparse 에 있음)
+                ctx.log(f"retrying pass 2 with seed {k + 1} ({k + 1}/{nret}). folded result {att['moved']}")
+        # pick the best attempt (the last attempt not moved aside is in colmap/sparse)
         done = [i for i, a in enumerate(attempts) if "failed" not in a]
         bi = min(done, key=lambda i: fold.score(attempts[i]))
         if "moved" in attempts[bi]:
@@ -1030,8 +1112,8 @@ class Register(Stage):
             for src_name, dst in ((mv.get("sparse"), sparse), (mv.get("aligned"), aligned_dir)):
                 if src_name and (col / src_name).exists():
                     (col / src_name).rename(dst)
-            ctx.log(f"2차 시도 {len(attempts)}번 중 맞춤 잔차가 가장 작은 {bi + 1}번째 시도를 씀"
-                    + (" (모두 접힘)" if all(attempts[i].get("folded") for i in done) else ""))
+            ctx.log(f"pass 2: of {len(attempts)} attempts, using attempt {bi + 1} (smallest fit residual)"
+                    + (" (all folded)" if all(attempts[i].get("folded") for i in done) else ""))
         out = outs[bi]
         attempts[bi]["chosen"] = True
         out["pass2_attempts"] = attempts
@@ -1039,39 +1121,43 @@ class Register(Stage):
         return out
 
     def _move_attempt(self, ctx, k: int) -> dict:
-        """접힌 2차 시도를 옆으로: sparse -> sparse_fold<k>_<시각>, sparse_aligned -> sparse_aligned_fold<k>_<시각>."""
+        """Move a folded pass-2 attempt aside: sparse -> sparse_fold<k>_<time>, sparse_aligned ->
+        sparse_aligned_fold<k>_<time>."""
         col = ctx.paths.colmap
         a = move_aside(ctx.paths.sparse, f"fold{k}")
         b = move_aside(col / SPARSE_ALIGNED, f"fold{k}")
         return {"sparse": a.name if a else None, "aligned": b.name if b else None}
 
     def _align(self, ctx, best: Path, priors: dict, used: str, out: dict) -> dict:
-        """best 모델을 수평 맞추고 제약에 다시 맞춰 sparse_aligned/0 에 씀. out 에 결과를 더해 돌려줌 (실패하면 그대로)."""
+        """Level the best model, refit to priors, write sparse_aligned/0. Returns out with results added (unchanged on
+        failure)."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col = p.colmap
         try:
             if used not in (CMD_PRIOR_MAPPER, "external") and not rc.gimbal_level:
-                # 일반 mapper·global_mapper 결과는 좌표가 제멋대로라 위가 어디인지 모름. 수평 맞추기 없이 수직축 회전만으로는 못 맞춤
-                raise ValueError(f"{used} 결과인데 gimbal_level 이 꺼져 있어 위 방향을 모름")
+                # plain mapper·global_mapper results have arbitrary coords, up direction unknown. Can't fit with
+                # vertical-axis rotation alone without leveling
+                raise ValueError(f"{used} result with gimbal_level off: up direction unknown")
             new, ast = pair_verify.align_model_to_priors(cmodel.read_model(best), priors, level=rc.gimbal_level)
             tgt = col / SPARSE_ALIGNED / "0"
             tmp = col / SPARSE_ALIGNED / "0_tmp"
             cmodel.write_model(new, tmp)
             tmp.rename(tgt)
             out.update({"aligned": True, "align": ast, "model": f"{SPARSE_ALIGNED}/0"})
-            ctx.log(f"제약에 직접 맞춤: 수평 {ast['leveled_deg']}°, 축척 {ast['scale']:.3f}, "
-                    f"오차 중앙 {ast['resid_median_m']:.2f} m, 1 m 넘는 사진 {ast['far_1m']}")
+            ctx.log(f"fitted to priors: level {ast['leveled_deg']}°, scale {ast['scale']:.3f}, "
+                    f"median error {ast['resid_median_m']:.2f} m, images over 1 m {ast['far_1m']}")
         except Exception as e:  # noqa: BLE001
             old = move_aside(col / SPARSE_ALIGNED)
-            ctx.log(f"경고: 제약에 직접 맞추기 실패 {e} -> {best.relative_to(col)} 그대로 씀"
-                    + (f" (중간 결과 {old.name})" if old else ""))
+            ctx.log(f"warning: fitting to priors failed: {e} -> using {best.relative_to(col)} as-is"
+                    + (f" (intermediates {old.name})" if old else ""))
         return out
 
     def _floor_scale(self, ctx, info: dict) -> dict:
-        """카메라 높이 단서 (colmap/scale_cue.py). 직접 맞춘 모델(aligned)에서 바닥·카메라 높이를 재어 info["scale_cue"] 에 기록.
-        도면 축척이 추정(plan.json source.scale)이고 scale.auto 면 모델을 z 로만 옮겨 바닥 = 0 (xy 는 도면 좌표 그대로)
-        -> colmap/sparse_floor/0 을 쓰고 info["model"] 을 바꿈. 최종 크기 고침은 merge 가 함 (구간 모두의 단서를 모아서).
-        실측 도면이면 기록만 (예전 그대로)."""
+        """Camera height cue (colmap/scale_cue.py). Measures floor and camera height on the fitted (aligned) model into
+        info["scale_cue"]. If the floor plan scale is estimated (plan.json source.scale) and scale.auto, shifts the
+        model in z only so floor = 0 (xy stays in floor plan coords) -> writes colmap/sparse_floor/0 and updates
+        info["model"]. Final size is fixed by merge (from all sections' cues).
+        Measured floor plans: record only (as before)."""
         if not info.get("aligned") or not info.get("model") or not ctx.project.has_space:
             return info
         from ..colmap import scale_cue
@@ -1087,21 +1173,22 @@ class Register(Stage):
             model = cmodel.read_model(col / info["model"])
             meas = scale_cue.measure_model(model, h)
         except Exception as e:  # noqa: BLE001
-            ctx.log(f"경고: 카메라 높이 재기 실패 {e}")
+            ctx.log(f"warning: camera height measurement failed: {e}")
             info["scale_cue"] = {"ok": False, "reason": str(e)}
             return info
         cue = scale_cue.camera_cue(meas, h, sc.camera_height_sigma)
         if cue and meas.get("n_floor", 0) < sc.min_floor_points:
-            meas["reason"] = f"바닥 점 {meas['n_floor']}개 < {sc.min_floor_points}"
+            meas["reason"] = f"floor points {meas['n_floor']} < {sc.min_floor_points}"
             cue = None
         rec = {**{k: (round(v, 4) if isinstance(v, float) else v) for k, v in meas.items()},
                "plan_scale": pinfo["source"], "h_assumed": round(h, 4),
                "cue": {k: round(v, 4) for k, v in cue.items()} if cue else None, "z_shift_m": 0.0, "applied": False}
         if cue:
-            ctx.log(f"카메라 높이: 바닥 위 {meas['cam_height']:.2f} (도면 좌표), 가정 {h:.2f} m -> 도면/실제 {cue['k']:.3f}"
-                    + (f", 천장까지 {meas['room_height']:.2f}" if meas.get("room_height") else ""))
+            ctx.log(f"camera height: {meas['cam_height']:.2f} above floor (plan), assumed {h:.2f} m "
+                    f"-> plan/real {cue['k']:.3f}"
+                    + (f", to ceiling {meas['room_height']:.2f}" if meas.get("room_height") else ""))
         else:
-            ctx.log(f"카메라 높이 못 잼: {meas.get('reason', '')}")
+            ctx.log(f"camera height not measured: {meas.get('reason', '')}")
         if pinfo["source"] != "measured" and sc.auto and cue:
             dz = -float(meas["floor_z"])
             tgt, tmp = col / SPARSE_FLOOR / "0", col / SPARSE_FLOOR / "0_tmp"
@@ -1109,16 +1196,19 @@ class Register(Stage):
             tmp.rename(tgt)
             rec.update(z_shift_m=round(dz, 4), applied=True, source_model=info["model"])
             info["model"] = f"{SPARSE_FLOOR}/0"
-            ctx.log(f"도면 크기가 추정이라 바닥을 z = 0 으로 ({dz:+.2f}), 최종 크기는 merge 에서 고침")
+            ctx.log(f"estimated floor plan scale: floor moved to z = 0 ({dz:+.2f}), final size fixed in merge")
         elif pinfo["source"] == "measured" and cue and abs(math.log(cue["k"])) > 0.15:
-            ctx.log(f"참고: 카메라 높이로 보면 도면 크기가 {cue['k']:.2f} 배 (실측 도면이라 안 고침, 도면 치수·path.json camera_height 확인)")
+            ctx.log(f"note: camera height suggests plan scale x{cue['k']:.2f} (measured plan, not changed; "
+                    f"check plan dimensions·path.json camera_height)")
         info["scale_cue"] = rec
         return info
 
-    # ---------------------------------------------------------------- 재방문 보정 (pair_verify 흐름의 7))
+    # ----------------------------------------------------------------
+    # revisit refinement (step 7) of the pair_verify flow)
     def _refine_step(self, ctx, colmap, info: dict, mk: dict, verify: bool) -> dict:
-        """mapper.done 뒤: 재방문 보정을 (다시) 할지 정하고 돌림. register.json 의 model·refine 을 고쳐 돌려줌.
-        refine.done = 설정 JSON. 설정이 바뀌거나 끄면 보정 전 모델(refine.input)로 되돌리고 (껐으면) 거기서 멈춤."""
+        """After mapper.done: decide whether to (re)run revisit refinement and run it. Returns info with register.json
+        model·refine updated. refine.done = settings JSON. If settings change or it is turned off, revert to the
+        pre-refinement model (refine.input) and, if off, stop."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col = p.colmap
         done = mk[REFINE_DONE]
@@ -1126,7 +1216,8 @@ class Register(Stage):
         rf = info.get("refine") or {}
         base = rf.get("input") or info.get("model")
         pv = info.get("pair_verify") or {}
-        # 바깥 자세 정합은 동선이 없어 맞춤(aligned)이 없어도 함 (refine_max_offset_m 은 모델 단위 = external_scale 로 m)
+        # External-pose registration has no route, so runs even without aligned
+        # (refine_max_offset_m in model units = m via external_scale)
         want = bool(verify and rc.refine_revisits and base and not pv.get("skipped")
                     and (info.get("aligned") or info.get("mapper") == "external"))
         if want and done.exists():
@@ -1136,19 +1227,19 @@ class Register(Stage):
                 old = None
             if old == sett and rf:
                 return info
-            ctx.log("재방문 보정 설정이 바뀜 -> 보정만 다시")
+            ctx.log("revisit refinement settings changed -> redo refinement only")
         done.unlink(missing_ok=True)
         if rf:
             info = {**info, "model": base}
             info.pop("refine", None)
         if not want:
             if rf:
-                ctx.log(f"재방문 보정 안 함 -> 보정 전 모델 {base}")
+                ctx.log(f"revisit refinement off -> pre-refinement model {base}")
                 schemas.write_json(col / INFO, info)
             return info
         for nm in (REFINE_DIR, DB_REFINE, SPARSE_REFINED):
             if (col / nm).exists():
-                ctx.log(f"이전 {nm} -> {move_aside(col / nm).name}")
+                ctx.log(f"previous {nm} -> {move_aside(col / nm).name}")
         t0 = time.time()
         try:
             res = self._refine(ctx, colmap, col / base)
@@ -1160,14 +1251,16 @@ class Register(Stage):
         info["refine"] = res
         schemas.write_json(col / INFO, info)
         if "failed" in res:
-            ctx.log(f"경고: 재방문 보정 실패 ({res['failed']}) -> 보정 전 모델 {base} 를 씀. 다시 실행하면 보정만 다시")
+            ctx.log(f"warning: revisit refinement failed ({res['failed']}) -> using pre-refinement model {base}. "
+                    "rerun redoes refinement only")
             return info
         done.write_text(json.dumps(sett), encoding="utf-8")
         return info
 
     def _refine(self, ctx, colmap, base_dir: Path) -> dict:
-        """db.db 의 먼 짝을 base_dir 모델로 다시 골라 db_refine.db -> (point_triangulator -> bundle_adjuster) x refine_schedule
-        -> 원래 좌표로 -> 재방문 짝 에피폴라 오차가 나빠지지 않았으면 sparse_refined/0. 돌려줌: register.json refine."""
+        """Re-select far pairs of db.db with the base_dir model into db_refine.db -> (point_triangulator ->
+        bundle_adjuster) x refine_schedule -> back to original coords -> sparse_refined/0, unless revisit-pair
+        epipolar error got worse. Returns register.json refine."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col = p.colmap
         base = cmodel.read_model(base_dir)
@@ -1179,13 +1272,14 @@ class Register(Stage):
         before = revisit.summarize(recs)
         dc = ctx.project.cfg.diagnose
         bl0 = revisit.blocks(recs, pd.names, warn_px=dc.revisit_warn_px, warn_m=dc.revisit_warn_m)
-        ctx.log(f"재방문 보정: db.db 의 먼 짝 {sst['far_pairs']}개 중 같은 곳 {sst.get('kept_same_place', 0)}, "
-                f"자세와 맞음 {sst.get('kept_epipolar', 0)} 남김 / 닮은 다른 곳 {sst.get('drop_lookalike', 0)}, "
-                f"모델에 없는 사진 {sst.get('drop_not_registered', 0)}, 확인 못 함 {sst.get('drop_unchecked', 0)} 뺌. "
-                f"같은 곳 짝 에피폴라 오차 중앙 {before.get('median_px')} px, 10 px 넘는 짝 "
-                f"{before.get('over_10px_frac', 0):.0%}, 3D 어긋남 중앙 {before.get('off_median_m')} ({time.time() - t0:.0f}초)")
+        ctx.log(f"revisit refinement: far pairs {sst['far_pairs']}, kept same place {sst.get('kept_same_place', 0)}, "
+                f"pose-consistent {sst.get('kept_epipolar', 0)} / dropped lookalike {sst.get('drop_lookalike', 0)}, "
+                f"not in model {sst.get('drop_not_registered', 0)}, unchecked {sst.get('drop_unchecked', 0)}. "
+                f"same-place epipolar median {before.get('median_px')} px, >10 px "
+                f"{before.get('over_10px_frac', 0):.0%}, 3D offset median {before.get('off_median_m')} "
+                f"({time.time() - t0:.0f}s)")
         if bl0:
-            ctx.log("  어긋난 곳 (보정 전): " + ", ".join(f"{b['a']} <-> {b['b']} {b['off_median_m'] * 100:.0f} cm·"
+            ctx.log("  offsets (before): " + ", ".join(f"{b['a']} <-> {b['b']} {b['off_median_m'] * 100:.0f} cm·"
                                                        f"{b['median_px']} px" for b in bl0[:5]))
         dbr = col / DB_REFINE
         shutil.copy2(p.db, dbr)
@@ -1198,13 +1292,14 @@ class Register(Stage):
         worst = max((b["median_px"] for b in bl0), default=None)
         schedule = refine_schedule_for(rc.refine_schedule, worst, rc.refine_auto_start, rc.refine_start_max_px)
         if len(schedule) > len(rc.refine_schedule):
-            ctx.log(f"재방문 보정 시작 허용을 넓힘: 가장 크게 어긋난 곳 {worst} px -> "
-                    f"{' -> '.join(f'{v:g}' for v in schedule)} px (허용보다 크게 어긋나면 한 점으로 못 묶음)")
+            ctx.log(f"revisit refinement start tolerance widened: worst offset {worst} px -> "
+                    f"{' -> '.join(f'{v:g}' for v in schedule)} px (offsets above tolerance can't be merged)")
         for k, e in enumerate(schedule, 1):
             tri, ba = work / f"it{k}_tri", work / f"it{k}_ba"
             tri.mkdir()
             ba.mkdir()
-            ang = 4 if e >= 60 else 3 if e >= 30 else 2         # 삼각측량 각 오차 (도): 팀원 스크립트 그대로
+            # triangulation angle error (deg): as in teammate's script
+            ang = 4 if e >= 60 else 3 if e >= 30 else 2
             ev = f"{e:g}"
             r = colmap(CMD_TRIANGULATOR, "--database_path", dbr, "--image_path", p.frames, "--input_path", cur,
                        "--output_path", tri, OPT_TRI_CLEAR, "1", OPT_TRI_REFINE_INTR, "0",
@@ -1212,13 +1307,13 @@ class Register(Stage):
                        OPT_TRI_CREATE_ANG, str(ang), OPT_TRI_CONT_ANG, str(ang),
                        OPT_MAPPER_REFINE_F, "0", OPT_MAPPER_REFINE_EXTRA, "0", *gpu_m)
             if not (r.ok and (tri / "images.bin").exists()):
-                raise RuntimeError(f"{CMD_TRIANGULATOR} 실패 ({k}번째, 코드 {r.code})")
+                raise RuntimeError(f"{CMD_TRIANGULATOR} failed (iteration {k}, code {r.code})")
             r = colmap(CMD_BA, "--input_path", tri, "--output_path", ba, OPT_BA_REFINE_F, "0", OPT_BA_REFINE_EXTRA, "0",
                        OPT_BA_REFINE_PP, "0", OPT_BA_ITERS, "100", OPT_BA_SPARSE_MAX, "2000", *gpu_b)
             if not (r.ok and (ba / "images.bin").exists()):
-                raise RuntimeError(f"{CMD_BA} 실패 ({k}번째, 코드 {r.code})")
+                raise RuntimeError(f"{CMD_BA} failed (iteration {k}, code {r.code})")
             cur = ba
-            ctx.log(f"재방문 보정 {k}/{len(schedule)} (허용 {ev} px) 끝")
+            ctx.log(f"revisit refinement {k}/{len(schedule)} (tolerance {ev} px) done")
         new = cmodel.read_model(cur)
         ali, ast = revisit.align_back(new, base)
         recs2 = revisit.assess(ali, pd, rc.refine_max_offset_m, pids=same)
@@ -1231,27 +1326,29 @@ class Register(Stage):
                "images": [len(base.images), len(ali.images)], "points": [len(base.points), len(ali.points)]}
         why = []
         if b0.get("pairs") and b1.get("pairs") and b1["median_px"] > 1.05 * b0["median_px"] + 0.1:
-            why.append(f"재방문 짝 오차가 늘어남 ({b0['median_px']} -> {b1['median_px']} px)")
+            why.append(f"revisit pair error increased ({b0['median_px']} -> {b1['median_px']} px)")
         if len(ali.images) < len(base.images):
-            why.append(f"사진이 줄어듦 ({len(base.images)} -> {len(ali.images)})")
+            why.append(f"fewer images ({len(base.images)} -> {len(ali.images)})")
         if why:
             out.update({"applied": False, "rejected": "; ".join(why)})
-            ctx.log(f"경고: 재방문 보정 결과를 안 씀 ({out['rejected']}) -> 보정 전 모델")
+            ctx.log(f"warning: revisit refinement result rejected ({out['rejected']}) -> pre-refinement model")
             return out
         tgt, tmp = col / SPARSE_REFINED / "0", col / SPARSE_REFINED / "0_tmp"
         cmodel.write_model(ali, tmp)
         tmp.rename(tgt)
         out["applied"] = True
-        ctx.log(f"재방문 보정 씀: 같은 곳 짝 {b1.get('pairs', 0)}개 오차 중앙 {b0.get('median_px')} -> {b1.get('median_px')} px, "
-                f"3D 어긋남 중앙 {b0.get('off_median_m')} -> {b1.get('off_median_m')}, "
-                f"10 px 넘는 짝 {b0.get('over_10px_frac', 0):.0%} -> {b1.get('over_10px_frac', 0):.0%}, "
-                f"카메라 이동 중앙 {ast['moved_median']:.3f} 최대 {ast['moved_max']:.2f} (모델 단위)")
+        ctx.log(f"revisit refinement applied: {b1.get('pairs', 0)} same-place pairs, "
+                f"error median {b0.get('median_px')} -> {b1.get('median_px')} px, "
+                f"3D offset median {b0.get('off_median_m')} -> {b1.get('off_median_m')}, "
+                f"pairs over 10 px {b0.get('over_10px_frac', 0):.0%} -> {b1.get('over_10px_frac', 0):.0%}, "
+                f"camera shift median {ast['moved_median']:.3f} max {ast['moved_max']:.2f} (model units)")
         return out
 
-    # ---------------------------------------------------------------- 앞뒤 프레임 재정합 (8))
+    # ---------------------------------------------------------------- neighbor-frame re-registration (8))
     @staticmethod
     def _model_db(paths, info: dict) -> Path:
-        """지금 모델을 만든 짝이 든 DB (점 다시 만들기·다시 붙이기에 씀). 닮은 다른 곳 짝이 빠진 사본을 고름."""
+        """DB holding the pairs that built the current model (for re-triangulation·re-attaching). Picks the copy without
+        lookalike pairs."""
         col = paths.colmap
         mode = str(info.get("mode", "plain")).split("|")[0]
         cand = []
@@ -1262,8 +1359,9 @@ class Register(Stage):
         return next((d for d in cand if d.exists()), paths.db)
 
     def _recover_step(self, ctx, colmap, info: dict, mk: dict, old: dict | None) -> dict:
-        """재방문 보정 뒤: 앞뒤 프레임 재정합을 (다시) 할지 정하고 돌림. register.json 의 model·recover 를 고쳐 돌려줌.
-        recover.done = {설정, 입력 모델, 입력 지문}. 같으면 앞 결과를 그대로, 다르면 다시, 끄면 입력 모델 그대로."""
+        """After revisit refinement: decide whether to (re)run neighbor re-registration and run it. Returns info with
+        register.json model·recover updated. recover.done = {settings, input model, input fingerprint}.
+        Same -> reuse previous result, different -> redo, off -> input model as-is."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col = p.colmap
         done = mk[RECOVER_DONE]
@@ -1282,18 +1380,18 @@ class Register(Stage):
                     info["model"] = old["output"]
                 schemas.write_json(col / INFO, info)
                 return info
-            ctx.log("앞뒤 프레임 재정합: 설정이나 입력 모델이 바뀜 -> 재정합만 다시")
+            ctx.log("neighbor re-registration: settings or input model changed -> redo re-registration only")
         done.unlink(missing_ok=True)
         if not want:
             if old:
-                ctx.log(f"앞뒤 프레임 재정합 안 함 -> 재정합 전 모델 {base}")
+                ctx.log(f"neighbor re-registration off -> pre-re-registration model {base}")
             elif rc.recover_neighbors and not plan_coords(info):
-                ctx.log("앞뒤 프레임 재정합 건너뜀: 모델이 도면 좌표(m)가 아님 (허용 거리를 m 로 못 잼)")
+                ctx.log("neighbor re-registration skipped: model not in floor plan coords (tolerances are in m)")
             schemas.write_json(col / INFO, info)
             return info
         for nm in (RECOVER_DIR, DB_RECOVER, SPARSE_RECOVERED):
             if (col / nm).exists():
-                ctx.log(f"이전 {nm} -> {move_aside(col / nm).name}")
+                ctx.log(f"previous {nm} -> {move_aside(col / nm).name}")
         t0 = time.time()
         try:
             res = self._recover(ctx, colmap, info)
@@ -1308,14 +1406,16 @@ class Register(Stage):
         schemas.write_json(col / INFO, info)
         if "failed" in res:
             old_dir = move_aside(col / RECOVER_DIR, "failed") if (col / RECOVER_DIR).exists() else None
-            ctx.log(f"경고: 앞뒤 프레임 재정합 실패 ({res['failed']}) -> 재정합 전 모델 {base} 를 씀. 다시 실행하면 재정합만 다시"
-                    + (f" (중간 결과 {old_dir.name})" if old_dir else ""))
+            ctx.log(f"warning: neighbor re-registration failed ({res['failed']}) -> using pre-re-registration model "
+                    f"{base}. rerun redoes re-registration only"
+                    + (f" (intermediates {old_dir.name})" if old_dir else ""))
             return info
         done.write_text(json.dumps(tag), encoding="utf-8")
         return info
 
     def _recover(self, ctx, colmap, info: dict) -> dict:
-        """빠진 사진·틀린 자세 사진을 앞뒤 정상 프레임 예측 근처에서만 다시 붙임 (머리말 8)). 돌려줌 register.json recover."""
+        """Re-attach missing and wrong-pose images, only near predictions from good neighbor frames (header step 8)).
+        Returns register.json recover."""
         from ..colmap import recover as rcv
         from .diagnose import find_excursion_images, find_rotation_jumps, find_teleports, image_quality, quality_flags
         p, rc = ctx.paths, ctx.project.cfg.register
@@ -1336,18 +1436,20 @@ class Register(Stage):
             out |= {x["image"] for x in rj["spikes"]}
             for t in rj["jumps"]:
                 out |= {t["from"], t["to"]}
-            out |= find_excursion_images(nm, [im.R for im in ims], C)     # 갔다가 돌아오는 구간 (12-04)
+            out |= find_excursion_images(nm, [im.R for im in ims], C)     # out-and-back spans (12-04)
             return out
 
         sus = suspects_of(base)
-        guard = self._guard(ctx, info, base)                # 마무리 뒤 바깥 자세와 크게 다른 사진 (external, 12-04 2차)
+        # images far from external poses after finish (external, 12-04 pass 2)
+        guard = self._guard(ctx, info, base)
         gflag = set(guard.get("flagged") or []) if guard and not guard.get("warn_only") else set()
         sus |= gflag
         bad, ok_s, unk_s = rcv.split_suspects(base, order, sus, rc.recover_max_gap, rc.recover_extrap,
                                               rc.recover_pos_tol_m, rc.recover_rot_tol_deg)
         gpred = {n: p_ for n, p_ in (guard or {}).get("pred", {}).items() if n in gflag}
         cur_g = rcv.poses_of(base, gflag & unk_s)
-        for n in sorted(gflag & unk_s):                     # 앞뒤 정상 사진이 멀면 바깥 자세 예측으로 판정
+        # good neighbors too far: judge against the external pose prediction
+        for n in sorted(gflag & unk_s):
             if n in gpred and n in cur_g:
                 dp, dr = rcv.pose_error(*cur_g[n], gpred[n])
                 if dp > rc.recover_pos_tol_m or dr > rcv.rot_tol_for(gpred[n], rc.recover_rot_tol_deg):
@@ -1368,21 +1470,23 @@ class Register(Stage):
             out["guard"] = {k: guard.get(k) for k in ("checked", "core", "dev_pos", "dev_rot", "warn_only", "skipped",
                                                        "far_abs")}
             if guard.get("far_abs"):
-                ctx.log(f"경고: 바깥 자세와 전체적으로 {2 * rc.external_guard_pos_m:g} m 넘게 다른 사진 {guard['far_abs']}장 "
-                        f"({rcv.ranges(guard['far_abs_names'])}): 긴 덩어리가 흘렀을 수 있음 (재정합 대상은 아님, 3D 로 확인)")
+                ctx.log(f"warning: >{2 * rc.external_guard_pos_m:g} m from external poses overall: {guard['far_abs']} "
+                        f"({rcv.ranges(guard['far_abs_names'])}): long block may have drifted "
+                        f"(not re-registered, check in 3D)")
             out["guard"].update(flagged=len(guard.get("flagged") or []), where=rcv.ranges(guard.get("flagged") or []),
                                 bad=len(bad & gflag), ok=len(ok_s & gflag),
                                 predicted_external=sum(1 for n in bad & gflag if preds.get(n, {}).get("how") == "external"),
                                 worst=(guard.get("worst") or [])[:5])
         no_pred = {t: "no_prediction" for t in targets if t not in preds}
-        ctx.log(f"앞뒤 프레임 재정합: 정합 안 된 사진 {len(unreg)}장, 순간이동·회전 튐 {len(sus)}장 중 앞뒤와 안 맞음 {len(bad)}"
-                f" (맞음 {len(ok_s)}, 판단 못 함 {len(unk_s)}) -> 대상 {len(targets)}장 중 예측 {len(preds)}장"
-                + (f" ({rcv.ranges(no_pred)} 는 앞뒤 정상 프레임이 멀어 못 함)" if no_pred else ""))
+        ctx.log(f"neighbor re-registration: unregistered {len(unreg)}, teleport·rotation jump {len(sus)}, "
+                f"inconsistent {len(bad)} (consistent {len(ok_s)}, undecided {len(unk_s)}) "
+                f"-> targets {len(targets)}, predicted {len(preds)}"
+                + (f" ({rcv.ranges(no_pred)}: good neighbors too far)" if no_pred else ""))
         if not preds:
             out["rejected"] = rcv.count_reasons(no_pred)
-            out["skipped"] = "대상 없음" if not targets else "예측할 수 있는 대상 없음"
+            out["skipped"] = "no targets" if not targets else "no predictable targets"
             out["removed_bad"] = 0
-            ctx.log(f"앞뒤 프레임 재정합: {out['skipped']} -> 모델 그대로")
+            ctx.log(f"neighbor re-registration: {out['skipped']} -> model unchanged")
             return out
         dbm = self._model_db(p, info)
         dbr = col / DB_RECOVER
@@ -1404,7 +1508,7 @@ class Register(Stage):
             reg.mkdir()
             r = colmap(CMD_REGISTRATOR, "--database_path", dbr, "--input_path", cur, "--output_path", reg)
             if not (r.ok and (reg / "images.bin").exists()):
-                raise RuntimeError(f"{CMD_REGISTRATOR} 실패 ({k + 1}번째, 코드 {r.code})")
+                raise RuntimeError(f"{CMD_REGISTRATOR} failed (round {k + 1}, code {r.code})")
             m = cmodel.read_model(reg)
             have = {im.name for im in cmodel.read_model(cur).images.values()}
             new = sorted(im.name for im in m.images.values() if im.name not in have)
@@ -1418,8 +1522,8 @@ class Register(Stage):
             accepted += acc
             rounds.append({"registered": len(new), "accepted": len(acc), "rejected": rcv.count_reasons(rej),
                            "stray": len(stray)})
-            ctx.log(f"앞뒤 프레임 재정합 {k + 1}/{rc.recover_rounds}: COLMAP 이 {len(new)}장 붙임, 받음 {len(acc)}"
-                    + (f", 뺌 {len(rej)} ({rcv.reason_text(rcv.count_reasons(rej))})" if rej else ""))
+            ctx.log(f"neighbor re-registration {k + 1}/{rc.recover_rounds}: attached {len(new)}, accepted {len(acc)}"
+                    + (f", dropped {len(rej)} ({rcv.reason_text(rcv.count_reasons(rej))})" if rej else ""))
             if not acc:
                 break
             cmodel.write_model(m, work / f"r{k}_acc")
@@ -1429,7 +1533,7 @@ class Register(Stage):
                        work / f"r{k}_acc", "--output_path", tri, OPT_TRI_CLEAR, "0", OPT_TRI_REFINE_INTR, "0",
                        OPT_MAPPER_REFINE_F, "0", OPT_MAPPER_REFINE_EXTRA, "0", *gpu_m)
             if not (r.ok and (tri / "images.bin").exists()):
-                raise RuntimeError(f"{CMD_TRIANGULATOR} 실패 ({k + 1}번째, 코드 {r.code})")
+                raise RuntimeError(f"{CMD_TRIANGULATOR} failed (round {k + 1}, code {r.code})")
             cur = tri
             if all(t in accepted or t in rejected for t in preds):
                 break
@@ -1441,9 +1545,9 @@ class Register(Stage):
             rejected.update(no_pred)
             out["rejected"] = rcv.count_reasons(rejected)
             out["removed_bad"] = len(bad)
-            ctx.log(f"앞뒤 프레임 재정합: 되살린 사진 없음 ({rcv.reason_text(out['rejected'])})"
-                    + (f" -> 틀린 자세 {len(bad)}장만 뺀 모델" if bad else " -> 모델 그대로"))
-            if bad:                                 # 틀린 자세 사진은 빼고 (진단이 빼던 것과 같음)
+            ctx.log(f"neighbor re-registration: nothing recovered ({rcv.reason_text(out['rejected'])})"
+                    + (f" -> model with {len(bad)} wrong-pose images removed" if bad else " -> model unchanged"))
+            if bad:                                 # remove wrong-pose images (same as diagnose used to)
                 tgt, tmp = col / SPARSE_RECOVERED / "0", col / SPARSE_RECOVERED / "0_tmp"
                 cmodel.write_model(good_m, tmp)
                 tmp.rename(tgt)
@@ -1454,10 +1558,10 @@ class Register(Stage):
         r = colmap(CMD_BA, "--input_path", cur, "--output_path", ba, OPT_BA_REFINE_F, "0", OPT_BA_REFINE_EXTRA, "0",
                    OPT_BA_REFINE_PP, "0", OPT_BA_ITERS, "100", OPT_BA_SPARSE_MAX, "2000", *gpu_b)
         if not (r.ok and (ba / "images.bin").exists()):
-            raise RuntimeError(f"{CMD_BA} 실패 (코드 {r.code})")
+            raise RuntimeError(f"{CMD_BA} failed (code {r.code})")
         ali, ast = revisit.align_back(cmodel.read_model(ba), good_m)
         out["moved"] = ast
-        # 다듬기 뒤 다시: 예측에서 벗어났거나 순간이동·회전 튐에 걸린 되살린 사진은 뺌
+        # re-check after refinement: drop recovered images that left the prediction or hit teleport·rotation jumps
         acc2, rej2 = rcv.judge(ali, accepted, preds, rc.recover_pos_tol_m, rc.recover_rot_tol_deg)
         sus2 = suspects_of(ali) - sus
         late = {n: "after_ba" for n in acc2 if n in sus2}
@@ -1477,9 +1581,9 @@ class Register(Stage):
         out["moved_good"] = moved_good
         if moved_good and moved_good["median"] > 0.25 * rc.recover_pos_tol_m:
             out["rejected"] = rcv.count_reasons(rejected)
-            out["rejected_all"] = (f"다듬기가 원래 사진을 많이 옮김 (중앙 {moved_good['median']:.3f}, 허용 "
-                                   f"{0.25 * rc.recover_pos_tol_m:.3f}) -> 안 씀")
-            ctx.log(f"경고: 앞뒤 프레임 재정합 결과를 안 씀 ({out['rejected_all']})")
+            out["rejected_all"] = (f"refinement moved original images (median {moved_good['median']:.3f}, limit "
+                                   f"{0.25 * rc.recover_pos_tol_m:.3f}) -> rejected")
+            ctx.log(f"warning: neighbor re-registration result rejected ({out['rejected_all']})")
             out["removed_bad"] = 0
             return out
         final, _ = cmodel.remove_images(ali, set(late))
@@ -1491,16 +1595,19 @@ class Register(Stage):
                    recovered_bad=len(acc_set & bad), removed_bad=len(bad - acc_set),
                    rejected=rcv.count_reasons(rejected), images=[len(base.images), len(final.images)],
                    recovered_where=rcv.ranges(accepted), rejected_where=rcv.ranges(rejected))
-        ctx.log(f"앞뒤 프레임 재정합 씀: {len(base.images)} -> {len(final.images)}장 (빠진 사진 {out['recovered_unregistered']}"
-                f" + 틀린 자세 {out['recovered_bad']} 되살림, 틀린 자세 {out['removed_bad']} 뺌)"
-                + (f", 못 살림 {len(rejected)} ({rcv.reason_text(out['rejected'])})" if rejected else "")
-                + (f", 원래 사진 이동 중앙 {moved_good['median']:.3f} 최대 {moved_good['max']:.2f}" if moved_good else ""))
+        ctx.log(f"neighbor re-registration applied: {len(base.images)} -> {len(final.images)} images "
+                f"(recovered {out['recovered_unregistered']} missing"
+                f" + {out['recovered_bad']} wrong-pose, removed {out['removed_bad']} wrong-pose)"
+                + (f", not recovered {len(rejected)} ({rcv.reason_text(out['rejected'])})" if rejected else "")
+                + (f", original shift median {moved_good['median']:.3f} max {moved_good['max']:.2f}" if moved_good else ""))
         return out
 
     def _guard(self, ctx, info: dict, base: cmodel.Model) -> dict | None:
-        """register.mode external: 지금 모델을 처음 바깥 자세(external/external_plan.json)와 비교 (excursion.drift_guard).
-        복도 1 #612~618: LingBot·COLMAP 2차는 맞는데 external 최종만 틀림 -> 걸린 사진을 앞뒤 프레임 재정합 대상으로.
-        걸린 사진이 GUARD_MAX_FRAC 넘으면 바깥 자세 전체가 안 맞는 것 -> warn_only. 해당 없으면 None."""
+        """register.mode external: compare the current model with the initial external poses
+        (external/external_plan.json, excursion.drift_guard).
+        Corridor 1 #612~618: LingBot and COLMAP pass 2 were right, only the external final was wrong -> flagged
+        images become neighbor re-registration targets. If flagged images exceed GUARD_MAX_FRAC, the external poses
+        don't fit as a whole -> warn_only. None if not applicable."""
         from ..colmap import excursion as xc, pose_compare as pc
         from ..colmap.recover import ranges
         rc = ctx.project.cfg.register
@@ -1516,21 +1623,22 @@ class Register(Stage):
             g = xc.drift_guard(pc.from_model(base), ext, trusted=trusted, pos_tol=rc.external_guard_pos_m,
                                rot_tol=rc.external_guard_rot_deg)
         except Exception as e:  # noqa: BLE001
-            ctx.log(f"경고: 바깥 자세 비교 실패 ({type(e).__name__}: {e}) -> 안 씀")
+            ctx.log(f"warning: external pose comparison failed ({type(e).__name__}: {e}) -> not used")
             return None
         fl = g.get("flagged") or []
         if fl and len(fl) > xc.GUARD_MAX_FRAC * max(1, g.get("checked", 0)):
             g["warn_only"] = True
-            ctx.log(f"경고: 바깥 자세와 크게 다른 사진이 {len(fl)}/{g['checked']}장 (너무 많음 = 바깥 자세 전체가 안 맞음) "
-                    f"-> 재정합 대상에 안 넣음 ({ranges(fl)})")
+            ctx.log(f"warning: {len(fl)}/{g['checked']} images far from external poses (too many: poses don't fit overall) "
+                    f"-> not added to re-registration targets ({ranges(fl)})")
         elif fl:
-            ctx.log(f"바깥 자세와 비교: 둘레보다 {rc.external_guard_pos_m:g} m·{rc.external_guard_rot_deg:g}° 넘게 다른 사진 "
-                    f"{len(fl)}장 ({ranges(fl)}) -> 앞뒤 프레임 재정합 대상")
+            ctx.log(f"external pose check: >{rc.external_guard_pos_m:g} m·{rc.external_guard_rot_deg:g}° beyond neighbors: "
+                    f"{len(fl)} ({ranges(fl)}) -> neighbor re-registration targets")
         return g
 
-    # ---------------------------------------------------------------- 동선 고정 정합 (실험용)
+    # ---------------------------------------------------------------- route-anchored registration (experimental)
     def _map_anchored(self, ctx, colmap, mk: dict, frames: list) -> dict | StageResult:
-        """register.mode anchored 의 2)~5) + 수평·제약 맞춤. 돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
+        """Steps 2)~5) of register.mode anchored + leveling·prior fit. Returns the dict for register.json, or
+        StageResult(False) on failure."""
         p, rc = ctx.paths, ctx.project.cfg.register
         MA = [str(a) for a in rc.match_args]
         col, db, sparse = p.colmap, p.db, p.sparse
@@ -1538,12 +1646,13 @@ class Register(Stage):
         names = [f.name for f in frames]
         secs: dict[str, float] = {}
         try:
-            n_pri, _ = database.write_pose_priors(db, priors)      # pose_prior_mapper 마무리용 (다른 마무리는 안 씀)
+            # for the pose_prior_mapper finish (other finishes don't use it)
+            n_pri, _ = database.write_pose_priors(db, priors)
         except Exception as e:  # noqa: BLE001
             n_pri = 0
-            ctx.log(f"경고: 위치 제약 쓰기 실패 {e}")
+            ctx.log(f"warning: writing position priors failed: {e}")
 
-        # 2) 동선 근처 짝 후보 (+ 반대 방향 짝 후보) -> matches_importer
+        # 2) pair candidates near the route (+ opposite-direction candidates) -> matches_importer
         pst: dict = {}
         if not mk[CAND_DONE].exists():
             t0 = time.time()
@@ -1552,13 +1661,13 @@ class Register(Stage):
                 g0 = anchored.solve_graph(db, priors, names, anchored.GraphParams(focal=rc.anchored_focal))
                 yaw, src = anchored.graph_yaw(g0), "graph"
             except Exception as e:  # noqa: BLE001
-                ctx.log(f"경고: 앞뒤 짝만으로 회전 못 구함 {e} -> 동선 진행 방향을 요로")
+                ctx.log(f"warning: cannot solve rotations from neighbor pairs: {e} -> using route heading as yaw")
                 yaw, src = anchored.route_headings(P, anchored.route_order(priors, names)[2])["yaw"], "route"
             pairs = [(i, j) for i, j in anchored.select_pairs(P, yaw, seq_window=rc.seq_overlap,
                                                                  max_dist_m=rc.anchored_max_dist_m,
                                                                  max_yaw_deg=rc.anchored_max_yaw_deg,
                                                                  max_per_image=rc.anchored_pairs_per_image)
-                     if j - i > rc.seq_overlap]                 # 앞뒤 seq_overlap 장은 sequential 이 이미 매칭
+                     if j - i > rc.seq_overlap]                 # seq_overlap neighbors already matched by sequential
             cross = []
             if rc.anchored_cross_pairs:
                 have = set(pairs)
@@ -1570,17 +1679,17 @@ class Register(Stage):
             anchored.write_pairs_file(col / ANCH_CROSS, order, cross)
             secs["pairs_select"] = round(time.time() - t0, 2)
             pst = {"pairs": len(pairs), "cross_pairs": len(cross), "yaw_source": src}
-            ctx.log(f"동선 짝 후보 {len(pairs)}개 + 반대 방향 짝 후보 {len(cross)}개 ({ANCH_PAIRS}, 요 {src})")
+            ctx.log(f"route pair candidates {len(pairs)} + opposite-direction {len(cross)} ({ANCH_PAIRS}, yaw {src})")
             if pairs or cross:
                 r = colmap(CMD_MATCHES_IMPORTER, "--database_path", db, OPT_MATCH_LIST, col / ANCH_PAIRS,
                            OPT_MATCH_TYPE, "pairs", *MA)
                 if not r.ok:
-                    return StageResult(False, f"{CMD_MATCHES_IMPORTER} 실패 (코드 {r.code}). 다시 실행하면 이어서 함")
+                    return StageResult(False, f"{CMD_MATCHES_IMPORTER} failed (code {r.code}). rerun to resume")
             mk[CAND_DONE].write_text(_anch_cand_tag(rc), encoding="utf-8")
         cross_names = _read_pair_names(col / ANCH_CROSS)
         prm = anchored.GraphParams(focal=rc.anchored_focal, exclude=frozenset(frozenset(c) for c in cross_names))
 
-        # 3)~4) 자세 그래프 -> 삼각측량 -> 마무리 (반대 방향 짝은 빼고)
+        # 3)~4) pose graph -> triangulation -> finish (without opposite-direction pairs)
         work = col / ANCH_DIR
         if work.exists():
             move_aside(work)
@@ -1591,14 +1700,14 @@ class Register(Stage):
         st = {**res.pop("anchored"), "pairs": pst or None, "python_seconds": secs}
         out = self._align(ctx, sparse / "0", priors, res["mapper"], {**res, "anchored_settings": _anch_settings(rc)})
 
-        # 5) 동선 시간 검사 (+ 경고가 나면 다시 나눈 동선으로 한 번 더)
+        # 5) route timing check (+ on warning, once more with the re-split route)
         tc = None
         if rc.anchored_timing_warn > 0:
             t0 = time.time()
             tc, crosses = self._anchored_timing(ctx, col / out["model"], priors, names, cross_names)
             secs["timing_check"] = round(time.time() - t0, 2)
             if tc.get("warn"):
-                ctx.log("경고: " + tc["message"])
+                ctx.log("warning: " + tc["message"])
             if tc.get("warn") and rc.anchored_retime and tc.get("retime_s"):
                 out2 = self._anchored_retime(ctx, colmap, tc, crosses, names, prm, work, cross_names, secs)
                 if out2 is not None:
@@ -1611,17 +1720,17 @@ class Register(Stage):
             out["anchored_timing"] = tc
         return out
 
-    # ---------------------------------------------------------------- 바깥 자세 정합 (실험용)
+    # ---------------------------------------------------------------- external-pose registration (experimental)
     def _map_external(self, ctx, colmap, mk: dict, frames: list, ep) -> dict | StageResult:
-        """register.mode external 의 2)~3) + 동선 맞춤. ep: external_poses.ExternalPoses (run 이 미리 읽음).
-        돌려줌: register.json 에 넣을 dict, 실패하면 StageResult(False)."""
+        """Steps 2)~3) of register.mode external + route fit. ep: external_poses.ExternalPoses (read beforehand by run).
+        Returns the dict for register.json, or StageResult(False) on failure."""
         from ..colmap import excursion as xc, pose_compare as pc
         from ..colmap.recover import ranges
         p, rc = ctx.paths, ctx.project.cfg.register
         MA = [str(a) for a in rc.match_args]
         col, db, sparse = p.colmap, p.db, p.sparse
         secs: dict[str, float] = {}
-        order = [f.name for f in frames if f.name in ep.c2w]          # 이름 순 = 시간 순
+        order = [f.name for f in frames if f.name in ep.c2w]          # name order = time order
         E = pc.from_external(ep)
         priors = _read_priors(p.priors) if (rc.use_floorplan_prior and p.priors.exists()) else None
         tp = pc.teleports(E)
@@ -1633,18 +1742,20 @@ class Register(Stage):
         _, _, w, h, _ = dbd.camera
         ep.scale_K_to((int(w), int(h)))
         focal = rc.anchored_focal or ep.focal()
-        # 1.5) 바깥 자세 고치기 (colmap/excursion.py): 갔다가 돌아오는 튐 구간 -> 짧으면 보간, 길면 uncertain
+        # 1.5) external pose fixes (colmap/excursion.py): out-and-back
+        # jump spans -> interpolate if short, uncertain if long
         unc: set[str] = set()
         fixed: set[str] = set()
         if rc.external_clean:
             t0 = time.time()
             extra, err = None, None
             K, dist = anchored.camera_K(dbd, focal)
-            try:                                       # 구간마다 DB 로 확인 (12-04 2차). 실패하면 궤적만
+            # check each span with the DB (12-04 pass 2). On failure, trajectory only
+            try:
                 err = xc.db_pair_errors(dbd, order, {n: E[n][0] for n in order}, K, dist, C={n: E[n][1] for n in order})
                 st["db_check"] = xc.db_bad_summary(err)
             except Exception as e:  # noqa: BLE001
-                ctx.log(f"경고: 바깥 자세 DB 확인 실패 ({type(e).__name__}: {e}) -> 궤적만으로 판정")
+                ctx.log(f"warning: external pose DB check failed ({type(e).__name__}: {e}) -> trajectory only")
             if rc.external_clean_db and err is not None:
                 dbc = xc.db_rotation_check(dbd, order, {}, K, dist, err=err)
                 extra = dbc.pop("steps")
@@ -1657,27 +1768,29 @@ class Register(Stage):
             st["uncertain"] = {"images": len(unc), "where": ranges(unc)}
             dc = st.get("db_check") or {}
             if cst["short"] or cst["long"] or dc.get("bad_steps"):
-                ctx.log(f"바깥 자세 고치기: 튐 구간 {cst['short'] + cst['long']}곳 -> 앞뒤로 보간 {len(fixed)}장"
-                        + (f" ({ranges(fixed)})" if fixed else "") + f", uncertain {len(unc)}장"
-                        + (f" ({ranges(unc)}, 초기 모델에서 빼고 나중에 등록)" if unc else "")
-                        + (f", DB 가 맞다고 해 그대로 {cst['kept_db_ok']}곳" if cst.get("kept_db_ok") else "")
-                        + (f"; DB 앞뒤 짝 상대 회전 {dc['pairs']}짝 중 {dc['bad']}짝이 {dc['tol_deg']:g}° 넘게 다름"
+                ctx.log(f"external pose fixes: {cst['short'] + cst['long']} jump spans -> interpolated {len(fixed)}"
+                        + (f" ({ranges(fixed)})" if fixed else "") + f", uncertain {len(unc)}"
+                        + (f" ({ranges(unc)}, left out of initial model, registered later)" if unc else "")
+                        + (f", kept {cst['kept_db_ok']} (DB agrees)" if cst.get("kept_db_ok") else "")
+                        + (f"; DB neighbor pairs {dc['pairs']}, rotation off {dc['bad']} (>{dc['tol_deg']:g}°)"
                            if dc.get("pairs") else ""))
             for sg in cst["segments"]:
                 if sg["action"] == "warn":
-                    ctx.log(f"경고: 바깥 자세 긴 튐 구간 {sg['first']} ~ {sg['last']} ({sg['n']}장, {sg['enter_deg']}°/"
-                            f"{sg['leave_deg']}°) -> DB 강한 증거 없어 그대로 씀 (DB {sg['db']}, external_clean_long "
+                    ctx.log(f"warning: long external pose jump {sg['first']} ~ {sg['last']} ({sg['n']} images, "
+                            f"{sg['enter_deg']}°/{sg['leave_deg']}°) -> kept, no strong DB evidence "
+                            f"(DB {sg['db']}, external_clean_long "
                             f"{rc.external_clean_long})")
         trust = [n for n in order if n not in unc]
-        # 2) 도면 좌표로: 동선이 있으면 동선에 맞춤, 없으면 수평만 + external_scale
+        # 2) to floor plan coords: fit to the route if present, else level only + external_scale
         s = A = b = None
         if priors:
             try:
                 s, A, b, fit = pc.align_to_priors({n: E[n] for n in trust}, priors, level=rc.gimbal_level)
                 st["to_plan"] = {"how": "priors", **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in fit.items()}}
-                ctx.log(f"바깥 자세 -> 동선 맞춤: 축척 {s:.4f}, 잔차 중앙 {fit['resid_median_m']:.2f} m, 1 m 넘는 사진 {fit['far_1m']}")
+                ctx.log(f"external poses -> route fit: scale {s:.4f}, median residual {fit['resid_median_m']:.2f} m, "
+                        f">1 m {fit['far_1m']}")
             except ValueError as e:
-                ctx.log(f"경고: 바깥 자세를 동선에 못 맞춤 ({e}) -> 수평만")
+                ctx.log(f"warning: cannot fit external poses to route ({e}) -> level only")
         if s is None:
             R0 = np.array([E[n][0] for n in trust])
             C0 = np.array([E[n][1] for n in trust])
@@ -1685,17 +1798,17 @@ class Register(Stage):
             s, b = float(rc.external_scale or 1.0), np.zeros(3)
             st["to_plan"] = {"how": "level_only", "scale": s}
             if not rc.external_scale:
-                ctx.log("참고: 동선이 없어 바깥 자세 축척을 모름 -> 1 단위 = 1 m 로 봄 (짝 거리·재방문 보정 문턱이 이 단위). "
-                        "register.external_scale 로 줄 수 있음")
+                ctx.log("note: no route, external pose scale unknown -> 1 unit = 1 m (pair·revisit thresholds). "
+                        "set register.external_scale to override")
         Ew = pc.apply_sim({n: E[n] for n in order}, s, A, b)
         st["transform"] = {"scale": float(s), "rotation": np.asarray(A).tolist(), "translation": np.asarray(b).tolist()}
         R2 = np.array([Ew[n][0] for n in order])
         C2 = np.array([Ew[n][1] for n in order])
         if tp["teleports"] or tp["rot_jumps"]:
-            ctx.log(f"참고: 바깥 자세에 순간이동 {tp['teleports']}곳·회전 튐 {tp['rot_jumps']}곳 "
+            ctx.log(f"note: external poses have {tp['teleports']} teleports·{tp['rot_jumps']} rotation jumps "
                     + ", ".join(f"{x['a']}->{x['b']}" for x in tp["list"][:3]))
 
-        # 짝 후보 -> matches_importer
+        # pair candidates -> matches_importer
         if not mk[CAND_DONE].exists():
             t0 = time.time()
             yaw = np.array([anchored.R_yaw(r) for r in R2])
@@ -1706,16 +1819,16 @@ class Register(Stage):
                      if j - i > rc.seq_overlap and order[i] not in unc and order[j] not in unc]
             anchored.write_pairs_file(col / EXT_PAIRS, order, pairs)
             secs["pairs_select"] = round(time.time() - t0, 2)
-            ctx.log(f"바깥 자세 짝 후보 {len(pairs)}개 ({EXT_PAIRS})")
+            ctx.log(f"external pose pair candidates {len(pairs)} ({EXT_PAIRS})")
             if pairs:
                 r = colmap(CMD_MATCHES_IMPORTER, "--database_path", db, OPT_MATCH_LIST, col / EXT_PAIRS,
                            OPT_MATCH_TYPE, "pairs", *MA)
                 if not r.ok:
-                    return StageResult(False, f"{CMD_MATCHES_IMPORTER} 실패 (코드 {r.code}). 다시 실행하면 이어서 함")
+                    return StageResult(False, f"{CMD_MATCHES_IMPORTER} failed (code {r.code}). rerun to resume")
             mk[CAND_DONE].write_text(_ext_cand_tag(rc, ep.fingerprint()), encoding="utf-8")
         st["pairs"] = len(_read_pair_names(col / EXT_PAIRS))
 
-        # 3) 사본 짝 정리 -> 초기 모델 -> 삼각측량 -> 마무리
+        # 3) pair cleanup on copy -> initial model -> triangulation -> finish
         dbd = anchored.read_db(db)
         st["focal"] = None if focal is None else round(float(focal), 2)
         work = col / EXT_DIR
@@ -1729,20 +1842,21 @@ class Register(Stage):
         fin, n_pri = rc.external_finish, 0
         if fin == "prior_mapper":
             if priors:
-                k = float(rc.anchored_prior_sigma_scale)      # 바깥 자세로 이미 동선 근처: 흐름만 막게 느슨히 (anchored 와 같음)
+                # external poses already near the route: loose, only to stop drift (same as anchored)
+                k = float(rc.anchored_prior_sigma_scale)
                 loose = {**priors, "frames": [{**f, "sigma": [k * float(v) for v in f.get("sigma", [1.0, 1.0, 1.0])]}
                                               for f in priors["frames"]]}
                 try:
                     n_pri, _ = database.write_pose_priors(dbx, loose)
                 except Exception as e:  # noqa: BLE001
-                    ctx.log(f"경고: 위치 제약 쓰기 실패 {e}")
+                    ctx.log(f"warning: writing position priors failed: {e}")
             if not n_pri:
-                ctx.log("경고: external_finish prior_mapper 는 동선(priors.json)이 있어야 함 -> ba 로")
+                ctx.log("warning: external_finish prior_mapper needs a route (priors.json) -> ba")
                 fin = "ba"
         if rc.anchored_verify_rot_deg > 0:
             t0 = time.time()
             K, dist = anchored.camera_K(dbd, focal)
-            # 고친(보간)·uncertain 사진은 기준에서 뺌 (drop_unknown False = 그 짝은 남김)
+            # fixed (interpolated)·uncertain images excluded from the reference (drop_unknown False = their pairs kept)
             ref = pair_verify.Reference({n: (R2[k], C2[k]) for k, n in enumerate(order) if n not in unc and n not in fixed},
                                         K, dist,
                                         {"poses": len(order), "source": "external"})
@@ -1750,19 +1864,23 @@ class Register(Stage):
                                            drop_unknown=False)
             secs["pair_check"] = round(time.time() - t0, 2)
             st["pair_check"] = vst
-            ctx.log(f"짝 정리 (바깥 자세 회전): {vst['pairs']}개 중 {vst['dropped']}개 삭제 (회전 {vst['drop_rot']}, "
-                    f"자세 못 구함 {vst['drop_no_pose']})")
+            ctx.log(f"pair cleanup (external rotation): pairs {vst['pairs']}, deleted {vst['dropped']} "
+                    f"(rotation {vst['drop_rot']}, "
+                    f"no pose {vst['drop_no_pose']})")
         init = anchored.initial_model(dbd, order, R2, C2, np.array([n not in unc for n in order], bool), focal)
         if len(init.images) < 2:
-            return StageResult(False, f"바깥 자세 정합: 초기 자세 {len(init.images)}장 (DB 사진 이름과 안 맞음)")
+            return StageResult(False, f"external-pose registration: {len(init.images)} initial poses "
+                                      f"(DB image names don't match)")
         t0 = time.time()
-        fst = self._tri_finish(ctx, colmap, init, dbx, work, fin, n_pri, "바깥 자세 정합", pre_register=bool(unc or fixed),
+        fst = self._tri_finish(ctx, colmap, init, dbx, work, fin, n_pri, "external-pose registration",
+                               pre_register=bool(unc or fixed),
                               free=unc)
         if isinstance(fst, StageResult):
             return fst
         weak = fst.pop("_weak", set())
         secs["finish"] = round(time.time() - t0, 2)
-        # 마무리 뒤 자세 vs 처음 바깥 자세 (기록, 실제 대책은 앞뒤 프레임 재정합 _recover 에서)
+        # post-finish poses vs. initial external poses (recorded; the
+        # actual fix is in neighbor re-registration _recover)
         untrusted = set(unc) | set(fixed)
         schemas.write_json(work / EXT_PLAN, {"names": order, "R": R2.tolist(), "C": C2.tolist(),
                                              "untrusted": sorted(untrusted)})
@@ -1774,23 +1892,25 @@ class Register(Stage):
                 st["guard_finish"] = {k: g.get(k) for k in ("checked", "core", "dev_pos", "dev_rot", "fit", "skipped",
                                                             "far_abs")}
                 if g.get("far_abs"):
-                    ctx.log(f"경고: 마무리 뒤 바깥 자세와 전체적으로 {2 * rc.external_guard_pos_m:g} m 넘게 다른 사진 {g['far_abs']}장 "
-                            f"({ranges(g['far_abs_names'])}): 긴 덩어리가 통째로 흘렀을 수 있음 (둘레 비교로는 못 잡음, 재방문 보정 뒤 다시 봄)")
+                    ctx.log(f"warning: after finish, >{2 * rc.external_guard_pos_m:g} m from external poses overall: "
+                            f"{g['far_abs']} ({ranges(g['far_abs_names'])}): long block may have drifted "
+                            f"(missed by neighbor check, rechecked after revisit refinement)")
                 st["guard_finish"].update(flagged=len(g["flagged"]), where=ranges(g["flagged"]), worst=g.get("worst", [])[:5],
                                           weak_flagged=len(set(g["flagged"]) & weak))
                 if g["flagged"]:
                     wk = set(g["flagged"]) & weak
-                    ctx.log(f"마무리 뒤 바깥 자세와 크게 다른 사진 {len(g['flagged'])}장 ({ranges(g['flagged'])}, 둘레보다 "
-                            f"{rc.external_guard_pos_m:g} m·{rc.external_guard_rot_deg:g}° 넘게) -> 앞뒤 프레임 재정합 대상"
-                            + (f". 그중 {len(wk)}장은 관측 부족으로 빠졌다가 다시 붙인 사진"
-                               + (" (finish_guard: 예측 근처에서만 받았는데도)" if fst.get("final_register") else
-                                  " (finish_guard 끔: 마지막 image_registrator 가 바깥 자세 없이)") if wk else ""))
+                    ctx.log(f"after finish: {len(g['flagged'])} images off external poses ({ranges(g['flagged'])}, "
+                            f">{rc.external_guard_pos_m:g} m·{rc.external_guard_rot_deg:g}° beyond neighbors) "
+                            f"-> neighbor re-registration targets"
+                            + (f"; {len(wk)} were re-attached after too few observations"
+                               + (" (finish_guard on, accepted near prediction)" if fst.get("final_register") else
+                                  " (finish_guard off, final image_registrator without external poses)") if wk else ""))
             except Exception as e:  # noqa: BLE001
-                ctx.log(f"경고: 마무리 뒤 바깥 자세 비교 실패 ({type(e).__name__}: {e})")
+                ctx.log(f"warning: post-finish external pose comparison failed ({type(e).__name__}: {e})")
         if unc:
             got = {im.name for im in cmodel.read_model(sparse / "0").images.values()} & unc
             st["uncertain"]["registered"] = len(got)
-            ctx.log(f"uncertain {len(unc)}장 중 {len(got)}장이 마무리(image_registrator)에서 붙음 (나머지는 앞뒤 프레임 재정합 대상)")
+            ctx.log(f"uncertain: {len(unc)}, attached in finish {len(got)} (rest -> neighbor re-registration)")
         st.update({**fst, "finish": fin, "python_seconds": secs})
         schemas.write_json(work / "external.json", st)
         out = {"mapper": "external", "pair_verify": None, "aligned": False, "model": f"{sparse.name}/0"}
@@ -1801,26 +1921,29 @@ class Register(Stage):
 
     def _anchored_pass(self, ctx, colmap, priors: dict, names: list[str], prm, work: Path, dbx: Path, n_pri: int,
                        cross_names: list, keep_cross: set | None, secs: dict) -> dict | StageResult:
-        """자세 그래프 -> dbx 사본(제약 sigma 배수, 짝 정리, 반대 방향 짝 중 keep_cross 만 남김) -> 삼각측량 -> 마무리 -> sparse/0.
-        돌려줌 {"mapper", "pair_verify", "aligned", "model", "anchored": 통계} 또는 StageResult(False)."""
+        """Pose graph -> dbx copy (prior sigma multiplier, pair cleanup, keep only keep_cross of opposite-direction
+        pairs) -> triangulation -> finish -> sparse/0.
+        Returns {"mapper", "pair_verify", "aligned", "model", "anchored": stats} or StageResult(False)."""
         p, rc = ctx.paths, ctx.project.cfg.register
         db = p.db
         t0 = time.time()
         try:
             g = anchored.solve_graph(db, priors, names, prm)
         except Exception as e:  # noqa: BLE001
-            return StageResult(False, f"동선 고정 정합: 자세 그래프 실패 {e}")
+            return StageResult(False, f"route-anchored registration: pose graph failed: {e}")
         secs["graph" if keep_cross is None else "graph2"] = round(time.time() - t0, 2)
         gst = g["stats"]
-        ctx.log(f"자세 그래프: {gst['used']}/{gst['frames']}장 (연결 {gst['connected']}, 동선에서 먼 것 {gst['dropped_far']}), "
-                f"초점 {gst['focal']}, 상대 회전 잔차 중앙 {gst['rotation'].get('rel_res_median_deg')}°, "
-                f"동선 표시(멈춤·급회전) {gst['route_flagged']}장")
+        ctx.log(f"pose graph: {gst['used']}/{gst['frames']} images (connected {gst['connected']}, "
+                f"far from route {gst['dropped_far']}), "
+                f"focal {gst['focal']}, rel. rotation residual median {gst['rotation'].get('rel_res_median_deg')}°, "
+                f"route flags (stops·sharp turns) {gst['route_flagged']}")
         if dbx.exists():
             move_aside(dbx)
         shutil.copy2(db, dbx)
         if rc.anchored_finish == "prior_mapper" and n_pri:
-            # 그래프·삼각측량으로 이미 동선 근처라 제약은 흐름(drift)만 막으면 됨. 원래 sigma(0.5 m)로 묶으면
-            # 직선 복도에서 위치를 동선에 맞추려고 카메라 전체가 복도 축 둘레로 2~3° 기울어짐 (v4, RESULTS.md 3절)
+            # graph·triangulation already put cameras near the route, priors only need to stop drift. With the original
+            # sigma (0.5 m) straight corridors tilt all cameras 2~3° around the
+            # corridor axis to match the route (v4, RESULTS.md section 3)
             k = float(rc.anchored_prior_sigma_scale)
             loose = {**priors, "frames": [{**f, "sigma": [k * float(v) for v in f.get("sigma", [1.0, 1.0, 1.0])]}
                                           for f in priors["frames"]]}
@@ -1837,12 +1960,13 @@ class Register(Stage):
                                            rot_tol_deg=rc.anchored_verify_rot_deg, dir_tol_deg=180.0,
                                            drop_unknown=False, keep_pairs=keep_ids or None)
             secs["pair_check" if keep_cross is None else "pair_check2"] = round(time.time() - t0, 2)
-            ctx.log(f"짝 정리: {vst['pairs']}개 중 {vst['dropped']}개 삭제 (회전 {vst['drop_rot']}, 자세 못 구함 {vst['drop_no_pose']})"
-                    + (f", 반대 방향 짝 {len(keep_ids)}개 넣음" if keep_ids else ""))
+            ctx.log(f"pair cleanup: pairs {vst['pairs']}, deleted {vst['dropped']} "
+                    f"(rotation {vst['drop_rot']}, no pose {vst['drop_no_pose']})"
+                    + (f", added {len(keep_ids)} opposite-direction pairs" if keep_ids else ""))
         init = anchored.initial_model(g["dbd"], g["order"], g["R"], g["C"], g["use"], g["focal"])
         if len(init.images) < 2:
-            return StageResult(False, f"동선 고정 정합: 초기 자세 {len(init.images)}장")
-        fst = self._tri_finish(ctx, colmap, init, dbx, work, rc.anchored_finish, n_pri, "동선 고정 정합")
+            return StageResult(False, f"route-anchored registration: {len(init.images)} initial poses")
+        fst = self._tri_finish(ctx, colmap, init, dbx, work, rc.anchored_finish, n_pri, "route-anchored registration")
         if isinstance(fst, StageResult):
             return fst
         fst.pop("_weak", None)
@@ -1853,14 +1977,17 @@ class Register(Stage):
 
     def _tri_finish(self, ctx, colmap, init: cmodel.Model, dbx: Path, work: Path, fin: str, n_pri: int,
                     label: str, pre_register: bool = False, free=()) -> dict | StageResult:
-        """점 없는 초기 모델 init -> point_triangulator (자세 고정, dbx 의 짝) -> 관측 anchored_min_obs 미만 사진 빼기
-        -> 마무리 fin (prior_mapper | ba | windowed | none) -> sparse/0. anchored·external 이 같이 씀.
-        pre_register: BA 전에 image_registrator -> point_triangulator 로 빠진 사진(바깥 자세 uncertain·보간 사진)을 먼저 붙임
-        (합성: uncertain 27장을 빼고 바로 BA 하면 그 앞 조각이 한쪽만 이어져 1 m 흘렀음, RESULTS_fix.md).
-        finish_guard (ba | windowed | none, 12-04 3차): 빠진 사진은 예측(init 자세를 지금 모델에 맞춘 것, 없으면 앞뒤 보간) 근처
-        짝만 남긴 db_<단계>.db 로 붙이고 예측과 먼 것은 뺌 (_guarded_register). BA 전에도 같은 방식으로 먼저 붙여 빈틈을 메우고,
-        BA 한 번마다 init 과 덩어리째 크게 달라지면 그 BA 를 안 씀. free: 예측이 없어도 예전처럼 붙일 사진 (external uncertain).
-        돌려줌 {"weak_removed", "thin", "windows", "final_register"} 또는 StageResult(False)."""
+        """Point-free initial model init -> point_triangulator (fixed poses, dbx pairs) -> remove images with fewer than
+        anchored_min_obs observations -> finish fin (prior_mapper | ba | windowed | none) -> sparse/0.
+        Shared by anchored and external.
+        pre_register: before BA, attach missing images (external uncertain·interpolated) first via image_registrator
+        -> point_triangulator (synthetic: running BA right after removing 27 uncertain images left the piece before
+        them linked on one side only and it drifted 1 m, RESULTS_fix.md).
+        finish_guard (ba | windowed | none, 12-04 pass 3): missing images are attached via db_<step>.db keeping only
+        pairs near the prediction (init poses fitted to the current model, else neighbor interpolation); images far
+        from it are dropped (_guarded_register). Also done before BA to fill gaps. A BA round is discarded if the
+        block moves far from init. free: images attached as before even without a prediction (external uncertain).
+        Returns {"weak_removed", "thin", "windows", "final_register"} or StageResult(False)."""
         from ..colmap import excursion as xc, pose_compare as pc
         from ..colmap.recover import ranges
         p, rc = ctx.paths, ctx.project.cfg.register
@@ -1869,7 +1996,8 @@ class Register(Stage):
         gpu_b = [OPT_BA_GPU, "1"] if rc.ba_use_gpu else []
         cmodel.write_model(init, work / "init")
         guard = bool(rc.finish_guard) and fin in ("ba", "windowed", "none")
-        prior = pc.from_model(init)                        # 처음 자세 (바깥 자세·자세 그래프, 도면 좌표)
+        # initial poses (external poses·pose graph, floor plan coords)
+        prior = pc.from_model(init)
         fg: dict | None = {"ba_check": []} if guard else None
 
         def tri(src: Path, dst: Path, db: Path | None = None) -> bool:
@@ -1890,7 +2018,7 @@ class Register(Stage):
             return r.ok and (reg / "images.bin").exists() and tri(reg, dst)
 
         if not tri(work / "init", work / "tri"):
-            return StageResult(False, f"{CMD_TRIANGULATOR} 실패 (초기 자세 {len(init.images)}장)")
+            return StageResult(False, f"{CMD_TRIANGULATOR} failed ({len(init.images)} initial poses)")
         m = cmodel.read_model(work / "tri")
         weak = anchored.weak_images(m, rc.anchored_min_obs)
         m, _ = cmodel.remove_images(m, weak)
@@ -1898,16 +2026,16 @@ class Register(Stage):
         if rc.anchored_max_points_per_image > 0:
             m, thin = anchored.thin_points(m, rc.anchored_max_points_per_image)
         cmodel.write_model(m, work / "kept")
-        ctx.log(f"자세 고정 삼각측량: 점 {len(m.points)}개, 관측 {rc.anchored_min_obs} 미만 사진 {len(weak)}장 뺌"
-                + (f", 점 줄임 {thin}" if thin else ""))
+        ctx.log(f"fixed-pose triangulation: {len(m.points)} points, removed (<{rc.anchored_min_obs} obs) {len(weak)}"
+                + (f", points thinned {thin}" if thin else ""))
 
-        # 4) 마무리
+        # 4) finish
         out0 = sparse / "0"
         sparse.mkdir(parents=True, exist_ok=True)
         ok, wst = False, None
         if fin == "prior_mapper":
             if not n_pri:
-                return StageResult(False, f"{label}: 위치 제약을 DB 에 못 써서 pose_prior_mapper 마무리 불가")
+                return StageResult(False, f"{label}: cannot write position priors to DB, no pose_prior_mapper finish")
             out0.mkdir(parents=True, exist_ok=True)
             r = colmap(CMD_PRIOR_MAPPER, "--database_path", dbx, "--image_path", p.frames, "--input_path", work / "kept",
                        "--output_path", out0, *PRIOR_MAPPER_EXTRA, *gpu_m)
@@ -1917,7 +2045,8 @@ class Register(Stage):
             pre_acc: list[str] = []
             if fin in ("ba", "windowed") and (pre_register or guard):
                 n0 = len(m.images)
-                if guard:                                  # 관측 부족 사진도 예측 근처에서 먼저 (빈틈 = 덩어리 흐름 막기)
+                # under-observed images also attached near prediction first (fill gaps = stop block drift)
+                if guard:
                     res = self._guarded_register(ctx, colmap, cur, work / "kept_reg", dbx, work, prior, set(free), "pre",
                                                  tri, label)
                     if isinstance(res, StageResult):
@@ -1925,16 +2054,17 @@ class Register(Stage):
                     pre_acc = res.pop("_accepted", [])
                     fg["pre"] = res
                 elif not register_rest(cur, work / "kept_reg", "pre_registered"):
-                    return StageResult(False, f"{CMD_REGISTRATOR}/{CMD_TRIANGULATOR} 실패 (BA 전 먼저 붙이기)")
-                ctx.log(f"BA 전 먼저 붙이기: {n0} -> {cmodel.count_images(work / 'kept_reg')}장")
+                    return StageResult(False, f"{CMD_REGISTRATOR}/{CMD_TRIANGULATOR} failed (pre-BA attach)")
+                ctx.log(f"pre-BA attach: {n0} -> {cmodel.count_images(work / 'kept_reg')} images")
                 cur = work / "kept_reg"
             if fin == "ba":
                 lim_pos = rc.external_guard_pos_m
                 far_prev = len(xc.chunk_far(pc.from_model(cmodel.read_model(cur)), prior, lim_pos)) if guard else 0
                 for k in range(max(1, rc.anchored_ba_rounds)):
                     if not ba(cur, work / f"ba{k}") or not tri(work / f"ba{k}", work / f"ba{k}_tri"):
-                        return StageResult(False, f"{CMD_BA}/{CMD_TRIANGULATOR} 실패 ({k + 1}번째)")
-                    if guard:                              # BA 한 번마다: 처음 자세와 덩어리째 달라졌으면 그 BA 를 안 씀
+                        return StageResult(False, f"{CMD_BA}/{CMD_TRIANGULATOR} failed (round {k + 1})")
+                    # each BA round: discard it if the block moved from initial poses
+                    if guard:
                         mk_ = cmodel.read_model(work / f"ba{k}_tri")
                         far = xc.chunk_far(pc.from_model(mk_), prior, lim_pos)
                         lim = far_prev + max(3, int(0.01 * len(mk_.images)))
@@ -1943,8 +2073,9 @@ class Register(Stage):
                             chk["where"] = ranges(far)
                         fg["ba_check"].append(chk)
                         if len(far) > lim:
-                            ctx.log(f"경고: BA {k + 1}번째 뒤 처음 자세와 덩어리째 {2 * lim_pos:g} m 넘게 다른 사진 {len(far)}장 "
-                                    f"({ranges(far)}, 앞 {far_prev}장) -> 이 BA 결과는 안 씀 ({cur.name} 로 마무리)")
+                            ctx.log(f"warning: BA round {k + 1}: block moved >{2 * lim_pos:g} m from initial poses: "
+                                    f"{len(far)} ({ranges(far)}, before {far_prev}) -> this BA result discarded "
+                                    f"(finishing with {cur.name})")
                             break
                         far_prev = len(far)
                     cur = work / f"ba{k}_tri"
@@ -1956,14 +2087,15 @@ class Register(Stage):
                     wd = work / "win" / f"{w:03d}"
                     cmodel.write_model(anchored.submodel(base, set(win)), wd / "in")
                     if not ba(wd / "in", wd / "out"):
-                        return StageResult(False, f"{CMD_BA} 실패 (창 {w})")
+                        return StageResult(False, f"{CMD_BA} failed (window {w})")
                     res.append((core, cmodel.read_model(wd / "out")))
                 merged, wst = anchored.merge_windows(base, res)
                 cmodel.write_model(merged, work / "win_merged")
                 if not tri(work / "win_merged", work / "win_tri"):
-                    return StageResult(False, f"{CMD_TRIANGULATOR} 실패 (창 BA 뒤)")
+                    return StageResult(False, f"{CMD_TRIANGULATOR} failed (after window BA)")
                 cur = work / "win_tri"
-            if guard and pre_acc:                          # BA 뒤 다시: 먼저 붙인 사진이 예측에서 벗어났으면 빼고 마지막에 다시
+            # re-check after BA: drop pre-attached images that left the prediction, retry at the end
+            if guard and pre_acc:
                 late = self._finish_recheck(cmodel.read_model(cur), prior, pre_acc, rc)
                 fg["pre"]["after_ba_removed"] = len(late)
                 if late:
@@ -1971,7 +2103,8 @@ class Register(Stage):
                     cmodel.write_model(mm, work / "ba_checked")
                     cur = work / "ba_checked"
                     fg["pre"]["after_ba_where"] = ranges(late)
-                    ctx.log(f"BA 뒤 다시 보기: 먼저 붙인 사진 중 {len(late)}장 ({ranges(late)}) 이 예측에서 벗어남 -> 빼고 마지막에 다시")
+                    ctx.log(f"post-BA recheck: {len(late)} pre-attached images ({ranges(late)}) off prediction "
+                            f"-> removed, retried at the end")
             if guard:
                 res = self._guarded_register(ctx, colmap, cur, out0, dbx, work, prior, set(free), "final", tri, label)
                 if isinstance(res, StageResult):
@@ -1983,12 +2116,13 @@ class Register(Stage):
                 ok = register_rest(cur, out0)
         if not ok:
             old = move_aside(sparse)
-            return StageResult(False, f"{label} 마무리({fin}) 실패 (중간 결과 {old.name if old else '-'})")
+            return StageResult(False, f"{label} finish ({fin}) failed (intermediates {old.name if old else '-'})")
         return {"weak_removed": len(weak), "thin": thin, "windows": wst, "final_register": fg, "_weak": set(weak)}
 
     @staticmethod
     def _finish_preds(model: dict, prior: dict, names: list[str], targets, rc) -> tuple[dict, dict]:
-        """마무리 등록 대상의 예측 두 가지: (처음 자세를 지금 모델에 맞춘 것, 앞뒤 정상 사진 보간). recover.predict 꼴."""
+        """Two predictions for finish registration targets: (initial poses fitted to the current model, good-neighbor
+        interpolation). recover.predict form."""
         from ..colmap import excursion as xc, recover as rcv
         pp = xc.prior_predict(model, prior, targets)
         ip = rcv.predict(names, model, targets, rc.recover_max_gap, rc.recover_extrap)
@@ -1996,8 +2130,9 @@ class Register(Stage):
 
     @staticmethod
     def _finish_judge(R: np.ndarray, C: np.ndarray, preds: list[dict], rc) -> tuple[str, float, float] | None:
-        """붙은 자세가 예측들 중 하나에서 recover_pos_tol_m·recover_rot_tol_deg(+예측에 쓴 회전 절반) 안이면 None (받음).
-        아니면 (이유 far | rotation, 가장 가까운 예측과의 위치·회전 차)."""
+        """None (accepted) if the attached pose is within recover_pos_tol_m·recover_rot_tol_deg (+ half the rotation
+        used for the prediction) of any prediction.
+        Else (reason far | rotation, position·rotation difference to the nearest prediction)."""
         from ..colmap import recover as rcv
         best = None
         for pr in preds:
@@ -2010,7 +2145,7 @@ class Register(Stage):
         return best
 
     def _finish_recheck(self, m: cmodel.Model, prior: dict, names: list[str], rc) -> list[str]:
-        """BA 뒤: names (먼저 붙인 사진) 중 예측(자기들 빼고 다시 구함)에서 벗어난 것."""
+        """After BA: images in names (pre-attached) that left the prediction (recomputed without them)."""
         from ..colmap import pose_compare as pc
         mp = pc.from_model(m)
         names = [n for n in names if n in mp]
@@ -2026,16 +2161,23 @@ class Register(Stage):
 
     def _guarded_register(self, ctx, colmap, src: Path, dst: Path, dbx: Path, work: Path, prior: dict, free: set,
                           tag: str, tri, label: str) -> dict | StageResult:
-        """src 모델에 없는 DB 사진을 예측 근처에서만 붙임 -> dst (마지막 point_triangulator 는 dbx 전체 짝).
-        복도 1 external #612~618 원인 추정 (README 9절): 관측 부족으로 빠진 사진을 image_registrator 가 바깥 자세 없이 다시 붙여
-        닮은 곳 짝으로 1.3~1.5 m 옆에 붙음. 그래서 (recover 와 같은 방식):
-          예측  처음 자세(prior)를 지금 모델에 맞춘 것 (excursion.prior_predict) + 앞뒤 정상 사진 보간 (recover.predict)
-          짝    dbx 사본 db_<tag>.db 에서 대상 사진 짝을 앞뒤 recover_window 장 + 예측 recover_near_m 안 사진만 (recover.restrict_db).
-                예측이 없으면 짝을 다 지움 (free = external uncertain 은 예전처럼 둠)
-          판정  붙은 자세가 예측 하나에서 recover_pos_tol_m·recover_rot_tol_deg(+회전 절반) 안이면 받음, 아니면 모델에서 빼고 짝도 지움
-          차례  FINISH_ROUNDS 번: 받은 사진만 점을 만든 뒤(point_triangulator, db_<tag>.db) 다음 차례 (뺀 사진은 점을 못 만듦 =
-                다음 등록의 닻이 안 됨. image_registrator 는 한 번 안에서 점을 안 만듦)
-        돌려줌 register.json external/anchored .final_register.<tag> (+ "_accepted" 이름 목록) 또는 StageResult(False)."""
+        """Attach DB images missing from the src model, only near predictions -> dst (the final point_triangulator
+        uses all dbx pairs).
+        Suspected cause of corridor 1 external #612~618 (README section 9): image_registrator re-attached images
+        dropped for too few observations without external poses, and lookalike pairs placed them 1.3~1.5 m to the
+        side. So (same approach as recover):
+          prediction  initial poses (prior) fitted to the current model (excursion.prior_predict)
+                      + good-neighbor interpolation (recover.predict)
+          pairs       in dbx copy db_<tag>.db, target image pairs limited to recover_window neighbors + images
+                      within recover_near_m of the prediction (recover.restrict_db).
+                      No prediction -> all pairs deleted (free = external uncertain, kept as before)
+          judgment    accept if the attached pose is within recover_pos_tol_m·recover_rot_tol_deg (+ half rotation)
+                      of a prediction, else remove it from the model and delete its pairs
+          rounds      FINISH_ROUNDS times: triangulate accepted images only (point_triangulator, db_<tag>.db) before
+                      the next round (dropped images make no points = can't anchor the next registration;
+                      image_registrator makes no points within one run)
+        Returns register.json external/anchored .final_register.<tag> (+ "_accepted" name list) or
+        StageResult(False)."""
         import sqlite3
         from contextlib import closing
         from ..colmap import pose_compare as pc, recover as rcv
@@ -2048,7 +2190,7 @@ class Register(Stage):
         st: dict = {"tried": len(targets), "accepted": 0, "rejected": 0, "reasons": {}, "rounds": []}
         if not targets:
             if not tri(src, dst):
-                return StageResult(False, f"{CMD_TRIANGULATOR} 실패 ({label} 마무리 {tag})")
+                return StageResult(False, f"{CMD_TRIANGULATOR} failed ({label} finish {tag})")
             st["_accepted"] = []
             return st
         dbf = work / f"db_{tag}.db"
@@ -2065,10 +2207,12 @@ class Register(Stage):
                 break
             pp, ip = self._finish_preds(mp, prior, pc.order_names(set(mp) | set(left)), left, rc)
             main = {}
-            for t in left:                             # 짝 고르기 기준: 처음 자세 예측, 없으면 보간
+            # pair selection basis: initial pose prediction, else interpolation
+            for t in left:
                 a = pp.get(t)
                 if a is not None and ip.get(t) is not None:
-                    a = {**a, "turn": ip[t]["turn"]}   # 회전 허용 = 10° + 앞뒤 회전 절반 (recover 와 같게)
+                    # rotation tolerance = 10° + half the neighbor rotation (same as recover)
+                    a = {**a, "turn": ip[t]["turn"]}
                     pp[t] = a
                 if a is not None or ip.get(t) is not None:
                     main[t] = a if a is not None else ip[t]
@@ -2086,7 +2230,8 @@ class Register(Stage):
             reg.mkdir(parents=True)
             r = colmap(CMD_REGISTRATOR, "--database_path", dbf, "--input_path", cur, "--output_path", reg)
             if not (r.ok and (reg / "images.bin").exists()):
-                return StageResult(False, f"{CMD_REGISTRATOR} 실패 ({label} 마무리 {tag} {k + 1}번째, 코드 {r.code})")
+                return StageResult(False, f"{CMD_REGISTRATOR} failed ({label} finish {tag} "
+                                          f"round {k + 1}, code {r.code})")
             m = cmodel.read_model(reg)
             new = [im for im in m.images.values() if im.name not in mp]
             acc, rej = [], {}
@@ -2116,10 +2261,10 @@ class Register(Stage):
                 break
             cmodel.write_model(m, work / f"{tag}_r{k}_acc")
             if not tri(work / f"{tag}_r{k}_acc", work / f"{tag}_r{k}_tri", dbf):
-                return StageResult(False, f"{CMD_TRIANGULATOR} 실패 ({label} 마무리 {tag} {k + 1}번째)")
+                return StageResult(False, f"{CMD_TRIANGULATOR} failed ({label} finish {tag} round {k + 1})")
             cur = work / f"{tag}_r{k}_tri"
         if not tri(cur, dst):
-            return StageResult(False, f"{CMD_TRIANGULATOR} 실패 ({label} 마무리 {tag})")
+            return StageResult(False, f"{CMD_TRIANGULATOR} failed ({label} finish {tag})")
         left = [t for t in targets if t not in how and t not in rejected]
         reasons = rcv.count_reasons({n: v["reason"] for n, v in rejected.items()})
         st.update(accepted=len(accepted), rejected=len(rejected), reasons=reasons, not_registered=len(left),
@@ -2127,27 +2272,29 @@ class Register(Stage):
                   accepted_where=rcv.ranges(accepted), rejected_where=rcv.ranges(rejected),
                   rejected_list=sorted(rejected.values(), key=lambda v: -(v.get("pos") or 0))[:20])
         st["_accepted"] = accepted
-        what = "BA 전 먼저 붙이기" if tag == "pre" else "마지막 등록"
-        ctx.log(f"{label} {what} (예측 근처만): 대상 {len(targets)}장 -> 받음 {len(accepted)}"
-                + (f", 뺌 {len(rejected)} ({rcv.reason_text(reasons)}: {rcv.ranges(rejected)})" if rejected else "")
-                + (f", 못 붙음 {len(left)}" if left else "")
-                + (" -> 뺀 사진은 앞뒤 프레임 재정합·진단으로" if rejected else ""))
+        what = "pre-BA attach" if tag == "pre" else "final registration"
+        ctx.log(f"{label} {what} (near prediction only): {len(targets)} targets -> accepted {len(accepted)}"
+                + (f", dropped {len(rejected)} ({rcv.reason_text(reasons)}: {rcv.ranges(rejected)})"
+                   if rejected else "")
+                + (f", not attached {len(left)}" if left else "")
+                + (" -> dropped images go to neighbor re-registration·diagnosis" if rejected else ""))
         for v in st["rejected_list"][:5]:
             if v.get("pos") is not None:
-                ctx.log(f"  뺌 {v['image']}: 예측과 {v['pos']:.2f} m·{v['rot']:.0f}° ({REASONS_FINISH.get(v['reason'], v['reason'])})")
+                ctx.log(f"  dropped {v['image']}: {v['pos']:.2f} m·{v['rot']:.0f}° from prediction "
+                        f"({REASONS_FINISH.get(v['reason'], v['reason'])})")
         return st
 
     def _anchored_timing(self, ctx, model_dir: Path, priors: dict, names: list[str], cross_names: list,
                          knots_s: list[float] | None = None):
-        """5) 동선 시간 검사 (anchored.timing_check). knots_s: 고정점 선 위 거리를 바꿔 검사 (다시 나눈 동선).
-        돌려줌 (register.json 에 넣을 dict, 검사 통과한 반대 방향 짝 목록)."""
+        """5) Route timing check (anchored.timing_check). knots_s: check with changed along-line anchor distances
+        (re-split route). Returns (dict for register.json, opposite-direction pairs that passed)."""
         p, rc = ctx.paths, ctx.project.cfg.register
         if not p.path_json.exists():
-            return {"skipped": "path.json 없음 (고정점 시간을 모름)"}, []
+            return {"skipped": "no path.json (anchor times unknown)"}, []
         try:
             from ..pathing import PathModel
             from .prior import section_path
-            pm = PathModel(section_path(p)[0])      # priors.json 과 같은 동선 (자동 끝 = 영상 길이)
+            pm = PathModel(section_path(p)[0])      # same route as priors.json (auto end = video length)
             if knots_s is not None:
                 pm.ss = [float(x) for x in knots_s]
             m = cmodel.read_model(model_dir)
@@ -2166,8 +2313,8 @@ class Register(Stage):
                 crosses = anchored.verify_cross_pairs(dbd, order, Rw, K, dist, cp)
             tc = anchored.timing_check(m, order, T, pm.ts, pm.ss, crosses, warn_frac=rc.anchored_timing_warn)
         except Exception as e:  # noqa: BLE001
-            ctx.log(f"경고: 동선 시간 검사 실패 {e}")
-            return {"skipped": f"검사 실패: {e}"}, []
+            ctx.log(f"warning: route timing check failed: {e}")
+            return {"skipped": f"check failed: {e}"}, []
         tc["cross_candidates"], tc["cross_verified"] = len(cross_names), len(crosses)
         for q in tc["parts"]:
             q["w"] = round(float(q["w"]), 3)
@@ -2177,29 +2324,32 @@ class Register(Stage):
             tc["retime_s"] = [round(x, 3) for x in ns]
             tc["anchor_shift_s"] = anchored.anchor_time_shifts(pm.ts, pm.ss, ns)
         tc["message"] = _timing_message(tc, pm.ts)
-        ctx.log(f"동선 시간 검사: 조각 {len(tc['segments'])}개, 반대 방향 짝 {len(crosses)}/{len(cross_names)}개 통과, "
-                f"구간 k " + ", ".join(f"{iv['t0']:g}~{iv['t1']:g}s {iv['k'] if iv['k'] is not None else '-'}"
-                                      for iv in tc["intervals"]) + f", 차이 {tc['spread']:.1%}")
+        ctx.log(f"route timing check: {len(tc['segments'])} pieces, "
+                f"opposite-direction pairs {len(crosses)}/{len(cross_names)} passed, "
+                f"span k " + ", ".join(f"{iv['t0']:g}~{iv['t1']:g}s {iv['k'] if iv['k'] is not None else '-'}"
+                                      for iv in tc["intervals"]) + f", spread {tc['spread']:.1%}")
         return tc, crosses
 
     def _anchored_retime(self, ctx, colmap, tc: dict, crosses: list, names: list[str], prm, work: Path,
                          cross_names: list, secs: dict) -> dict | None:
-        """경고가 난 뒤: 고정점의 선 위 거리를 tc["retime_s"] 로 바꾼 동선 -> priors_retimed.json -> 그래프부터 한 번 더
-        (검사 통과한 반대 방향 짝을 넣어 조각을 3D 점으로 이음). 1차 결과는 work/pass1_* 로 옮김. 실패하면 1차로 되돌리고 None."""
+        """After a warning: route with along-line anchor distances set to tc["retime_s"] -> priors_retimed.json -> once
+        more from the graph (adding verified opposite-direction pairs to link pieces with 3D points). Pass-1 results
+        are moved to work/pass1_*. On failure, revert to pass 1 and return None."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col, sparse = p.colmap, p.sparse
         from ..pathing import build_priors
         from ..schemas import Anchor, CameraPath
         t0 = time.time()
         from .prior import section_path
-        path = section_path(p)[0]                   # priors.json 과 같은 동선 (자동 끝 = 영상 길이)
+        path = section_path(p)[0]                   # same route as priors.json (auto end = video length)
         anc = sorted(path.anchors, key=lambda a: a.t)
         new = CameraPath([Anchor(a.t, a.point, s) for a, s in zip(anc, tc["retime_s"])], path.stroke,
                          path.camera_height, path.sigma_xy, path.sigma_z)
         fps = float(schemas.read_json(p.frames_done)["fps"])
         pri2, _ = build_priors(new, names, fps)
         schemas.write_json(col / PRIORS_RETIMED, pri2)
-        n2 = len(pri2["frames"])                    # db_anchored.db 에는 _anchored_pass 가 씀 (db.db 의 제약은 원래 동선 그대로)
+        # db_anchored.db is written by _anchored_pass (db.db priors keep the original route)
+        n2 = len(pri2["frames"])
         moved = {}
         for nm, dst in ((p.sparse.name, "pass1_sparse"), (SPARSE_ALIGNED, "pass1_aligned"), (DB_ANCHORED, "pass1_db_anchored.db")):
             if (col / nm).exists():
@@ -2207,13 +2357,13 @@ class Register(Stage):
                 moved[nm] = work / dst
         order = anchored.route_order(pri2, names)[0]
         keep = {frozenset((order[c["i"]], order[c["j"]])) for c in crosses}
-        ctx.log(f"동선을 다시 나눔 (고정점 시간 오차 추정 " + ", ".join(f"{s:+.1f}s" for s in tc.get("anchor_shift_s", []))
-                + f") -> {PRIORS_RETIMED}, 반대 방향 짝 {len(keep)}개 넣고 그래프부터 다시")
+        ctx.log(f"route re-split (anchor time errors " + ", ".join(f"{s:+.1f}s" for s in tc.get("anchor_shift_s", []))
+                + f") -> {PRIORS_RETIMED}, redo from graph with {len(keep)} opposite-direction pairs")
         w2 = work / "retime"
         w2.mkdir(parents=True, exist_ok=True)
         res = self._anchored_pass(ctx, colmap, pri2, names, prm, w2, col / DB_ANCHORED, n2, cross_names, keep, secs)
         if isinstance(res, StageResult):
-            ctx.log(f"경고: 다시 나눈 동선으로 정합 실패 ({res.message}) -> 1차 결과를 씀")
+            ctx.log(f"warning: registration with re-split route failed ({res.message}) -> using pass-1 result")
             if sparse.exists():
                 move_aside(sparse)
             for nm, src in moved.items():
@@ -2231,8 +2381,9 @@ class Register(Stage):
         return out
 
     def _verify(self, ctx, priors: dict, names: list[str]) -> dict:
-        """load_reference + db_verified.db 복사 + verify_pairs. 못 하면 {"skipped": 이유, ...}.
-        names: 전체 사진 이름 (시간 순). pass1_stride > 1 이면 1차에 빠진 사진을 보간 (간격 2 x stride 이하)."""
+        """load_reference + copy to db_verified.db + verify_pairs. If impossible, {"skipped": reason, ...}.
+        names: all image names (time order). With pass1_stride > 1, images skipped in pass 1 are interpolated
+        (gap <= 2 x stride)."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col, db = p.colmap, p.db
         dbv = col / DB_VERIFIED
@@ -2244,13 +2395,14 @@ class Register(Stage):
             ref = pair_verify.load_reference(col / SPARSE_PASS1, priors, max_far_m=rc.verify_max_far_m,
                                              level=rc.gimbal_level, **kw)
         except Exception as e:  # noqa: BLE001
-            ctx.log(f"경고: 1차 기준 자세 읽기 실패 {e} -> 1차 결과를 그대로 씀")
-            return {"skipped": f"기준 자세 실패: {e}"}
+            ctx.log(f"warning: reading pass-1 reference poses failed: {e} -> using pass-1 result as-is")
+            return {"skipped": f"reference poses failed: {e}"}
         ri = {k: ref.info[k] for k in ("models", "poses", "far_dropped", "unfit_models", "leveled_deg",
                                        "interpolated", "interp_far_dropped") if k in ref.info}
         if len(ref.poses) < MIN_REF_FRAC * n_frames:
-            ctx.log(f"경고: 1차 기준 자세 {len(ref.poses)}/{n_frames}장 (절반 미만) -> 짝 검증 안 하고 1차 결과를 그대로 씀")
-            return {"skipped": "기준 자세가 절반 미만", "reference": ri}
+            ctx.log(f"warning: pass-1 reference poses {len(ref.poses)}/{n_frames} (under half) "
+                    f"-> no pair verification, using pass-1 result")
+            return {"skipped": "reference poses under half", "reference": ri}
         ref_loose = None
         if rc.verify_unknown == "loose":
             try:
@@ -2259,7 +2411,7 @@ class Register(Stage):
                                                        interp_max_gap=max(rc.verify_loose_gap, 2 * rc.pass1_stride))
                 ri["loose_poses"] = len(ref_loose.poses)
             except Exception as e:  # noqa: BLE001
-                ctx.log(f"경고: 느슨한 기준 자세 실패 {e} -> 기준 없는 짝은 지움")
+                ctx.log(f"warning: loose reference poses failed: {e} -> pairs without reference are deleted")
         shutil.copy2(db, dbv)
         try:
             st = pair_verify.verify_pairs(dbv, ref, seq_keep=rc.verify_seq_keep, rot_tol_deg=rc.verify_rot_tol_deg,
@@ -2270,31 +2422,33 @@ class Register(Stage):
                                           route_yaw=pair_verify.route_headings(priors) if rc.verify_unknown == "loose" else None)
         except Exception as e:  # noqa: BLE001
             old = move_aside(dbv)
-            ctx.log(f"경고: 짝 검증 실패 {e} -> 1차 결과를 그대로 씀 (사본 {old.name if old else '-'})")
-            return {"skipped": f"짝 검증 실패: {e}", "reference": ri}
+            ctx.log(f"warning: pair verification failed: {e} -> using pass-1 result (copy {old.name if old else '-'})")
+            return {"skipped": f"pair verification failed: {e}", "reference": ri}
         st["reference"] = ri
-        ctx.log(f"짝 검증: 짝 {st['pairs']}개 중 {st['dropped']}개 삭제 (회전 {st['drop_rot']}, 방향 {st['drop_dir']}, "
-                f"기준 없음 {st['drop_unknown']}, 자세 못 구함 {st['drop_no_pose']}"
-                + (f", 느슨한 기준으로 삭제 {st['drop_loose']}" if "drop_loose" in st else "")
-                + f"), 기준 자세 {len(ref.poses)}장"
-                + (f" (보간 {ref.info['interpolated']}장)" if ref.info.get("interpolated") else "")
-                + (f", 느슨한 기준으로 남김 {st['kept_loose']}" if "kept_loose" in st else "")
-                + (f", 기준 없이 동선 {rc.verify_unknown_max_m:g} m 안·진행 방향 맞아 남김 {st['kept_prior']}"
-                   f"·멀어 삭제 {st['drop_prior_far']}·방향 달라 삭제 {st['drop_prior_yaw']}" if "kept_prior" in st else "")
-                + (f", 기준 없는 짝 {st.get('kept_unknown', 0)}개를 검사 없이 남김" if rc.verify_unknown == "keep" else ""))
+        ctx.log(f"pair verification: pairs {st['pairs']}, deleted {st['dropped']} "
+                f"(rotation {st['drop_rot']}, direction {st['drop_dir']}, "
+                f"no reference {st['drop_unknown']}, no pose {st['drop_no_pose']}"
+                + (f", deleted by loose reference {st['drop_loose']}" if "drop_loose" in st else "")
+                + f"), reference poses {len(ref.poses)}"
+                + (f" (interpolated {ref.info['interpolated']})" if ref.info.get("interpolated") else "")
+                + (f", kept by loose reference {st['kept_loose']}" if "kept_loose" in st else "")
+                + (f", no reference: within {rc.verify_unknown_max_m:g} m of route kept {st['kept_prior']}"
+                   f"·too far {st['drop_prior_far']}·heading off {st['drop_prior_yaw']}" if "kept_prior" in st else "")
+                + (f", kept unchecked (no reference) {st.get('kept_unknown', 0)}"
+                   if rc.verify_unknown == "keep" else ""))
         return st
 
-    # ---------------------------------------------------------------- 한 번 정합 (예전 흐름)
+    # ---------------------------------------------------------------- single-pass registration (old flow)
     def _map(self, ctx, exe, colmap, db: Path, sparse: Path) -> str | None:
-        """정합을 돌리고 쓴 방식 이름을 돌려줌. 실패하면 None."""
+        """Run registration and return the method name used. None on failure."""
         p, rc = ctx.paths, ctx.project.cfg.register
         if p.priors.exists() and rc.use_floorplan_prior:
             try:
                 n, missing = database.write_pose_priors(db, schemas.read_json(p.priors))
-                ctx.log(f"위치 제약 {n}장 DB 에 씀" + (f", DB 에 없는 사진 {len(missing)}장" if missing else ""))
+                ctx.log(f"position priors written: {n} images" + (f", {len(missing)} not in DB" if missing else ""))
             except Exception as e:  # noqa: BLE001
                 n = 0
-                ctx.log(f"경고: 위치 제약 쓰기 실패 {e} -> mapper 로")
+                ctx.log(f"warning: writing position priors failed: {e} -> mapper")
             if n:
                 r = colmap(CMD_PRIOR_MAPPER, "--database_path", db, "--image_path", p.frames,
                            "--output_path", sparse, *PRIOR_MAPPER_EXTRA)
@@ -2302,10 +2456,11 @@ class Register(Stage):
                     return CMD_PRIOR_MAPPER
                 old = move_aside(sparse, "prior_failed")
                 sparse.mkdir(parents=True, exist_ok=True)
-                ctx.log(f"경고: {CMD_PRIOR_MAPPER} 실패 (코드 {r.code}) -> mapper 로 다시. 중간 결과 {old.name if old else '-'}")
+                ctx.log(f"warning: {CMD_PRIOR_MAPPER} failed (code {r.code}) -> retry with mapper. "
+                        f"intermediates {old.name if old else '-'}")
         if rc.mapper == "global":
-            # GLOMAP 은 초점거리 추정이 필요 (영상 프레임엔 EXIF 없음) -> view_graph_calibrator.
-            # DB 를 직접 고치므로 사본에서 (incremental 로 돌아갈 때 원본 DB 를 그대로 씀)
+            # GLOMAP needs focal length estimation (video frames have no EXIF) -> view_graph_calibrator.
+            # It modifies the DB directly, so use a copy (falling back to incremental uses the original DB as-is)
             dbg = db.with_name("db_global.db")
             shutil.copy2(db, dbg)
             r = colmap(CMD_VGC, "--database_path", dbg)
@@ -2315,7 +2470,9 @@ class Register(Stage):
                 return CMD_GLOBAL
             old = move_aside(sparse, "global_failed")
             sparse.mkdir(parents=True, exist_ok=True)
-            ctx.log(f"경고: global 정합 실패 -> incremental 로 다시. 중간 결과 {old.name if old else '-'}")
+            ctx.log(f"warning: global registration failed -> retry with incremental. "
+                    f"intermediates {old.name if old else '-'}")
+
         r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse)
         if r.ok and _has_models(sparse):
             return CMD_MAPPER

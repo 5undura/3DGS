@@ -1,20 +1,29 @@
-"""구간 배치 보조 (12-05, merge 가 씀). 동선 없이 정합한 구간(예전 정합 가져오기·LingBot 길 없이)을 도면 좌표에 놓기.
+"""Section placement helpers (12-05, used by merge). Places sections registered without a walking route
+(old registration import, LingBot without path) in floor plan coordinates.
 
-1) layout_v4 입력 변환 (tools/layout_v4.json, AVT 저장소 v4/layout.json 사본)
-   - 행렬 = COLMAP 모델 좌표 -> 예전 건물 좌표. "_convention": "Brush/3DGS y-down: floor y=0, up=-y, 1 unit=1 m".
-   - IndoorGS 도면 좌표는 z 위 (x 오른쪽, y 위쪽(도면), 바닥 z = 0). y-down -> z-up 고정 회전 AX = [x=X, y=Z, z=-Y]
-     (행렬식 +1 인 유일한 것: z = -Y, x = X 이면 y = Z). merge.layout_axes (auto = 도면 있을 때만).
-   - 예전 건물 좌표의 수평 원점·방향은 도면(plan.json)과 다름 -> G (건물 z-up -> 도면) 를
-     입력 최상위 "to_plan_4x4" 또는 "to_plan": {"yaw_deg", "shift": [x, y(, z)], "scale"} 로 주거나,
-     merge.layout_to_plan auto 면 찍은 방(scope.json·project.yaml rooms)이 있는 layout 구간마다 카메라 중심 평균 -> 방 바닥 중심
-     짝으로 수평 회전·이동 (2D Umeyama, 방 2개 이상, 1개면 이동만, 축척은 1 고정. 3개 이상이면 잔차 큰 것 하나 빼고 다시).
-   - 최종 시작 배치 M = G AX M_v4. 그 뒤 merge 의 이음부 사진 맞춤이 이웃(복도 등)에 붙여 다듬음 (시작 배치 3 m·20° 안이면).
-2) 방 힌트 배치 (room_hint): 배치가 전혀 없는 구간이 찍은 방을 골랐을 때 대충 놓기.
-   짐벌 수평(pair_verify.level_rotation) -> 카메라 높이로 축척 (scale_cue.measure_floor, h = camera_height)
-   -> 벽 띠 점(바닥 + 0.4~1.9 m)의 수평 주 방향을 방 다각형 가장 긴 변 방향에 맞춘 방향 4개 (90° 씩)
-   -> 각 방향마다 카메라 중심 평균 = 방 중심에서 시작해 점 -> 방 벽 선분 거리로 이동만 다듬음 (몇 번)
-   -> 점수 = 벽 선분 0.15 m 안 점 비율 - 방 밖 카메라 비율 + 문 근처 시작·끝 보너스(영상은 대개 문에서 시작·끝).
-   직사각형 방은 180° 가 비슷 (ambiguous 기록) -> 이음부 사진 맞춤·"위치 손보기" 로.
+1) layout_v4 input conversion (tools/layout_v4.json, copy of AVT repo v4/layout.json)
+   - matrix = COLMAP model coordinates -> old building coordinates.
+     "_convention": "Brush/3DGS y-down: floor y=0, up=-y, 1 unit=1 m".
+   - IndoorGS floor plan coordinates are z-up (x right, y up on the plan, floor z = 0).
+     Fixed y-down -> z-up rotation AX = [x=X, y=Z, z=-Y] (the only one with determinant +1: z = -Y, x = X gives y = Z).
+     merge.layout_axes (auto = only when a floor plan exists).
+   - The horizontal origin/orientation of old building coordinates differs from the floor plan (plan.json) ->
+     give G (building z-up -> plan) as top-level "to_plan_4x4" or "to_plan": {"yaw_deg", "shift": [x, y(, z)], "scale"},
+     or with merge.layout_to_plan auto, for each layout section with captured rooms (scope.json, project.yaml rooms),
+     pair mean camera center -> room floor center and fit yaw + shift (2D Umeyama, 2+ rooms; 1 room = shift only;
+     scale fixed at 1. With 3+, drop the one with the largest residual and refit).
+   - Final start placement M = G AX M_v4. Merge's seam image alignment then refines it by attaching to neighbors
+     (corridor etc.) (if within 3 m / 20° of the start placement).
+2) Room hint placement (room_hint): rough placement of an unplaced section from its chosen captured room.
+   Gimbal level (pair_verify.level_rotation) -> scale from camera height (scale_cue.measure_floor, h = camera_height)
+   -> 4 orientations (90° apart) aligning the dominant horizontal direction of wall-band points (floor + 0.4..1.9 m)
+      to the room polygon's longest edge
+   -> per orientation, start with mean camera center = room center and refine translation only by
+      point -> room wall segment distance (a few iterations)
+   -> score = fraction of points within 0.15 m of wall segments - fraction of cameras outside the room
+      + bonus for start/end near a door (videos usually start and end at a door).
+   Rectangular rooms score similarly at 180° (recorded as ambiguous); fix with seam image alignment or
+   "manual position adjust".
 """
 from __future__ import annotations
 
@@ -27,9 +36,10 @@ AX_Y_DOWN = np.array([[1.0, 0, 0, 0], [0, 0, 1.0, 0], [0, -1.0, 0, 0], [0, 0, 0,
 AX_Y_UP = np.array([[1.0, 0, 0, 0], [0, 0, -1.0, 0], [0, 1.0, 0, 0], [0, 0, 0, 1.0]])     # (X,Y,Z) y-up  -> (X, -Z, Y)
 
 
-# ---------------------------------------------------------------- layout_v4 변환
+# ---------------------------------------------------------------- layout_v4 conversion
 def up_axis(d: dict) -> str | None:
-    """입력 layout 의 위 축: "-y" | "y" | "z" | None (모름). 최상위 "up_axis" 가 먼저, 없으면 "_convention" 글에서."""
+    """Up axis of the input layout: "-y" | "y" | "z" | None (unknown). Top-level "up_axis" first,
+    else from the "_convention" text."""
     u = d.get("up_axis")
     if u in ("-y", "y", "z"):
         return u
@@ -55,11 +65,11 @@ def rot_z(yaw_deg: float) -> np.ndarray:
 
 
 def to_plan_given(d: dict) -> tuple[np.ndarray | None, dict]:
-    """입력에 적힌 건물 -> 도면 변환. 없으면 (None, {})."""
+    """Building -> plan transform given in the input. (None, {}) if absent."""
     if d.get("to_plan_4x4") is not None:
         M = np.asarray(d["to_plan_4x4"], float)
         if M.shape != (4, 4):
-            raise ValueError("to_plan_4x4 는 4x4")
+            raise ValueError("to_plan_4x4 must be 4x4")
         return M, {"how": "given", "key": "to_plan_4x4"}
     tp = d.get("to_plan")
     if isinstance(tp, dict):
@@ -74,7 +84,7 @@ def to_plan_given(d: dict) -> tuple[np.ndarray | None, dict]:
 
 
 def polygon_centroid(poly) -> tuple[np.ndarray, float]:
-    """바닥 다각형 넓이 중심 (2,), 넓이."""
+    """Area centroid (2,) and area of a floor polygon."""
     P = np.asarray(poly, float)[:, :2]
     x, y = P[:, 0], P[:, 1]
     x2, y2 = np.roll(x, -1), np.roll(y, -1)
@@ -86,7 +96,7 @@ def polygon_centroid(poly) -> tuple[np.ndarray, float]:
 
 
 def rooms_centroid(plan, ids) -> tuple[np.ndarray, float] | None:
-    """방 여러 개면 넓이 가중 평균 (2,), floor_z 평균."""
+    """For several rooms, area-weighted mean (2,) and mean floor_z."""
     rs = [r for r in plan.rooms if r.id in set(ids)]
     if not rs:
         return None
@@ -97,7 +107,7 @@ def rooms_centroid(plan, ids) -> tuple[np.ndarray, float] | None:
 
 
 def fit_2d(src: np.ndarray, dst: np.ndarray, allow_scale: bool = False) -> tuple[float, float, np.ndarray]:
-    """dst ~= s R(yaw) src + t (2D). 돌려줌 (yaw_deg, s, t (2,)). 1점이면 이동만."""
+    """dst ~= s R(yaw) src + t (2D). Returns (yaw_deg, s, t (2,)). With 1 point, translation only."""
     src, dst = np.asarray(src, float).reshape(-1, 2), np.asarray(dst, float).reshape(-1, 2)
     if len(src) == 1:
         return 0.0, 1.0, dst[0] - src[0]
@@ -115,10 +125,11 @@ def fit_2d(src: np.ndarray, dst: np.ndarray, allow_scale: bool = False) -> tuple
 
 def fit_to_plan_rooms(pairs: list[tuple[str, np.ndarray, np.ndarray, float]], allow_scale: bool = False,
                       drop_k: float = 2.5, drop_min_m: float = 1.0) -> tuple[np.ndarray | None, dict]:
-    """pairs = [(구간, 건물 z-up 카메라 중심 평균 (3,), 방 중심 (2,), 방 floor_z)] -> G 4x4 (건물 -> 도면), 기록.
-    3개 이상이면 잔차가 중앙값 x drop_k 와 drop_min_m 을 둘 다 넘는 가장 큰 하나를 빼고 다시."""
+    """pairs = [(section, mean building z-up camera center (3,), room center (2,), room floor_z)]
+    -> G 4x4 (building -> plan), record.
+    With 3+, drop the single largest one whose residual exceeds both median x drop_k and drop_min_m, and refit."""
     if not pairs:
-        return None, {"how": "none", "reason": "찍은 방을 고른 layout 구간이 없음"}
+        return None, {"how": "none", "reason": "no layout section with a captured room"}
     names = [p[0] for p in pairs]
     S = np.array([p[1][:2] for p in pairs], float)
     D = np.array([p[2] for p in pairs], float)
@@ -140,22 +151,22 @@ def fit_to_plan_rooms(pairs: list[tuple[str, np.ndarray, np.ndarray, float]], al
     G = rot_z(yaw)
     G[:3, :3] *= s
     G[:2, 3] = t
-    # 높이: 예전 건물 바닥 = 0 (y-down floor y=0) -> 방 floor_z 평균
+    # height: old building floor = 0 (y-down floor y=0) -> mean room floor_z
     G[2, 3] = float(np.mean([p[3] for p, u in zip(pairs, use) if u]))
     rec = {"how": "rooms" if use.sum() >= 2 else "rooms_shift_only", "n": int(use.sum()), "yaw_deg": round(yaw, 3),
            "scale": round(s, 5), "shift": [round(float(v), 4) for v in G[:3, 3]],
            "resid_m": {n: round(float(r), 3) for n, r in zip(names, res)}, "dropped": dropped,
            "rms_m": round(float(np.sqrt(np.mean(res[use] ** 2))), 3)}
     if use.sum() < 2:
-        rec["note"] = "방이 하나뿐이라 방향은 모름 (이동만). 다른 방도 고르면 방향도 맞춤"
+        rec["note"] = "one room only: shift only, orientation unknown. Pick a second room to fix orientation"
     return G, rec
 
 
 def convert_layout(d: dict, mats: dict[str, np.ndarray], *, has_plan: bool, axes_mode: str = "auto",
                    to_plan_mode: str = "auto", plan=None, rooms_of=None, cameras_of=None,
                    log=lambda m: None) -> tuple[dict[str, np.ndarray], dict]:
-    """layout_v4 형식 행렬 {구간: M_v4} -> {구간: G AX M_v4}. rooms_of(구간) -> 찍은 방 id 목록 (수동만),
-    cameras_of(구간) -> 모델 좌표 카메라 중심 (N,3) 또는 None. 기록 dict (layout.json "layout_input")."""
+    """layout_v4 matrices {section: M_v4} -> {section: G AX M_v4}. rooms_of(section) -> captured room ids (manual only),
+    cameras_of(section) -> camera centers in model coordinates (N,3) or None. Record dict (layout.json "layout_input")."""
     up = up_axis(d)
     conv = axes_mode == "z_up" or (axes_mode == "auto" and has_plan)
     rec: dict = {"format": "layout_v4", "up_axis": up, "axes_mode": axes_mode}
@@ -166,7 +177,7 @@ def convert_layout(d: dict, mats: dict[str, np.ndarray], *, has_plan: bool, axes
         AX = np.eye(4)
         rec["axes_applied"] = None
         if conv and up is None:
-            rec["axes_note"] = "위 축을 모름 (_convention·up_axis 없음) -> 안 바꿈"
+            rec["axes_note"] = "up axis unknown (no _convention/up_axis), unchanged"
     out = {n: AX @ M for n, M in mats.items()}
     if not conv:
         return out, rec
@@ -183,21 +194,21 @@ def convert_layout(d: dict, mats: dict[str, np.ndarray], *, has_plan: bool, axes
             pairs.append((n, Cb.mean(0), rc[0], rc[1]))
         G, grec = fit_to_plan_rooms(pairs)
         if G is not None:
-            log(f"예전 배치 -> 도면: 찍은 방 {grec['n']}곳으로 수평 회전 {grec['yaw_deg']}도, 이동 {grec['shift'][:2]} "
-                f"(방 중심 잔차 RMS {grec['rms_m']} m)" + (f", 뺌 {grec['dropped']}" if grec['dropped'] else ""))
+            log(f"old layout to plan: {grec['n']} captured rooms, yaw {grec['yaw_deg']} deg, shift {grec['shift'][:2]} "
+                f"(room center RMS {grec['rms_m']} m)" + (f", dropped {grec['dropped']}" if grec['dropped'] else ""))
     if G is None:
         grec = {**grec, "how": grec.get("how", "none"), "applied": False}
         if not grec.get("reason"):
-            grec["reason"] = "to_plan 없음" + (" (merge.layout_to_plan off)" if to_plan_mode == "off" else "")
+            grec["reason"] = "no to_plan" + (" (merge.layout_to_plan off)" if to_plan_mode == "off" else "")
         rec["to_plan"] = grec
         return out, rec
     rec["to_plan"] = {**grec, "applied": True, "matrix_4x4": [[round(float(v), 8) for v in r] for r in G]}
     return {n: G @ M for n, M in out.items()}, rec
 
 
-# ---------------------------------------------------------------- 방 힌트 배치
+# ---------------------------------------------------------------- room hint placement
 def _seg_dist(P: np.ndarray, segs: np.ndarray) -> np.ndarray:
-    """점 (N,2) -> 선분들 (K,2,2) 가장 가까운 거리 (N,)."""
+    """Points (N,2) -> nearest distance (N,) to segments (K,2,2)."""
     A, B = segs[:, 0], segs[:, 1]
     AB = B - A
     L2 = np.maximum((AB ** 2).sum(1), 1e-12)
@@ -224,7 +235,7 @@ def _seg_nearest(P: np.ndarray, segs: np.ndarray) -> np.ndarray:
 
 
 def manhattan_angle(xy: np.ndarray, cell: float = 0.05) -> float:
-    """수평 점들의 주 방향 (0~90도): 돌린 뒤 x·y 축 히스토그램이 가장 뾰족한 각."""
+    """Dominant direction (0..90 deg) of horizontal points: the angle where the rotated x/y histograms are sharpest."""
     xy = np.asarray(xy, float)
     if len(xy) < 10:
         return 0.0
@@ -239,7 +250,7 @@ def manhattan_angle(xy: np.ndarray, cell: float = 0.05) -> float:
             sc += float((h.astype(float) ** 2).sum())
         if sc > best:
             best, ba = sc, a
-    # 1도 칸 안에서 다듬기
+    # refine within a 1-degree bin
     for a in np.arange(ba - 1.0, ba + 1.0, 0.1):
         c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
         u, v = xy[:, 0] * c + xy[:, 1] * s, -xy[:, 0] * s + xy[:, 1] * c
@@ -265,19 +276,21 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
               track_len: np.ndarray | None = None, level: bool = True, scale: float | None = None,
               band=(0.4, 1.9), tol: float = 0.15, door_bonus: float = 0.15,
               corridor_bonus: float = 0.3, corridor_ids: list[str] | None = None) -> tuple[np.ndarray | None, dict]:
-    """모델 좌표 카메라 중심 C (N,3, 촬영 순), R_wc (N,3,3), 점 X (M,3) -> 도면 좌표 4x4 (닮음) 와 기록.
-    scale 을 주면 카메라 높이로 안 잼 (예: LingBot 축척을 이미 앎).
-    방 문이 도면에 없으면 (12-07 final_v2: 4방 모두 180° 후보와 점수가 같았음) 영상 처음·끝 5% 카메라가 복도
-    (corridor_ids, 없으면 이름 '복도'·id 'corr' 로 시작하는 방) 에 들어가는 후보에 corridor_bonus x (들어간 끝 비율) 를 더함
-    (방 영상은 복도에서 들어가 복도로 나옴)."""
+    """Model-coordinate camera centers C (N,3, capture order), R_wc (N,3,3), points X (M,3)
+    -> plan-coordinate 4x4 (similarity) and record.
+    If scale is given, it is not measured from camera height (e.g. LingBot scale already known).
+    If the room's doors are not in the floor plan (12-07 final_v2: all 4 rooms tied with their 180° candidates),
+    candidates whose first/last 5% of cameras fall in a corridor (corridor_ids, else rooms whose name contains '복도'
+    (Korean for "corridor") or whose id starts with 'corr') get corridor_bonus x (fraction of ends inside)
+    (room videos enter from and exit to the corridor)."""
     from .colmap import pair_verify, scale_cue
     rc = rooms_centroid(plan, ids)
     segs = room_segments(plan, ids)
     if rc is None or not len(segs):
-        return None, {"applied": False, "reason": f"찍은 방 {ids} 이 도면에 없음"}
+        return None, {"applied": False, "reason": f"captured rooms {ids} not in the floor plan"}
     C, X = np.asarray(C, float), np.asarray(X, float)
     if len(C) < 5:
-        return None, {"applied": False, "reason": f"카메라 {len(C)}장"}
+        return None, {"applied": False, "reason": f"{len(C)} cameras"}
     Q = pair_verify.level_rotation(np.asarray(R_wc, float), C) if level else np.eye(3)
     Cl, Xl = C @ Q.T, X @ Q.T
     rec: dict = {"rooms": list(ids), "level": bool(level)}
@@ -286,10 +299,10 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
         if meas.get("ok") and meas.get("cam_height", 0) > 0:
             s = h_cam / float(meas["cam_height"])
             floor = float(meas["floor_z"])
-            rec["scale_from"] = f"카메라 높이 {meas['cam_height']:.3f} (모델 단위) = {h_cam} m"
+            rec["scale_from"] = f"camera height {meas['cam_height']:.3f} (model units) = {h_cam} m"
         else:
             s, floor = 1.0, float(np.median(Cl[:, 2])) - h_cam
-            rec["scale_from"] = f"카메라 높이 못 잼 ({meas.get('reason', '')}) -> 1 단위 = 1 m"
+            rec["scale_from"] = f"camera height not measured ({meas.get('reason', '')}), assuming 1 unit = 1 m"
     else:
         s, floor = float(scale), float(np.median(Cl[:, 2])) - h_cam / float(scale)
         rec["scale_from"] = "given"
@@ -301,7 +314,7 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
     if len(wall) > 20000:
         wall = wall[np.random.default_rng(0).choice(len(wall), 20000, replace=False)]
     if len(wall) < 30:
-        return None, {**rec, "applied": False, "reason": f"벽 띠 점 {len(wall)}개 (방향을 못 정함)"}
+        return None, {**rec, "applied": False, "reason": f"{len(wall)} wall-band points, orientation undetermined"}
     th = manhattan_angle(wall)
     edges = segs[:, 1] - segs[:, 0]
     k = int(np.argmax(np.linalg.norm(edges, axis=1)))
@@ -311,7 +324,8 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
     rooms = [r for r in plan.rooms if r.id in set(ids)]
     if corridor_ids is None:
         corridor_ids = [r.id for r in plan.rooms if r.id not in set(ids)
-                        and ("복도" in (r.name or "") or r.id.lower().startswith("corr"))]
+                        and ("복도" in (r.name or "") or "corridor" in (r.name or "").lower()
+                             or r.id.lower().startswith("corr"))]  # "복도" = corridor (Korean plan data)
     corrs = [r for r in plan.rooms if r.id in set(corridor_ids) and r.id not in set(ids)]
     cands = []
     for q in range(4):
@@ -321,7 +335,7 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
         W = wall @ R2.T
         Cx = Cm[:, :2] @ R2.T
         t = rc[0] - Cx.mean(0)
-        for _ in range(15):                        # 이동만 다듬기: 가까운 벽 선분까지 (잘린 평균)
+        for _ in range(15):                        # refine translation only: to nearest wall segments (trimmed mean)
             P = W + t
             d = _seg_dist(P, segs)
             m = d < max(0.5, float(np.percentile(d, 60)))
@@ -369,7 +383,7 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
 
 
 def room_hint_model(model, plan, ids, h_cam: float = 1.4, level: bool = True, scale: float | None = None):
-    """cmodel.Model 로 room_hint."""
+    """room_hint from a cmodel.Model."""
     ims = sorted(model.images.values(), key=lambda im: im.name)
     C = np.array([im.center for im in ims]).reshape(-1, 3)
     R = np.array([im.R.T for im in ims]).reshape(-1, 3, 3)

@@ -1,17 +1,17 @@
-"""구간 촬영 범위 (이 영상이 찍은 방). CONTRACT.md 4절 sections/<name>/scope.json.
+"""Section capture scope (rooms this video covers). CONTRACT.md section 4, sections/<name>/scope.json.
 
-한 프로젝트에 도면(plan.json) 하나, 구간마다 영상 하나. 영상이 도면 일부(방 하나, 복도 하나)만 찍을 수 있어서
-구간마다 "찍은 방"을 정한다.
-- 수동: sections/<name>/scope.json {"version": 1, "rooms": ["b117"]} (GUI 동선 탭이 씀)
-  또는 project.yaml sections[].rooms. 둘 다 적혀 있고 다르면 오류 (덮어쓰기 규칙 없음, 한 곳에만 적을 것).
-- 빈 목록·파일 없음 = 자동: 카메라가 들어 있는 방 (walls/planes.rooms_for_cameras).
-쓰는 곳: walls(면 만들 방), merge(겹치는 곳 자르기), GUI.
+One floor plan (plan.json) per project, one video per section. A video may cover only part of the plan
+(one room, one corridor), so each section sets its "captured rooms".
+- Manual: sections/<name>/scope.json {"version": 1, "rooms": ["b117"]} (written by the GUI route tab)
+    or project.yaml sections[].rooms. Both set and different = error (no override rule; set only one).
+- Empty list / no file = auto: rooms containing cameras (walls/planes.rooms_for_cameras).
+Used by: walls (rooms to build planes for), merge (overlap crop), GUI.
 
-공개 API
-  manual_rooms(sec, paths)                   -> (방 목록, 출처 "scope.json"|"project.yaml"|None)  ScopeError
-  check_rooms(plan, rooms)                   -> (도면에 있는 것, 없는 것)
-  resolve(plan, sec, paths, centers, log)    -> (방, "manual"|"auto", 기록)
-  path_rooms(plan, path_json)                동선 선이 지나는 방 (GUI 자동 미리보기)
+Public API
+  manual_rooms(sec, paths)                   -> (rooms, source "scope.json"|"project.yaml"|None)  ScopeError
+  check_rooms(plan, rooms)                   -> (in plan, not in plan)
+  resolve(plan, sec, paths, centers, log)    -> (rooms, "manual"|"auto", record)
+  path_rooms(plan, path_json)                rooms the route line passes through (GUI auto preview)
 """
 from __future__ import annotations
 
@@ -34,9 +34,9 @@ def parse_scope(d: dict) -> list[str]:
     schemas._check_version(d, "scope.json")
     rooms = d.get("rooms", [])
     if not isinstance(rooms, list) or not all(isinstance(r, str) and r for r in rooms):
-        raise schemas.SchemaError("scope.json: rooms 는 방 id 글자 목록")
+        raise schemas.SchemaError("scope.json: rooms must be a list of room id strings")
     if len(set(rooms)) != len(rooms):
-        raise schemas.SchemaError(f"scope.json: rooms 에 같은 방이 두 번 {rooms}")
+        raise schemas.SchemaError(f"scope.json: duplicate room in rooms {rooms}")
     return list(rooms)
 
 
@@ -50,10 +50,10 @@ def manual_rooms(sec, paths) -> tuple[list[str], str | None]:
     try:
         file_rooms = read_scope(paths)
     except (schemas.SchemaError, ValueError) as e:
-        raise ScopeError(f"{scope_json(paths)} 읽기 실패: {e}") from e
+        raise ScopeError(f"{scope_json(paths)}: read failed: {e}") from e
     if yaml_rooms and file_rooms and sorted(yaml_rooms) != sorted(file_rooms):
-        raise ScopeError(f"구간 {sec.name}: 촬영 범위가 project.yaml rooms {yaml_rooms} 와 scope.json {file_rooms} 두 곳에 "
-                         "다르게 적혀 있음. 한 곳만 쓸 것 (GUI 는 scope.json)")
+        raise ScopeError(f"section {sec.name}: capture scope differs: project.yaml rooms {yaml_rooms}, "
+                         f"scope.json {file_rooms}. Set only one (GUI uses scope.json)")
     if file_rooms:
         return file_rooms, "scope.json"
     if yaml_rooms:
@@ -67,8 +67,8 @@ def check_rooms(plan, rooms) -> tuple[list[str], list[str]]:
 
 
 def resolve(plan, sec, paths, centers=None, log=lambda m: None) -> tuple[list[str], str, dict]:
-    """수동 범위가 있으면 그것(도면에 없는 id 는 경고하고 뺌, 하나도 안 남으면 ScopeError),
-    없으면 카메라 위치로 자동. 기록: {"rooms_source", "origin", "rooms_auto", "unknown"}"""
+    """Manual scope if set (ids not in the plan are warned and dropped; ScopeError if none remain),
+    else auto from camera positions. Record: {"rooms_source", "origin", "rooms_auto", "unknown"}"""
     from .walls.planes import rooms_for_cameras
     auto = rooms_for_cameras(plan, centers) if centers is not None and len(centers) else []
     rooms, origin = manual_rooms(sec, paths)
@@ -77,11 +77,11 @@ def resolve(plan, sec, paths, centers=None, log=lambda m: None) -> tuple[list[st
         ok, bad = check_rooms(plan, rooms)
         name = sec.name if sec is not None else "?"
         if bad:
-            log(f"경고: 구간 {name} 촬영 범위({origin})의 방 {bad} 이 plan.json 에 없음 (뺌)")
+            log(f"warning: section {name} capture scope ({origin}): rooms {bad} not in plan.json, dropped")
             rec["unknown"] = bad
         if not ok:
-            raise ScopeError(f"구간 {name} 촬영 범위({origin}) {rooms}: plan.json 에 있는 방이 하나도 없음 "
-                             f"(있는 방: {[r.id for r in plan.rooms]})")
+            raise ScopeError(f"section {name} capture scope ({origin}) {rooms}: no room in plan.json "
+                             f"(plan rooms: {[r.id for r in plan.rooms]})")
         rec.update(rooms_source="manual", origin=origin)
         return ok, "manual", rec
     rec.update(rooms_source="auto", origin=None)
@@ -89,7 +89,7 @@ def resolve(plan, sec, paths, centers=None, log=lambda m: None) -> tuple[list[st
 
 
 def path_rooms(plan, path_json: Path, step: float = 0.25) -> list[str]:
-    """path.json 선(없으면 고정점 점들)을 step 간격으로 찍어 rooms_for_cameras. 정합 전 자동 미리보기."""
+    """rooms_for_cameras on the path.json line (else anchor points) sampled every step. Auto preview before registration."""
     from .walls.planes import rooms_for_cameras
     if not Path(path_json).exists():
         return []
@@ -110,7 +110,7 @@ def path_rooms(plan, path_json: Path, step: float = 0.25) -> list[str]:
 
 
 def camera_centers(paths) -> np.ndarray | None:
-    """구간 정합 모델(data_clean, 없으면 data)의 카메라 중심 (N, 3). 모델이 없으면 None. images 만 읽음."""
+    """Camera centers (N, 3) of the section registration model (data_clean, else data), or None. Reads images only."""
     from .colmap import model as cmodel
     for src in (paths.data_clean, paths.data):
         try:

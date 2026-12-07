@@ -1,10 +1,10 @@
-"""박스 편집 데이터 모델 (담당 B). GUI·도면 불러오기가 함께 쓰는 공간 모델.
+"""Box-editing data model (owner B). Space model shared by the GUI and floor plan import.
 
-- 방: 박스(중심·크기·회전) 또는 다각형. 박스 방은 plan.json 에 box 로 저장돼 다시 읽어도 박스로 남음.
-- 문: 한 점을 찍으면 가장 가까운 벽에 붙이고, 그 벽에 닿은 방(1~2개)을 자동으로 연결.
-- 검사: 방 겹침, 문이 벽 위에 없음, 문 폭이 벽보다 넓음 등 -> Issue 목록.
+- Room: box (center, size, rotation) or polygon. Box rooms are saved as box in plan.json and stay boxes when reloaded.
+- Door: a clicked point snaps to the nearest wall and auto-links the rooms (1-2) touching that wall.
+- Checks: room overlap, door not on a wall, door wider than the wall, etc. -> list of Issue.
 
-모든 편집 함수는 바뀐 방·문 id 를 돌려주고, 없는 id 면 KeyError.
+All edit functions return the changed room/door ids; unknown ids raise KeyError.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ DEFAULT_DOOR_H = 2.1
 @dataclass
 class Box:
     center: Pt
-    size: Pt                 # (가로 x, 세로 y) 회전 전 기준
+    size: Pt                 # (width x, depth y) before rotation
     yaw_deg: float = 0.0
 
     def floor(self) -> list[Pt]:
@@ -41,7 +41,7 @@ class SpaceRoom:
     id: str
     name: str = ""
     box: Box | None = None
-    polygon: list[Pt] | None = None      # box 가 없을 때만 (반시계)
+    polygon: list[Pt] | None = None      # only without box (counter-clockwise)
     floor_z: float = 0.0
     ceiling_z: float | None = DEFAULT_CEILING
 
@@ -85,18 +85,18 @@ class SpaceModel:
         self.doors: list[SpaceDoor] = []
         self.source: dict[str, Any] = dict(source or {"kind": "boxes"})
 
-    # ---------- 찾기 ----------
+    # ---------- lookup ----------
     def room(self, rid: str) -> SpaceRoom:
         for r in self.rooms:
             if r.id == rid:
                 return r
-        raise KeyError(f"방 없음: {rid}")
+        raise KeyError(f"no room: {rid}")
 
     def door(self, did: str) -> SpaceDoor:
         for d in self.doors:
             if d.id == did:
                 return d
-        raise KeyError(f"문 없음: {did}")
+        raise KeyError(f"no door: {did}")
 
     def room_at(self, x: float, y: float) -> SpaceRoom | None:
         for r in self.rooms:
@@ -112,15 +112,15 @@ class SpaceModel:
 
     def _check_id(self, rid: str, taken: set[str]):
         if not rid or rid in taken:
-            raise ValueError(f"id 가 비었거나 중복: {rid!r}")
+            raise ValueError(f"empty or duplicate id: {rid!r}")
         if not re.fullmatch(r"[A-Za-z0-9_\-]+", rid):
-            raise ValueError(f"id 는 영문·숫자·_- 만: {rid!r}")
+            raise ValueError(f"id must be letters, digits, _ or - only: {rid!r}")
 
-    # ---------- 방 편집 ----------
+    # ---------- room editing ----------
     def add_box_room(self, center: Pt, size: Pt, yaw_deg: float = 0.0, *, id: str | None = None, name: str = "",
                      floor_z: float = 0.0, ceiling_z: float | None = DEFAULT_CEILING) -> str:
         if size[0] <= 0 or size[1] <= 0:
-            raise ValueError(f"크기는 양수: {size}")
+            raise ValueError(f"size must be positive: {size}")
         taken = {r.id for r in self.rooms}
         rid = id or self._new_id("room", taken)
         self._check_id(rid, taken)
@@ -136,7 +136,7 @@ class SpaceModel:
         if len(pts) >= 2 and pts[0] == pts[-1]:
             pts = pts[:-1]
         if len(pts) < 3 or geom.area(pts) <= 1e-9:
-            raise ValueError("다각형은 점 3개 이상, 넓이 > 0")
+            raise ValueError("polygon needs >= 3 points and area > 0")
         taken = {r.id for r in self.rooms}
         rid = id or self._new_id("room", taken)
         self._check_id(rid, taken)
@@ -147,10 +147,10 @@ class SpaceModel:
     @staticmethod
     def _check_z(floor_z, ceiling_z):
         if ceiling_z is not None and ceiling_z <= floor_z:
-            raise ValueError("ceiling_z 가 floor_z 보다 커야 함")
+            raise ValueError("ceiling_z must be greater than floor_z")
 
     def move_room(self, rid: str, dx: float, dy: float, move_doors: bool = True) -> str:
-        """방을 (dx, dy) 만큼 옮김. move_doors 면 이 방에만 붙은 문도 같이 옮김."""
+        """Move a room by (dx, dy). With move_doors, doors attached only to this room move too."""
         r = self.room(rid)
         if r.box:
             r.box.center = (r.box.center[0] + dx, r.box.center[1] + dy)
@@ -163,15 +163,15 @@ class SpaceModel:
         return rid
 
     def set_box(self, rid: str, center: Pt | None = None, size: Pt | None = None, yaw_deg: float | None = None) -> str:
-        """박스 방의 중심·크기·회전 바꾸기 (None 이면 그대로)."""
+        """Change a box room's center/size/rotation (None = unchanged)."""
         r = self.room(rid)
         if r.box is None:
-            raise ValueError(f"{rid}: 박스 방이 아님 (다각형)")
+            raise ValueError(f"{rid}: not a box room (polygon)")
         if center is not None:
             r.box.center = (float(center[0]), float(center[1]))
         if size is not None:
             if size[0] <= 0 or size[1] <= 0:
-                raise ValueError(f"크기는 양수: {size}")
+                raise ValueError(f"size must be positive: {size}")
             r.box.size = (float(size[0]), float(size[1]))
         if yaw_deg is not None:
             r.box.yaw_deg = float(yaw_deg)
@@ -181,7 +181,7 @@ class SpaceModel:
         return self.set_box(rid, size=size)
 
     def rotate_room(self, rid: str, yaw_deg: float) -> str:
-        """박스는 회전값을 정함. 다각형은 중심 기준으로 yaw_deg 만큼 돌림."""
+        """Box: set rotation. Polygon: rotate by yaw_deg around its center."""
         r = self.room(rid)
         if r.box:
             return self.set_box(rid, yaw_deg=yaw_deg)
@@ -191,16 +191,16 @@ class SpaceModel:
         return rid
 
     def set_polygon(self, rid: str, points: list[Pt]) -> str:
-        """방 모양을 다각형으로 바꿈 (박스 정보는 사라짐)."""
+        """Convert a room to a polygon (box info is lost)."""
         r = self.room(rid)
         pts = [(float(x), float(y)) for x, y in points]
         if len(pts) < 3 or geom.area(pts) <= 1e-9:
-            raise ValueError("다각형은 점 3개 이상, 넓이 > 0")
+            raise ValueError("polygon needs >= 3 points and area > 0")
         r.box, r.polygon = None, geom.ccw(pts)
         return rid
 
     def box_from_polygon(self, rid: str, ratio: float = 0.9) -> bool:
-        """거의 직사각형인 다각형 방을 박스로 바꿈. 바꿨으면 True."""
+        """Convert a nearly rectangular polygon room to a box. True if converted."""
         r = self.room(rid)
         if r.box:
             return True
@@ -228,7 +228,8 @@ class SpaceModel:
         return rid
 
     def delete_room(self, rid: str) -> list[str]:
-        """방을 지움. 그 방만 쓰던 문은 지우고, 두 방을 잇던 문은 남은 방만 가리키게. 지운 문 id 목록."""
+        """Delete a room. Doors used only by it are deleted; doors joining two rooms keep the other room.
+        Returns deleted door ids."""
         self.rooms.remove(self.room(rid))
         removed = []
         for d in list(self.doors):
@@ -239,9 +240,9 @@ class SpaceModel:
                     removed.append(d.id)
         return removed
 
-    # ---------- 문 ----------
+    # ---------- doors ----------
     def walls_near(self, p: Pt, tol: float = 0.3) -> list[tuple[str, int, Pt, float]]:
-        """점에서 tol 안의 벽: (방 id, 변 번호, 벽 위 점, 거리), 가까운 순."""
+        """Walls within tol of a point: (room id, edge index, point on wall, distance), nearest first."""
         out = []
         for r in self.rooms:
             i, q, d = geom.nearest_edge(p, r.floor)
@@ -250,22 +251,22 @@ class SpaceModel:
         return sorted(out, key=lambda t: t[3])
 
     def snap_to_wall(self, p: Pt) -> tuple[str, int, Pt, float]:
-        """가장 가까운 벽 (방 id, 변 번호, 벽 위 점, 거리)."""
+        """Nearest wall (room id, edge index, point on wall, distance)."""
         best = None
         for r in self.rooms:
             i, q, d = geom.nearest_edge(p, r.floor)
             if best is None or d < best[3]:
                 best = (r.id, i, q, d)
         if best is None:
-            raise ValueError("방이 없음")
+            raise ValueError("no rooms")
         return best
 
     def add_door(self, point: Pt, width: float = DEFAULT_DOOR_W, height: float = DEFAULT_DOOR_H, *,
                  id: str | None = None, rooms: list[str] | None = None, snap: bool = True,
                  wall_tol: float = 0.3) -> str:
-        """문 추가. snap 이면 가장 가까운 벽 위로 옮기고, rooms 를 안 주면 그 자리 벽에 닿은 방(최대 2개)을 연결."""
+        """Add a door. With snap, move it onto the nearest wall; without rooms, link the rooms (max 2) touching that wall."""
         if width <= 0 or height <= 0:
-            raise ValueError("문 폭·높이는 양수")
+            raise ValueError("door width and height must be positive")
         p = (float(point[0]), float(point[1]))
         if snap:
             rid, _, p, _ = self.snap_to_wall(p)
@@ -306,11 +307,11 @@ class SpaceModel:
         self.doors.remove(self.door(did))
 
     def shared_walls(self, a: str, b: str, tol: float = 0.3, min_len: float = 0.5) -> list[tuple[Pt, Pt]]:
-        """두 방 벽이 맞닿은 구간 (a 방 벽 위 좌표)."""
+        """Spans where two rooms' walls touch (coords on room a's wall)."""
         return geom.shared_walls(self.room(a).floor, self.room(b).floor, tol, min_len)
 
     def adjacent_pairs(self, tol: float = 0.3, min_len: float = 0.5) -> list[tuple[str, str, float]]:
-        """벽이 맞닿은 방 쌍과 맞닿은 길이."""
+        """Room pairs with touching walls and the touching length."""
         out = []
         for i, a in enumerate(self.rooms):
             for b in self.rooms[i + 1:]:
@@ -321,10 +322,10 @@ class SpaceModel:
 
     def connect(self, a: str, b: str, width: float = DEFAULT_DOOR_W, height: float = DEFAULT_DOOR_H,
                 tol: float = 0.3, id: str | None = None) -> str:
-        """두 방이 맞닿은 가장 긴 벽 가운데에 문을 만듦."""
+        """Create a door at the middle of the longest wall shared by two rooms."""
         segs = self.shared_walls(a, b, tol, min_len=min(width, 0.5))
         if not segs:
-            raise ValueError(f"{a} 와 {b} 는 맞닿은 벽이 없음 (허용 {tol}m)")
+            raise ValueError(f"{a} and {b} share no wall (tolerance {tol}m)")
         p, q = max(segs, key=lambda s: math.dist(*s))
         if math.dist(p, q) < width:
             width = math.dist(p, q)
@@ -333,7 +334,7 @@ class SpaceModel:
                              rooms=[a, b], snap=False)
 
     def connect_all(self, width: float = DEFAULT_DOOR_W, tol: float = 0.3, skip_linked: bool = True) -> list[str]:
-        """맞닿은 모든 방 쌍에 문을 만듦 (이미 문으로 이어진 쌍은 건너뜀). 만든 문 id."""
+        """Create doors for every touching room pair (pairs already joined by a door are skipped). Returns new door ids."""
         linked = {frozenset(d.rooms) for d in self.doors if len(d.rooms) == 2}
         made = []
         for a, b, _ in self.adjacent_pairs(tol, min_len=min(width, 0.5)):
@@ -342,40 +343,40 @@ class SpaceModel:
             made.append(self.connect(a, b, width, tol=tol))
         return made
 
-    # ---------- 검사 ----------
+    # ---------- checks ----------
     def validate(self, overlap_tol_m2: float = 0.05, wall_tol: float = 0.15, min_room_m2: float = 0.5) -> list[Issue]:
         issues: list[Issue] = []
         for r in self.rooms:
             if r.area < min_room_m2:
-                issues.append(Issue("warn", "small_room", f"{r.id}: 넓이 {r.area:.2f}m² 로 너무 작음", [r.id]))
+                issues.append(Issue("warn", "small_room", f"{r.id}: area {r.area:.2f}m² too small", [r.id]))
             if r.ceiling_z is None:
-                issues.append(Issue("warn", "no_ceiling", f"{r.id}: 천장 높이 없음", [r.id]))
+                issues.append(Issue("warn", "no_ceiling", f"{r.id}: no ceiling height", [r.id]))
         for i, a in enumerate(self.rooms):
             for b in self.rooms[i + 1:]:
                 ov = geom.overlap_area(a.floor, b.floor)
                 if ov > overlap_tol_m2:
-                    issues.append(Issue("error", "overlap", f"{a.id} 와 {b.id} 가 {ov:.2f}m² 겹침", [a.id, b.id]))
+                    issues.append(Issue("error", "overlap", f"{a.id} and {b.id} overlap by {ov:.2f}m²", [a.id, b.id]))
         for d in self.doors:
             if not d.rooms:
-                issues.append(Issue("warn", "door_rooms", f"{d.id}: 연결된 방이 없음", [d.id]))
+                issues.append(Issue("warn", "door_rooms", f"{d.id}: no linked rooms", [d.id]))
             for rid in d.rooms:
                 try:
                     r = self.room(rid)
                 except KeyError:
-                    issues.append(Issue("error", "door_rooms", f"{d.id}: 없는 방 {rid}", [d.id]))
+                    issues.append(Issue("error", "door_rooms", f"{d.id}: unknown room {rid}", [d.id]))
                     continue
                 i, _, dist = geom.nearest_edge(d.center, r.floor)
                 if dist > wall_tol:
                     issues.append(Issue("error", "door_off_wall",
-                                        f"{d.id}: {rid} 벽에서 {dist:.2f}m 떨어짐", [d.id, rid]))
+                                        f"{d.id}: {dist:.2f}m off {rid} wall", [d.id, rid]))
                 else:
                     a, b = geom.edges(r.floor)[i]
                     if d.width > math.dist(a, b) + 1e-6:
                         issues.append(Issue("warn", "door_too_wide",
-                                            f"{d.id}: 폭 {d.width}m 가 벽 길이 {math.dist(a, b):.2f}m 보다 넓음", [d.id, rid]))
+                                            f"{d.id}: width {d.width}m > wall length {math.dist(a, b):.2f}m", [d.id, rid]))
         return issues
 
-    # ---------- 변환·저장 ----------
+    # ---------- conversion / save ----------
     def to_plan(self) -> schemas.Plan:
         rooms = [schemas.Room(r.id, r.floor, r.floor_z, r.ceiling_z, r.name,
                               {"center": r.box.center, "size": r.box.size, "yaw_deg": r.box.yaw_deg} if r.box else None)
@@ -405,11 +406,11 @@ class SpaceModel:
         return cls.from_plan(schemas.parse_plan(d))
 
     def save(self, path: str | Path) -> Path:
-        """plan.json 으로 저장 (방이 없으면 schemas 검사에서 막히므로 ValueError)."""
+        """Save to plan.json (ValueError if there are no rooms, since schemas validation would reject it)."""
         if not self.rooms:
-            raise ValueError("방이 하나도 없음")
+            raise ValueError("no rooms")
         data = self.to_json()
-        schemas.parse_plan(data)          # 저장 전에 형식 검사
+        schemas.parse_plan(data)          # validate format before saving
         schemas.write_json(path, data)
         return Path(path)
 
@@ -422,7 +423,7 @@ class SpaceModel:
         return geom.bbox(pts) if pts else (0.0, 0.0, 0.0, 0.0)
 
     def translate(self, dx: float, dy: float) -> None:
-        """방·문 전체를 옮김 (도면 원점 맞추기)."""
+        """Move all rooms and doors (align plan origin)."""
         for r in self.rooms:
             self.move_room(r.id, dx, dy, move_doors=False)
         for d in self.doors:

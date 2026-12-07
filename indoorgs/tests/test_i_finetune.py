@@ -1,4 +1,4 @@
-"""후처리 뒤 짧은 재학습 (stages/finetune.py). 가짜 Brush 로 명령·고르기·낡음 판정만 봄."""
+"""Short retraining after post-processing (stages/finetune.py). Fake Brush; checks only commands, selection and staleness."""
 import json
 import os
 from pathlib import Path
@@ -36,7 +36,7 @@ def setup(tmp_path, extra=""):
     write_brush_ply(run / "export_5000.ply", 40, opacity_logit=1.0)
     write_brush_ply(run / "splat.ply", 40, opacity_logit=1.0)
     (run / "eval.json").write_text(json.dumps({"version": 1, "psnr": 25.0}))
-    write_brush_ply(run / S.CLEAN_PLY, 30, opacity_logit=1.0)            # cleanup 결과 (기본 켬)
+    write_brush_ply(run / S.CLEAN_PLY, 30, opacity_logit=1.0)            # cleanup result (on by default)
     (run / S.CLEAN_JSON).write_text(json.dumps({"version": 1, "input": "splat.ply"}))
     _touch(run / "splat.ply", 1_700_000_000)
     _touch(run / S.CLEAN_PLY, 1_700_000_100)
@@ -69,13 +69,13 @@ def test_command():
     assert arg(cmd, "--lr-mean") == arg(cmd, "--lr-mean-end") == "1e-06"
     assert arg(cmd, "--lr-scale") == arg(cmd, "--lr-scale-end") == "0.006"
     assert arg(cmd, "--growth-stop-iter") == "30000"
-    assert int(arg(cmd, "--refine-every")) > 31000                      # 지우고 다시 뽑기도 없음
+    assert int(arg(cmd, "--refine-every")) > 31000                      # no prune/resample either
     assert arg(cmd, "--sh-degree") == "2" and arg(cmd, "--max-resolution") == "1920"
     assert arg(cmd, "--export-every") == "31000" and arg(cmd, "--eval-split-every") == "8"
     assert "--max-splats" not in cmd
     cmd = BR.finetune_command("b", Path("D"), Path("O"), Preset(), 100, 10, 1e-6, 6e-3, refine=True)
     assert "--refine-every" not in cmd
-    for o in BR.finetune_options:                                       # 옵션 상수와 명령이 맞음
+    for o in BR.finetune_options:                                       # option constants match the command
         assert o in BR.finetune_command("b", Path("D"), Path("O"), Preset(), 1, 1, 1e-6, 1e-3, refine=False)
     with pytest.raises(NotImplementedError):
         REGISTRY["lichtfeld"].finetune_command("l", Path("D"), Path("O"), Preset(), 1, 1, 1e-6, 1e-3, False)
@@ -97,26 +97,26 @@ def test_run_brush(tmp_path, monkeypatch):
     res = st.run(ctx)
     assert res.ok, res.message
     cmd = seen["cmd"]
-    assert arg(cmd, "--start-iter") == "5000" and arg(cmd, "--total-steps") == "6000"   # export_5000 에서 이어감
+    assert arg(cmd, "--start-iter") == "5000" and arg(cmd, "--total-steps") == "6000"   # continues from export_5000
     assert seen["init"] == src_bytes and len(seen["images"]) == 10
     d = run / F.FT_DIR
     assert (d / F.FT_PLY).exists() and (d / "export_6000.ply").exists()
     rec = json.loads((d / F.FT_JSON).read_text())
     assert rec["input"].endswith(S.CLEAN_PLY) and rec["start_iter"] == 5000 and rec["end_iter"] == 6000
     assert rec["count_before"] == 30 and rec["psnr_train"] == 25.0
-    # 원본은 그대로: 입력 PLY 내용, data_clean 에 init.ply 없음, 보기 폴더의 폴더 링크는 지워짐(원본 사진은 남음)
+    # sources untouched: input PLY content, no init.ply in data_clean, folder links in the view folder removed (source images remain)
     assert (run / S.CLEAN_PLY).read_bytes() == src_bytes
     assert not list(ctx.paths.data_clean.rglob("init.ply"))
     assert len(list((ctx.paths.data_clean / "images").iterdir())) == 10
     assert not (d / "data" / "images").exists() or rec["data_view"]["images"] == "copy"
     assert st.is_done(ctx)
     assert merge.section_ply(p, None, ctx.paths) == d / F.FT_PLY
-    # 다시 돌리면 이전 결과는 finetune_prev_<시각>
+    # on rerun the previous result goes to finetune_prev_<time>
     assert st.run(ctx).ok
     assert len([q for q in run.iterdir() if q.name.startswith("finetune_prev_")]) == 1
     from indoorgs.stages import report
     html = report.build_html(p)
-    assert "후처리 뒤 재학습" in html and "splat_ft.ply" in html and "5,000 → 6,000" in html
+    assert "Fine-tune after post-processing" in html and "splat_ft.ply" in html and "5,000 → 6,000" in html
 
 
 def test_invalid_when_input_or_config_changes(tmp_path, monkeypatch):
@@ -125,17 +125,17 @@ def test_invalid_when_input_or_config_changes(tmp_path, monkeypatch):
     assert F.Finetune().run(ctx).ok
     ft = run / F.FT_DIR / F.FT_PLY
     assert F.finetune_valid(p, ctx.paths) == ft
-    # 입력이 다른 파일로 바뀜 (시각은 결과보다 옛것) -> 안 씀
+    # input replaced by a different file (time older than the result) -> not used
     write_brush_ply(run / S.CLEAN_PLY, 31, opacity_logit=1.0)
     _touch(run / S.CLEAN_PLY, 1_700_000_100)
     assert F.finetune_valid(p, ctx.paths) is None and not F.Finetune().is_done(ctx)
     assert merge.section_ply(p, None, ctx.paths).name == S.CLEAN_PLY
     assert F.Finetune().run(ctx).ok and F.finetune_valid(p, ctx.paths) == ft
-    # 앞 단계를 다시 돌려 입력이 결과보다 새것 -> 안 씀
+    # earlier stage rerun so the input is newer than the result -> not used
     _touch(ft, 1_700_000_050)
     assert F.finetune_valid(p, ctx.paths) is None
     assert F.Finetune().run(ctx).ok and F.finetune_valid(p, ctx.paths) == ft
-    # fill 결과가 생기면 입력이 바뀜 -> 안 씀
+    # a fill result appears, so the input changes -> not used
     write_brush_ply(ctx.paths.fill_ply, 35)
     assert F.finetune_input(p, ctx.paths) == ctx.paths.fill_ply
     assert F.finetune_valid(p, ctx.paths) is None
@@ -143,7 +143,7 @@ def test_invalid_when_input_or_config_changes(tmp_path, monkeypatch):
     assert F.Finetune().run(ctx).ok
     assert json.loads((run / F.FT_DIR / F.FT_JSON).read_text())["input"] == "fill/holes_backdrop.ply"
     assert merge.section_ply(p, None, ctx.paths) == ft
-    # 설정을 바꾸면 (반복 수) 안 씀, 끄면 안 씀
+    # changed settings (iterations) -> not used; disabled -> not used
     p2 = Project(p.root)
     p2.cfg.finetune.iters = 500
     assert F.finetune_valid(p2, ctx.paths) is None
@@ -156,18 +156,18 @@ def test_invalid_when_input_or_config_changes(tmp_path, monkeypatch):
 def test_lichtfeld_skipped(tmp_path, monkeypatch):
     p, ctx, run = setup(tmp_path)
     monkeypatch.setattr(runner, "run", fake_brush(ctx, {}))
-    assert F.Finetune().run(ctx).ok                                       # Brush 로 만든 결과
+    assert F.Finetune().run(ctx).ok                                       # result made with Brush
     assert F.finetune_valid(p, ctx.paths) is not None
     p.cfg.train.trainer = "lichtfeld"
     logs = []
     ctx2 = StageContext(p, ctx.section, ctx.paths, logs.append)
     assert not F.Finetune().applies(ctx2)
-    assert logs and "LichtFeld" in logs[0] and "건너뜀" in logs[0]
-    # 예전 결과가 있어도 지원 안 하는 학습기면 안 씀
+    assert logs and "LichtFeld" in logs[0] and "skipped" in logs[0]
+    # even with an old result, an unsupported trainer does not use it
     assert F.finetune_valid(p, ctx.paths) is None
     p.cfg.finetune.enabled = False
     logs.clear()
-    assert not F.Finetune().applies(ctx2) and not logs                   # 끔: 조용히 건너뜀
+    assert not F.Finetune().applies(ctx2) and not logs                   # disabled: skipped silently
 
 
 def test_missing_options_fail(tmp_path, monkeypatch):
@@ -178,7 +178,7 @@ def test_missing_options_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "run", fake)
     res = F.Finetune().run(ctx)
     assert not res.ok and "--start-iter" in res.message
-    assert not (run / F.FT_DIR).exists() and all(c[-1] in ("--help", "--version") for c in fake.calls)   # 학습기 실행 없음 (--help·--version 만)
+    assert not (run / F.FT_DIR).exists() and all(c[-1] in ("--help", "--version") for c in fake.calls)   # no trainer run (--help/--version only)
 
 
 def test_failed_run_moves_aside(tmp_path, monkeypatch):
@@ -191,14 +191,14 @@ def test_failed_run_moves_aside(tmp_path, monkeypatch):
     assert not res.ok and "OOM" in res.message
     assert any(q.name.startswith("finetune_failed_") for q in run.iterdir())
     assert merge.section_ply(p, None, ctx.paths).name == S.CLEAN_PLY
-    assert len(list((ctx.paths.data_clean / "images").iterdir())) == 10   # 원본 사진 그대로
+    assert len(list((ctx.paths.data_clean / "images").iterdir())) == 10   # source images untouched
 
 
 def test_config_effective_walls_defaults():
     base = {"sections": [{"name": "a", "video": "v.mp4"}]}
     c = config.parse(base)
     assert c.finetune.enabled and c.finetune.iters == 1000 and c.finetune.lr_mean == 1e-6
-    # 11-29: snap·flatten 은 재학습 여부와 관계없이 기본 끔, 적은 값은 그대로
+    # 11-29: snap/flatten off by default regardless of retraining; explicit values are kept
     assert (c.walls.snap, c.walls.flatten, c.walls.remove_behind, c.walls.repair) == (False, False, False, False)
     for extra in ({"train": {"trainer": "lichtfeld"}}, {"finetune": {"enabled": False}}, {"walls": {"seed": False}}):
         w = config.parse({**base, **extra}).walls
@@ -207,19 +207,19 @@ def test_config_effective_walls_defaults():
     assert (w.snap, w.flatten) == (True, True)
     w = config.parse({**base, "finetune": {"enabled": False}, "walls": {"snap": True}}).walls
     assert (w.snap, w.flatten) == (True, False)
-    assert config.parse({**base, "finetune": {"lr_mean": "2e-6"}}).finetune.lr_mean == 2e-6   # PyYAML 글자
+    assert config.parse({**base, "finetune": {"lr_mean": "2e-6"}}).finetune.lr_mean == 2e-6   # PyYAML string
     for bad in ({"iters": 0}, {"lr_mean": -1}, {"lr_scale": "x"}, {"nope": 1}):
         with pytest.raises(config.ConfigError):
             config.parse({**base, "finetune": bad})
 
 
 def test_fill_disabled_ignores_backdrop(tmp_path, monkeypatch):
-    """fill.enabled: false 면 fill 단계 건너뜀, 남아 있는 holes_backdrop.ply 도 merge 입력으로 안 씀."""
+    """fill.enabled: false skips the fill stage, and a leftover holes_backdrop.ply is not used as merge input."""
     from types import SimpleNamespace
     from indoorgs.config import FillCfg
     from indoorgs.stages import fill as fill_mod, finetune
     from indoorgs.stages.fill import Fill
-    monkeypatch.setattr(fill_mod, "fill_valid", lambda project, paths: paths.fill_ply.exists())   # 입력 대조는 따로 시험
+    monkeypatch.setattr(fill_mod, "fill_valid", lambda project, paths: paths.fill_ply.exists())   # input matching tested separately
     fp = tmp_path / "holes_backdrop.ply"
     fp.write_text("x")
     paths = SimpleNamespace(fill_ply=fp)

@@ -1,4 +1,5 @@
-"""walls.refine (정합 점으로 면 다시 맞추기) · walls.seed (면 위 초기 점 심기) 합성 테스트."""
+"""Synthetic tests for walls.refine (refit planes from registration points) and walls.seed (seed initial points on
+planes)."""
 import math
 
 import cv2
@@ -51,20 +52,20 @@ def build_refine_case():
     P = by_id(wp.planes_from_plan(plan))
     rng = np.random.default_rng(3)
     true = {
-        "A:w0": P["A:w0"].shifted(0.12),                                   # 도면보다 12 cm 안쪽
-        "A:w1": P["A:w1"].shifted(0.04, rot_z(1.0) @ P["A:w1"].n),         # 4 cm + 1° 기울어짐
+        "A:w0": P["A:w0"].shifted(0.12),                                   # 12 cm inward of the plan
+        "A:w1": P["A:w1"].shifted(0.04, rot_z(1.0) @ P["A:w1"].n),         # 4 cm + tilted 1°
         "A:w2": P["A:w2"].shifted(-0.05),
         "A:w3": P["A:w3"],
         "A:floor": P["A:floor"].shifted(-0.03),
         "A:ceiling": P["A:ceiling"].shifted(0.02),
     }
-    pts = [sample_on(true["A:w0"], rng, 1500, (0.0, 0.4)),       # 문(u 2.5~3.5) 앞까지만
+    pts = [sample_on(true["A:w0"], rng, 1500, (0.0, 0.4)),       # only up to in front of the door (u 2.5-3.5)
            sample_on(true["A:w1"], rng, 1500, (0.1, 0.9)),
            sample_on(true["A:w2"], rng, 1500, (0.3, 0.9)),
            sample_on(true["A:w3"], rng, 800),
            sample_on(true["A:floor"], rng, 2000, (0.1, 0.7), (0.1, 0.9)),
-           sample_on(true["A:ceiling"], rng, 15)]                 # 너무 적음 -> plan
-    # 문 구멍 안 (실제 벽 위치 근처) 점
+           sample_on(true["A:ceiling"], rng, 15)]                 # too few -> plan
+    # points inside the door hole (near the real wall position)
     u = rng.uniform(2.6, 3.4, 200)
     v = rng.uniform(0.5, 2.0, 200)
     hole = P["A:w0"].point(u, v) + 0.12 * P["A:w0"].n
@@ -97,10 +98,10 @@ def test_refine_recovers_shift_and_tilt(refine_case):
     assert I["A:w1"]["rms_before_m"] > I["A:w1"]["rms_after_m"]
     assert I["A:ceiling"]["source"] == "plan" and "reason" in I["A:ceiling"]
     assert R["A:ceiling"] is P["A:ceiling"]
-    # 폭: 도면 3 m
+    # width: plan 3 m
     W = {(w["a"], w["b"]): w for w in room_widths(planes, out)}
     assert abs(W[("A:w0", "A:w2")]["plan_m"] - 3.0) < 1e-9
-    assert abs(W[("A:w0", "A:w2")]["fit_m"] - (3.0 - 0.12 + 0.05)) < 0.02   # w2 는 바깥으로 5 cm
+    assert abs(W[("A:w0", "A:w2")]["fit_m"] - (3.0 - 0.12 + 0.05)) < 0.02   # w2 5 cm outward
     assert ("A:w1", "A:w3") in W
 
 
@@ -113,9 +114,9 @@ def test_refine_low_coverage_and_bound():
     plan = make_plan(door_ab=False, room_b=False)
     P = by_id(wp.planes_from_plan(plan))
     rng = np.random.default_rng(5)
-    # 많지만 작은 한 곳에 몰린 점 -> 덮임 부족
+    # many points but bunched in one small spot -> low coverage
     X1 = sample_on(P["A:w2"], rng, 500, (0.45, 0.5), (0.4, 0.5), outlier=0)
-    # 탐색 한계 근처 (0.29 m) -> plan + at_bound
+    # near the search limit (0.29 m) -> plan + at_bound
     X2 = sample_on(P["A:w3"].shifted(0.29), rng, 800, outlier=0, sigma=0.003)
     out, info = refine_planes(list(P.values()), np.concatenate([X1, X2]))
     I = {d["id"]: d for d in info}
@@ -160,10 +161,10 @@ def colors_for(planes):
 
 
 def render(planes, colors, R, C):
-    """광선 쏘기: 가장 가까운 앞면(카메라가 면 안쪽) 색. RGB 이미지."""
+    """Ray casting: color of the nearest front face (camera on the inner side). RGB image."""
     j, i = np.meshgrid(np.arange(W_IMG), np.arange(H_IMG))
     d = np.stack([(j + 0.5 - W_IMG / 2) / FX, (i + 0.5 - H_IMG / 2) / FY, np.ones_like(j, float)], -1).reshape(-1, 3)
-    d = d @ R           # 카메라 -> 세계 (R^T d)
+    d = d @ R           # camera -> world (R^T d)
     best = np.full(len(d), np.inf)
     img = np.zeros((len(d), 3), np.uint8)
     for p in planes:
@@ -182,7 +183,7 @@ def render(planes, colors, R, C):
 
 
 def make_scene(tmp_path, planes, views):
-    image_dir = tmp_path / "사진"
+    image_dir = tmp_path / "사진"                 # non-ASCII (Korean) folder name on purpose: tests cv2 path handling
     image_dir.mkdir(exist_ok=True)
     colors = colors_for(planes)
     cams = {1: cm.Camera(1, 1, W_IMG, H_IMG, np.array([FX, FY, W_IMG / 2, H_IMG / 2]))}
@@ -210,16 +211,17 @@ def check_on_planes_and_colors(planes, xyz, rgb, colors, info):
         n = c["added"]
         if n == 0:
             continue
-        # seed 는 면 순서대로 돌려줌
+        # seed returns in plane order
         X, Cc = xyz[start:start + n], rgb[start:start + n].astype(int)
         start += n
         assert np.abs(P[pid].signed_dist(X)).max() < 1e-6, pid
         close = np.abs(Cc - np.array(colors[pid])).max(1) <= 3
         uv = P[pid].uv(X)
-        inner = edge_distance(P[pid], uv) > 0.15      # 64x48 사진: 모서리·문틀 근처는 색이 섞임
+        inner = edge_distance(P[pid], uv) > 0.15      # 64x48 photos: colors mix near corners/door frames
         for (u0, u1, v0, v1) in P[pid].holes:
             inner &= ~((uv[:, 0] > u0 - 0.15) & (uv[:, 0] < u1 + 0.15) & (uv[:, 1] < v1 + 0.15))
-        need = 0.8 if pid.startswith("B:") else 0.97   # 문으로 본 옆 방: 문틀 실루엣 근처도 섞임
+        # next room seen through the door: mixing near the door frame silhouette too
+        need = 0.8 if pid.startswith("B:") else 0.97
         assert close[inner].mean() > need, (pid, close[inner].mean())
     assert start == len(xyz)
 
@@ -230,9 +232,9 @@ def test_seed_occlusion_and_out_of_view(tmp_path):
     xyz, rgb, info = seed_points(planes, model, image_dir, spacing=0.15)
     pl = info["planes"]
     assert info["n_added"] == len(xyz) == len(rgb) > 100
-    assert pl["A:w2"]["added"] > 0.5 * pl["A:w2"]["sampled"]     # 정면 벽
-    assert pl["A:w0"]["added"] == 0                               # 뒤쪽 벽: 안 보임
-    assert all(pl[p.id]["added"] == 0 for p in planes if p.room == "B")   # 문 없는 옆 방: 가림
+    assert pl["A:w2"]["added"] > 0.5 * pl["A:w2"]["sampled"]     # facing wall
+    assert pl["A:w0"]["added"] == 0                               # back wall: not visible
+    assert all(pl[p.id]["added"] == 0 for p in planes if p.room == "B")   # next room without door: occluded
     assert info["n_rejected_visibility"] == info["n_sampled"] - info["n_added"]
     check_on_planes_and_colors(planes, xyz, rgb, colors, info)
 
@@ -244,8 +246,8 @@ def test_seed_through_door(tmp_path):
     model, image_dir, colors = make_scene(tmp_path, planes, views)
     xyz, rgb, info = seed_points(planes, model, image_dir, spacing=0.12)
     pl = info["planes"]
-    assert pl["B:w3"]["added"] == 0                                # 옆 방 쪽 같은 벽 뒷면
-    assert 0 < pl["B:w1"]["added"] < pl["B:w1"]["sampled"]         # 문으로만 보이는 먼 벽 일부
+    assert pl["B:w3"]["added"] == 0                                # back face of the same wall on the next-room side
+    assert 0 < pl["B:w1"]["added"] < pl["B:w1"]["sampled"]         # part of a far wall visible only through the door
     P = by_id(planes)
     a1 = P["A:w1"]
     on_a1 = np.abs(a1.signed_dist(xyz)) < 1e-6
@@ -255,7 +257,7 @@ def test_seed_through_door(tmp_path):
     assert not ((uv[:, 0] > u0) & (uv[:, 0] < u1) & (uv[:, 1] > v0) & (uv[:, 1] < v1)).any()
     check_on_planes_and_colors(planes, xyz, rgb, colors, info)
 
-    # 새 모델 쓰기 + 다시 읽기
+    # write the new model + read it back
     out = write_seeded_model(model, xyz, rgb, tmp_path / "seeded" / "sparse" / "0")
     back = cm.read_model(out)
     assert len(back.points) == 1 + len(xyz)
@@ -267,7 +269,7 @@ def test_seed_through_door(tmp_path):
     assert np.allclose(bx, xyz) and (bc == rgb).all()
     assert all(len(back.points[i].track) == 0 and back.points[i].error == 0 for i in ids)
     assert set(back.images) == set(model.images) and back.images[3].name == model.images[3].name
-    assert len(model.points) == 1                                  # 원래 모델은 그대로
+    assert len(model.points) == 1                                  # original model untouched
     with pytest.raises(FileExistsError):
         write_seeded_model(model, xyz, rgb, out)
 
@@ -282,9 +284,10 @@ def test_seed_skip_near_existing(tmp_path):
     assert np.linalg.norm(xyz - model.points[1].xyz, axis=1).min() > 0.3
 
 
-# ---------------- 11-28 검토 회귀 ----------------
+# ---------------- 11-28 review regressions ----------------
 def test_door_hole_spans_collinear_segments():
-    """꺾임점으로 나뉜 한 직선 위 두 변에 걸친 문은 두 변 모두에 뚫리고, 모서리 옆 수직 벽에는 안 뚫림."""
+    """A door spanning two edges on one line split at a vertex is cut into both edges, but not into the perpendicular
+    wall at the corner."""
     from indoorgs.schemas import Plan, Room, Door
     from indoorgs.walls import seed
     from indoorgs.walls import snap as ws
@@ -299,14 +302,15 @@ def test_door_hole_spans_collinear_segments():
     assert not ((X[:, 0] > 1.36) & (X[:, 0] < 2.24) & (np.abs(X[:, 1]) < 1e-6) & (X[:, 2] < 2.09)).any()
     rm, _ = ws.behind_mask(np.array([[2.15, -0.5, 1.0], [1.6, -0.5, 1.0]]), pls, plan)
     assert not rm.any()
-    # 모서리 옆 문: 수직 벽(서쪽 x=0)에는 구멍 없음
+    # door next to a corner: no hole in the perpendicular wall (west x=0)
     plan2 = Plan([Room("B", [(0, 0), (4, 0), (4, 3), (0, 3)], 0.0, 2.6)], [Door("c", ["B"], (0.3, 0.0), 0.9, 2.1)])
     p2 = {p.id: p for p in planes_from_plan(plan2)}
     assert len(p2["B:w0"].holes) == 1 and p2["B:w3"].holes == []
 
 
 def test_door_hole_wall_thickness_drawing():
-    """벽 두께로 그린 도면: 문 중심이 벽선에서 0.12 m (rooms 에 이 방) -> 구멍. rooms 없는 문은 0.15 m 까지만."""
+    """Plan drawn with wall thickness: door center 0.12 m from the wall line (room in rooms) -> hole. Doors without
+    rooms only up to 0.15 m."""
     from indoorgs.schemas import Plan, Room, Door
     room = Room("A", [(0, 0), (4, 0), (4, 3), (0, 3)], 0.0, 2.6)
     p = {q.id: q for q in planes_from_plan(Plan([room], [Door("d", ["A", "X"], (2.0, -0.12), 1.0, 2.1)]))}
@@ -318,7 +322,8 @@ def test_door_hole_wall_thickness_drawing():
 
 
 def test_shared_wall_points_split_by_side():
-    """두께 0 공유 벽 (x = 4): A 쪽 3.93 의 점은 A 면, B 쪽 4.07 의 점은 B 면에 맞춰짐 (예전: 모두 A 면)."""
+    """Zero-thickness shared wall (x = 4): points at 3.93 on A's side fit plane A, points at 4.07 on B's side fit
+    plane B (before: all to A)."""
     from indoorgs.schemas import Plan, Room
     A = Room("A", [(0, 0), (4, 0), (4, 3), (0, 3)], 0.0, 2.6)
     B = Room("B", [(4, 0), (8, 0), (8, 3), (4, 3)], 0.0, 2.6)
@@ -331,7 +336,7 @@ def test_shared_wall_points_split_by_side():
     owner = assign_points(pl, pts)
     ids = [p.id for p in pl]
     a, b = ids.index("A:w1"), ids.index("B:w3")
-    assert not (owner[:300] == b).any() and not (owner[300:] == a).any()      # 반대편 면으로 가는 점 없음
+    assert not (owner[:300] == b).any() and not (owner[300:] == a).any()      # no points go to the opposite plane
     assert (owner[:300] == a).mean() > 0.8 and (owner[300:] == b).mean() > 0.8
     fit, info = refine_planes(pl, pts)
     F = {p.id: p for p in fit}
@@ -339,16 +344,17 @@ def test_shared_wall_points_split_by_side():
     assert I["A:w1"]["source"] == "fit" and I["B:w3"]["source"] == "fit"
     assert abs(F["A:w1"].point(1.5, 1.3)[0] - 3.93) < 0.01
     assert abs(F["B:w3"].point(1.5, 1.3)[0] - 4.07) < 0.01
-    # 같은 방의 마주 보는 벽(좁은 방)은 그대로 가까운 쪽
+    # opposing walls of the same room (narrow room) still use the nearer one
     C = Room("C", [(0, 0), (0.4, 0), (0.4, 3), (0, 3)], 0.0, 2.6)
     pc = planes_from_plan(Plan([C], []))
     o = assign_points(pc, np.array([[0.05, 1.5, 1.0], [0.35, 1.5, 1.0]]))
     assert [pc[k].id for k in o] == ["C:w3", "C:w1"]
 
 
-# ---------------- 11-28 wall_ab 버그 2·3: 튀어나온 물체, 흰 벽 ----------------
+# ---------------- 11-28 wall_ab bugs 2/3: protruding objects, white walls ----------------
 def _poster_wall_points(rng, p, n_wall=400, n_poster=450, depth=0.025, sigma=0.005):
-    """벽 점은 몇 군데 작은 무리(스위치·표지·문틀 줄)에만, 포스터(u 1.4~2.0, v 1.05~1.85) 앞면 점은 촘촘히 (전체의 53%)."""
+    """Wall points only in a few small clusters (switches, signs, door frame lines); poster (u 1.4-2.0, v 1.05-1.85)
+    front points dense (53% of all)."""
     k = n_wall // 4
     u = np.concatenate([rng.uniform(0.5, 0.7, k), rng.uniform(4.5, 4.8, k), np.full(k, 3.0) + rng.normal(0, 0.02, k),
                         rng.uniform(5.0, 5.4, n_wall - 3 * k)])
@@ -361,7 +367,8 @@ def _poster_wall_points(rng, p, n_wall=400, n_poster=450, depth=0.025, sigma=0.0
 
 
 def test_refine_backmost_ignores_protruding_poster():
-    """포스터 앞면 점이 벽 점의 53% (2.5 cm 앞): 예전엔 면이 포스터 쪽으로 기울고 앞으로 옴. 이제 뒤쪽 층(벽)에 맞춤."""
+    """Poster front points = 53% of wall points (2.5 cm in front): the plane used to tilt toward and move to the
+    poster. Now fits the back layer (wall)."""
     plan = make_plan(door_ab=False, room_b=False)
     P = by_id(wp.planes_from_plan(plan))
     p = P["A:w0"]
@@ -374,12 +381,13 @@ def test_refine_backmost_ignores_protruding_poster():
     assert info[0]["tilt_deg"] < 0.1, info[0]
     assert abs(info[0]["shift_m"]) < 0.005, info[0]
     assert info[0]["n_front_excluded"] >= 0.9 * len(poster)
-    old, oinfo = refine_planes([p], xyz, backmost=False)                  # 예전 방식 (버그 재현)
+    old, oinfo = refine_planes([p], xyz, backmost=False)                  # old method (bug reproduced)
     assert oinfo[0]["tilt_deg"] > 0.3 or abs(oinfo[0]["shift_m"]) > 0.008
 
 
 def test_refine_backmost_keeps_wall_over_recessed_door():
-    """벽에 넓게 점이 있고 문(0.9 x 2 m)이 3 cm 뒤로 들어가 점이 많아도: 뒤쪽(문)이 아니라 넓은 쪽(벽)에 맞춤."""
+    """Points spread widely on the wall and a door (0.9 x 2 m) recessed 3 cm with many points: fit the wide layer
+    (wall), not the back one (door)."""
     plan = make_plan(door_ab=False, room_b=False)
     p = by_id(wp.planes_from_plan(plan))["A:w0"]
     rng = np.random.default_rng(8)
@@ -395,18 +403,20 @@ def test_refine_backmost_keeps_wall_over_recessed_door():
 
 
 def test_refine_relaxed_baseboard_only_white_wall():
-    """흰 벽: 점이 걸레받이 윗선(v 0.10)과 바닥 모서리 근처 줄에만 (30 개). 예전엔 점 부족·모서리 띠로 도면 그대로.
-    이제 모서리 띠를 줄이고(바닥 위 점은 맞춘 바닥 것으로 빼고) 기울기 0 으로 이동량만 맞춤."""
+    """White wall: points only along the baseboard top (v 0.10) and a strip near the floor corner (30). Before: kept
+    at plan (too few points/edge band). Now the edge band is shrunk (points on the floor are dropped as the fitted
+    floor's) and only the shift is fitted with zero tilt."""
     plan = make_plan(door_ab=False, room_b=False)
     P = by_id(wp.planes_from_plan(plan))
-    true_w = P["A:w2"].shifted(-0.04)                                      # 실제 벽은 도면보다 4 cm 바깥
+    true_w = P["A:w2"].shifted(-0.04)                                      # real wall 4 cm outside the plan
     rng = np.random.default_rng(9)
     u = rng.uniform(0.3, 5.7, 30)
     base = true_w.point(u, np.full(30, 0.10)) + rng.normal(0, 0.006, 30)[:, None] * true_w.n
     fl = P["A:floor"]
     floor_pts = np.column_stack([rng.uniform(0.3, 5.7, 1500), rng.uniform(0.3, 2.7, 1500), rng.normal(0, 0.005, 1500)])
     corner = true_w.point(rng.uniform(0.3, 5.7, 40), np.zeros(40)) + true_w.n * rng.uniform(0.0, 0.08, (40, 1))
-    corner[:, 2] = rng.normal(0, 0.004, 40)                                # 바닥 위 (벽 앞 바닥) 점
+    # points on the floor (floor in front of the wall)
+    corner[:, 2] = rng.normal(0, 0.004, 40)
     xyz = np.vstack([base, floor_pts, corner])
     out, info = refine_planes([P["A:w2"], fl], xyz)
     I = {d["id"]: d for d in info}
@@ -418,7 +428,7 @@ def test_refine_relaxed_baseboard_only_white_wall():
 
 
 def test_refine_relaxed_rejects_scattered_disagreeing_points():
-    """점이 적고 서로 안 맞으면 (잡음 5 cm) 느슨한 기준으로도 안 맞춤 -> 도면 그대로."""
+    """Few, inconsistent points (5 cm noise) are not fitted even by the relaxed criteria -> plan kept."""
     plan = make_plan(door_ab=False, room_b=False)
     p = by_id(wp.planes_from_plan(plan))["A:w2"]
     rng = np.random.default_rng(10)
@@ -428,8 +438,9 @@ def test_refine_relaxed_rejects_scattered_disagreeing_points():
 
 
 def test_refine_infer_from_opposite_wall_only_when_trusted():
-    """점이 없는 흰 벽(A:w2): trust_plan_dims 면 마주 보는 맞춘 벽(A:w0, 실제 6 cm 안쪽 = 방 전체가 +y 로 6 cm)과
-    도면 폭으로 위치를 추정 (source "infer"). 기본(끔)이면 도면 그대로. 면 점이 추정과 다르면 안 함."""
+    """Point-less white wall (A:w2): with trust_plan_dims, position estimated from the fitted opposing wall (A:w0,
+    really 6 cm inward = whole room +y by 6 cm) and plan width (source "infer"). Default (off): plan kept. Not done if
+    plane points disagree with the estimate."""
     plan = make_plan(door_ab=False, room_b=False)
     P = by_id(wp.planes_from_plan(plan))
     rng = np.random.default_rng(11)
@@ -440,10 +451,10 @@ def test_refine_infer_from_opposite_wall_only_when_trusted():
     assert [d["source"] for d in info] == ["fit", "plan"]
     out, info = refine_planes(planes, X0, trust_plan_dims=True)
     assert info[1]["source"] == "infer" and info[1]["inferred_from"] == "A:w0"
-    assert abs(info[1]["shift_m"] + 0.06) < 0.005                           # 북쪽 벽은 바깥(-) 으로 6 cm
+    assert abs(info[1]["shift_m"] + 0.06) < 0.005                           # north wall 6 cm outward (-)
     true_w2 = P["A:w2"].shifted(-0.06)
     assert abs(true_w2.signed_dist(out[1].point(3.0, 1.3))) < 0.005
-    # 북쪽 벽에 점이 조금 있는데 도면 위치(추정과 6 cm 다름)에 있으면 추정 안 함
+    # north wall has a few points at the plan position (6 cm from the estimate) -> no estimate
     X2 = P["A:w2"].point(rng.uniform(0.2, 5.8, 15), rng.uniform(0.2, 2.4, 15))
     _, info = refine_planes(planes, np.vstack([X0, X2]), trust_plan_dims=True, relaxed=False)
     assert info[1]["source"] == "plan" and "reason_infer" in info[1]

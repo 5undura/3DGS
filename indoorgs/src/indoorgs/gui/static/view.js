@@ -1,15 +1,15 @@
-// 위에서 본 도면 캔버스: 좌표 변환, 격자, 확대·이동, 방 그리기. 도면 좌표: x 오른쪽, y 위쪽 (미터)
+// Top-down floor plan canvas: coordinate transforms, grid, zoom/pan, room drawing. Plan coordinates: x right, y up (meters)
 import { roomPoly } from './model.js';
 import { T } from './util.js';
 
 export class PlanView {
   constructor(canvas) {
     this.c = canvas; this.g = canvas.getContext('2d');
-    this.scale = 30; this.ox = 200; this.oy = 300;     // 화면 px / m, 원점의 화면 위치
+    this.scale = 30; this.ox = 200; this.oy = 300;     // screen px per m, screen position of the origin
     this.bg = null;                                      // {img, x, y, pxPerM, opacity}
     this.draw = () => {};
     this.handler = null;                                 // {down(w, ev) -> {move, up} | null, hover(w, ev)}
-    this.panMode = () => false;                          // 손 도구 · Space 누름: 왼쪽 끌기 = 화면 이동
+    this.panMode = () => false;                          // pan tool or Space held: left drag pans
     new ResizeObserver(() => this.resize()).observe(canvas);
     canvas.addEventListener('wheel', e => this.wheel(e), { passive: false });
     canvas.addEventListener('pointerdown', e => this.down(e));
@@ -54,7 +54,7 @@ export class PlanView {
     this.c.setPointerCapture(e.pointerId);
     let act = null;
     if (e.button === 0 && this.handler && !this.panMode()) act = this.handler.down(this.toWorld(e), e);
-    if (!act) {                                          // 빈 곳 / 가운데·오른쪽 버튼: 화면 이동
+    if (!act) {                                          // empty area / middle or right button: pan
       const sx = e.clientX, sy = e.clientY, ox = this.ox, oy = this.oy;
       act = { move: (w, ev) => { this.ox = ox + ev.clientX - sx; this.oy = oy + ev.clientY - sy; this.redraw(); } };
       this.c.style.cursor = 'grabbing';
@@ -80,8 +80,8 @@ export class PlanView {
     if (!b?.img || !b.opacity) return;
     const g = this.g, wm = b.img.naturalWidth / b.pxPerM, hm = b.img.naturalHeight / b.pxPerM;
     g.globalAlpha = b.opacity;
-    if (!b.color) g.filter = 'grayscale(1)';            // 도면은 회색으로 (선·길 색이 잘 보이게)
-    // 이미지 왼쪽 아래 = (x, y)
+    if (!b.color) g.filter = 'grayscale(1)';            // plan image in grayscale (so lines and routes stand out)
+    // image bottom-left = (x, y)
     g.drawImage(b.img, this.sx(b.x), this.sy(b.y + hm), this.px(wm), this.px(hm));
     g.globalAlpha = 1; g.filter = 'none';
   }
@@ -107,16 +107,16 @@ export class PlanView {
       }
       g.stroke();
     }
-    // 원점 축 (Blender 처럼 X 빨강, Y 초록)
+    // origin axes (X red, Y green, like Blender)
     const ax = Math.round(this.sx(0)) + .5, ay = Math.round(this.sy(0)) + .5;
     g.strokeStyle = T.axisX; g.beginPath(); g.moveTo(0, ay); g.lineTo(this.w, ay); g.stroke();
     g.strokeStyle = T.axisY; g.beginPath(); g.moveTo(ax, 0); g.lineTo(ax, this.h); g.stroke();
-    // 축척
+    // scale bar
     const len = [0.5, 1, 2, 5, 10, 20].find(v => v * s >= 60) || 50;
     g.fillStyle = T.scale; g.fillRect(this.w - 20 - len * s, this.h - 22, len * s, 2);
     g.font = '11px system-ui'; g.textAlign = 'right'; g.fillText(`${len} m`, this.w - 20, this.h - 28);
   }
-  // 글자 + 배경색 테두리 (선 위에서도 읽히게). 색·글꼴·정렬은 부른 쪽에서 정함
+  // text with background-colored outline (readable over lines). Caller sets color, font, alignment
   label(text, x, y) {
     const g = this.g;
     g.save(); g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = T.bg; g.strokeText(text, x, y); g.restore();
@@ -127,7 +127,7 @@ export class PlanView {
     pts.forEach(([x, y], i) => i ? g.lineTo(this.sx(x), this.sy(y)) : g.moveTo(this.sx(x), this.sy(y)));
     g.closePath();
   }
-  // 방들. opt: {selected, dim}
+  // rooms. opt: {selected, dim}
   rooms(rooms, opt = {}) {
     const g = this.g;
     for (const r of rooms) {
@@ -142,7 +142,7 @@ export class PlanView {
     }
   }
   door(d, poly, sel) {
-    // 문: 벽 방향으로 폭만큼 굵은 선
+    // doors: thick line along the wall, door width long
     const g = this.g;
     let dir = [1, 0];
     if (poly) {

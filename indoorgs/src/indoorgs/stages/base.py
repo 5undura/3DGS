@@ -1,4 +1,4 @@
-"""Stage 규격과 실행 순서 (CONTRACT.md 5절)."""
+"""Stage spec and execution order (CONTRACT.md section 5)."""
 from __future__ import annotations
 
 import datetime as dt
@@ -22,10 +22,10 @@ class StageResult:
 @dataclass
 class StageContext:
     project: Project
-    section: Section | None          # project 범위 단계는 None
+    section: Section | None          # None for project-scope stages
     paths: SectionPaths | None
     log: Callable[[str], None]
-    rerun: bool = False              # --rerun 으로 끝난 단계를 다시 돌리는 중 (train 은 새 번호 폴더)
+    rerun: bool = False              # rerunning a finished stage via --rerun (train uses a new numbered folder)
 
 
 class Stage:
@@ -34,7 +34,7 @@ class Stage:
     uses_gpu: bool = False
 
     def applies(self, ctx: StageContext) -> bool:
-        """이 구간에서 돌아야 하는지 (예: prior 는 공간·동선이 있을 때만)."""
+        """Whether this stage applies to this section (e.g. prior only with a space and a path)."""
         return True
 
     def outputs(self, ctx: StageContext) -> list[Path]:
@@ -48,24 +48,26 @@ class Stage:
         raise NotImplementedError
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
-        """--rerun 때 _prev_<시각> 으로 옮겨 둘 이전 결과 (기본: outputs). 새 폴더에 쓰는 단계는 [] ."""
+        """Previous results moved to _prev_<time> on --rerun (default: outputs). [] for stages writing to a new
+        folder."""
         return self.outputs(ctx)
 
-    # True 면 --rerun 이 앞 단계부터일 때, 이 단계가 지금 적용 안 되더라도 남은 prev_targets 를 _prev_ 로 옮김
+    # If True, when --rerun starts from an earlier stage, leftover prev_targets are moved to _prev_ even if this stage
+    # doesn't apply now
     invalidate_when_skipped: bool = False
 
 
 class Cancelled(Exception):
-    """사용자가 실행을 취소함 (run_all 안에서만 씀)."""
+    """User cancelled the run (used only inside run_all)."""
 
 
 def move_prev(st: Stage, ctx: StageContext) -> None:
-    """다시 돌리기 전에 이전 결과를 <이름>_prev_<시각> 으로 옮김 (삭제 안 함)."""
+    """Move previous results to <name>_prev_<time> before rerunning (never deletes)."""
     from ..colmap.runner import move_aside
     for p in st.prev_targets(ctx):
         new = move_aside(p, "prev")
         if new is not None:
-            ctx.log(f"{st.name}: 이전 결과 {p.name} -> {new.name}")
+            ctx.log(f"{st.name}: previous result {p.name} -> {new.name}")
 
 
 def file_logger(path: Path, echo: Callable[[str], None] | None = print) -> Callable[[str], None]:
@@ -88,7 +90,7 @@ def all_stages() -> list[Stage]:
 
 
 def status(project: Project) -> list[tuple[str, str, str]]:
-    """(구간, 단계, 상태) 목록. 상태: done | todo | skip"""
+    """List of (section, stage, state). state: done | todo | skip"""
     rows = []
     for st in all_stages():
         targets = ([(s, p) for s, p in project.sections()] if st.scope == "section" else [(None, None)])
@@ -102,16 +104,18 @@ def status(project: Project) -> list[tuple[str, str, str]]:
 def run_all(project: Project, only_section: str | None = None, until: str | None = None,
             echo: Callable[[str], None] | None = print, rerun: str | None = None,
             cancel: threading.Event | None = None) -> bool:
-    """구간별로 단계를 순서대로. 끝난 단계는 건너뜀. GPU 단계는 이 함수가 하나씩만 돌리므로 순서 실행으로 충분.
-    실패하면 그 구간의 다음 단계는 멈추고 다른 구간은 계속. 전부 성공하면 True.
-    rerun: 이 단계부터 끝난 것도 다시 (train 은 새 번호 폴더, 나머지는 이전 결과를 _prev_<시각> 으로 옮김).
-    cancel: 켜지면 단계 사이에서 멈추고, 실행 중인 외부 프로그램(runner.run)도 끝냄. 취소면 False."""
+    """Run stages in order per section, skipping finished ones. GPU stages run one at a time here, so sequential is
+    enough. On failure the section's remaining stages stop; other sections continue. True if all succeed.
+    rerun: rerun from this stage including finished ones (train -> new numbered folder, others -> previous results
+        moved to _prev_<time>).
+    cancel: when set, stop between stages and terminate the running external program (runner.run). False if
+        cancelled."""
     from ..colmap import runner
     stages = all_stages()
     names = [s.name for s in stages]
     for nm in (until, rerun):
         if nm and nm not in names:
-            raise ValueError(f"모르는 단계 {nm} (가능: {names})")
+            raise ValueError(f"unknown stage {nm} (available: {names})")
     if until:
         stages = stages[: names.index(until) + 1]
     first_rerun = names.index(rerun) if rerun else len(names)
@@ -123,34 +127,35 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
             raise Cancelled
 
     def run_one(st: Stage, ctx: StageContext) -> StageResult | None:
-        """None = 건너뜀"""
+        """None = skipped"""
         last_log[0] = ctx.log
         check_cancel()
         if not st.applies(ctx):
-            # 앞 단계를 다시 돌리는 중이면, 지금은 적용 안 되는 단계의 예전 결과도 낡은 것 -> _prev_ 로 (예: register 를
-            # 다시 돌려 도면 좌표가 아니게 되면 walls/·data_seed 가 남아 train 이 쓰는 문제)
+            # When an earlier stage is being rerun, old results of stages that don't apply now are stale too -> _prev_
+            # (e.g. rerunning register so it is no longer in floor plan coords would leave walls/ and data_seed for
+            # train to use)
             if (names.index(st.name) >= first_rerun and getattr(st, "invalidate_when_skipped", False)
                     and any(p.exists() for p in st.prev_targets(ctx))):
-                ctx.log(f"{st.name}: 적용 안 됨, 앞 단계를 다시 돌려 예전 결과는 낡음")
+                ctx.log(f"{st.name}: not applicable; old results stale after rerun of an earlier stage")
                 move_prev(st, ctx)
             return None
         ctx.rerun = names.index(st.name) >= first_rerun
         if not ctx.rerun and st.is_done(ctx):
             if st.scope == "section":
-                ctx.log(f"{st.name}: 이미 끝남 (건너뜀)")
+                ctx.log(f"{st.name}: already done (skipped)")
             return None
         if ctx.rerun:
-            ctx.log(f"{st.name}: 다시 돌림 (--rerun)")
+            ctx.log(f"{st.name}: rerun (--rerun)")
             if st.is_done(ctx):
                 move_prev(st, ctx)
         if st.scope == "section":
-            ctx.log(f"{st.name}: 시작")       # cli.progress_echo 가 이 줄 끝을 셈
+            ctx.log(f"{st.name}: start")      # parsed by cli.progress_echo, gui/server.py, gui/workspace.py, app.js
         try:
             res = st.run(ctx)
         except NotImplementedError:
-            res = StageResult(False, f"{st.name}: 아직 구현 안 됨")
-        ctx.log(f"{st.name}: {'끝' if res.ok else '실패'} {res.message}")
-        check_cancel()                      # 외부 프로그램이 취소로 멈춘 경우
+            res = StageResult(False, f"{st.name}: not implemented yet")
+        ctx.log(f"{st.name}: {'done' if res.ok else 'failed'} {res.message}")  # parsed by gui (old logs: 끝 / 실패)
+        check_cancel()                      # external program stopped by cancel
         return res
 
     try:
@@ -171,6 +176,6 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
                     if res is not None:
                         ok_all &= res.ok
     except Cancelled:
-        last_log[0]("취소: 사용자 요청으로 멈춤 (남은 단계는 다음 실행에서 이어서)")
+        last_log[0]("cancelled: stopped by user (remaining stages continue on the next run)")
         return False
     return ok_all

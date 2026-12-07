@@ -1,4 +1,4 @@
-"""walls/snap: 스플랫을 도면 면에 붙이기 (합성 데이터)."""
+"""walls/snap: snapping splats onto plan planes (synthetic data)."""
 import numpy as np
 import pytest
 
@@ -20,11 +20,11 @@ def make_plan():
 
 def rand_quat(rng, n):
     q = rng.normal(size=(n, 4))
-    return q * rng.uniform(0.5, 2.0, (n, 1))          # 일부러 정규화 안 함
+    return q * rng.uniform(0.5, 2.0, (n, 1))          # deliberately unnormalized
 
 
 def surface_points(rng, n):
-    """방 A 의 여섯 면 위 무작위 점 + 법선 방향 ±3 cm."""
+    """Random points on the six planes of room A + ±3 cm along the normal."""
     face = rng.integers(0, 6, n)
     P = np.column_stack([rng.uniform(0.1, 5.9, n), rng.uniform(0.1, 2.9, n), rng.uniform(0.1, 2.5, n)])
     P[face == 0, 1] = 0.0
@@ -36,25 +36,25 @@ def surface_points(rng, n):
     return P + rng.uniform(-0.03, 0.03, (n, 3))
 
 
-FLOATERS = {  # 이름: (점, 지워져야 하나)
+FLOATERS = {  # name: (point, should be removed)
     "behind_north": ([3.0, 3.5, 1.0], True),
     "behind_north_20cm": ([3.0, 3.2, 1.0], True),
-    "in_wall_body_near_B": ([6.18, 0.5, 1.0], False),   # 방 B 의 margin 안
-    "behind_door_out": ([2.0, -0.6, 1.0], False),       # 문 구멍 너머 도면 밖
-    "neighbour_room": ([8.0, 0.5, 1.0], False),          # 문 아닌 벽 뒤지만 방 B 안
+    "in_wall_body_near_B": ([6.18, 0.5, 1.0], False),   # within room B's margin
+    "behind_door_out": ([2.0, -0.6, 1.0], False),       # beyond the door hole, outside the plan
+    "neighbour_room": ([8.0, 0.5, 1.0], False),          # behind a non-door wall but inside room B
     "through_door_ab": ([8.0, 1.5, 1.0], False),
     "below_floor": ([3.0, 1.5, -0.5], True),
     "above_ceiling": ([3.0, 1.5, 3.0], True),
-    "near_wall_inside_margin": ([6.1, 0.5, 1.0], False),  # 벽 뒤 10 cm < margin
-    "just_outside_west": ([-0.05, 1.0, 1.0], False),      # 방 B 서쪽 벽(먼 벽) 뒤지만 A 바로 바깥
+    "near_wall_inside_margin": ([6.1, 0.5, 1.0], False),  # 10 cm behind the wall < margin
+    "just_outside_west": ([-0.05, 1.0, 1.0], False),      # behind room B's west wall (far wall) but just outside A
 }
 
 
 def build(names, n=4000, seed=1):
     rng = np.random.default_rng(seed)
     P = surface_points(rng, n)
-    big = np.array([[3.0, 2.99, 1.2], [0.01, 1.5, 1.0]])    # 면 안쪽 축이 큰 배경 덩어리
-    inner = rng.uniform([1, 1, 1], [5, 2, 1.8], (50, 3))      # 방 가운데 (배정 안 됨)
+    big = np.array([[3.0, 2.99, 1.2], [0.01, 1.5, 1.0]])    # background blobs with large in-plane axes
+    inner = rng.uniform([1, 1, 1], [5, 2, 1.8], (50, 3))      # room center (unassigned)
     fl = np.array([v[0] for v in FLOATERS.values()], float)
     P = np.vstack([P, big, inner, fl])
     N = len(P)
@@ -86,21 +86,21 @@ def test_snap(names):
     ply, ids = build(names)
     src = ply.data.copy()
     out, info = snap.snap_to_planes(ply, planes, band=0.06, thickness=THICK, color_tol=None)
-    np.testing.assert_array_equal(ply.data, src)                      # 입력은 안 바뀜
+    np.testing.assert_array_equal(ply.data, src)                      # input unchanged
     assert out.names == names
 
     idx, _ = snap.assign(ply.xyz, planes, 0.06)
     touched = idx >= 0
     touched[ids["big"]] = False
-    assert idx[ids["big"]].min() >= 0                                  # 배정은 되지만 안 건드림
+    assert idx[ids["big"]].min() >= 0                                  # assigned but untouched
     assert info["n_skipped_big"] == 2
     assert info["n_moved"] == touched.sum() > 3000
     assert info["n_flattened"] == touched.sum() - info["n_skipped_needle"]
     assert sum(info["n_assigned"].values()) == (idx >= 0).sum()
 
-    # 안 건드린 것은 비트 그대로
+    # untouched ones stay bit-identical
     np.testing.assert_array_equal(out.data[~touched], src[~touched])
-    # 색·불투명도·법선은 모두 비트 그대로
+    # color, opacity, normals all bit-identical
     for k in names:
         if k.startswith(("f_dc", "f_rest", "opacity", "nx", "ny", "nz")):
             np.testing.assert_array_equal(out.data[k], src[k])
@@ -109,7 +109,7 @@ def test_snap(names):
     n = np.array([planes[j].n for j in idx[t]])
     dd = np.array([planes[j].d for j in idx[t]])
     assert np.abs(np.einsum("mi,mi->m", out.xyz[t], n) - dd).max() < 1e-5
-    # 바늘 (법선 쪽 축 = 가장 긴 축, 법선과 30도 넘게): 옮기기만 하고 회전·크기 그대로
+    # needles (normal-side axis = longest axis, over 30 deg from the normal): only moved, rotation/size unchanged
     q0 = np.stack([src[f"rot_{i}"][t] for i in range(4)], 1).astype(float)
     dots = np.einsum("mik,mi->mk", plyio.quat_to_mat(q0), n)
     k0 = np.argmax(np.abs(dots), 1)
@@ -159,13 +159,13 @@ def test_remove_behind_walls(names):
     rm_expected = np.zeros(ply.n, bool)
     rm_expected[fl] = [v[1] for v in FLOATERS.values()]
     kept = ply.data[~rm_expected]
-    np.testing.assert_array_equal(out.data, kept)                  # 정확히 진짜 떠다니는 것만
+    np.testing.assert_array_equal(out.data, kept)                  # exactly the real floaters only
     assert info["removed_by"] == {"wall": 2, "floor": 1, "ceiling": 1}
     assert info["n_removed"] == 4 and out.names == names
-    # 다각형 목록만 줘도 (2D) 같은 결과
+    # same result with a plain polygon list (2D)
     out2, _ = snap.remove_behind_walls(ply, planes, [r.floor for r in plan.rooms], margin=0.15)
     assert out2.n == out.n
-    # 두 방의 면 전부: A 벽 근처 점이 B 의 먼 벽 뒤로 잡혀 지워지면 안 됨
+    # all planes of both rooms: points near A's wall must not be caught behind B's far wall and removed
     out3, info3 = snap.remove_behind_walls(ply, planes_from_plan(plan), plan, margin=0.15)
     np.testing.assert_array_equal(out3.data, kept)
 
@@ -186,10 +186,10 @@ def test_flatness_and_file(tmp_path):
     assert info["remove"]["n_removed"] == info["n_removed"] == 4
     assert info["n_moved"] > 3000 and after["rms_m"] < before["rms_m"]
     import json
-    json.dumps(info)                                                  # snap.json 으로 쓸 수 있어야 함
+    json.dumps(info)                                                  # must be writable as snap.json
     out = plyio.read(tmp_path / "out.ply")
     assert out.names == ply.names and out.n == ply.n - 4
-    np.testing.assert_array_equal(plyio.read(f_in).data, ply.data)    # 원본 그대로
+    np.testing.assert_array_equal(plyio.read(f_in).data, ply.data)    # original untouched
     with pytest.raises(ValueError):
         snap.snap_file(f_in, f_in, planes, plan)
     with pytest.raises(TypeError):
@@ -197,7 +197,8 @@ def test_flatness_and_file(tmp_path):
 
 
 def test_color_gate_keeps_wall_objects():
-    """지운 의견: 벽 ±3 cm 안이라도 벽 색과 다른 것(액자 등)은 붙이지 않아 입체감 유지."""
+    """Team feedback: even within ±3 cm of a wall, things colored differently from the wall (frames etc.) are not
+    snapped, keeping depth."""
     plan = make_plan()
     planes = planes_from_plan(plan, ["A"])
     rng = np.random.default_rng(5)
@@ -206,8 +207,8 @@ def test_color_gate_keeps_wall_objects():
     d = ply.data
     x = rng.uniform(0.5, 5.5, n_wall + n_frame)
     z = rng.uniform(0.3, 2.3, n_wall + n_frame)
-    y = 3.0 - rng.uniform(-0.02, 0.02, n_wall + n_frame)        # 북쪽 벽 ±2 cm
-    # 액자: x 2.0~2.5, z 1.2~1.6, 벽에서 2.5 cm 앞, 진한 갈색
+    y = 3.0 - rng.uniform(-0.02, 0.02, n_wall + n_frame)        # north wall ±2 cm
+    # frame: x 2.0-2.5, z 1.2-1.6, 2.5 cm in front of the wall, dark brown
     x[n_wall:] = rng.uniform(2.0, 2.5, n_frame)
     z[n_wall:] = rng.uniform(1.2, 1.6, n_frame)
     y[n_wall:] = 3.0 - 0.025
@@ -216,19 +217,19 @@ def test_color_gate_keeps_wall_objects():
     for k in range(3):
         d[f"scale_{k}"] = np.log(0.02)
     d["opacity"] = 3.0
-    wall = (np.array([0.85, 0.83, 0.78]) - 0.5) / plyio.SH_C0           # 흰 벽 (조금 흔들림)
+    wall = (np.array([0.85, 0.83, 0.78]) - 0.5) / plyio.SH_C0           # white wall (slightly jittered)
     frame = (np.array([0.35, 0.22, 0.12]) - 0.5) / plyio.SH_C0
     for c in range(3):
         d[f"f_dc_{c}"][:n_wall] = wall[c] + rng.normal(0, 0.05, n_wall)
         d[f"f_dc_{c}"][n_wall:] = frame[c]
-    out, info = snap.snap_to_planes(ply, planes)                          # 기본값 band 3 cm, color_tol 0.12
+    out, info = snap.snap_to_planes(ply, planes)                          # defaults band 3 cm, color_tol 0.12
     assert info["n_skipped_color"] >= n_frame
-    np.testing.assert_array_equal(out.data[n_wall:], d[n_wall:])          # 액자는 그대로
+    np.testing.assert_array_equal(out.data[n_wall:], d[n_wall:])          # frame untouched
     moved = np.abs(out.data["y"][:n_wall] - 3.0) < 1e-5
-    assert moved.mean() > 0.95                                             # 벽은 거의 다 붙음
+    assert moved.mean() > 0.95                                             # nearly all of the wall snapped
 
 
-# ---------------- 11-28 검토 회귀 ----------------
+# ---------------- 11-28 review regressions ----------------
 def _sheet_ply(P, opacity=3.0, scale=0.02):
     ply = plyio.make(len(P), plyio.brush_names(2))
     for i, c in enumerate("xyz"):
@@ -246,8 +247,9 @@ def _corridor():
 
 
 def test_remove_behind_caps_wrong_plan_faces():
-    """도면 천장 2.6 m / 실제 2.8 m, 도면 끝벽 x=20 / 실제 20.4: 면이 이웃 스플랫 대부분을 지우게 되면 그 면은 빼고
-    경고 (예전: 실제 천장·끝벽 100% 삭제). 진짜 부유물(다른 면 뒤)은 그대로 지움."""
+    """Plan ceiling 2.6 m / real 2.8 m, plan end wall x=20 / real 20.4: a plane that would remove most of its
+    neighbouring splats is dropped with a warning (before: real ceiling/end wall 100% deleted). Real floaters (behind
+    other planes) are still removed."""
     plan = _corridor()
     pls = planes_from_plan(plan)
     rng = np.random.default_rng(0)
@@ -256,24 +258,25 @@ def test_remove_behind_caps_wrong_plan_faces():
     ceil = np.stack([rng.uniform(0, 20, n), rng.uniform(0, 2, n), np.full(n, 2.8)], 1)
     endw = np.stack([np.full(n // 4, 20.4), rng.uniform(0, 2, n // 4), rng.uniform(0, 2.6, n // 4)], 1)
     side = np.stack([rng.uniform(0, 20, n), np.zeros(n), rng.uniform(0, 2.6, n)], 1)
-    floaters = np.array([[5.0, -0.6, 1.0], [8.0, -0.5, 1.5]])            # 남쪽 벽(y=0) 뒤
+    floaters = np.array([[5.0, -0.6, 1.0], [8.0, -0.5, 1.5]])            # behind the south wall (y=0)
     ply = _sheet_ply(np.vstack([floor, ceil, endw, side, floaters]))
     out, info = snap.remove_behind_walls(ply, pls, plan)
     assert "A:ceiling" in info["skipped_faces"] and "A:w1" in info["skipped_faces"]
     assert info["n_removed"] == 2 and info["removed_by_plane"] == {"A:w0": 2}
     assert out.n == ply.n - 2 and info["warnings"]
-    # 검사를 끄면 예전 동작 (실제 천장이 지워짐) - 안전장치가 실제로 막은 것인지 확인
+    # with checks off, old behavior (real ceiling removed) - confirms the safeguard is what prevented it
     _, raw = snap.remove_behind_walls(ply, pls, plan, max_face_frac=None, max_remove_frac=None)
     assert raw["n_removed"] > n
 
 
 def test_remove_behind_global_cap():
-    """한 면이 이웃의 20% 미만이라도 전체 불투명 스플랫의 2% 넘게 지우면 빼고 다시 계산."""
+    """A plane under 20% of its neighbourhood but removing over 2% of all opaque splats is dropped and recomputed."""
     plan = _corridor()
     pls = [p for p in planes_from_plan(plan) if p.id == "A:w0"]
     rng = np.random.default_rng(1)
     side = np.stack([rng.uniform(0, 20, 20000), np.zeros(20000), rng.uniform(0, 2.6, 20000)], 1)
-    behind = np.stack([rng.uniform(0, 20, 1000), np.full(1000, -1.0), rng.uniform(0, 2.6, 1000)], 1)   # 이웃(0.5 m) 밖
+    # outside the neighbourhood (0.5 m)
+    behind = np.stack([rng.uniform(0, 20, 1000), np.full(1000, -1.0), rng.uniform(0, 2.6, 1000)], 1)
     ply = _sheet_ply(np.vstack([side, behind]))
     _, info = snap.remove_behind_walls(ply, pls, plan)
     assert info["n_removed"] == 0 and "A:w0" in info["skipped_faces"]
@@ -295,7 +298,7 @@ def test_verify_planes_density_peak():
 
 
 def test_needle_tilted_from_normal_not_squashed():
-    """법선 쪽 축이 가장 긴 축(20 cm)이고 법선과 40도: 4 mm 점으로 만들지 않음 (옮기기는 함)."""
+    """Normal-side axis is the longest (20 cm) at 40 deg to the normal: not turned into a 4 mm dot (still moved)."""
     from indoorgs.walls.planes import Plane, WALL
     pA = Plane("A:w", WALL, "A", np.array([0, 1., 0]), 0.0, np.zeros(3), np.array([1., 0, 0]),
                np.array([0, 0, 1.]), (4., 2.6))
@@ -307,7 +310,7 @@ def test_needle_tilted_from_normal_not_squashed():
     for i in range(4):
         p.data[f"rot_{i}"] = q[i]
     p.data["scale_0"], p.data["scale_1"], p.data["scale_2"], p.data["opacity"] = np.log(0.2), np.log(0.005), np.log(0.005), 3
-    p.data["scale_0"][1] = np.log(0.006)            # 거의 둥근 것은 그대로 납작하게
+    p.data["scale_0"][1] = np.log(0.006)            # nearly round ones are flattened as usual
     o, info = snap.snap_to_planes(p, [pA], color_tol=None)
     assert info["n_skipped_needle"] == 1 and info["n_moved"] == 2 and info["n_flattened"] == 1
     assert o.data["scale_0"][0] == p.data["scale_0"][0] and o.data["y"][0] == 0
@@ -315,7 +318,8 @@ def test_needle_tilted_from_normal_not_squashed():
 
 
 def test_assign_back_to_back_shared_wall():
-    """snap.assign 도 공유 벽은 어느 쪽인지로: x=4 에서 B 쪽 3.5 cm 인 점은 B 면 (예전: 먼저 온 A 면)."""
+    """snap.assign also splits shared walls by side: a point 3.5 cm toward B at x=4 belongs to plane B (before: plane
+    A, which came first)."""
     from indoorgs.schemas import Plan, Room
     A = Room("A", [(0, 0), (4, 0), (4, 3), (0, 3)], 0.0, 2.6)
     B = Room("B", [(4, 0), (8, 0), (8, 3), (4, 3)], 0.0, 2.6)
@@ -328,19 +332,20 @@ def test_assign_back_to_back_shared_wall():
 def test_snap_file_skips_ply_not_in_plan_coords(tmp_path):
     plan = _corridor()
     rng = np.random.default_rng(3)
-    P = rng.uniform([50, 50, 0], [60, 60, 3], (500, 3))              # 도면과 다른 좌표
+    P = rng.uniform([50, 50, 0], [60, 60, 3], (500, 3))              # coordinates unlike the plan
     plyio.write(tmp_path / "in.ply", _sheet_ply(P))
     info = snap.snap_file(tmp_path / "in.ply", tmp_path / "out.ply", planes_from_plan(plan), plan)
     assert info["skipped"] and info["in_rooms_frac"] < 0.5 and not (tmp_path / "out.ply").exists()
 
 
-# ---------------- wall_ab 버그 1: 벽 색 기준이 가우시안 개수 중앙값 ----------------
+# ---------------- wall_ab bug 1: wall color reference was a Gaussian-count median ----------------
 def _poster_cell_ply():
-    """방 A 북쪽 벽, 1 m 칸 (u 2..3, v 1..2) 의 48% 를 덮는 포스터 (벽 앞 2 cm, 파랑, 작은 가우시안이 촘촘히 = 칸 가우시안의
-    약 86%) + 나머지는 흰 벽 (큰 가우시안이 성기게, 벽 위 ±5 mm). 반환 (ply, planes, 북쪽 벽 번호, 포스터 마스크)."""
+    """Room A north wall, poster covering 48% of 1 m cell (u 2..3, v 1..2) (2 cm in front, blue, dense small Gaussians
+    = ~86% of the cell's Gaussians) + rest white wall (sparse large Gaussians, ±5 mm on the wall). Returns (ply,
+    planes, north wall index, poster mask)."""
     plan = make_plan()
     planes = planes_from_plan(plan, ["A"])
-    j = next(k for k, p in enumerate(planes) if p.kind == "wall" and abs(p.n[1] + 1) < 1e-6)   # y=3 벽 (n = -y)
+    j = next(k for k, p in enumerate(planes) if p.kind == "wall" and abs(p.n[1] + 1) < 1e-6)   # y=3 wall (n = -y)
     pl = planes[j]
     rng = np.random.default_rng(3)
     uw, vw = np.meshgrid(np.arange(0.04, pl.size[0], 0.08), np.arange(0.04, 2.5, 0.08))
@@ -371,7 +376,8 @@ def _poster_cell_ply():
 
 
 def test_wall_colors_area_weighted_poster_cell():
-    """포스터가 칸 넓이의 48% 지만 가우시안의 약 86%: 기준 색은 흰 벽이어야 함 (예전 개수 중앙값은 포스터 파랑)."""
+    """Poster covers 48% of the cell area but ~86% of Gaussians: the reference color must be the white wall (old count
+    median gave poster blue)."""
     ply, planes, j, poster = _poster_cell_ply()
     pl = planes[j]
     uv = pl.uv(ply.xyz)
@@ -381,16 +387,17 @@ def test_wall_colors_area_weighted_poster_cell():
     grid, _ = snap.wall_colors(ply, planes, band=0.03)[j]
     np.testing.assert_allclose(grid[2, 1], white, atol=0.02)
     old, _ = snap.wall_colors(ply, planes, band=0.03, weighting="count")[j]
-    assert np.abs(old[2, 1] - white).max() > 0.2                      # 예전 방식은 포스터 색 (버그 재현)
-    out, info = snap.snap_to_planes(ply, planes)                       # 기본값 band 3 cm, color_tol 0.12
-    np.testing.assert_array_equal(out.data[poster], ply.data[poster])  # 포스터는 그대로 (입체감)
+    assert np.abs(old[2, 1] - white).max() > 0.2                      # old method gives poster color (bug reproduced)
+    out, info = snap.snap_to_planes(ply, planes)                       # defaults band 3 cm, color_tol 0.12
+    np.testing.assert_array_equal(out.data[poster], ply.data[poster])  # poster untouched (keeps depth)
     sd = pl.signed_dist(out.xyz[~poster])
-    assert np.mean(np.abs(sd) < 1e-5) > 0.95                           # 흰 벽은 붙음
+    assert np.mean(np.abs(sd) < 1e-5) > 0.95                           # white wall snapped
     assert info["n_skipped_color"] >= poster.sum()
 
 
 def test_wall_colors_from_texture():
-    """면 텍스처가 있으면 칸 기준 색 = 그 칸 사진 픽셀 중앙값 (가우시안이 전부 포스터 색이어도 흰 벽)."""
+    """With a plane texture, the cell reference color = median photo pixel of that cell (white wall even if all
+    Gaussians are poster colored)."""
     from indoorgs.walls import facetex
     ply, planes, j, poster = _poster_cell_ply()
     pl = planes[j]

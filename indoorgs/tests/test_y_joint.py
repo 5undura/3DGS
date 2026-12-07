@@ -1,4 +1,4 @@
-"""colmap/joint.py: 구간 정합을 건물 좌표 모델 하나로 묶기 (PLAN_FIX_ALL J1)."""
+"""colmap/joint.py: join section registrations into one building-coordinate model (PLAN_FIX_ALL J1)."""
 import numpy as np
 
 from indoorgs.colmap import joint, model as cm
@@ -58,13 +58,13 @@ def test_join_keeps_reprojection_and_renumbers(tmp_path):
     names = sorted(im.name for im in m.images.values())
     assert names[0] == "c1_f_0001.jpg" and names[-1] == "c2_f_0003.jpg"
     assert all((tmp_path / "out" / "images" / n).is_file() for n in names)
-    # b 의 점은 건물 좌표로 옮겨짐
+    # b's points moved to building coordinates
     b = cm.read_model(tmp_path / "b" / "sparse" / "0")
     xb = b.points[1].xyz
     want = Mb[:3, :3] @ xb + Mb[:3, 3]
     got = [p.xyz for p in m.points.values() if np.allclose(p.xyz, want, atol=1e-9)]
     assert got
-    # 카메라 중심도 같은 변환
+    # camera centers get the same transform
     im_b = [im for im in m.images.values() if im.name == "c2_f_0001.jpg"][0]
     ob = [im for im in b.images.values() if im.name == "f_0001.jpg"][0]
     C_old = -cm.qvec2rot(ob.q).T @ ob.t
@@ -81,7 +81,7 @@ def test_join_refuses_existing_out(tmp_path):
 
 
 def test_import_of_joint_bundle_is_plan_coords(tmp_path):
-    """build_joint 묶음을 import_model 로 가져오면 plan_coords (register.json aligned -> walls·fill 도면 기준)."""
+    """Importing a build_joint set with import_model gives plan_coords (register.json aligned -> walls/fill in plan coordinates)."""
     from indoorgs.colmap import import_model as im
     _section(tmp_path / "a")
     joint.join_models([("c1", tmp_path / "a", np.eye(4))], tmp_path / "bundle")

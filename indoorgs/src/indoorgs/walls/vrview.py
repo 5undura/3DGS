@@ -1,34 +1,43 @@
-"""VR 시점 비침 (12-04 N1, docs/REVIEW_LINGBOT_FABLE.md 2-2). 서서 둘러보는 VR 사용자 눈으로 면(벽·바닥·천장)이 비치는지.
+"""VR-view see-through (12-04 N1, docs/REVIEW_LINGBOT_FABLE.md 2-2). Whether planes (walls, floor, ceiling) look
+see-through to a standing VR user looking around.
 
-예전 지표(repair.novel_seethrough)의 두 문제를 고침:
-1. 덮임 구간: 면 앞 6 cm ~ 뒤 50 cm 불투명도를 다 더해서, 벽이 30 cm 뒤 안개로 그려져도(바닥은 바닥 아래 거울상) '덮임'.
-   VR 은 두 눈·움직임이 있어 깊이가 틀린 안개는 비쳐 보임. -> 면 ±band (기본 4 cm) 안 불투명도만 '막힘(면 위)'.
-   band 밖 면 뒤(band ~ behind)가 가려 주는 것은 따로 '뒤쪽 안개가 가림' (바닥은 '바닥 아래 거울상') 으로 셈.
-2. 시점: 학습 카메라를 조금 흔든 것뿐이라 벽 정면·바닥 수직 아래를 안 봄. -> 동선 둘레 격자의 눈높이(1.6·1.2 m)에서
-   벽 정면(수평·조금 아래), 바닥 수직 아래·비스듬히, 천장 위, 수평 8방향.
+Fixes two problems of the old metric (repair.novel_seethrough):
+1. Coverage window: summing opacity from 6 cm in front to 50 cm behind the plane counts a wall drawn as fog 30 cm
+   behind (floor: mirror image below) as 'covered'. VR has two eyes and motion, so fog at the wrong depth looks
+   see-through. -> Only opacity within ±band (default 4 cm) counts as 'blocked (on plane)'. What lies behind the plane
+   outside band (band ~ behind) is counted separately as 'hidden by fog behind' (floor: 'mirror below floor').
+2. Viewpoints: training cameras only jittered slightly, never looking straight at walls or straight down at the floor.
+   -> From eye heights (1.6/1.2 m) on a grid around the path: walls head-on (level, slightly down), floor straight
+   down/oblique, ceiling up, 8 horizontal directions.
 
-공개 API
-  vr_views(planes, cams, rotations=None, ...)      -> 시점 dict (repair.novel_views 와 같은 꼴 + "kind", "eye_h", "point")
-  vr_seethrough(ply, planes, views, ...)           -> 면별·종류별 '비침 %' (덮임 < 0.5 / < 0.9), 뒤쪽 안개 %, 예전 구간 %, 최악 면
-  band_mask(ply, planes, band)                      -> 면 ±band 안 스플랫 (그림 '면 위만')
+Public API
+  vr_views(planes, cams, rotations=None, ...)  -> view dict (same shape as repair.novel_views + "kind", "eye_h", "point")
+  vr_seethrough(ply, planes, views, ...)       -> per-plane/per-kind 'see-through %' (coverage < 0.5 / < 0.9),
+                                                  fog-behind %, old window %, worst plane
+  band_mask(ply, planes, band)                 -> splats within ±band of planes (figure 'on plane only')
 
-정한 것
-- 눈 자리: 카메라 중심들의 수평 범위를 grid(1 m) 격자로, 가장 가까운 카메라에서 수평 near_path(1.5 m) 안인 점.
-  눈 = 그 자리 바닥 + eye_h x 위쪽. 바닥 = 그 점을 덮는 맞춘 바닥 면 (없으면 가장 가까운 바닥 면, 바닥 면이 아예 없으면
-  카메라 높이 중앙값 - cam_height(1.4)). 위쪽 = repair._up_vector (바닥 법선).
-  버림: 면(문 구멍 제외) wall_margin(0.3 m) 안, 가장 가까운 카메라 -> 눈 선분이 면을 지남(방 밖·벽 너머), 천장 위.
-  max_points 개가 넘으면 고르게 무작위로 줄임 (CPU 시간).
-- 방향 (눈마다): 벽 정면 = 눈에서 수평 max_wall_dist(6 m) 안이고 발(눈을 면에 내린 점)이 면 안인 벽마다 -n 수평, 숙임 0·-25도.
-  바닥: 수직 아래 1 + 숙임 -50도 4방향. 천장(맞춘 천장 면이 있으면): 수직 위 1. 둘레: 숙임 -15도 8방향.
-- 화각: hfov x vfov = 90 x 90 도 (VR 헤드셋 근처).
-- 잴 칸: repair.novel_seethrough_cells 와 같음 (cell 20 cm, 면마다 최대 max_cells 칸 무작위, 칸마다 그 칸을 보는 시점 중
-  rays_per_cell 개 무작위). 면 가장자리·문 구멍 edge(10 cm) 안 칸은 뺌 (옆 면 스플랫이 가리는 모서리 = 예전 지표에서 늘 '비침'
-  으로 나온 곳. RESULTS.md 의 B 0.86% 대부분).
-- 면 맞춤 오차 (합성 B: 면별 중앙값 -5~+1 cm, 스플랫 퍼짐 ±5~10 cm): band 중심을 면 ±1.5 recenter 안 (가장자리 0.2 m 밖)
-  스플랫의 불투명도 가중 중앙값으로 옮김 (±recenter(10 cm) 까지, 면별 offset_m 기록). 30 cm 뒤 안개로 그린 벽은 이 범위 밖이라 옮겨지지 않음.
-- 광선 하나 = 세 구간 덮임 (repair._ray_cov_rays windows): 면 위 (중심 ±band(5 cm)), 뒤 (band ~ behind), 예전 (앞 6 cm ~ 뒤 50 cm).
-  덮임 c = 1 - Π(1 - α). 문턱 thr (0.5, 0.9) 마다: 비침 = c_면위 < thr. 그중 1-(1-c_면위)(1-c_뒤) >= thr 이면 '뒤쪽 안개가 가림'.
-  칸마다 광선 비율 -> 면은 칸 평균, 종류별은 본 넓이 가중. 최악 면 = 광선 min_rays_worst(30) 이상인 면 중 가장 높은 %.
+Decisions
+- Eye spots: grid(1 m) over the horizontal extent of camera centers, points within near_path(1.5 m) horizontally of
+  the nearest camera. Eye = floor at that spot + eye_h x up. Floor = fitted floor plane covering the point (else
+  nearest floor plane; if no floor plane at all, median camera height - cam_height(1.4)). Up = repair._up_vector
+  (floor normal). Dropped: within wall_margin(0.3 m) of a plane (excluding door holes), nearest camera -> eye segment
+  crosses a plane (outside room/behind wall), above ceiling. Above max_points, thinned uniformly at random (CPU time).
+- Directions (per eye): wall head-on = -n horizontal for each wall within horizontal max_wall_dist(6 m) whose foot
+  (eye projected on plane) is inside, pitch 0/-25 deg. Floor: 1 straight down + 4 directions at -50 deg pitch. Ceiling
+  (if a fitted ceiling plane exists): 1 straight up. Ring: 8 directions at -15 deg pitch.
+- Field of view: hfov x vfov = 90 x 90 deg (close to VR headsets).
+- Cells measured: same as repair.novel_seethrough_cells (cell 20 cm, up to max_cells random cells per plane, per cell
+  rays_per_cell random views among those seeing it). Cells within edge(10 cm) of plane borders/door holes are excluded
+  (corners hidden by neighbouring-plane splats always showed as 'see-through' in the old metric; most of B's 0.86% in
+  RESULTS.md).
+- Plane fit error (synthetic B: per-plane median -5..+1 cm, splat spread ±5..10 cm): move the band center to the
+  opacity-weighted median of splats within plane ±1.5 recenter (0.2 m inside the edges) (up to ±recenter(10 cm),
+  per-plane offset_m recorded). A wall drawn as fog 30 cm behind is outside this range and is not moved.
+- One ray = coverage over three windows (repair._ray_cov_rays windows): on plane (center ±band(5 cm)), behind (band ~
+  behind), old (6 cm front ~ 50 cm behind). Coverage c = 1 - Π(1 - α). Per threshold thr (0.5, 0.9): see-through =
+  c_on < thr. Of those, 'hidden by fog behind' if 1-(1-c_on)(1-c_behind) >= thr. Per cell, ray fraction -> plane =
+  mean over cells, per kind = weighted by seen area. Worst plane = highest % among planes with >= min_rays_worst(30)
+  rays.
 """
 from __future__ import annotations
 
@@ -48,15 +57,17 @@ VR_MAX_POINTS = 40
 VR_HFOV = 90.0
 VR_VFOV = 90.0
 VR_BAND = 0.05
-VR_RECENTER = 0.10        # 면 위치 맞춤 오차: 면 ±이 거리 안 스플랫 불투명도 가중 중앙값으로 band 중심을 옮김 (이만큼까지)
+# plane position fit error: move band center to opacity-weighted median of splats within plane ± this distance (up to
+# this much)
+VR_RECENTER = 0.10
 VR_BEHIND = 0.5
-OLD_FRONT = 0.06            # 예전 구간 (repair.novel_seethrough 기본) 비교용
+OLD_FRONT = 0.06            # old window (repair.novel_seethrough default) for comparison
 OLD_BEHIND = 0.5
 VR_EDGE = 0.10
 THRESHOLDS = (0.5, 0.9)
-CAM_HEIGHT = 1.4            # 바닥 면이 없을 때 카메라 높이 가정 (path.json 기본과 같음)
+CAM_HEIGHT = 1.4            # assumed camera height when there is no floor plane (same as path.json default)
 
-FOG_LABEL = {"wall": "뒤쪽 안개가 가림", "ceiling": "뒤쪽 안개가 가림", "floor": "바닥 아래 거울상이 가림"}
+FOG_LABEL = {"wall": "hidden by fog behind", "ceiling": "hidden by fog behind", "floor": "hidden by mirror below floor"}
 
 
 def _horizontal_basis(up: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -67,14 +78,14 @@ def _horizontal_basis(up: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _floor_at(points: np.ndarray, floors: list[Plane], up: np.ndarray, fallback: float) -> np.ndarray:
-    """points (N,3) 마다 위쪽(up) 방향 바닥 높이 (up·x). 덮는 바닥 면 > 가장 가까운 바닥 면 > fallback."""
+    """Floor height along up (up·x) for each of points (N,3). Covering floor plane > nearest floor plane > fallback."""
     h = np.full(len(points), np.nan)
     best = np.full(len(points), np.inf)
     for f in floors:
         den = float(f.n @ up)
         if abs(den) < 0.5:
             continue
-        t = (f.d - points @ f.n) / den                       # points + t up 가 면 위
+        t = (f.d - points @ f.n) / den                       # points + t up lies on the plane
         X = points + t[:, None] * up
         inside = f.contains_uv(f.uv(X), 0.0)
         uv = f.uv(X)
@@ -89,7 +100,8 @@ def _floor_at(points: np.ndarray, floors: list[Plane], up: np.ndarray, fallback:
 
 
 def _dir(head: np.ndarray, pitch_deg: float, up: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """수평 방향 head 에서 pitch 만큼 숙인/든 시선 -> (fwd, right, up). 수직(±90도)에서도 right 가 정해짐."""
+    """Gaze tilted by pitch down/up from horizontal heading head -> (fwd, right, up). right is defined even at
+    vertical (±90 deg)."""
     p = np.radians(pitch_deg)
     fwd = np.cos(p) * head + np.sin(p) * up
     right = np.cross(head, up)
@@ -100,9 +112,10 @@ def _dir(head: np.ndarray, pitch_deg: float, up: np.ndarray) -> tuple[np.ndarray
 def vr_views(planes: list[Plane], cams, rotations=None, *, heights=EYE_HEIGHTS, grid: float = VR_GRID,
              near_path: float = VR_NEAR_PATH, wall_margin: float = VR_WALL_MARGIN, max_points: int | None = VR_MAX_POINTS,
              max_wall_dist: float = 6.0, ring: int = 8, cam_height: float = CAM_HEIGHT, rng=0) -> dict:
-    """VR 사용자 눈 시점. cams (M,3) 학습 카메라 중심 (동선), rotations (M,3,3) COLMAP R (위쪽을 바닥 면 없을 때 정함).
-    돌려줌 {"pos", "fwd", "right", "up" (K,3), "kind" (K,) 'wall'|'floor'|'ceiling'|'ring', "eye_h" (K,), "point" (K,) 눈 자리 번호,
-            "points" (P,3) 눈 자리, "n_grid" 버리기 전 격자 수, "culled" {이유: 수}}."""
+    """VR user eye views. cams (M,3) training camera centers (path), rotations (M,3,3) COLMAP R (sets up when there is
+    no floor plane). Returns {"pos", "fwd", "right", "up" (K,3), "kind" (K,) 'wall'|'floor'|'ceiling'|'ring', "eye_h"
+    (K,), "point" (K,) eye spot index,
+            "points" (P,3) eye spots, "n_grid" grid count before culling, "culled" {reason: count}}."""
     rng = _rng(rng)
     planes = list(planes)
     C = np.asarray(cams, float).reshape(-1, 3)
@@ -127,7 +140,7 @@ def vr_views(planes: list[Plane], cams, rotations=None, *, heights=EYE_HEIGHTS, 
     floors = [p for p in planes if p.kind == "floor"]
     ceilings = [p for p in planes if p.kind == "ceiling"]
     fz = _floor_at(base + hc * up, floors, up, hc - cam_height)
-    culled = {"면 가까움": 0, "벽 너머·방 밖": 0}
+    culled = {"near plane": 0, "behind wall / outside room": 0}
     P_all, H_all = [], []
     for h in heights:
         E = base + (fz + h)[:, None] * up
@@ -141,8 +154,8 @@ def vr_views(planes: list[Plane], cams, rotations=None, *, heights=EYE_HEIGHTS, 
                     idx = np.flatnonzero(m)
                     near_face[idx[p.contains_uv(p.uv(E[idx]))]] = True
             crossed = _blocked(planes, C[near], E, 0.0) & ~near_face
-            culled["면 가까움"] += int(near_face.sum())
-            culled["벽 너머·방 밖"] += int(crossed.sum())
+            culled["near plane"] += int(near_face.sum())
+            culled["behind wall / outside room"] += int(crossed.sum())
             ok = ~near_face & ~crossed
         P_all.append(E[ok])
         H_all.append(np.full(int(ok.sum()), float(h)))
@@ -150,11 +163,11 @@ def vr_views(planes: list[Plane], cams, rotations=None, *, heights=EYE_HEIGHTS, 
     H = np.concatenate(H_all) if H_all else np.zeros(0)
     if max_points is not None and len(P) > max_points:
         sel = np.sort(rng.choice(len(P), max_points, replace=False))
-        culled["줄임"] = int(len(P) - max_points)
+        culled["thinned"] = int(len(P) - max_points)
         P, H = P[sel], H[sel]
     out["culled"] = culled
     out["points"] = P
-    rows = []                                                # (점 번호, kind, head, pitch)
+    rows = []                                                # (point index, kind, head, pitch)
     walls = [p for p in planes if p.kind == "wall"]
     for i, E in enumerate(P):
         for w in walls:
@@ -201,7 +214,7 @@ def _in_fov_chunked(views: dict, k: np.ndarray, T: np.ndarray, hfov: float, vfov
 
 
 def _edge_ok(pl: Plane, u: np.ndarray, v: np.ndarray, edge: float) -> np.ndarray:
-    """칸 중심이 면 가장자리·문 구멍에서 edge 넘게 안쪽인지."""
+    """Whether the cell center is more than edge inside plane borders/door holes."""
     if edge <= 0:
         return np.ones(len(u), bool)
     ok = pl.contains_uv(np.stack([u, v], 1), 0.0)
@@ -215,9 +228,10 @@ def vr_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views: di
                         behind: float = VR_BEHIND, max_view_dist: float = 8.0, max_view_deg: float = 80.0,
                         hfov: float = VR_HFOV, vfov: float = VR_VFOV, edge: float = VR_EDGE,
                         recenter: float = VR_RECENTER, rng=0) -> dict:
-    """면 planes[j] 의 칸별 광선 덮임 (면 위 / 뒤 / 예전 구간).
-    돌려줌 {"n_seen", "iv", "iu", "cov" (잰 칸, rays, 3) [면 위, 뒤, 예전] (nan = 광선 없음), "view" (잰 칸, rays) 시점 번호,
-            "offset" band 중심을 옮긴 거리 (m, + = 방 안쪽)}."""
+    """Per-cell ray coverage of plane planes[j] (on plane / behind / old window).
+    Returns {"n_seen", "iv", "iu", "cov" (measured cells, rays, 3) [on plane, behind, old] (nan = no ray), "view"
+    (measured cells, rays) view index,
+            "offset" distance the band center was moved (m, + = into the room)}."""
     rng = _rng(rng)
     pl = planes[j]
     gr = _Grid(pl, cell)
@@ -259,12 +273,14 @@ def vr_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views: di
     g = np.flatnonzero((sd_all > -(reach + 0.3)) & (sd_all < OLD_FRONT + 0.3)
                        & pl.contains_uv(pl.uv(xyz), 3.0 * reach))
     off = 0.0
-    if recenter > 0 and len(g):          # 면 안쪽(가장자리 0.2 m 밖) 스플랫만: 옆 면(모서리) 스플랫이 중심을 끌지 않게
+    # only splats inside the plane (0.2 m from edges): neighbouring-plane (corner) splats must not pull the center
+    if recenter > 0 and len(g):
         uvg = pl.uv(xyz[g])
         inner = _edge_ok(pl, uvg[:, 0], uvg[:, 1], 0.2)
         off = _offset(sd_all[g][inner], ply.opacity()[g][inner], recenter)
     res["offset"] = round(off, 4)
-    # 예전 구간은 맞춘 면 그대로 (예전 지표와 같게), 면 위·뒤는 옮긴 중심 기준. 부호 거리 sd 에서 front = 앞으로 +, behind = 뒤로 +
+    # old window stays at the fitted plane (same as old metric); on-plane/behind use the moved center. In signed
+    # distance sd, front = + forward, behind = + backward
     wins = [(band + off, band - off), (-(band - off), behind - off), (OLD_FRONT, OLD_BEHIND)]
     rt, rc, cov = _ray_cov_rays(ply.data, g, pl, T[sel], pick, vcams, behind=reach + abs(off), front=OLD_FRONT + abs(off),
                                 n_cams=rays_per_cell, windows=wins)
@@ -282,7 +298,8 @@ def vr_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views: di
 
 
 def _offset(sd: np.ndarray, op: np.ndarray, lim: float) -> float:
-    """면 ±1.5 lim 안 스플랫의 불투명도 가중 중앙값 (면 맞춤 오차), ±lim 로 자름. 스플랫이 적으면 0."""
+    """Opacity-weighted median of splats within plane ±1.5 lim (plane fit error), clipped to ±lim. 0 if too few
+    splats."""
     m = np.abs(sd) < 1.5 * lim
     if m.sum() < 50:
         return 0.0
@@ -302,11 +319,12 @@ def vr_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell: f
                   thresholds=THRESHOLDS, max_view_dist: float = 8.0, max_view_deg: float = 80.0, hfov: float = VR_HFOV,
                   vfov: float = VR_VFOV, edge: float = VR_EDGE, recenter: float = VR_RECENTER, min_rays_worst: int = 30,
                   rng=0, per_view: bool = False) -> dict:
-    """'VR 시점 비침 %'. 면마다 {"kind", "seen_m2", "rays", "pct_<t>" (면 위 덮임 < t 비율 %), "fog_<t>" (그중 뒤쪽이 가려
-    결국 덮임 >= t 인 비율 %), "old_<t>" (같은 광선을 예전 구간으로 잰 비율 %)}, t = 5 (0.5), 9 (0.9).
-    종류별 "walls_pct_5" ... "all_pct_9", "walls_fog_5" ..., "walls_old_5" ... (본 넓이 가중),
-    "worst": {kind: {"id", "pct_5", "pct_9"}} (광선 min_rays_worst 이상인 면 중 pct_9 가 가장 높은 면).
-    per_view=True 면 "per_view": {"rays", "bad_5", "bad_9"} (시점별 광선 수, 면 위 덮임 < t 수; 그림 고르기용)."""
+    """'VR-view see-through %'. Per plane {"kind", "seen_m2", "rays", "pct_<t>" (% with on-plane coverage < t),
+    "fog_<t>" (% of those hidden behind so total coverage >= t), "old_<t>" (% for the same rays measured with the old
+    window)}, t = 5 (0.5), 9 (0.9). Per kind "walls_pct_5" ... "all_pct_9", "walls_fog_5" ..., "walls_old_5" ...
+    (weighted by seen area), "worst": {kind: {"id", "pct_5", "pct_9"}} (plane with highest pct_9 among those with >=
+    min_rays_worst rays). per_view=True adds "per_view": {"rays", "bad_5", "bad_9"} (per-view ray count, count with
+    on-plane coverage < t; for picking figures)."""
     t0 = time.time()
     rng = _rng(rng)
     ths = tuple(float(t) for t in thresholds)
@@ -371,7 +389,8 @@ def vr_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell: f
 
 
 def band_mask(ply: GaussianPly, planes: list[Plane], band: float = VR_BAND, margin: float = 0.1) -> np.ndarray:
-    """면 ±band 안이고 면 범위(+margin) 안인 스플랫 (그림 '면 위만': 분홍 = 면 위 덮임이 모자람)."""
+    """Splats within ±band of a plane and inside the plane extent (+margin) (figure 'on plane only': pink =
+    insufficient on-plane coverage)."""
     P = ply.xyz
     keep = np.zeros(len(P), bool)
     for p in planes:
@@ -383,18 +402,18 @@ def band_mask(ply: GaussianPly, planes: list[Plane], band: float = VR_BAND, marg
 
 
 def summary_text(vr: dict) -> list[str]:
-    """measure.py·로그용 몇 줄."""
+    """A few lines for measure.py and logs."""
     f = lambda v: "-" if v is None else f"{v:.1f}%"  # noqa: E731
     ks = [_key(t) for t in vr["thresholds"]]
     lines = []
-    for name, label in (("walls", "벽"), ("floor", "바닥"), ("ceiling", "천장"), ("all", "전체")):
+    for name, label in (("walls", "walls"), ("floor", "floor"), ("ceiling", "ceiling"), ("all", "all")):
         if vr.get(f"{name}_pct_{ks[0]}") is None:
             continue
         fl = FOG_LABEL["floor" if name == "floor" else "wall"]
-        parts = [f"덮임<{t:g} {f(vr[f'{name}_pct_{k}'])} (그중 {fl} {f(vr[f'{name}_fog_{k}'])}, "
-                 f"예전 구간 {f(vr[f'{name}_old_{k}'])})" for t, k in zip(vr["thresholds"], ks)]
+        parts = [f"coverage<{t:g} {f(vr[f'{name}_pct_{k}'])} (of which {fl} {f(vr[f'{name}_fog_{k}'])}, "
+                 f"old window {f(vr[f'{name}_old_{k}'])})" for t, k in zip(vr["thresholds"], ks)]
         lines.append(f"  {label}: " + " · ".join(parts))
     for kind, w in (vr.get("worst") or {}).items():
-        lines.append(f"  최악 {kind}: {w['id']} " + " / ".join(f"<{t:g} {f(w[f'pct_{k}'])}"
+        lines.append(f"  worst {kind}: {w['id']} " + " / ".join(f"<{t:g} {f(w[f'pct_{k}'])}"
                                                                for t, k in zip(vr["thresholds"], ks)))
     return lines

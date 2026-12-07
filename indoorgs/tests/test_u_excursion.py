@@ -1,4 +1,5 @@
-"""갔다가 돌아오는 자세 구간 (colmap/excursion.py): 바깥 자세 고치기 + 진단 (12-04, 복도 1 external #612~618)."""
+"""Out-and-back pose sections (colmap/excursion.py): fixing external poses + diagnose (12-04, corridor 1 external
+#612~618)."""
 from __future__ import annotations
 
 import json
@@ -22,18 +23,19 @@ def _rz(deg):
 
 
 def corridor(n=240, seed=0):
-    """복도 1 흉내: 걷다가 멈추고(cm 떨림), 90° 돌고, 제자리에서 빨리 180° 돌기, 천천히 둘러보기. (names, R_wc, C)."""
+    """Mimics corridor 1: walk, stop (cm jitter), turn 90°, fast 180° turn in place, slow look-around. (names, R_wc,
+    C)."""
     rng = np.random.default_rng(seed)
     R, C = [], []
     pos, yaw = np.array([0.0, 0.0, 1.4]), 0.0
     for k in range(n):
-        if 40 <= k < 60:                      # 멈춤 (떨림 3 mm)
+        if 40 <= k < 60:                      # stop (3 mm jitter)
             v, dyaw = 0.0, 0.0
-        elif 80 <= k < 86:                    # 걸으며 90° 꺾기 (15°/장)
+        elif 80 <= k < 86:                    # 90° turn while walking (15°/image)
             v, dyaw = 0.03, 15.0
-        elif 120 <= k < 126:                  # 제자리 180° 빨리 돌기 (30°/장)
+        elif 120 <= k < 126:                  # fast 180° turn in place (30°/image)
             v, dyaw = 0.0, 30.0
-        elif 160 <= k < 180:                  # 천천히 둘러보기 (좌우 25°)
+        elif 160 <= k < 180:                  # slow look-around (±25°)
             v, dyaw = 0.01, 25.0 * math.cos((k - 160) / 20 * 2 * math.pi) * (2 * math.pi / 20)
         else:
             v, dyaw = 0.04, 0.0
@@ -61,7 +63,7 @@ def rotate_block(R, C, a, n, yaw=90.0):
     return R, C
 
 
-# ---------------------------------------------------------------- 1. 찾기
+# ---------------------------------------------------------------- 1. finding
 def test_no_false_positive_on_normal_motion():
     for seed in range(3):
         nm, R, C = corridor(seed=seed)
@@ -74,14 +76,14 @@ def test_no_false_positive_on_normal_motion():
 
 def test_finds_five_frame_excursion_and_rotated_block():
     nm, R, C = corridor()
-    R1, C1 = inject_excursion(R, C, 100, 104)               # 이웃은 cm, 5장이 1.4 m·40°
-    R1, C1 = rotate_block(R1, C1, 190, 24)                  # 10% 가 90° (복도 2)
+    R1, C1 = inject_excursion(R, C, 100, 104)               # neighbors within cm, 5 images off 1.4 m / 40°
+    R1, C1 = rotate_block(R1, C1, 190, 24)                  # 10% rotated 90° (corridor 2)
     r = xc.find_excursions(nm, R1, C1)
     assert len(r["short"]) == 1 and len(r["long"]) == 1
     s, lg = r["short"][0], r["long"][0]
     assert s["images"] == nm[100:105] and s["kind"] == "both" and s["enter_ratio"] > 6 and s["leave_ratio"] > 6
     assert lg["images"] == nm[190:214] and lg["kind"] in ("rot", "both") and lg["enter_deg"] == pytest.approx(90, abs=3)
-    # 회전만 틀린 짧은 구간 (위치는 맞음)
+    # short rotation-only section (position correct)
     R2 = R.copy()
     for k in range(30, 33):
         R2[k] = _rz(40.0) @ R2[k]
@@ -92,18 +94,19 @@ def test_finds_five_frame_excursion_and_rotated_block():
 def test_unordered_input_and_frame_gaps():
     nm, R, C = corridor()
     R1, C1 = inject_excursion(R, C, 100, 104)
-    keep = [k for k in range(len(nm)) if k % 7 != 3]                    # 정합 안 된 사진 (순번 간격 2)
+    keep = [k for k in range(len(nm)) if k % 7 != 3]                    # unregistered images (index gap 2)
     perm = np.random.default_rng(1).permutation(keep)
     r = xc.find_excursions([nm[k] for k in perm], R1[perm], C1[perm])
     assert len(r["short"]) == 1 and set(r["short"][0]["images"]) == {nm[k] for k in range(100, 105) if k in keep}
 
 
-# ---------------------------------------------------------------- 2. 바깥 자세 고치기
+# ---------------------------------------------------------------- 2. fixing external poses
 def test_clean_external_interpolates_short_and_long_only_warns_without_db():
     nm, R, C = corridor()
     R1, C1 = rotate_block(*inject_excursion(R, C, 100, 104), 190, 24)
     E = {n: (R1[k], C1[k]) for k, n in enumerate(nm)}
-    E2, unc, st = xc.clean_external(E, nm)               # DB 없음: short 는 궤적만으로 보간, long 은 경고만 (12-04 2차)
+    # no DB: short interpolated from trajectory alone, long warn only (12-04 round 2)
+    E2, unc, st = xc.clean_external(E, nm)
     assert st["short"] == 1 and st["long"] == 1 and st["interpolated"] == 5 and st["uncertain"] == 0
     assert unc == set() and st["long_warn"] == 1 and st["long_mode"] == "db"
     for k in range(100, 105):
@@ -111,16 +114,16 @@ def test_clean_external_interpolates_short_and_long_only_warns_without_db():
         assert xc.rot_err_deg(E2[nm[k]][0], R[k]) < 2.0
     assert all(E2[n] is E[n] for n in nm if n not in set(nm[100:105]))
     assert {s["action"] for s in st["segments"]} == {"interpolated", "warn"}
-    E3, unc3, st3 = xc.clean_external(E, nm, long_mode="always")             # 1차 동작 (실험용)
+    E3, unc3, st3 = xc.clean_external(E, nm, long_mode="always")             # round-1 behavior (experimental)
     assert unc3 == set(nm[190:214]) and st3["uncertain"] == 24
-    # 깨끗한 자세는 그대로
+    # clean poses unchanged
     E0 = {n: (R[k], C[k]) for k, n in enumerate(nm)}
     E4, unc4, st4 = xc.clean_external(E0, nm)
     assert unc4 == set() and st4["interpolated"] == 0 and all(E4[n] is E0[n] for n in nm)
 
 
 def _dbd(nm, R, C, f=500.0, n_pts=60, seq=3, seed=0):
-    """앞뒤 짝(순번 seq 안) 일치점이 든 anchored.DbData (정답 자세로 투영)."""
+    """anchored.DbData with matches for sequential pairs (index gap <= seq) (projected with ground-truth poses)."""
     rng = np.random.default_rng(seed)
     K = np.array([[f, 0, 320], [0, f, 240], [0, 0, 1.0]])
     kp, geoms = {k + 1: [] for k in range(len(nm))}, {}
@@ -133,7 +136,8 @@ def _dbd(nm, R, C, f=500.0, n_pts=60, seq=3, seed=0):
                 Xc = (X - C[k]) @ R[k]
                 ok &= Xc[:, 2] > 0.5
                 uv = (Xc[:, :2] / np.maximum(Xc[:, 2:], 1e-6)) * f + K[:2, 2]
-                ok &= (np.abs(uv[:, 0] - 320) < 320) & (np.abs(uv[:, 1] - 240) < 240)      # 두 사진에 다 보이는 점만
+                # only points visible in both images
+                ok &= (np.abs(uv[:, 0] - 320) < 320) & (np.abs(uv[:, 1] - 240) < 240)
                 xs.append(uv)
             k_ = int(ok.sum())
             if k_ < 30:
@@ -154,8 +158,9 @@ def test_db_rotation_check_finds_wrong_rotation_steps_not_fast_turns():
     nm, R, C = corridor(n=150)
     dbd, K = _dbd(nm, R, C)
     good = xc.db_rotation_check(dbd, nm, {n: R[k] for k, n in enumerate(nm)}, K, np.zeros(4))
-    assert good["pairs"] > 300 and good["bad"] == 0 and good["steps"] == set()       # 빠른 돌기(30°/장)도 안 걸림
-    # 바깥 자세가 #60~#69 에서 30° 틀림 (걸음마다 회전은 작게 흐려 둠: 궤적만으로는 안 보이는 경우)
+    # fast turns (30°/image) not flagged either
+    assert good["pairs"] > 300 and good["bad"] == 0 and good["steps"] == set()
+    # external poses 30° off at #60~#69 (per-step rotation blurred small: invisible from the trajectory alone)
     Rb = R.copy()
     for k in range(60, 70):
         Rb[k] = _rz(30.0) @ Rb[k]
@@ -174,7 +179,8 @@ def _err(nm, Rtrue, Ctrue, Rext, Cext, seed=0, **kw):
 def test_clean_external_db_confirms_short_and_strong_long():
     nm, R, C = corridor()
     R1, C1 = rotate_block(*inject_excursion(R, C, 100, 104), 190, 24)
-    err = _err(nm, R, C, R1, C1)                          # 일치점 = 정답 -> 바깥 자세 튐이 사진과 안 맞음
+    # matches = ground truth -> external jump disagrees with images
+    err = _err(nm, R, C, R1, C1)
     E = {n: (R1[k], C1[k]) for k, n in enumerate(nm)}
     E2, unc, st = xc.clean_external(E, nm, db_err=err)
     sg = {s["first"]: s for s in st["segments"]}
@@ -186,28 +192,32 @@ def test_clean_external_db_confirms_short_and_strong_long():
 
 
 def test_clean_external_db_keeps_real_glance_and_real_block():
-    """진짜 움직임 (빨리 고개 돌렸다 돌아옴 / 덩어리째 돈 것처럼 보이는 궤적) 은 일치점도 같이 움직여 안 고침."""
+    """Real motion (quick head turn and back / trajectory that looks like a block rotation) moves the matches too, so it
+    is not fixed."""
     nm, R, C = corridor()
     Rg = R.copy()
-    for k in range(30, 34):                               # 35° 고개 돌려 4장 보고 돌아옴 (진짜)
+    for k in range(30, 34):                               # turn head 35°, look for 4 images, turn back (real)
         Rg[k] = _rz(35.0) @ Rg[k]
-    Rg, Cg = rotate_block(Rg, C, 190, 24)                 # 바깥 자세 = 사진 (DB 도 같은 궤적)
+    Rg, Cg = rotate_block(Rg, C, 190, 24)                 # external poses = images (DB follows the same trajectory)
     r = xc.find_excursions(nm, Rg, Cg)
-    assert [x["images"] for x in r["short"]] == [nm[30:34]] and len(r["long"]) == 1      # 궤적만 보면 걸림
-    err = _err(nm, Rg, Cg, Rg, Cg, f=300.0, n_pts=200)     # 넓은 화각 (Osmo 쪽)
+    assert [x["images"] for x in r["short"]] == [nm[30:34]] and len(r["long"]) == 1      # flagged from trajectory alone
+    err = _err(nm, Rg, Cg, Rg, Cg, f=300.0, n_pts=200)     # wide field of view (Osmo-like)
     E = {n: (Rg[k], Cg[k]) for k, n in enumerate(nm)}
     E2, unc, st = xc.clean_external(E, nm, db_err=err)
     assert st["interpolated"] == 0 and unc == set() and st["kept_rot"] == 1 and st["long_warn"] == 1
     assert all(E2[n] is E[n] for n in nm)
     sg = {s["first"]: s for s in st["segments"]}
     assert sg[nm[30]]["db"] == "contradicted"
-    assert sg[nm[190]]["db"] == "unknown" and not sg[nm[190]]["db_strong"]     # 진짜 90° 돌면 겹침이 없어 판정 못 함 -> 경고만
-    _, unc2, st2 = xc.clean_external(E, nm)                # DB 없어도 회전만 튄 구간은 안 고침 (복도 2 고개 돌림)
+    # real 90° turn has no overlap, undecidable -> warn only
+    assert sg[nm[190]]["db"] == "unknown" and not sg[nm[190]]["db_strong"]
+    # even without DB, rotation-only sections are not fixed (corridor 2 head turns)
+    _, unc2, st2 = xc.clean_external(E, nm)
     assert st2["interpolated"] == 0 and unc2 == set() and st2["kept_rot"] == 1
 
 
 def _head_turns(n=240, seed=0):
-    """복도 2 흉내: 걸으며 (장당 4 cm) 빠른 고개 돌림 — 2장에 걸쳐 30~50° 돌리고 3~6장 보고 돌아옴. 짐벌 중심이 돌며 3 cm 흔들림."""
+    """Mimics corridor 2: walking (4 cm/image) with quick head turns — turn 30~50° over 2 images, look for 3~6 images,
+    turn back. Gimbal center sways 3 cm while turning."""
     rng = np.random.default_rng(seed)
     R, C, yaw, pos = [], [], 0.0, np.array([0.0, 0.0, 1.4])
     turns = {40: (35.0, 4), 90: (-50.0, 6), 150: (30.0, 3), 200: (45.0, 5)}
@@ -230,11 +240,12 @@ def _head_turns(n=240, seed=0):
 
 
 def test_fast_head_turns_not_interpolated_and_not_excluded(tmp_path):
-    """복도 2 실제: 회전만 30~50° 들어갔다 나오는 고개 돌림을 보간해 25~46° 틀림 -> 회전만 튄 구간은 고치지도 빼지도 않음."""
+    """Corridor 2 real case: interpolating head turns (rotation-only 30~50° in and out) gave 25~46°
+    error -> rotation-only sections are neither fixed nor dropped."""
     from indoorgs.stages.diagnose import diagnose_model, find_excursion_images
     nm, R, C = _head_turns()
     r = xc.find_excursions(nm, R, C)
-    assert len(r["short"]) >= 3 and {s["kind"] for s in r["short"]} == {"rot"}        # 궤적만 보면 걸림
+    assert len(r["short"]) >= 3 and {s["kind"] for s in r["short"]} == {"rot"}        # flagged from trajectory alone
     E = {n: (R[k], C[k]) for k, n in enumerate(nm)}
     for err in (None, _err(nm, R, C, R, C, f=300.0, n_pts=200)):
         E2, unc, st = xc.clean_external(E, nm, db_err=err)
@@ -243,11 +254,12 @@ def test_fast_head_turns_not_interpolated_and_not_excluded(tmp_path):
     ims = list(m.images.values())
     assert find_excursion_images([i.name for i in ims], [i.R for i in ims], np.array([i.center for i in ims])) == set()
     d = diagnose_model(m)
-    assert {s["kind"] for s in d["excursions"]["short"]} == {"rot"}      # 기록은 남김 (diagnose 는 경고만)
+    assert {s["kind"] for s in d["excursions"]["short"]} == {"rot"}      # still recorded (diagnose warns only)
 
 
 def _bump(n, a, D=1.3, yaw=35.0):
-    """a 부터 9장: 0.3, 0.65, 1 x5, 0.65, 0.3 배로 옆으로 D·요 yaw (걸음마다는 작아 튐 검사로는 안 보임)."""
+    """9 images from a: shifted sideways by D and yaw by 0.3, 0.65, 1 x5, 0.65, 0.3 (per step too small for the jump
+    check)."""
     prof = [0.3, 0.65, 1, 1, 1, 1, 1, 0.65, 0.3]
     return {a + k: (w * D, w * yaw) for k, w in enumerate(prof)}
 
@@ -255,7 +267,7 @@ def _bump(n, a, D=1.3, yaw=35.0):
 def test_drift_guard_flags_drifted_block_not_clean_or_lingbot_drift():
     nm, R, C = corridor()
     rng = np.random.default_rng(3)
-    # 바깥 자세 = 정답을 다른 좌표로 (축척 0.4, 요 50°, 이동) + 흔들림 + 천천히 흐름
+    # external poses = ground truth in other coords (scale 0.4, yaw 50°, shift) + jitter + slow drift
     drift = np.cumsum(rng.normal(0, 0.01, (len(nm), 3)), 0)
     A_ = _rz(50.0)
     ext = {n: (A_ @ xc_rot(rng, 0.5) @ R[k], 0.4 * A_ @ (C[k] + rng.normal(0, 0.02, 3) + drift[k]) + np.array([3, -1, 0.5]))
@@ -263,7 +275,8 @@ def test_drift_guard_flags_drifted_block_not_clean_or_lingbot_drift():
     model = {n: (R[k], C[k]) for k, n in enumerate(nm)}
     g = xc.drift_guard(model, ext)
     assert g["flagged"] == [] and g["dev_pos"]["p95"] < 0.15 and g["far_abs"] == 0
-    # 마무리 중 #140~#148 이 흐름 (합성 장면 걸음 0.18 m 에서는 튐 검사로 안 보이는 크기, run_fix.py --drift)
+    # #140~#148 drift during finishing (too small for the jump check at the synthetic scene's 0.18 m step, run_fix.py
+    # --drift)
     Rm, Cm = R.copy(), C.copy()
     for k, (dm, yw) in _bump(len(nm), 140).items():
         Rm[k] = _rz(yw) @ Rm[k]
@@ -271,10 +284,11 @@ def test_drift_guard_flags_drifted_block_not_clean_or_lingbot_drift():
     model2 = {n: (Rm[k], Cm[k]) for k, n in enumerate(nm)}
     g2 = xc.drift_guard(model2, ext)
     assert g2["flagged"] == nm[140:149]
-    for k in range(140, 149):                             # 예측 (바깥 자세 + 둘레 차이) 은 정답 근처
+    # prediction (external pose + neighbor difference) near ground truth
+    for k in range(140, 149):
         p = g2["pred"][nm[k]]
         assert np.linalg.norm(p["C"] - C[k]) < 0.15 and xc.rot_err_deg(p["R"], R[k]) < 3.0
-    # 안 믿는 사진(보간·uncertain)은 안 검
+    # untrusted images (interpolated / uncertain) are not checked
     g3 = xc.drift_guard(model2, ext, trusted=set(nm) - set(nm[140:149]))
     assert g3["flagged"] == []
 
@@ -285,7 +299,7 @@ def xc_rot(rng, deg):
     return cv2.Rodrigues(w)[0]
 
 
-# ---------------------------------------------------------------- 3. 진단
+# ---------------------------------------------------------------- 3. diagnose
 def _model(nm, R, C):
     cam = cm.Camera(1, 1, 64, 48, np.array([50.0, 50.0, 32.0, 24.0]))
     ims = {}
@@ -300,7 +314,8 @@ def test_diagnose_catches_excursion_old_teleport_check_misses(tmp_path):
     from indoorgs.stages.base import StageContext
     from indoorgs.stages.diagnose import Diagnose, find_rotation_jumps, find_teleports
     nm, R, C = corridor(n=120)
-    # 원본 프레임 번호 간격이 고르지 않음 (pick_best: 흐린 곳은 1초 넘게 건너뜀) -> 들어가는 걸음이 30 프레임 간격
+    # uneven source frame number spacing (pick_best: skips over 1 s at blurry spots) -> the entering step spans 30
+    # frames
     nm = [f"f_{k + 1:05d}_{(k * 6 + (24 if k >= 60 else 0) + (24 if k >= 66 else 0)):06d}.jpg" for k in range(120)]
     R1, C1 = inject_excursion(R, C, 60, 65, dm=1.3, yaw=40.0)
     m = _model(nm, R1, C1)
@@ -310,7 +325,7 @@ def test_diagnose_catches_excursion_old_teleport_check_misses(tmp_path):
     old = {x["from"] for x in old_t} | {x["to"] for x in old_t} | {x["image"] for x in old_r["spikes"]}
     for t in old_r["jumps"]:
         old |= {t["from"], t["to"]}
-    assert not set(nm[60:66]) <= old                       # 예전 검사만으로는 6장을 다 못 뺌
+    assert not set(nm[60:66]) <= old                       # old checks alone cannot drop all 6 images
     root = make_project(tmp_path / "p", n_frames=120)
     p = Project(root)
     sec, paths = p.sections()[0]
@@ -328,8 +343,8 @@ def test_diagnose_catches_excursion_old_teleport_check_misses(tmp_path):
     d = json.loads(paths.diagnose.read_text(encoding="utf-8"))
     assert set(nm[60:66]) <= set(d["excluded"]) and d["excluded_by"]["excursions"] == 6
     assert d["excursions"]["images"] == nm[60:66] and d["excursions"]["short"][0]["n"] == 6
-    assert "갔다 온 구간 1곳" in res.message
-    # 맞는 사진은 안 뺌 (예전 순간이동 검사가 앞뒤 양쪽을 빼던 것과 달리)
+    assert "excursions 1" in res.message
+    # correct images are not dropped (unlike the old teleport check, which dropped both neighbors)
     assert nm[59] not in d["excursions"]["images"] and nm[66] not in d["excursions"]["images"]
 
 
@@ -351,7 +366,8 @@ def test_recover_suspects_include_excursion():
     sus = find_excursion_images([i.name for i in ims], [i.R for i in ims], np.array([i.center for i in ims]))
     assert sus == set(nm[60:65])
     bad, ok, unk = rcv.split_suspects(m, nm, sus, 12, 3, 0.3, 10.0)
-    assert bad == set(nm[60:65]) and not ok and not unk          # 앞뒤 정상 사진 예측과 1.4 m 다름 -> 다시 붙일 대상
+    # 1.4 m off the prediction from good neighbors -> re-attach targets
+    assert bad == set(nm[60:65]) and not ok and not unk
 
 
 # ---------------------------------------------------------------- 4. register.mode external
@@ -377,13 +393,15 @@ def test_register_external_cleans_excursion_before_init(tmp_path, monkeypatch):
     assert ex["cleaned"]["segments"][0]["action"] == "interpolated"
     init = cm.read_model(col / "external" / "init")
     Cs = np.array([im.center for im in sorted(init.images.values(), key=lambda i: i.name)])
-    np.testing.assert_allclose(Cs[:, 0], 0.1 * np.arange(30), atol=1e-3)          # 5장이 직선 위로 돌아옴
+    np.testing.assert_allclose(Cs[:, 0], 0.1 * np.arange(30), atol=1e-3)          # the 5 images return onto the line
     np.testing.assert_allclose(Cs[:, 1], 0.0, atol=1e-3)
-    assert len(vp[0][1].poses) == 25                    # 보간한 사진은 짝 정리 기준에서 뺌 (그 짝은 남김)
-    nm_ = fake.names()                                  # 보간·uncertain 이 있으면 BA 전에 image_registrator 로 먼저 붙임
+    # interpolated images excluded from the pair-cleanup reference (their pairs kept)
+    assert len(vp[0][1].poses) == 25
+    # with interpolated / uncertain images, image_registrator attaches them before BA
+    nm_ = fake.names()
     assert nm_.index("image_registrator") < nm_.index("bundle_adjuster") and nm_.count("image_registrator") == 2
     assert (col / "external" / "pre_registered").is_dir()
-    assert any("바깥 자세 고치기" in m and "#11~#15" in m for m in logs)
+    assert any("external pose fixes" in m and "#11~#15" in m for m in logs)
     assert info["external_settings"]["external_clean"] is True
 
 
@@ -398,14 +416,14 @@ def test_register_external_long_block_uncertain_and_clean_off(tmp_path, monkeypa
     from indoorgs.stages.register import Register
     orig = xc.clean_external
     monkeypatch.setattr(xc, "clean_external", lambda E, order, max_short=4, **kw: orig(E, order, max_short=4, **kw))
-    # 기본 (long db): DB 증거 없음 (가짜 DB 에 일치점 없음) -> 경고만, 초기 모델에 다 넣음
+    # default (long db): no DB evidence (fake DB has no matches) -> warn only, all go into the initial model
     root0, ctx0, logs0, *_ = _ext_setup(tmp_path / "def", monkeypatch, mutate=block, yaml=", external_clean: true")
     assert Register().run(ctx0).ok
     ex0 = json.loads((ctx0.paths.colmap / "register.json").read_text(encoding="utf-8"))["external"]
     assert ex0["cleaned"]["long"] == 1 and ex0["cleaned"]["long_warn"] == 1 and ex0["uncertain"]["images"] == 0
     assert ex0["db_check"]["pairs"] == 0
     assert len(cm.read_model(ctx0.paths.colmap / "external" / "init").images) == 30
-    assert any("긴 튐 구간" in m and "그대로 씀" in m for m in logs0)
+    assert any("long external pose jump" in m and "kept, no strong DB evidence" in m for m in logs0)
     root, ctx, logs, names, fake, vp, wrote = _ext_setup(tmp_path, monkeypatch, mutate=block,
                                                           yaml=", external_clean: true, external_clean_long: always")
     assert Register().run(ctx).ok
@@ -413,10 +431,13 @@ def test_register_external_long_block_uncertain_and_clean_off(tmp_path, monkeypa
     ex = info["external"]
     assert ex["cleaned"]["long"] == 1 and ex["uncertain"]["images"] == 8 and "bad_steps" not in ex["db_check"]
     init = cm.read_model(ctx.paths.colmap / "external" / "init")
-    assert {im.name for im in init.images.values()} == set(names) - set(names[12:20])   # 초기 모델에서 뺌
-    assert ex["uncertain"]["registered"] == 8          # FakeRunner 의 마무리 모델은 30장 다 있음 (image_registrator 가 붙인 셈)
-    # 끄면 예전 그대로
-    root2, ctx2, logs2, names2, *_ = _ext_setup(tmp_path / "off", monkeypatch, mutate=block)   # 기본 끔 (복도 2 뒤)
+    # excluded from the initial model
+    assert {im.name for im in init.images.values()} == set(names) - set(names[12:20])
+    # FakeRunner's finished model has all 30 images (as if attached by image_registrator)
+    assert ex["uncertain"]["registered"] == 8
+    # off: same as before
+    # off by default (after corridor 2)
+    root2, ctx2, logs2, names2, *_ = _ext_setup(tmp_path / "off", monkeypatch, mutate=block)
     assert Register().run(ctx2).ok
     ex2 = json.loads((ctx2.paths.colmap / "register.json").read_text(encoding="utf-8"))["external"]
     assert "cleaned" not in ex2 and len(cm.read_model(ctx2.paths.colmap / "external" / "init").images) == 30
@@ -430,7 +451,8 @@ def test_config_external_clean_validation(tmp_path):
         Project(root)
 
 
-# ---------------------------------------------------------------- 5. 마무리 뒤 바깥 자세 비교 -> 앞뒤 프레임 재정합 (12-04 2차)
+# ---------------------------------------------------------------- 5. comparison with external poses after
+# finishing -> neighbor-frame re-registration (12-04 round 2)
 def _guard_case():
     nm, R, C = corridor()
     rng = np.random.default_rng(5)
@@ -458,9 +480,9 @@ def test_register_guard_reads_external_plan(tmp_path):
     (paths.colmap / EXT_DIR / EXT_PLAN).write_text(json.dumps(plan), encoding="utf-8")
     reg = Register()
     g = reg._guard(ctx, {"mode": "external"}, _model(nm, Rm, Cm))
-    assert g["flagged"] == nm[140:149] and not g.get("warn_only") and any("바깥 자세와 비교" in m for m in logs)
+    assert g["flagged"] == nm[140:149] and not g.get("warn_only") and any("external pose check" in m for m in logs)
     assert reg._guard(ctx, {"mode": "two_pass"}, _model(nm, Rm, Cm)) is None
-    # 너무 많이 다르면 (바깥 자세 전체가 안 맞음) 경고만
+    # too many differ (external poses wholly off) -> warn only
     Rw, Cw = Rm.copy(), Cm.copy()
     for k in range(0, 240, 6):
         Cw[k] = Cw[k] + np.array([0.0, 1.0, 0.0])
@@ -469,7 +491,8 @@ def test_register_guard_reads_external_plan(tmp_path):
 
 
 def test_recover_reregisters_guard_flagged_image(tmp_path, monkeypatch):
-    """앞뒤 프레임 재정합: 순간이동·회전 튐·갔다 온 구간으로는 안 보이는 0.4 m 틀린 사진도 바깥 자세 비교에 걸리면 다시 붙임."""
+    """Neighbor-frame re-registration: an image 0.4 m off, invisible to teleport / rotation jump / excursion checks, is
+    re-attached if caught by the external-pose comparison."""
     import test_t_recover as T
     from indoorgs.stages.register import Register
     root, ctx, logs, fake, seen = T._setup(tmp_path, monkeypatch)
@@ -484,8 +507,9 @@ def test_recover_reregisters_guard_flagged_image(tmp_path, monkeypatch):
     assert Register().run(ctx).ok
     col = ctx.paths.colmap
     rv = json.loads((col / "register.json").read_text(encoding="utf-8"))["recover"]
-    assert rv["bad_pose"] == 1 and rv["recovered_bad"] == 1 and "guard" not in rv   # 비교 없으면 TELE 만 (20 은 안 걸림)
-    # 비교가 20 을 걸면 다시 붙임
+    # without comparison only TELE (20 not flagged)
+    assert rv["bad_pose"] == 1 and rv["recovered_bad"] == 1 and "guard" not in rv
+    # if the comparison flags 20, it is re-attached
     import shutil
     flagged.append(T._name(20))
     (root / "project.yaml").write_text((root / "project.yaml").read_text().replace(

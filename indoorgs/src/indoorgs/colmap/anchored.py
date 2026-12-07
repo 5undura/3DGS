@@ -1,20 +1,26 @@
-"""동선 고정(route-anchored) 정합: 그린 동선을 강한 자세 정보로 써서 incremental SfM 없이 자세를 정함 (실험용).
-결과·비교: experiments/anchored/RESULTS.md. COLMAP 명령 순서는 stages/register.py (register.mode: anchored).
+"""Route-anchored registration: use the drawn walking route as strong pose information to set poses without incremental
+SfM (experimental). Results/comparison: experiments/anchored/RESULTS.md. COLMAP command order is in stages/register.py
+(register.mode: anchored).
 
-흐름:
-  1) route_headings: 동선 위치(priors.json)의 진행 방향 -> 사진별 요(yaw) 초기값. 멈춤(속도 ~0)·급회전은 표시(flag),
-     표시된 사진은 동선 요 제약을 안 씀 (회전은 상대 회전으로만)
-  2) select_pairs: 앞뒤 seq_window 장 + 동선 거리 max_dist_m 안이고 요 차이 max_yaw_deg 안인 짝만
-     -> pairs.txt -> COLMAP matches_importer (기하 검증은 COLMAP 그대로). 요는 앞뒤 짝만으로 구한 회전(graph_yaw)
-  3) solve_graph (점 없음): 검증된 짝의 inlier 로 상대 자세 (essential / 순수 회전은 방향 벡터 Procrustes)
-     -> solve_rotations (상대 회전 + 롤 0(짐벌) + 약한 동선 요, 잔차 큰 먼 짝 빼기)
-     -> translation_averaging (이동 방향 + 동선 위치). scale_ratios(점 깊이로 기선 비)는 v4 에서 축척이 줄어 기본 안 씀
-  4) initial_model (점 없는 cameras/images) -> point_triangulator (자세 고정) -> weak_images 빼기 -> 마무리
-     (pose_prior_mapper --input_path, 또는 bundle_adjuster 반복 / 창 BA(windows, merge_windows) + image_registrator)
-초점거리: 영상 프레임에 EXIF 가 없어 feature_extractor 의 초기값(1.2 x 긴 변)이 틀림 -> estimate_focal 로
-F 행렬들에서 추정 (K^T F K 의 두 특이값이 같아지는 f, 1차원 탐색). config 로 직접 줄 수도 있음.
+Flow:
+  1) route_headings: direction of travel along the route (priors.json) -> initial yaw per image. Stops (speed ~0) and
+     sharp turns are flagged; flagged images get no route-yaw constraint (rotation comes from relative rotations only)
+  2) select_pairs: only pairs within seq_window images in sequence + within route distance max_dist_m and yaw difference
+     max_yaw_deg -> pairs.txt -> COLMAP matches_importer (geometric verification is COLMAP's own). Yaw = rotation from
+     sequential pairs only (graph_yaw)
+  3) solve_graph (no points): relative poses from inliers of verified pairs (essential / pure rotation via
+     bearing-vector Procrustes) -> solve_rotations (relative rotations + roll 0 (gimbal) + weak route yaw, drop distant
+     pairs with large residuals) -> translation_averaging (translation directions + route positions). scale_ratios
+     (baseline ratios from point depth) shrank scale in v4, off by default
+  4) initial_model (cameras/images without points) -> point_triangulator (poses fixed) -> drop weak_images -> finish
+     (pose_prior_mapper --input_path, or repeated bundle_adjuster / windowed BA (windows, merge_windows)
+     + image_registrator)
+Focal length: video frames have no EXIF, so feature_extractor's initial value (1.2 x long side) is
+wrong -> estimate_focal estimates it from F matrices (the f where the two singular values of K^T F K become equal, 1-D
+search). Can also be set in config.
 
-numpy + OpenCV + sqlite. 큰 희소 최소제곱은 scipy.sparse 가 있으면 씀 (없으면 numpy 밀집, 사진 수가 많으면 느림).
+numpy + OpenCV + sqlite. Large sparse least squares uses scipy.sparse if available (otherwise dense numpy, slow with
+many images).
 """
 from __future__ import annotations
 
@@ -31,16 +37,17 @@ from . import model as cmodel
 from .pair_verify import MAX_ID, pair_id, rot2qvec
 
 
-# ---------------------------------------------------------------- 1) 동선 -> 초기 자세
+# ---------------------------------------------------------------- 1) route -> initial poses
 def _wrap(a):
     return (np.asarray(a) + np.pi) % (2 * np.pi) - np.pi
 
 
 def route_headings(P: np.ndarray, t: np.ndarray, window_s: float = 1.0, stop_speed: float = 0.15,
                    turn_deg_s: float = 45.0, dilate_s: float = 0.5) -> dict:
-    """동선 위치 P (N,3), 시간 t (N,) -> {"yaw": (N,) rad, "speed": (N,) m/s, "flag": (N,) bool, "reason": [str]}.
-    진행 방향 = t±window_s 사이 위치 차. 속도 stop_speed 미만(멈춤/제자리 회전) 또는 요 변화가 turn_deg_s 넘는 곳은 flag
-    (앞뒤 dilate_s 초까지 넓힘). 멈춘 곳의 요는 앞뒤 움직인 곳에서 이어받음."""
+    """Route positions P (N,3), times t (N,) -> {"yaw": (N,) rad, "speed": (N,) m/s, "flag": (N,) bool, "reason":
+    [str]}. Heading = position difference over t±window_s. Flag where speed < stop_speed (stopped / turning in place) or
+    yaw rate > turn_deg_s (widened by dilate_s seconds on each side). Yaw at stops is inherited from the nearest moving
+    images."""
     P, t = np.asarray(P, float), np.asarray(t, float)
     n = len(P)
     if n == 0:
@@ -54,7 +61,7 @@ def route_headings(P: np.ndarray, t: np.ndarray, window_s: float = 1.0, stop_spe
     moving = speed >= stop_speed
     if moving.any():
         idx = np.flatnonzero(moving)
-        for i in np.flatnonzero(~moving):                 # 가장 가까운 움직인 사진의 요
+        for i in np.flatnonzero(~moving):                 # yaw of the nearest moving image
             yaw[i] = yaw[idx[np.argmin(np.abs(idx - i))]]
     rate = np.zeros(n)
     if n > 1:
@@ -71,7 +78,7 @@ def route_headings(P: np.ndarray, t: np.ndarray, window_s: float = 1.0, stop_spe
 
 
 def yaw_pitch_to_R(yaw: float, pitch: float = 0.0) -> np.ndarray:
-    """요·피치(롤 0) -> R world_from_cam (COLMAP 카메라: x 오른쪽, y 아래, z 앞). 월드 z 가 위."""
+    """yaw, pitch (roll 0) -> R world_from_cam (COLMAP camera: x right, y down, z forward). World z is up."""
     cy, sy, cp, sp = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
     z = np.array([cy * cp, sy * cp, sp])
     x = np.array([sy, -cy, 0.0])
@@ -81,17 +88,18 @@ def yaw_pitch_to_R(yaw: float, pitch: float = 0.0) -> np.ndarray:
 
 def R_yaw(R_wc: np.ndarray) -> float:
     f = R_wc[:, 2]
-    if math.hypot(f[0], f[1]) < 1e-6:                       # 똑바로 위/아래: 오른쪽 축으로
+    if math.hypot(f[0], f[1]) < 1e-6:                       # straight up/down: use the right axis
         x = R_wc[:, 0]
         return math.atan2(-x[0], x[1])
     return math.atan2(f[1], f[0])
 
 
-# ---------------------------------------------------------------- 2) 짝 고르기
+# ---------------------------------------------------------------- 2) pair selection
 def select_pairs(P: np.ndarray, yaw: np.ndarray, seq_window: int = 10, max_dist_m: float = 4.0,
                  max_yaw_deg: float = 60.0, max_per_image: int = 30) -> list[tuple[int, int]]:
-    """사진 순서(=시간) 번호 쌍 (i<j). 앞뒤 seq_window 장은 모두 + 그 밖은 수평 거리 max_dist_m 안,
-    요 차이 max_yaw_deg 안인 짝을 사진마다 가까운 순 max_per_image 개까지 (양쪽 중 한쪽이라도 고르면 넣음)."""
+    """Index pairs (i<j) in image order (= time). All pairs within seq_window images, plus pairs beyond that within
+    horizontal distance max_dist_m and yaw difference max_yaw_deg, up to max_per_image nearest per image (kept if either
+    side picks it)."""
     P = np.asarray(P, float)
     n = len(P)
     out = set()
@@ -112,15 +120,15 @@ def select_pairs(P: np.ndarray, yaw: np.ndarray, seq_window: int = 10, max_dist_
 
 
 def write_pairs_file(path: Path, names: list[str], pairs: list[tuple[int, int]]) -> int:
-    """COLMAP matches_importer --match_type pairs 형식: 줄마다 '이름1 이름2'."""
+    """COLMAP matches_importer --match_type pairs format: one 'name1 name2' per line."""
     Path(path).write_text("".join(f"{names[i]} {names[j]}\n" for i, j in pairs), encoding="utf-8")
     return len(pairs)
 
 
-# ---------------------------------------------------------------- DB 읽기
+# ---------------------------------------------------------------- DB reading
 @dataclass
 class DbData:
-    names: dict[int, str]                       # image_id -> 이름
+    names: dict[int, str]                       # image_id -> name
     camera: tuple                               # (camera_id, model, width, height, params)
     image_camera: dict[int, int]
     keypoints: dict[int, np.ndarray]
@@ -128,7 +136,8 @@ class DbData:
 
 
 def read_db(db: Path, min_inliers: int = 15, exclude: set | None = None) -> DbData:
-    """exclude: 빼고 읽을 짝 (이름 쌍 집합, 순서 상관없음. anchored 의 반대 방향 짝은 자세 그래프에 안 씀)."""
+    """exclude: pairs to skip (set of name pairs, unordered. anchored does not use opposite-direction pairs in the pose
+    graph)."""
     with closing(sqlite3.connect(str(db))) as c:
         names = dict(c.execute("SELECT image_id, name FROM images"))
         imcam = dict(c.execute("SELECT image_id, camera_id FROM images"))
@@ -151,11 +160,12 @@ def read_db(db: Path, min_inliers: int = 15, exclude: set | None = None) -> DbDa
     return DbData(names, cam, imcam, kp, geoms)
 
 
-# ---------------------------------------------------------------- 초점거리
+# ---------------------------------------------------------------- focal length
 def estimate_focal(Fs: list[np.ndarray], width: int, height: int, lo: float = 0.3, hi: float = 3.0,
                    steps: int = 200) -> tuple[float | None, dict]:
-    """F 행렬들 -> 초점거리(px). 주점 = 화면 가운데. f 마다 E = K^T F K 의 특이값 s1>=s2 로 (s1-s2)/(s1+s2) 의
-    중앙값을 구해 가장 작은 f (로그 격자, lo..hi x 긴 변) + 주변 3점 포물선 보정."""
+    """F matrices -> focal length (px). Principal point = image center. For each f, take the median of (s1-s2)/(s1+s2)
+    over the singular values s1>=s2 of E = K^T F K; pick the f with the smallest value (log grid, lo..hi x long side)
+    + 3-point parabola refinement."""
     Fs = [F for F in Fs if F is not None and np.all(np.isfinite(F))]
     if len(Fs) < 5:
         return None, {"n": len(Fs)}
@@ -182,16 +192,16 @@ def estimate_focal(Fs: list[np.ndarray], width: int, height: int, lo: float = 0.
     return (None if edge else float(f)), {"n": len(Fs), "cost": float(cost[k]), "at_edge": edge, "f_grid": float(fs[k])}
 
 
-# ---------------------------------------------------------------- 3) 상대 자세
+# ---------------------------------------------------------------- 3) relative poses
 @dataclass
 class RelPose:
-    i: int                  # 순서 번호 (collect_relposes 는 i < j 로 맞춤)
+    i: int                  # sequence index (collect_relposes orders so that i < j)
     j: int
     R: np.ndarray           # cam_j_from_cam_i
-    d: np.ndarray | None    # cam_i 좌표의 cam_j 중심 방향 (단위). 시차가 작으면 None
-    n: int                  # inlier 수
+    d: np.ndarray | None    # direction of cam_j center in cam_i coordinates (unit). None if parallax is small
+    n: int                  # number of inliers
     parallax_deg: float
-    kp: tuple | None = None  # (i 쪽 특징점 번호, j 쪽 특징점 번호) inlier
+    kp: tuple | None = None  # (feature index on i side, feature index on j side) inliers
 
 
 def _bearings(pts: np.ndarray, K: np.ndarray, dist: np.ndarray) -> np.ndarray:
@@ -201,7 +211,7 @@ def _bearings(pts: np.ndarray, K: np.ndarray, dist: np.ndarray) -> np.ndarray:
 
 
 def _procrustes(b1: np.ndarray, b2: np.ndarray) -> np.ndarray:
-    """b2 ~ R b1 인 회전 (순수 회전일 때 정확)."""
+    """Rotation with b2 ~ R b1 (exact for pure rotation)."""
     U, _, Vt = np.linalg.svd(b2.T @ b1)
     D = np.diag([1, 1, np.linalg.det(U @ Vt)])
     return U @ D @ Vt
@@ -209,8 +219,9 @@ def _procrustes(b1: np.ndarray, b2: np.ndarray) -> np.ndarray:
 
 def relative_pose(p1: np.ndarray, p2: np.ndarray, K: np.ndarray, dist: np.ndarray,
                   min_parallax_deg: float = 1.0) -> tuple[np.ndarray, np.ndarray | None, float] | None:
-    """inlier 매칭 -> (R cam2_from_cam1, cam1 좌표의 cam2 중심 방향 또는 None, 시차 중앙값°). 실패하면 None.
-    시차(회전을 빼고 남은 방향 차이)가 min_parallax_deg 미만이면 이동 방향을 안 믿고 회전은 Procrustes 로."""
+    """Inlier matches -> (R cam2_from_cam1, direction of cam2 center in cam1 coordinates or None, median parallax in
+    deg). None on failure. If parallax (direction difference left after removing rotation) < min_parallax_deg,
+    translation is not trusted and rotation uses Procrustes."""
     if len(p1) < 8:
         return None
     b1, b2 = _bearings(p1, K, dist), _bearings(p2, K, dist)
@@ -233,7 +244,8 @@ def relative_pose(p1: np.ndarray, p2: np.ndarray, K: np.ndarray, dist: np.ndarra
 
 def collect_relposes(dbd: DbData, order: list[str], K: np.ndarray, dist: np.ndarray, seq_graph: int = 5,
                      extra_per_image: int = 5, min_inliers: int = 30, min_parallax_deg: float = 1.0) -> list[RelPose]:
-    """자세 그래프의 변: 순서 차 seq_graph 이하 짝 모두 + 그 밖은 사진마다 inlier 많은 순 extra_per_image 개."""
+    """Pose graph edges: all pairs with sequence gap <= seq_graph + beyond that, extra_per_image pairs per image with
+    the most inliers."""
     idx = {n: k for k, n in enumerate(order)}
     id2k = {iid: idx[nm] for iid, nm in dbd.names.items() if nm in idx}
     seq, other = [], {}
@@ -260,15 +272,16 @@ def collect_relposes(dbd: DbData, order: list[str], K: np.ndarray, dist: np.ndar
             continue
         ka, kb, Rr, d = id2k[a], id2k[b], r[0], r[1]
         ia, ib = m[:, 0], m[:, 1]
-        if ka > kb:                                     # 항상 i < j (시간 순)로: R -> R^T, 방향 -> -(R d)
+        if ka > kb:                                     # always i < j (time order): R -> R^T, direction -> -(R d)
             ka, kb, Rr, d, ia, ib = kb, ka, Rr.T, (None if d is None else -(Rr @ d)), ib, ia
         out.append(RelPose(ka, kb, Rr, d, len(m), r[2], (ia, ib)))
     return out
 
 
 def _depths(R: np.ndarray, d: np.ndarray, b1: np.ndarray, b2: np.ndarray) -> np.ndarray:
-    """기선 1 짝 (cam2_from_cam1 = R, cam1 좌표 cam2 중심 = d) 에서 점들의 (cam1 거리, cam2 거리) (k,2). 중점 삼각측량."""
-    r2 = b2 @ R                                          # cam2 광선을 cam1 좌표로 (R^T b2)
+    """Unit-baseline pair (cam2_from_cam1 = R, cam2 center in cam1 coords = d) -> point (cam1 depth, cam2 depth) (k,2).
+    Midpoint triangulation."""
+    r2 = b2 @ R                                          # cam2 rays into cam1 coordinates (R^T b2)
     a11 = np.sum(b1 * b1, 1)
     a12 = -np.sum(b1 * r2, 1)
     a22 = np.sum(r2 * r2, 1)
@@ -282,8 +295,9 @@ def _depths(R: np.ndarray, d: np.ndarray, b1: np.ndarray, b2: np.ndarray) -> np.
 
 def scale_ratios(dbd: DbData, rels: list[RelPose], order: list[str], K: np.ndarray, dist: np.ndarray,
                  min_common: int = 15, max_span: int = 12) -> list[tuple[int, int, float, int]]:
-    """두 변 (i,j), (j,k) (i<j<k, 둘 다 이동 방향 있음) 이 사진 j 의 같은 특징점을 보면 그 점의 j 거리로 기선 비
-    s_jk / s_ij = z_ij / z_jk (중앙값). 돌려줌 [(변 a 번호, 변 b 번호, 비, 공통 점 수)]. 변 번호 = rels 안 위치."""
+    """If two edges (i,j), (j,k) (i<j<k, both with translation direction) see the same feature in image j, the baseline
+    ratio from that point's depth in j is s_jk / s_ij = z_ij / z_jk (median). Returns [(edge a index, edge b index,
+    ratio, shared point count)]. Edge index = position in rels."""
     byname = {nm: iid for iid, nm in dbd.names.items()}
     idx_of = {k: byname[nm] for k, nm in enumerate(order) if nm in byname}
     into: dict[int, list] = {}
@@ -303,7 +317,7 @@ def scale_ratios(dbd: DbData, rels: list[RelPose], order: list[str], K: np.ndarr
     for j in sorted(set(into) & set(outof)):
         for ea in into[j]:
             ra = rels[ea]
-            za = _depths(ra.R, ra.d, B(ra.i)[ra.kp[0]], B(j)[ra.kp[1]])[:, 1]          # j 쪽 거리
+            za = _depths(ra.R, ra.d, B(ra.i)[ra.kp[0]], B(j)[ra.kp[1]])[:, 1]          # depth on j side
             ma = dict(zip(ra.kp[1].tolist(), za.tolist()))
             for eb in outof[j]:
                 rb = rels[eb]
@@ -319,7 +333,7 @@ def scale_ratios(dbd: DbData, rels: list[RelPose], order: list[str], K: np.ndarr
     return out
 
 
-# ---------------------------------------------------------------- 회전 평균
+# ---------------------------------------------------------------- rotation averaging
 def _log(R: np.ndarray) -> np.ndarray:
     v, _ = cv2.Rodrigues(np.ascontiguousarray(R))
     return v.ravel()
@@ -331,7 +345,7 @@ def _exp(w: np.ndarray) -> np.ndarray:
 
 
 def _solve_ls(rows: list, cols: list, vals: list, rhs: list, n: int) -> np.ndarray:
-    """희소 최소제곱 (scipy 있으면 lsqr 대신 정규방정식 spsolve, 없으면 numpy 밀집)."""
+    """Sparse least squares (with scipy: normal equations via spsolve instead of lsqr; otherwise dense numpy)."""
     m = len(rhs)
     try:
         from scipy.sparse import csr_matrix
@@ -341,7 +355,7 @@ def _solve_ls(rows: list, cols: list, vals: list, rhs: list, n: int) -> np.ndarr
         AtA = AtA + 1e-9 * _speye(n)
         return np.asarray(spsolve(AtA, A.T @ np.asarray(rhs, float))).ravel()
     except ImportError:
-        # scipy 없음: 정규방정식을 밀집 n x n 으로 직접 모음 (A 를 m x n 으로 만들면 1,380장에서 GB 단위)
+        # no scipy: accumulate the normal equations directly as dense n x n (building A as m x n is GBs at 1,380 images)
         r, c, v = np.asarray(rows), np.asarray(cols), np.asarray(vals, float)
         b = np.asarray(rhs, float)
         AtA = np.zeros((n, n))
@@ -351,7 +365,7 @@ def _solve_ls(rows: list, cols: list, vals: list, rhs: list, n: int) -> np.ndarr
         r, c, v = r[order], c[order], v[order]
         starts = np.flatnonzero(np.r_[True, r[1:] != r[:-1]])
         cnt = np.diff(np.r_[starts, len(r)])
-        for k in range(1, int(cnt.max()) + 1):              # 줄마다 0이 아닌 값이 몇 개 안 됨 (여기선 3개 이하)
+        for k in range(1, int(cnt.max()) + 1):              # only a few non-zeros per row (3 or fewer here)
             for a in range(k):
                 for bb in range(k):
                     sel = starts[cnt == k]
@@ -366,7 +380,8 @@ def _speye(n):
 
 
 def chain_rotations(n: int, rels: list[RelPose], R0: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """가장 inlier 많은 변부터 넓혀 가는 신장 트리(최대 가중)로 회전 초기값. 돌려줌 (R (n,3,3), 연결됨 (n,) bool)."""
+    """Initial rotations from a maximum-weight spanning tree grown from the edge with the most inliers. Returns (R
+    (n,3,3), connected (n,) bool)."""
     R = np.tile(np.eye(3), (n, 1, 1))
     done = np.zeros(n, bool)
     adj: dict[int, list] = {}
@@ -396,9 +411,9 @@ def chain_rotations(n: int, rels: list[RelPose], R0: np.ndarray) -> tuple[np.nda
 def rotation_averaging(n: int, rels: list[RelPose], yaw_prior: np.ndarray, yaw_w: np.ndarray,
                        R_init: np.ndarray, sigma_rel_deg: float = 1.0, sigma_roll_deg: float = 2.0,
                        sigma_pitch_deg: float = 60.0, huber_deg: float = 2.0, iters: int = 15) -> tuple[np.ndarray, dict]:
-    """R world_from_cam (n,3,3) 를 상대 회전 + 롤 0(짐벌: 카메라 오른쪽 축이 수평) + 약한 동선 요(yaw_w 가중, 0 = 안 씀)
-    + 아주 약한 피치 0 으로 맞춤 (Gauss-Newton, 월드 쪽 섭동 R <- exp(w) R, Huber IRLS).
-    상대 회전 R_ij = cam_j_from_cam_i: (w_i - w_j) = -R_i log(R_ij^T R_j^T R_i)."""
+    """Fit R world_from_cam (n,3,3) to relative rotations + roll 0 (gimbal: camera right axis horizontal) + weak route
+    yaw (weight yaw_w, 0 = off) + very weak pitch 0 (Gauss-Newton, world-side perturbation R <- exp(w) R, Huber IRLS).
+    Relative rotation R_ij = cam_j_from_cam_i: (w_i - w_j) = -R_i log(R_ij^T R_j^T R_i)."""
     R = R_init.copy()
     sr, sroll, sp = math.radians(sigma_rel_deg), math.radians(sigma_roll_deg), math.radians(sigma_pitch_deg)
     hub = math.radians(huber_deg)
@@ -409,7 +424,7 @@ def rotation_averaging(n: int, rels: list[RelPose], yaw_prior: np.ndarray, yaw_w
         for k, r in enumerate(rels):
             e = _log(r.R.T @ R[r.j].T @ R[r.i])
             res[k] = np.linalg.norm(e)
-            w = math.sqrt(min(1.0, hub / max(res[k], 1e-12))) / sr     # Huber 가중 (sqrt)
+            w = math.sqrt(min(1.0, hub / max(res[k], 1e-12))) / sr     # Huber weight (sqrt)
             g = -R[r.i] @ e
             for a in range(3):
                 rows += [m, m]
@@ -419,7 +434,7 @@ def rotation_averaging(n: int, rels: list[RelPose], yaw_prior: np.ndarray, yaw_w
                 m += 1
         for i in range(n):
             x, f = R[i][:, 0], R[i][:, 2]
-            # 롤: x_z + (w x x)_z = 0 -> w0 * x1 - w1 * x0 = -x_z
+            # roll: x_z + (w x x)_z = 0 -> w0 * x1 - w1 * x0 = -x_z
             ws = 1.0 / sroll
             rows += [m, m]; cols += [3 * i, 3 * i + 1]; vals += [ws * x[1], -ws * x[0]]; rhs.append(-ws * x[2]); m += 1
             ws = 1.0 / sp
@@ -445,9 +460,10 @@ def translation_averaging(R: np.ndarray, rels: list[RelPose], P: np.ndarray, sig
                           sigma_dir_deg: float = 3.0, min_base_m: float = 0.05, iters: int = 5,
                           huber: float = 2.0, smooth_sigma_m: float = 0.0, ratios: list | None = None,
                           sigma_ratio: float = 0.15) -> tuple[np.ndarray, dict]:
-    """카메라 중심 C (n,3): 상대 이동 방향 d_ij (월드 = R_i d) 과 동선 위치 P (sigma (n,3)) 로.
-    변마다 미지 길이 s_ij: C_j - C_i - s_ij d_ij = 0 (가중 1/(sigma_dir x 동선 기선)), 위치 (C_i - P_i)/sigma.
-    길이 s 가 음수로 나온 변(방향이 뒤집힘)은 다음 반복에서 뺌. 잔차 Huber IRLS."""
+    """Camera centers C (n,3) from relative translation directions d_ij (world = R_i d) and route positions P (sigma
+    (n,3)). Unknown length s_ij per edge: C_j - C_i - s_ij d_ij = 0 (weight 1/(sigma_dir x route baseline)), position
+    (C_i - P_i)/sigma. Edges whose length s comes out negative (flipped direction) are dropped in the next iteration.
+    Residual Huber IRLS."""
     n = len(P)
     eidx = [k for k, r in enumerate(rels) if r.d is not None]
     pos = {k: q for q, k in enumerate(eidx)}
@@ -492,7 +508,7 @@ def translation_averaging(R: np.ndarray, rels: list[RelPose], P: np.ndarray, sig
         x = _solve_ls(rows, cols, vals, rhs, nv)
         C = x[:3 * n].reshape(n, 3)
         s = x[3 * n:]
-        # 잔차 (방향 각도 오차)
+        # residual (direction angle error)
         ang = np.zeros(len(E))
         for k, r in enumerate(E):
             v = C[r.j] - C[r.i]
@@ -506,12 +522,13 @@ def translation_averaging(R: np.ndarray, rels: list[RelPose], P: np.ndarray, sig
                "moved_from_prior_median_m": float(np.median(dp)), "moved_from_prior_max_m": float(dp.max())}
 
 
-# ---------------------------------------------------------------- 4) 초기 모델 쓰기
+# ---------------------------------------------------------------- 4) write initial model
 def initial_model(dbd: DbData, order: list[str], R_wc: np.ndarray, C: np.ndarray, use: np.ndarray,
                   focal: float | None) -> cmodel.Model:
-    """점 없는 COLMAP 모델 (cameras + images, DB 의 image_id·camera_id 그대로). focal 을 주면 카메라 초점거리·주점(가운데)을
-    바꾸고 왜곡은 0 (point_triangulator 가 이 카메라를 씀). frames.bin/rigs.bin 은 안 씀 (4.2.1 은 없으면 사진마다 frame 을 만듦:
-    pycolmap 4.2.1 Reconstruction 읽기로 확인. TODO(PC): COLMAP.bat point_triangulator 로 확인)."""
+    """COLMAP model without points (cameras + images, DB image_id/camera_id unchanged). If focal is given, set the
+    camera focal length and principal point (center) with zero distortion (point_triangulator uses this camera).
+    frames.bin/rigs.bin are not written (4.2.1 creates a frame per image if missing: checked by reading with pycolmap
+    4.2.1 Reconstruction. TODO(PC): verify with COLMAP.bat point_triangulator)."""
     cid, mdl, w, h, params = dbd.camera
     params = np.array(params, float)
     if focal:
@@ -524,7 +541,7 @@ def initial_model(dbd: DbData, order: list[str], R_wc: np.ndarray, C: np.ndarray
             params[2], params[3] = w / 2.0, h / 2.0
             params[4:] = 0.0
         else:
-            raise ValueError(f"카메라 모델 {name} 은 초점거리 바꾸기 미지원")
+            raise ValueError(f"Changing focal length is not supported for camera model {name}")
     cams = {cid: cmodel.Camera(cid, mdl, int(w), int(h), params)}
     byname = {nm: iid for iid, nm in dbd.names.items()}
     images = {}
@@ -545,10 +562,10 @@ def camera_K(dbd: DbData, focal: float | None) -> tuple[np.ndarray, np.ndarray]:
     return camera_to_cv(cmodel.Camera(cid, mdl, w, h, params))
 
 
-# ---------------------------------------------------------------- 점 줄이기 (BA 크기 줄이기 실험)
+# ---------------------------------------------------------------- point thinning (experiment to shrink BA size)
 def thin_points(m: cmodel.Model, max_per_image: int = 0, min_track: int = 2) -> tuple[cmodel.Model, dict]:
-    """트랙 길이 min_track 미만 점을 빼고, max_per_image > 0 이면 사진마다 트랙 긴 순으로 그 개수 안에 드는 점만 남김
-    (한 사진이라도 고르면 남김). 빠진 점의 관측은 사진에서 -1."""
+    """Drop points with track length < min_track; if max_per_image > 0, keep only points that rank within that count per
+    image by track length (kept if any image picks it). Observations of dropped points become -1 in the images."""
     pts = {pid: p for pid, p in m.points.items() if len(p.track) >= min_track}
     if max_per_image > 0:
         tl = {pid: len(p.track) for pid, p in pts.items()}
@@ -574,13 +591,14 @@ def rel_residuals_deg(R: np.ndarray, rels: list[RelPose]) -> np.ndarray:
 
 def solve_rotations(n: int, rels: list[RelPose], yaw_route: np.ndarray, flag: np.ndarray, seq_graph: int = 5,
                     sigma_yaw_deg: float = 30.0, prune_deg: tuple = (15.0, 5.0), **kw) -> tuple[np.ndarray, np.ndarray, list, dict]:
-    """회전 정하기 전체: 앞뒤 짝만으로 신장 트리 초기값 -> 동선 요에 전체 요 맞춤 -> 앞뒤 아닌 짝은 잔차가 prune_deg 넘으면 빼며
-    rotation_averaging 반복. 돌려줌 (R world_from_cam, 연결됨, 쓴 변, 통계).
-    동선 요는 flag(멈춤·급회전) 아닌 사진에만 sigma_yaw_deg 로 약하게 (영상이 진행 방향에서 흔들리는 만큼 크게)."""
+    """Full rotation solve: spanning-tree init from sequential pairs only -> align overall yaw to route
+    yaw -> rotation_averaging repeated, dropping non-sequential pairs whose residual exceeds prune_deg. Returns (R
+    world_from_cam, connected, used edges, stats). Route yaw is applied weakly with sigma_yaw_deg only to non-flagged
+    images (not stopped / sharp turn); large, since video sways around the heading."""
     R0 = np.array([yaw_pitch_to_R(y) for y in yaw_route])
     seq = [r for r in rels if abs(r.i - r.j) <= seq_graph]
     Rc, conn = chain_rotations(n, seq, R0)
-    if conn.any():                                       # 연결 조각마다 동선 요에 맞춤 (원형 평균)
+    if conn.any():                                       # align each connected component to route yaw (circular mean)
         lab = _components(n, seq)
         for c in set(lab[conn]):
             ids = np.flatnonzero((lab == c) & conn)
@@ -614,7 +632,7 @@ def _components(n: int, rels: list[RelPose]) -> np.ndarray:
 
 
 def pose_error_stats(R_wc: np.ndarray, C: np.ndarray, use: np.ndarray, rels: list[RelPose]) -> dict:
-    """그래프 품질 (정답 없이): 쓴 사진 수, 연결 안 된 사진 수."""
+    """Graph quality (no ground truth): images used, unconnected images."""
     deg = np.zeros(len(R_wc), int)
     for r in rels:
         deg[r.i] += 1
@@ -622,21 +640,24 @@ def pose_error_stats(R_wc: np.ndarray, C: np.ndarray, use: np.ndarray, rels: lis
     return {"used": int(use.sum()), "isolated": int((deg == 0).sum())}
 
 
-# ---------------------------------------------------------------- 전체 묶음 (stages/register.py 가 부름)
+# ---------------------------------------------------------------- full bundle (called by stages/register.py)
 @dataclass
 class GraphParams:
-    focal: float | None = None          # 초점거리 px (None = F 행렬로 추정, 실패하면 DB 카메라 값)
-    seq_graph: int = 5                  # 자세 그래프: 순서 차 이 이하 짝은 모두
-    extra_per_image: int = 5            # 그 밖 짝은 사진마다 inlier 많은 순 이만큼
+    focal: float | None = None          # focal length px (None = estimate from F matrices, DB camera value on failure)
+    seq_graph: int = 5                  # pose graph: all pairs with sequence gap at most this
+    extra_per_image: int = 5            # other pairs: this many per image with the most inliers
     min_inliers: int = 30
-    sigma_yaw_deg: float = 30.0         # 동선 요 약한 제약 (v4 합성 영상은 진행 방향에서 ±40° 까지 흔들림)
-    max_shift_m: float = 3.0            # 자세 그래프 위치가 동선에서 이보다 멀면 초기 모델에서 뺌 (순간이동 방지)
-    exclude: frozenset = frozenset()    # 그래프에 안 쓸 짝 (이름 쌍). 반대 방향 짝: 회전이 E 행렬로 잘 안 나옴 (RESULTS.md 7절)
+    sigma_yaw_deg: float = 30.0         # weak route-yaw constraint (v4 synthetic video sways up to ±40° from heading)
+    # drop from the initial model if pose graph position is farther than this from the route (prevents teleports)
+    max_shift_m: float = 3.0
+    # pairs not used in the graph (name pairs). Opposite-direction pairs: E-matrix rotation is unreliable (RESULTS.md
+    # sec. 7)
+    exclude: frozenset = frozenset()
 
 
 def route_order(priors: dict, names: list[str] | None = None, fps: float = 30.0):
-    """priors.json -> (사진 이름 순서, P (n,3), t (n,), sigma (n,3)). 순서 = 이름 순 (= 시간 순, extract 의 f_<번호>).
-    names 를 주면 그 안에 있는 사진만. t 가 없으면 번호/fps."""
+    """priors.json -> (image names in order, P (n,3), t (n,), sigma (n,3)). Order = name order (= time order, extract's
+    f_<number>). If names is given, only images in it. If t is missing, number/fps."""
     fr = {f["image"]: f for f in priors.get("frames", [])}
     order = sorted(n for n in fr if names is None or n in set(names))
     P = np.array([fr[n]["xyz"] for n in order], float).reshape(-1, 3)
@@ -656,16 +677,16 @@ def _focal_from_db(dbd: DbData, order: list[str], lo_gap: int = 3, hi_gap: int =
 
 
 def solve_graph(db: Path, priors: dict, names: list[str] | None = None, prm: GraphParams | None = None) -> dict:
-    """DB 의 검증된 짝(two_view_geometries) + 동선 -> 사진별 초기 자세 (점 없음, 자세 그래프만).
-    돌려줌 dict: order, R (n,3,3 world_from_cam), C (n,3), use (n,) bool, focal, K, dist, heading(route_headings),
-    rels(쓴 변), stats(JSON 가능)."""
+    """Verified pairs in DB (two_view_geometries) + route -> initial pose per image (no points, pose graph only).
+    Returns dict: order, R (n,3,3 world_from_cam), C (n,3), use (n,) bool, focal, K, dist, heading (route_headings),
+    rels (used edges), stats (JSON-serializable)."""
     import time
     prm = prm or GraphParams()
     t0 = time.time()
     order, P, T, S = route_order(priors, names)
     n = len(order)
     if n < 3:
-        raise ValueError(f"동선 위치가 있는 사진이 {n}장 (3장 이상 필요)")
+        raise ValueError(f"Only {n} images have route positions (need 3 or more)")
     head = route_headings(P, T)
     dbd = read_db(db, exclude=prm.exclude)
     focal, finfo = (prm.focal, {"given": True}) if prm.focal else _focal_from_db(dbd, order)
@@ -673,7 +694,7 @@ def solve_graph(db: Path, priors: dict, names: list[str] | None = None, prm: Gra
     rels = collect_relposes(dbd, order, K, dist, seq_graph=prm.seq_graph, extra_per_image=prm.extra_per_image,
                             min_inliers=prm.min_inliers)
     if not rels:
-        raise ValueError("자세 그래프 변이 없음 (매칭 결과 확인)")
+        raise ValueError("No pose graph edges (check matching results)")
     t1 = time.time()
     R, conn, used, rst = solve_rotations(n, rels, head["yaw"], head["flag"], seq_graph=prm.seq_graph,
                                          sigma_yaw_deg=prm.sigma_yaw_deg)
@@ -698,7 +719,7 @@ def solve_graph(db: Path, priors: dict, names: list[str] | None = None, prm: Gra
 
 
 def pair_ids(db: Path, name_pairs) -> dict:
-    """이름 쌍 -> DB pair_id (두 사진이 다 있는 것만). 돌려줌 {frozenset(이름 쌍): pair_id}."""
+    """Name pairs -> DB pair_id (only when both images exist). Returns {frozenset(name pair): pair_id}."""
     with closing(sqlite3.connect(str(db))) as c:
         ids = {n: i for i, n in c.execute("SELECT image_id, name FROM images")}
     out = {}
@@ -709,14 +730,14 @@ def pair_ids(db: Path, name_pairs) -> dict:
 
 
 def delete_pairs(db: Path, pids) -> int:
-    """two_view_geometries 에서 짝 삭제 (사본에만 쓸 것). 돌려줌 지운 줄 수."""
+    """Delete pairs from two_view_geometries (use on a copy only). Returns number of rows deleted."""
     with closing(sqlite3.connect(str(db))) as c, c:
         cur = c.executemany("DELETE FROM two_view_geometries WHERE pair_id=?", [(int(p),) for p in pids])
         return cur.rowcount if cur.rowcount is not None else 0
 
 
 def graph_yaw(g: dict) -> np.ndarray:
-    """짝 고르기용 요: 연결된 사진은 회전 평균 값, 아니면 동선 요."""
+    """Yaw for pair selection: rotation-averaged value for connected images, otherwise route yaw."""
     yaw = np.array(g["heading"]["yaw"], float).copy()
     for i in np.flatnonzero(g["use"]):
         yaw[i] = R_yaw(g["R"][i])
@@ -724,7 +745,7 @@ def graph_yaw(g: dict) -> np.ndarray:
 
 
 def reference_from_graph(g: dict):
-    """pair_verify.verify_pairs 에 넘길 기준 자세 (회전만 믿을 만함 -> 방향 검사는 끄고 쓸 것)."""
+    """Reference poses for pair_verify.verify_pairs (only rotation is reliable -> use with the direction check off)."""
     from .pair_verify import Reference
     poses = {nm: (g["R"][k], g["C"][k]) for k, nm in enumerate(g["order"]) if g["use"][k]}
     return Reference(poses, g["K"], g["dist"], {"poses": len(poses), "source": "anchored"})
@@ -735,14 +756,16 @@ def observation_counts(m: cmodel.Model) -> dict[str, int]:
 
 
 def weak_images(m: cmodel.Model, min_obs: int) -> set[str]:
-    """3D 점 관측이 min_obs 미만인 사진 이름 (자세가 점으로 확인 안 됨 -> 빼고 나중에 다시 등록)."""
+    """Names of images with fewer than min_obs 3D point observations (pose not confirmed by points -> drop and
+    re-register later)."""
     return {nm for nm, c in observation_counts(m).items() if c < min_obs}
 
 
-# ---------------------------------------------------------------- 창(window) BA (BA 속도 실험 a)
+# ---------------------------------------------------------------- windowed BA (BA speed experiment a)
 def windows(order: list[str], size: int, step: int | None = None) -> list[tuple[list[str], list[str]]]:
-    """영상 순서로 겹치는 창 [(창 사진들, 이 창에서 가져올 가운데 사진들)]. 가운데 = 창 앞뒤 (size-step)/2 를 뺀 부분
-    (첫 창은 앞, 마지막 창은 뒤 끝까지). 모든 사진이 정확히 한 창의 가운데에 들어감."""
+    """Overlapping windows in video order [(window images, center images taken from this window)]. Center = window minus
+    (size-step)/2 at each end (first window extends to the front, last window to the back end). Every image is in the
+    center of exactly one window."""
     n = len(order)
     if n == 0:
         return []
@@ -758,7 +781,7 @@ def windows(order: list[str], size: int, step: int | None = None) -> list[tuple[
 
 
 def submodel(m: cmodel.Model, names: set[str]) -> cmodel.Model:
-    """names 사진만 남긴 모델 (점은 남은 사진 2장 이상이 본 것만)."""
+    """Model with only the names images (keep only points seen by 2+ remaining images)."""
     return cmodel.remove_images(m, {im.name for im in m.images.values() if im.name not in names})[0]
 
 
@@ -776,8 +799,9 @@ def _umeyama(src: np.ndarray, dst: np.ndarray):
 
 
 def merge_windows(base: cmodel.Model, results: list[tuple[list[str], cmodel.Model]]) -> tuple[cmodel.Model, dict]:
-    """창마다 BA 한 모델을 그 창의 입력 자세(base)에 닮음 변환으로 맞춘 뒤 가운데 사진 자세만 base 에 넣음 (점은 버림 ->
-    point_triangulator 로 다시). results: [(가운데 사진들, BA 한 창 모델)]."""
+    """For each window, align its BA'd model to the window's input poses (base) by a similarity transform, then put only
+    the center image poses into base (points are discarded -> redone by point_triangulator). results: [(center images,
+    BA'd window model)]."""
     from .pair_verify import transform_model
     byname = {im.name: im for im in base.images.values()}
     images = {iid: cmodel.Image(im.id, im.q, im.t, im.camera_id, im.name) for iid, im in base.images.items()}
@@ -798,24 +822,31 @@ def merge_windows(base: cmodel.Model, results: list[tuple[list[str], cmodel.Mode
     st = {"windows": len(results), "moved_median_m": round(float(np.median(moved)), 3) if moved else None,
           "moved_max_m": round(float(np.max(moved)), 3) if moved else None}
     cams = {cid: c for cid, c in base.cameras.items()}
-    if results:                                  # 카메라(초점거리·왜곡)는 가운데 창 BA 값
+    if results:                                  # camera (focal length, distortion) from the middle window's BA
         cams = dict(results[len(results) // 2][1].cameras)
     return cmodel.Model(cams, images, {}), st
 
 
-# ---------------------------------------------------------------- 5) 구간 축척 잇기·동선 시간 검사 (RESULTS.md 7절)
-# 끝에서 도는 곳처럼 점이 이어지지 않는 곳에서 모델이 단단한 조각(segment) 여럿으로 나뉘면 조각마다 축척을 동선에서 가져옴
-# -> 고정점 시간이 틀리면(동선 간격이 틀리면) 조각 축척이 틀린 채 굳음 (v4 +2 s: 앞 조각 10% 작음). 고치는 길:
-#   a) 반대 방향 짝 (select_cross_pairs): 같은 벽을 서로 다른 쪽에서 보는 사진(요 차이 60° 넘게, 시선이 앞쪽에서 만남).
-#      앞뒤 조각을 3D 점으로 잇는 유일한 짝. 복도 끝끼리 닮아 가짜 짝이 많으므로 회전을 알고(그래프/모델) 이동 방향만
-#      RANSAC 으로 구해 inlier 비율로 거름 (verify_cross_pairs). v4: 후보 1,362 -> 281, 가짜 0
-#   b) timing_check: 단단한 조각 안에서 고정점 구간마다 (동선 거리 / 모델 거리) = k (동선 간격 / 진짜 간격),
-#      조각끼리는 a) 의 3D-3D 대응으로 축척 비. 구간 k 가 서로 다르면 고정점 시간 오차 -> 경고, 새 고정점 시간 추정
-#   c) retime_knots: 선(stroke)은 그대로 두고 고정점의 선 위 거리만 다시 나눠 동선을 다시 만들어 그래프부터 다시
+# ---------------------------------------------------------------- 5) section scale linking / route timing check
+# (RESULTS.md sec. 7) Where points do not connect (e.g. turning at an end), the model splits into several rigid
+# segments, each taking its scale from the route -> if knot times are wrong (route spacing is wrong), segment scale
+# freezes wrong (v4 +2 s: front segment 10% small). Fixes:
+# a) opposite-direction pairs (select_cross_pairs): images seeing the same wall from opposite sides (yaw difference >
+   # 60°, sight lines meet ahead).
+# The only pairs linking front and back segments by 3D points. Corridor ends look alike, so many false pairs; with
+# rotation known (graph/model), RANSAC only the translation direction and filter by inlier ratio (verify_cross_pairs).
+# v4: candidates 1,362 -> 281, 0 false
+# b) timing_check: within a rigid segment, per knot interval (route distance / model distance) = k (route spacing / true
+   # spacing);
+# between segments, scale ratio from a)'s 3D-3D correspondences. If interval k values differ -> knot time error -> warn,
+# estimate new knot times
+# c) retime_knots: keep the strokes, only re-divide the knots' arc-length along the stroke, rebuild the route and redo
+   # from the graph
 def select_cross_pairs(P: np.ndarray, yaw: np.ndarray, max_dist_m: float = 6.0, min_yaw_deg: float = 60.0,
                        max_depth_m: float = 10.0, max_per_image: int = 30, min_gap: int = 20) -> list[tuple[int, int]]:
-    """반대 방향 짝 후보 (i<j): 동선 수평 거리 max_dist_m 안, 요 차이 min_yaw_deg 넘음, 순서 차 min_gap 넘음, 두 시선(수평)이
-    두 사진 앞 0.3~max_depth_m 에서 만남 (같은 벽 부분을 봄). 사진마다 가까운 순 max_per_image 개."""
+    """Opposite-direction pair candidates (i<j): route horizontal distance within max_dist_m, yaw difference >
+    min_yaw_deg, sequence gap > min_gap, and the two (horizontal) sight lines meet 0.3~max_depth_m in front of both
+    images (they see the same wall part). Up to max_per_image nearest per image."""
     P, yaw = np.asarray(P, float), np.asarray(yaw, float)
     n = len(P)
     ct = math.cos(math.radians(min_yaw_deg))
@@ -839,11 +870,12 @@ def select_cross_pairs(P: np.ndarray, yaw: np.ndarray, max_dist_m: float = 6.0, 
 
 def direction_given_rotation(b1: np.ndarray, b2: np.ndarray, R21: np.ndarray, thr_rad: float, iters: int = 200,
                              seed: int = 0) -> tuple[np.ndarray, np.ndarray, float] | None:
-    """회전을 알 때 (R21 = cam2_from_cam1) 이동 방향만: cam1 좌표의 cam2 중심 방향 c (단위). 두 점 RANSAC (c = n_a x n_b,
-    n = b1 x R21^T b2), 잔차 = cam2 광선이 에피폴라 면에서 벗어난 각. 깊이가 양수인 쪽으로 부호. 돌려줌 (c, inlier, 시차 중앙°)."""
+    """Translation direction only, with known rotation (R21 = cam2_from_cam1): direction c of cam2 center in cam1 coords
+    (unit). Two-point RANSAC (c = n_a x n_b, n = b1 x R21^T b2), residual = angle of cam2 ray off the epipolar plane.
+    Sign chosen for positive depth. Returns (c, inliers, median parallax deg)."""
     if len(b1) < 5:
         return None
-    r2 = b2 @ R21                                            # cam2 광선을 cam1 방향으로
+    r2 = b2 @ R21                                            # cam2 rays into cam1 orientation
     nrm = np.cross(b1, r2)
     nn = np.linalg.norm(nrm, axis=1)
     rng = np.random.default_rng(seed)
@@ -854,7 +886,7 @@ def direction_given_rotation(b1: np.ndarray, b2: np.ndarray, R21: np.ndarray, th
         return np.abs(np.sum(pl * r2, 1))
     a = rng.integers(0, len(b1), iters)
     b = (a + rng.integers(1, len(b1), iters)) % len(b1)
-    H = np.cross(nrm[a], nrm[b])                             # 가설 (iters, 3)
+    H = np.cross(nrm[a], nrm[b])                             # hypotheses (iters, 3)
     hn = np.linalg.norm(H, axis=1)
     H = H[hn > 1e-12] / hn[hn > 1e-12, None]
     if not len(H):
@@ -878,9 +910,10 @@ def direction_given_rotation(b1: np.ndarray, b2: np.ndarray, R21: np.ndarray, th
 def verify_cross_pairs(dbd: DbData, order: list[str], R_wc: dict, K: np.ndarray, dist: np.ndarray,
                        pairs: list[tuple[int, int]], min_inliers: int = 15, min_frac: float = 0.7,
                        min_parallax_deg: float = 3.0, thr_px: float = 2.0) -> list[dict]:
-    """반대 방향 짝 검사: DB 의 검증된 매칭 + 알려진 회전 (R_wc: 이름 -> world_from_cam) 으로 이동 방향만 구해
-    inlier 가 min_inliers 이상이고 비율 min_frac 이상, 시차 min_parallax_deg 이상인 짝만.
-    돌려줌 [{"i", "j", "n", "frac", "parallax_deg", "dir_w" (월드 i->j 방향), "kp": (i 특징점 번호, j 특징점 번호)}]."""
+    """Opposite-direction pair check: from DB verified matches + known rotations (R_wc: name -> world_from_cam), solve
+    translation direction only, keeping pairs with >= min_inliers inliers, ratio >= min_frac,
+    parallax >= min_parallax_deg. Returns [{"i", "j", "n", "frac", "parallax_deg", "dir_w" (world i->j direction), "kp":
+    (i feature indices, j feature indices)}]."""
     byname = {nm: iid for iid, nm in dbd.names.items()}
     out = []
     for i, j in pairs:
@@ -907,8 +940,9 @@ def verify_cross_pairs(dbd: DbData, order: list[str], R_wc: dict, K: np.ndarray,
 
 
 def rigid_segments(m: cmodel.Model, order: list[str], min_shared: int = 20, window: int = 6) -> list[list[int]]:
-    """모델 안에서 3D 점으로 이어진 조각: 시간 순 등록 사진에서 앞 window 장과 뒤 window 장이 같이 보는 점이
-    min_shared 미만인 곳에서 끊음. 돌려줌 조각마다 순서 번호 목록 (order 기준)."""
+    """Segments connected by 3D points in the model: among time-ordered registered images, cut where points seen by both
+    the previous window images and the next window images number fewer than min_shared. Returns list of sequence indices
+    per segment (by order)."""
     idx = {nm: k for k, nm in enumerate(order)}
     ims = sorted((idx[im.name], im) for im in m.images.values() if im.name in idx)
     if not ims:
@@ -927,7 +961,8 @@ def rigid_segments(m: cmodel.Model, order: list[str], min_shared: int = 20, wind
 
 
 def _arc(C: np.ndarray, smooth: int = 2) -> np.ndarray:
-    """시간 순 중심 (n,3) 의 수평 누적 거리 (앞뒤 smooth 장 이동 평균 뒤)."""
+    """Horizontal cumulative distance of time-ordered centers (n,3) (after a moving average over smooth images each
+    side)."""
     if len(C) < 2:
         return np.zeros(len(C))
     Q = C[:, :2]
@@ -938,7 +973,7 @@ def _arc(C: np.ndarray, smooth: int = 2) -> np.ndarray:
 
 
 def _sim3_scale(XA: np.ndarray, XB: np.ndarray, thr: float = 0.3, iters: int = 300, seed: int = 0):
-    """XA ~ s R XB + t 의 s (RANSAC 3점 + inlier Umeyama). 돌려줌 (s, inlier 수, inlier 퍼짐 m) 또는 None."""
+    """s of XA ~ s R XB + t (3-point RANSAC + inlier Umeyama). Returns (s, inlier count, inlier spread m) or None."""
     n = len(XA)
     if n < 6:
         return None
@@ -967,11 +1002,13 @@ def timing_check(m: cmodel.Model, order: list[str], T: np.ndarray, knots_t: list
                  crosses: list[dict] | None = None, min_part_m: float = 2.0,
                  min_part_frames: int = 8, min_shared: int = 20, min_corr: int = 20, min_spread_m: float = 1.0,
                  warn_frac: float = 0.08) -> dict:
-    """동선 시간 검사 + 구간 축척 추정. 고정점 구간 I (knots_t[a]~knots_t[a+1]) 마다 k_I = 동선 간격 / 진짜 간격 (상대값).
-      조각 안: log(동선 거리 / 모델 거리) = log k_I - log σ_조각 (σ = 모델 축척, 조각마다 하나)
-      조각 사이: 반대 방향 짝(crosses)의 같은 특징점 3D 점끼리 닮음 변환 축척 = σ_A / σ_B
-    가중 최소제곱 (가중 = 동선 거리, 대응 수), 기준 = 구간 동선 거리 가중 평균 log k = 0.
-    돌려줌 dict: intervals [{t0, t1, k, n_parts, linked}], segments, links, spread (최대/최소 k - 1), warn, ..."""
+    """Route timing check + per-interval scale estimate. For each knot interval I (knots_t[a]~knots_t[a+1]), k_I = route
+    spacing / true spacing (relative).
+      Within a segment: log(route distance / model distance) = log k_I - log σ_seg (σ = model scale, one per segment)
+      Between segments: similarity scale between 3D points of the same features in opposite-direction pairs (crosses)
+      = σ_A / σ_B
+    Weighted least squares (weights = route distance, correspondence count), gauge = route-distance-weighted mean log k
+    = 0. Returns dict: intervals [{t0, t1, k, n_parts, linked}], segments, links, spread (max/min k - 1), warn, ..."""
     idx = {nm: k for k, nm in enumerate(order)}
     ims = {idx[im.name]: im for im in m.images.values() if im.name in idx}
     segs = rigid_segments(m, order, min_shared=min_shared)
@@ -1025,7 +1062,7 @@ def timing_check(m: cmodel.Model, order: list[str], T: np.ndarray, knots_t: list
             links.append({"a": sA, "b": sB, "corr": len(lst), "scale": None if r is None else round(r[0], 4),
                           "inliers": None if r is None else r[1], "spread_m": None if r is None else round(r[2], 2),
                           "used": bool(ok)})
-    # 미지수: log k (nI) + log σ (조각 수). 관측 parts, links. 기준: Σ w log k = 0
+    # unknowns: log k (nI) + log σ (segment count). Observations: parts, links. Gauge: Σ w log k = 0
     nS = len(segs)
     rows, rhs, wts = [], [], []
     for p in parts:
@@ -1039,7 +1076,8 @@ def timing_check(m: cmodel.Model, order: list[str], T: np.ndarray, knots_t: list
             r[nI + lk["a"]] = 1.0
             r[nI + lk["b"]] = -1.0
             rows.append(r); rhs.append(math.log(lk["scale"])); wts.append(math.sqrt(lk["inliers"]))
-    # 연결: 구간-조각 이분 그래프 (parts) + 조각-조각 (links). 가장 큰 덩어리만 비교
+    # connectivity: interval-segment bipartite graph (parts) + segment-segment (links). Compare only the largest
+    # component
     par = list(range(nI + nS))
 
     def f(x):
@@ -1084,8 +1122,9 @@ def timing_check(m: cmodel.Model, order: list[str], T: np.ndarray, knots_t: list
 
 
 def retime_knots(knots_t: list[float], knots_s: list[float], ks: list[float | None]) -> list[float]:
-    """구간 k (동선 간격 / 진짜 간격) 로 고정점의 선 위 거리를 다시 나눔: 구간 진짜 거리 ∝ 동선 거리 / k,
-    첫·마지막 고정점 거리는 그대로 (선 전체 길이 유지). k 가 없는(비교 못 한) 구간은 1 (동선 그대로)."""
+    """Re-divide the knots' arc-length along the stroke by interval k (route spacing / true spacing): true interval
+    distance ∝ route distance / k, first and last knot distances unchanged (total stroke length kept). Intervals without
+    k (not comparable) use 1 (route unchanged)."""
     d = np.diff(np.asarray(knots_s, float))
     kk = np.array([1.0 if k is None else float(k) for k in ks])
     nd = d / kk
@@ -1097,7 +1136,8 @@ def retime_knots(knots_t: list[float], knots_s: list[float], ks: list[float | No
 
 
 def anchor_time_shifts(knots_t: list[float], knots_s: list[float], new_s: list[float]) -> list[float]:
-    """다시 나눈 동선(new_s, 같은 시간 knots_t) 에서 원래 고정점 거리 knots_s[a] 에 닿는 시간 - 원래 시간."""
+    """Time at which the re-divided route (new_s, same times knots_t) reaches the original knot distance knots_s[a],
+    minus the original time."""
     t = np.asarray(knots_t, float)
     ns = np.asarray(new_s, float)
     out = []

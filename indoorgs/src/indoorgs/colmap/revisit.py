@@ -1,20 +1,26 @@
-"""재방문(같은 곳을 다시 찍은 사진) 연결 다시 고르기 + 일관성 재기. numpy + OpenCV + sqlite 만.
+"""Re-select revisit links (images of the same place captured again) + measure consistency. numpy + OpenCV + sqlite
+only.
 
-복도 1 실제 영상 (docs/RESULT_5070_CORRIDOR12.md 3-4): 짝 검증이 1차 기준 자세가 없는 사진의 먼 짝을 모두 지워
-(43,859개 중 20,491개 "기준 없음") 두 번의 방문이 15~20 cm 어긋나 놓임 = 소화전·대피도 이중상. PSNR·진단은 통과.
-팀원 스크립트 experiments/real_corridor12/1_refine_poses.py 를 옮김:
+Corridor 1 real video (docs/RESULT_5070_CORRIDOR12.md 3-4): pair verification deleted all distant pairs of images
+without a pass-1 reference pose (20,491 of 43,859 "no reference"), so the two visits were placed 15~20 cm apart
+= doubled fire hydrant / evacuation map. PSNR and diagnose passed. Ported from the teammate script
+experiments/real_corridor12/1_refine_poses.py:
 
-  select   db.db 의 먼 짝(이름 순 seq_keep 장 넘게 떨어짐)을 2차 모델로 다시 봄. 일치점 중 두 사진 모두 3D 점이 있는 것이
-           min_points 개 이상이면 그 3D 점끼리 거리 중앙값 < max_offset_m 인 짝만 남김 (= 같은 곳).
-           대피도·안내문처럼 다른 곳에 똑같이 붙은 것(닮은 다른 곳)은 1 m 넘게 떨어져 있어 빠짐 (복도 1: 9,040개 뺌).
-           3D 점이 부족하면 지금 자세의 에피폴라 오차 < epi_keep_px 일 때만 남김. 두 사진 중 하나라도 모델에 없으면 뺌
-  measure  남긴 "같은 곳" 짝의 에피폴라 오차 (px) — 이중상이면 크다 (복도 1 보정 전 중앙 25~59 px, 보정 후 0.8~0.9 px)
-           + 3D 어긋남 (m): 두 방문이 이어져 있으면 같은 3D 점이라 0. 두 방문이 따로 삼각측량돼 어긋나면 그 거리 = 이중상 크기.
-           어긋남이 두 사진의 기선 방향(복도를 따라 걸으며 앞을 봄)이면 에피폴라 오차로는 안 보임 (합성 재방문 장면: 20 cm 어긋났는데
-           0.5 px) -> 둘 다 봄 (experiments/real_fixes/RESULTS_register.md)
-  align_back  보정한 모델을 원래 좌표에 닮음 변환으로 (크게 움직인 카메라를 빼며 6번)
+  select   re-check distant pairs in db.db (more than seq_keep apart in name order) with the pass-2 model. If at least
+           min_points matches have 3D points in both images, keep only pairs whose median 3D point distance <
+           max_offset_m (= same place). Identical items posted elsewhere (evacuation maps, signs = look-alike places)
+           are > 1 m apart and dropped (corridor 1: 9,040 dropped). With too few 3D points, keep only if the current
+           pose's epipolar error < epi_keep_px. Drop if either image is not in the model
+  measure  epipolar error (px) of kept "same place" pairs — large when doubled (corridor 1 before fix median 25~59 px,
+  after 0.8~0.9 px)
+           + 3D offset (m): 0 if the two visits are linked (same 3D point). If triangulated separately and offset, that
+           distance = doubling size. An offset along the pair's baseline (walking along a corridor looking ahead) is
+           invisible to epipolar error (synthetic revisit scene: 20 cm offset gave 0.5 px) -> check both
+           (experiments/real_fixes/RESULTS_register.md)
+  align_back  similarity-transform the corrected model back to original coords (6 rounds, dropping cameras that moved a
+  lot)
 
-register 의 재방문 보정 (refine_revisits) 과 diagnose 의 재방문 일관성 검사가 같이 씀.
+Shared by register's revisit correction (refine_revisits) and diagnose's revisit consistency check.
 """
 from __future__ import annotations
 
@@ -31,20 +37,20 @@ import numpy as np
 from . import model as cmodel
 from .pair_verify import MAX_ID, camera_to_cv, transform_model
 
-MIN_POINTS = 10          # 3D 어긋남을 재려면 두 사진 모두 3D 점이 있는 일치점이 이만큼
-MIN_BASELINE = 0.03      # 기선이 이보다 짧으면(모델 단위) 에피폴라 오차를 안 잼 (방향이 안 정해짐)
+MIN_POINTS = 10          # matches with 3D points in both images needed to measure 3D offset
+MIN_BASELINE = 0.03      # skip epipolar error if baseline is shorter than this (model units) (direction undetermined)
 
 
 @dataclass
 class PairData:
-    names: dict[int, str]                    # image_id -> 이름
-    order: dict[int, int]                    # image_id -> 이름 순 번호 (= 시간 순)
-    kp: dict[int, np.ndarray]                # image_id -> 왜곡 없앤 정규 좌표 (N,2)
-    pairs: dict[int, tuple[int, int, np.ndarray]] = field(default_factory=dict)   # pair_id -> (id1, id2, 일치 (M,2))
+    names: dict[int, str]                    # image_id -> name
+    order: dict[int, int]                    # image_id -> name-order index (= time order)
+    kp: dict[int, np.ndarray]                # image_id -> undistorted normalized coords (N,2)
+    pairs: dict[int, tuple[int, int, np.ndarray]] = field(default_factory=dict)   # pair_id -> (id1, id2, matches (M,2))
 
 
 def seq_no(name: str) -> int | None:
-    """f_<순번>_<원본 프레임>.jpg 의 순번 (보고서의 #300 같은 번호)."""
+    """Index in f_<index>_<source frame>.jpg (the #300-style number in reports)."""
     a = Path(name).name.split("_")
     try:
         return int(a[1])
@@ -53,7 +59,8 @@ def seq_no(name: str) -> int | None:
 
 
 def read_pairs(db_path: Path, cam: cmodel.Camera, min_inliers: int = 15, min_gap: int = 0) -> PairData:
-    """DB 의 two_view_geometries 중 inlier min_inliers 이상이고 이름 순 간격이 min_gap 넘는 짝 + 그 사진들의 특징점."""
+    """Pairs in DB two_view_geometries with >= min_inliers inliers and name-order gap > min_gap + keypoints of those
+    images."""
     K, dist = camera_to_cv(cam)
     uri = f"file:{Path(db_path).resolve().as_posix()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as c:
@@ -78,7 +85,8 @@ def read_pairs(db_path: Path, cam: cmodel.Camera, min_inliers: int = 15, min_gap
 
 def epipolar_px(A: cmodel.Image, B: cmodel.Image, xa: np.ndarray, xb: np.ndarray, focal: float,
                 min_baseline: float = MIN_BASELINE) -> float:
-    """두 사진의 자세로 만든 에피폴라선과 일치점(정규 좌표)의 거리 중앙값 (px, 양쪽 합친 Sampson 꼴). 기선이 짧으면 nan."""
+    """Median distance (px, symmetric Sampson-like) between epipolar lines from the two poses and matches (normalized
+    coords). nan if baseline is short."""
     Ra, Rb = A.R, B.R
     R = Rb @ Ra.T
     t = B.t - R @ A.t
@@ -104,7 +112,8 @@ def _point_lookup(model: cmodel.Model):
 
 
 def offset_3d(model_pts, A: cmodel.Image, B: cmodel.Image, m: np.ndarray, min_points: int = MIN_POINTS) -> float | None:
-    """같은 특징점이 두 방문에서 각각 놓인 3D 점의 거리 중앙값 (모델 단위). 두 사진 모두 3D 점이 있는 일치점이 부족하면 None."""
+    """Median distance (model units) between the 3D points where the same feature was placed on the two visits. None if
+    too few matches have 3D points in both."""
     ids, xyz = model_pts
     if not len(ids) or len(A.pid) == 0 or len(B.pid) == 0:
         return None
@@ -124,8 +133,9 @@ def offset_3d(model_pts, A: cmodel.Image, B: cmodel.Image, m: np.ndarray, min_po
 
 def assess(model: cmodel.Model, pd: PairData, max_offset: float, min_points: int = MIN_POINTS,
            pids: list[int] | None = None) -> list[dict]:
-    """짝마다 {"pid", "a", "b", "off", "epi", "kind"}. kind: same (3D 어긋남 < max_offset = 같은 곳),
-    lookalike (닮은 다른 곳), unknown (3D 점 부족), missing (한쪽이 모델에 없음). 모델과 DB 의 image_id 가 같아야 함."""
+    """Per pair {"pid", "a", "b", "off", "epi", "kind"}. kind: same (3D offset < max_offset = same place),
+    lookalike (similar-looking other place), unknown (too few 3D points), missing (one side not in model). Model and DB
+    image_ids must match."""
     by_id = model.images
     cam = next(iter(model.cameras.values()))
     K, _ = camera_to_cv(cam)
@@ -151,7 +161,8 @@ def assess(model: cmodel.Model, pd: PairData, max_offset: float, min_points: int
 
 
 def select(recs: list[dict], epi_keep_px: float) -> tuple[list[int], list[int], dict]:
-    """assess 결과 -> (지울 pair_id, 평가용 "같은 곳" pair_id, 통계). 3D 점 부족이면 에피폴라 오차로 판정."""
+    """assess result -> (pair_ids to delete, "same place" pair_ids for evaluation, stats). With too few 3D points,
+    judged by epipolar error."""
     drop, same = [], []
     st = defaultdict(int)
     for r in recs:
@@ -175,7 +186,7 @@ def select(recs: list[dict], epi_keep_px: float) -> tuple[list[int], list[int], 
 
 
 def summarize(recs: list[dict], warn_px: float = 5.0) -> dict:
-    """같은 곳 짝들의 에피폴라 오차·3D 어긋남 요약."""
+    """Summary of epipolar error and 3D offset of same-place pairs."""
     e = np.array([r["epi"] for r in recs if r["kind"] == "same" and not math.isnan(r["epi"])], float)
     if not len(e):
         return {"pairs": 0}
@@ -190,8 +201,8 @@ def summarize(recs: list[dict], warn_px: float = 5.0) -> dict:
 
 def blocks(recs: list[dict], names: dict[int, str], block: int = 50, warn_px: float = 5.0, min_pairs: int = 3,
            top: int = 10, warn_m: float | None = None) -> list[dict]:
-    """같은 곳 짝을 사진 번호 block 장 단위 (예: #250대 ↔ #300대) 로 묶어 에피폴라 오차 중앙이 warn_px 넘거나
-    3D 어긋남 중앙이 warn_m 넘는 묶음 (큰 순, 최대 top)."""
+    """Group same-place pairs into image-number blocks of block images (e.g. #250s <-> #300s); return groups with median
+    epipolar error > warn_px or median 3D offset > warn_m (largest first, up to top)."""
     g = defaultdict(list)
     for r in recs:
         if r["kind"] != "same" or math.isnan(r["epi"]):
@@ -220,7 +231,7 @@ def delete_pairs(db_path: Path, pids: list[int]) -> None:
 
 
 def umeyama(X: np.ndarray, Y: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
-    """Y ~= s R X + t (닮음 변환, 최소제곱)."""
+    """Y ~= s R X + t (similarity, least squares)."""
     mx, my = X.mean(0), Y.mean(0)
     Xc, Yc = X - mx, Y - my
     U, S, Vt = np.linalg.svd(Yc.T @ Xc / len(X))
@@ -232,12 +243,13 @@ def umeyama(X: np.ndarray, Y: np.ndarray) -> tuple[float, np.ndarray, np.ndarray
 
 def align_back(new: cmodel.Model, base: cmodel.Model, iters: int = 6, keep_pct: float = 60.0,
                min_keep: float = 0.1) -> tuple[cmodel.Model, dict]:
-    """new 를 base 좌표로 (같은 이름 카메라 중심끼리 닮음 변환). 크게 움직인 카메라를 빼며 iters 번:
-    다음 번에는 남는 차이가 max(keep_pct 백분위, min_keep) 이하인 카메라만 씀. 돌려줌 (변환한 모델, 통계)."""
+    """Bring new into base coords (similarity between same-name camera centers). iters rounds dropping cameras that
+    moved a lot: next round uses only cameras with remaining difference <= max(keep_pct percentile, min_keep). Returns
+    (transformed model, stats)."""
     bn = {im.name: im.center for im in base.images.values()}
     ims = [im for im in new.images.values() if im.name in bn]
     if len(ims) < 3:
-        raise ValueError(f"보정 전 모델과 겹치는 사진 {len(ims)}장")
+        raise ValueError(f"only {len(ims)} images shared with the pre-correction model")
     X = np.array([im.center for im in ims])
     Y = np.array([bn[im.name] for im in ims])
     w = np.ones(len(X), bool)

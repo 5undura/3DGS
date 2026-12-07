@@ -1,17 +1,18 @@
-"""COLMAP DB(sqlite)에 위치 제약(pose_priors) 쓰기.
+"""Write position priors (pose_priors) to the COLMAP DB (sqlite).
 
-스키마 확인: COLMAP 4.2.1 (태그 4.2.1, bd1fcf6) src/colmap/scene/database_sqlite.cc CreatePosePriorTable,
-WritePosePrior + pycolmap 4.2.1 으로 실제 DB 를 만들어 표 구조·blob 확인 (2026-11-27).
+Schema checked: COLMAP 4.2.1 (tag 4.2.1, bd1fcf6) src/colmap/scene/database_sqlite.cc CreatePosePriorTable,
+WritePosePrior + built a real DB with pycolmap 4.2.1 to check table layout and blobs (2026-11-27).
 
   pose_priors(pose_prior_id INTEGER PRIMARY KEY NOT NULL, corr_data_id INTEGER NOT NULL,
               corr_sensor_id INTEGER NOT NULL, corr_sensor_type INTEGER NOT NULL,
               position BLOB, position_covariance BLOB, gravity BLOB, coordinate_system INTEGER NOT NULL)
   UNIQUE INDEX pose_prior_data_assignment(corr_data_id, corr_sensor_id, corr_sensor_type)
 
-- 카메라 사진: corr_data_id = images.image_id, corr_sensor_id = images.camera_id, corr_sensor_type = 0 (CAMERA)
-- position: float64 x3, position_covariance: float64 3x3 (Eigen 열 우선, 대각이면 순서 무관), gravity: float64 x3 (모르면 NaN)
+- camera images: corr_data_id = images.image_id, corr_sensor_id = images.camera_id, corr_sensor_type = 0 (CAMERA)
+- position: float64 x3, position_covariance: float64 3x3 (Eigen column-major; order irrelevant if diagonal), gravity:
+  float64 x3 (NaN if unknown)
 - coordinate_system: -1 UNDEFINED, 0 WGS84, 1 CARTESIAN
-- 3.x 의 pose_priors(image_id, ...) 는 4.x 가 열 때 새 형식으로 옮김 -> 여기선 4.x 형식만 씀
+- 3.x pose_priors(image_id, ...) is migrated to the new format when 4.x opens it -> only the 4.x format is written here
 """
 from __future__ import annotations
 
@@ -39,21 +40,21 @@ CREATE_POSE_PRIORS = (
 
 
 def read_images(db: Path) -> dict[str, tuple[int, int]]:
-    """이름 -> (image_id, camera_id)"""
+    """name -> (image_id, camera_id)"""
     with closing(sqlite3.connect(str(db))) as c:
         return {n: (i, cid) for i, n, cid in c.execute("SELECT image_id, name, camera_id FROM images")}
 
 
 def write_pose_priors(db: Path, priors: dict) -> tuple[int, list[str]]:
-    """priors.json 내용을 DB 에 씀. 같은 사진의 기존 제약은 바꿔 씀.
-    돌려줌: (쓴 수, DB 에 없는 사진 이름 목록)"""
+    """Write priors.json contents to the DB. Existing priors for the same image are replaced.
+    Returns (number written, list of image names not in the DB)"""
     cs = COORD.get(str(priors.get("coordinate_system", "CARTESIAN")).upper())
     if cs is None:
-        raise ValueError(f"coordinate_system {priors.get('coordinate_system')!r} 모름")
+        raise ValueError(f"unknown coordinate_system {priors.get('coordinate_system')!r}")
     images = read_images(db)
     missing, n = [], 0
     nan3 = np.full(3, np.nan).tobytes()
-    # closing: Windows 에서 열린 DB 파일은 이름을 못 바꿈 (실패 시 옆으로 치울 때)
+    # closing: on Windows an open DB file cannot be renamed (when moving aside on failure)
     with closing(sqlite3.connect(str(db))) as c, c:
         c.executescript(CREATE_POSE_PRIORS)
         for fr in priors.get("frames", []):

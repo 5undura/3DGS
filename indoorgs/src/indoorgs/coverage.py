@@ -1,17 +1,22 @@
-"""덮임 지도 (N3, 12-05): 면 칸마다 몇 장·몇 가지 시점(입사각·방위·거리 칸)에서 보였나. 학습 전에 구멍 자리 예측,
-추가 사진(예: 2,499장 LingBot 자세)이 새로 덮는 면적 계산 (정합 없이 "사진을 늘릴 가치" 판단). numpy + cv2(그림).
+"""Coverage map (N3, 12-05): per plane cell, how many images and how many distinct viewpoints
+(incidence, azimuth, distance bins) saw it. Predicts holes before training, and computes the area newly covered by
+extra images (e.g. 2,499 LingBot poses) to judge whether more images are worth it, without registration.
+numpy + cv2 (images).
 
-면: walls/planes.json 의 면(walls.planes.Plane), 또는 깊이 바닥·천장 (planes_from_depth). 카메라: (R_cw, C) + 하나의 내부 값.
-보임 (칸 가운데 점 x 카메라): 카메라 앞·사진 안·거리 < max_dist·입사각 < max_incidence_deg·카메라가 면 안쪽·
-다른 면에 안 가림 (seed.py 와 같은 판정: 선분이 다른 면을 점보다 2 cm 넘게 앞에서 지나면 가림).
-시점 칸: 입사각 [0,20,40,60,80]° x 방위 8칸 (입사각 20° 미만은 방위 하나) x 거리 [0,1.5,3,6,∞) = 128칸.
+Planes: walls/planes.json planes (walls.planes.Plane), or depth floor/ceiling (planes_from_depth).
+Cameras: (R_cw, C) + one intrinsics.
+Visible (cell center x camera): in front of the camera, inside the image, distance < max_dist,
+incidence < max_incidence_deg, camera on the inner side of the plane, not occluded by another plane
+(same test as seed.py: occluded if the ray crosses another plane > 2 cm before the point).
+Viewpoint bins: incidence [0,20,40,60,80]° x 8 azimuth bins (one azimuth bin below 20°)
+x distance [0,1.5,3,6,inf) = 128 bins.
 
-새 덮임 (base -> base + extra, 면적 비율):
-  new_seen   = base 에서 0장, 합치면 1장 이상
-  new_angle  = 합치면 base 에 없던 (입사각·방위) 칸이 생김 (거리는 안 봄)
-  new_bin    = 거리까지 본 새 칸
-  holes_fixed = base 에서 k 장 미만 -> 합치면 k 장 이상
-구멍 예상 (holes): k 장 미만 칸 (기본 k = 3).
+New coverage (base -> base + extra, area fraction):
+  new_seen   = 0 images in base, 1+ combined
+  new_angle  = combined has an (incidence, azimuth) bin base lacked (distance ignored)
+  new_bin    = new bin including distance
+  holes_fixed = < k images in base -> k+ combined
+Expected holes (holes): cells with < k images (default k = 3).
 """
 from __future__ import annotations
 
@@ -44,7 +49,7 @@ class CovCfg:
 class Cameras:
     R: np.ndarray                 # (M,3,3) cam_from_world
     C: np.ndarray                 # (M,3)
-    K: np.ndarray                 # 3x3 (사진 크기 기준)
+    K: np.ndarray                 # 3x3 (in image pixel size)
     wh: tuple[int, int]
     names: list[str] = field(default_factory=list)
 
@@ -61,7 +66,7 @@ class Cameras:
 
 
 def cameras_from_model(m) -> Cameras:
-    """COLMAP 모델 -> Cameras (이름 순 = 촬영 순). 내부 값은 첫 카메라 (왜곡은 무시, 덮임 지도에는 충분)."""
+    """COLMAP model -> Cameras (name order = capture order). Intrinsics of the first camera (distortion ignored)."""
     from .colmap.pair_verify import camera_to_cv
     ims = sorted(m.images.values(), key=lambda im: im.name)
     cam = m.cameras[ims[0].camera_id]
@@ -71,8 +76,9 @@ def cameras_from_model(m) -> Cameras:
 
 
 def cameras_from_external(ep, m, names: list[str] | None = None) -> tuple[Cameras, dict]:
-    """바깥 자세(LingBot 등) -> 모델 좌표 (공통 사진 닮음 변환, pose_compare.align_sim3). names 를 주면 그 사진만.
-    내부 값은 모델 카메라 (같은 영상). 돌려줌 (Cameras, 맞춤 통계)."""
+    """External poses (LingBot etc.) -> model coordinates (similarity on shared images,
+    pose_compare.align_sim3). names = only those images.
+    Intrinsics from the model camera (same video). Returns (Cameras, fit stats)."""
     from .colmap import pose_compare as pc
     s, A, b, st = pc.align_sim3(pc.from_external(ep), pc.from_model(m))
     base = cameras_from_model(m)
@@ -83,7 +89,8 @@ def cameras_from_external(ep, m, names: list[str] | None = None) -> tuple[Camera
 
 
 def plane_cells(planes: list[Plane], cell: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """면마다 cell 격자 칸 가운데 (문 구멍·다각형 밖 제외). 돌려줌 (X (N,3), 면 번호 (N,), uv (N,2))."""
+    """Cell-grid centers per plane (minus door holes and outside the polygon).
+    Returns (X (N,3), plane index (N,), uv (N,2))."""
     X, F, UV = [], [], []
     for k, p in enumerate(planes):
         su, sv = p.size
@@ -107,7 +114,8 @@ def plane_cells(planes: list[Plane], cell: float) -> tuple[np.ndarray, np.ndarra
 
 
 def planes_from_depth(rec: dict, cams_xy: np.ndarray, margin: float = 1.5) -> list[Plane]:
-    """depth_planes 기록 (구간 전체) -> 바닥·천장 사각형 면 (카메라 xy 범위 + margin). 벽 면이 없을 때 덮임 지도용."""
+    """depth_planes record (whole section) -> rectangular floor/ceiling planes (camera xy range + margin).
+    For coverage without wall planes."""
     sec = rec.get("section") or rec
     lo = cams_xy.min(0) - margin
     hi = cams_xy.max(0) + margin
@@ -131,13 +139,13 @@ def _bin_ids(cosi: np.ndarray, vu: np.ndarray, vv: np.ndarray, dist: np.ndarray,
     tb = np.clip(np.searchsorted(cfg.theta_edges, th, side="right") - 1, 0, nt - 1)
     az = np.arctan2(vv, vu)
     ab = np.floor((az + math.pi) / (2 * math.pi) * cfg.n_azimuth).astype(int) % cfg.n_azimuth
-    ab[tb == 0] = 0                                                   # 거의 정면이면 방위 없음
+    ab[tb == 0] = 0                                                   # near head-on: no azimuth
     db = np.clip(np.searchsorted(cfg.dist_edges, dist, side="right") - 1, 0, nd - 1)
     return (tb * cfg.n_azimuth + ab) * nd + db
 
 
 def coverage(planes: list[Plane], X: np.ndarray, face: np.ndarray, cams: Cameras, cfg: CovCfg | None = None) -> dict:
-    """칸 x 카메라 보임 -> {"n_views" (N,), "bins" (N, n_bins) bool, "min_dist" (N,), "best_cos" (N,)}."""
+    """Cell x camera visibility -> {"n_views" (N,), "bins" (N, n_bins) bool, "min_dist" (N,), "best_cos" (N,)}."""
     cfg = cfg or CovCfg()
     N, M = len(X), len(planes)
     n_views = np.zeros(N, np.int32)
@@ -157,7 +165,7 @@ def coverage(planes: list[Plane], X: np.ndarray, face: np.ndarray, cams: Cameras
     for R, C in zip(cams.R, cams.C):
         t = -R @ C
         sdC = np.array([p.signed_dist(C) for p in planes])
-        D = C - X                                                     # 칸 -> 카메라
+        D = C - X                                                     # cell -> camera
         dist = np.linalg.norm(D, axis=1)
         cand = (dist < cfg.max_dist) & (dist > 1e-6) & (sdC[face] > 0)
         idx = np.flatnonzero(cand)
@@ -215,7 +223,7 @@ def _frac(mask: np.ndarray, w: np.ndarray) -> float:
 
 
 def summarize(planes: list[Plane], face: np.ndarray, cov: dict, cfg: CovCfg, cell_area: float) -> dict:
-    """한 카메라 묶음의 덮임 요약: 전체·면 종류별 본 면적·구멍 예상 면적·칸당 시점 수."""
+    """Coverage summary of one camera set: seen area, expected hole area, viewpoints per cell (total and per plane kind)."""
     nv = cov["n_views"]
     nb = cov["bins"].sum(1)
     w = np.full(len(nv), cell_area)
@@ -233,7 +241,7 @@ def summarize(planes: list[Plane], face: np.ndarray, cov: dict, cfg: CovCfg, cel
 
 
 def gain(planes: list[Plane], face: np.ndarray, base: dict, union: dict, cfg: CovCfg, cell_area: float) -> dict:
-    """base -> union 새 덮임 (면적 비율): new_seen, new_angle, new_bin, holes_fixed (전체·면 종류별)."""
+    """base -> union new coverage (area fraction): new_seen, new_angle, new_bin, holes_fixed (total and per plane kind)."""
     b0, b1 = base["n_views"], union["n_views"]
     a0, a1 = angle_bins(base["bins"], cfg), angle_bins(union["bins"], cfg)
     masks = {"new_seen": (b0 == 0) & (b1 > 0), "new_angle": (a1 & ~a0).any(1),
@@ -260,9 +268,9 @@ def per_plane(planes: list[Plane], face: np.ndarray, cov: dict, cfg: CovCfg) -> 
     return out
 
 
-# ---------------------------------------------------------------- 그림 (cv2)
+# ---------------------------------------------------------------- images (cv2)
 def _color(nv: np.ndarray, k: int) -> np.ndarray:
-    """시점 수 -> BGR. 0 = 검정, 1..k-1 = 빨강~주황 (구멍 예상), k 이상 = 초록 계열 (많을수록 밝음)."""
+    """View count -> BGR. 0 = black, 1..k-1 = red..orange (expected hole), k+ = greens (brighter = more)."""
     import cv2
     c = np.zeros((len(nv), 3), np.uint8)
     low = (nv > 0) & (nv < k)
@@ -281,9 +289,9 @@ def _gain_color(g: dict) -> np.ndarray:
     n = len(m["new_seen"])
     c = np.full((n, 3), 70, np.uint8)
     c[m["new_bin"]] = (120, 160, 120)
-    c[m["new_angle"]] = (0, 200, 255)          # 노랑: 새 각도
-    c[m["holes_fixed"]] = (255, 160, 0)        # 파랑: 구멍 메움
-    c[m["new_seen"]] = (60, 255, 60)           # 초록: 처음 보임
+    c[m["new_angle"]] = (0, 200, 255)          # yellow: new angle
+    c[m["holes_fixed"]] = (255, 160, 0)        # blue: hole filled
+    c[m["new_seen"]] = (60, 255, 60)           # green: newly seen
     return c
 
 
@@ -295,7 +303,8 @@ def _label(img, txt, org, scale=0.5):
 def topdown_png(path, planes: list[Plane], X: np.ndarray, face: np.ndarray, layers: list[tuple[str, np.ndarray]],
                 cfg: CovCfg, cams_xy: dict[str, np.ndarray] | None = None, max_px: int = 1600,
                 kind: str = FLOOR) -> None:
-    """위에서 본 그림: 바닥(kind) 칸 (layers 마다 한 칸, 색 (N,3) BGR), 벽은 선 (그 벽 칸 색 평균), 카메라 점."""
+    """Top-down image: floor (kind) cells (one per layer, color (N,3) BGR), walls as lines (mean cell color),
+    camera dots."""
     import cv2
     kinds = np.array([planes[f].kind for f in face])
     xy = X[:, :2]
@@ -334,7 +343,7 @@ def topdown_png(path, planes: list[Plane], X: np.ndarray, face: np.ndarray, laye
 
 def elevation_png(path, planes: list[Plane], uv: np.ndarray, face: np.ndarray, layers: list[tuple[str, np.ndarray]],
                   cfg: CovCfg, max_px: int = 2400) -> None:
-    """벽을 펼친 그림: 벽마다 (u 가로, v 세로) 한 줄로 이어 붙임, 칸 색. layers 마다 아래로."""
+    """Unrolled wall image: walls laid out in one row (u across, v down), cell colors. One row per layer, downward."""
     import cv2
     walls = [k for k, p in enumerate(planes) if p.kind == WALL and (face == k).any()]
     if not walls:
@@ -364,7 +373,8 @@ def elevation_png(path, planes: list[Plane], uv: np.ndarray, face: np.ndarray, l
 
 def run(planes: list[Plane], base: Cameras, extra: Cameras | None = None, cfg: CovCfg | None = None,
         out_dir=None, title: str = "") -> dict:
-    """덮임 지도 한 번: base (+ extra) -> 요약 JSON dict (+ out_dir 에 coverage.json, topdown.png, elevation.png, holes.png)."""
+    """One coverage run: base (+ extra) -> summary JSON dict
+    (+ coverage.json, topdown.png, elevation.png, holes.png in out_dir)."""
     import json
     import time
     from pathlib import Path

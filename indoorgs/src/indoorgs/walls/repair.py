@@ -1,74 +1,88 @@
-"""학습 뒤 면(벽·바닥·천장)의 비치는 곳·빈 곳을 가까운 스플랫 복사로 메우기 (snap 다음, splat_walls.ply 에).
+"""Fill see-through/empty spots on planes (walls, floor, ceiling) after training by copying nearby splats (after snap,
+on splat_walls.ply).
 
 # ---------------------------------------------------------------------------
-# 출처 (Apache License 2.0): 이 파일의 일부는 splat-repair 를 고쳐 옮긴 것이다.
+# Attribution (Apache License 2.0): parts of this file are adapted from splat-repair
 #   splat-repair, Copyright 2026 Nicolas Drum, https://github.com/NicolasDrum/splat-repair
-#   core/splatcore/repair.py ("Fast Fill" = rim donor 전략). 라이선스 고지는 indoorgs/NOTICE,
-#   본문은 indoorgs/licenses/Apache-2.0.txt.
-# 옮기고 고친 것 (모두 수정됨):
-#   _pick_rim_donors   <- repair._donors_from_rim : 역거리 가중 k=10 이웃 중 하나를 확률적으로 고름 (그대로).
-#                         색 보정은 IDW 평균 쪽으로 당기던 것을, 면의 저주파 색장 차이 F(목표)-F(기증자)
-#                         만큼 옮기는 것으로 바꿈 (기증자의 고주파 무늬는 남김).
-#   _rim_density       <- repair._repair_chart_body 의 per_cell (구멍 둘레 셀 개수의 중앙값). 중앙값 대신
-#                         절사 평균 (셀당 개수가 작을 때 정수 중앙값이 밀도를 낮게 잡아서).
-#   _deficit_fraction  <- repair._scale_opacity 의 '광학 깊이로 더한다' 생각: 셀마다 남은 덮임을 빼고
-#                         모자란 광학 깊이만큼만 새로 넣음 (repair 는 opacity 를 줄였고, 여기는 개수를 줄임).
-#   _cells             <- repair._cells (셀 번호 계산) 그대로.
-#   통째 복사 원칙       <- repair 모듈 설명: 새 가우시안은 기증자 하나의 scale·rotation·SH·opacity 를 통째로
-#                         받고 위치(와 DC 색)만 바꾼다. 여러 이웃의 공분산을 평균하면 '솜뭉치'가 됨.
-#   안 옮긴 것: repair._turn_copies (같은 평면 위라 법선이 어디나 같아 회전이 필요 없음, 면을 넘어 복사하지 않음),
-#               fit_height_field (면이 평면이라 h = 0), _cell_outliers·patch 전략 (흰 벽은 rim 으로 충분),
-#               cleanup.py (벽 뒤 부유물은 snap.remove_behind_walls 가 지움).
-# 덮임 지도(coverage), 카메라 가시성, 면 경계·문 구멍 처리는 IndoorGS 에서 새로 씀.
+#   core/splatcore/repair.py ("Fast Fill" = rim donor strategy). Notice in indoorgs/NOTICE,
+#   license text in indoorgs/licenses/Apache-2.0.txt.
+# Ported and changed (all modified):
+#   _pick_rim_donors   <- repair._donors_from_rim : stochastic pick among k=10 inverse-distance-weighted neighbours
+#   (unchanged).
+#                         Color correction used to pull toward the IDW mean; now it shifts by the plane's
+#                         low-frequency color field difference F(target)-F(donor) (keeps the donor's high-frequency
+#                         texture).
+#   _rim_density       <- per_cell in repair._repair_chart_body (median count of rim cells). Trimmed mean instead of
+#                         median (with small per-cell counts the integer median underestimates density).
+#   _deficit_fraction  <- the 'add by optical depth' idea of repair._scale_opacity: subtract remaining coverage per cell
+#                         and add only the missing optical depth (repair lowered opacity; here the count is lowered).
+#   _cells             <- repair._cells (cell index math) unchanged.
+#   whole-copy rule      <- repair module docstring: a new Gaussian takes one donor's scale/rotation/SH/opacity whole
+#                         and changes only position (and DC color). Averaging covariances of several neighbours makes
+#                         'cotton balls'.
+#   Not ported: repair._turn_copies (same plane means same normal everywhere, no rotation needed; no copying across
+#   planes),
+#               fit_height_field (planes are flat, h = 0), _cell_outliers/patch strategy (rim suffices for white walls),
+#               cleanup.py (floaters behind walls are removed by snap.remove_behind_walls).
+# New in IndoorGS: coverage map, camera visibility, plane border and door hole handling.
 # ---------------------------------------------------------------------------
 
-입력 면(planes)은 walls/planes.py 의 Plane (n·x = d, n 방 안쪽). 좌표는 도면 좌표 (m).
+Input planes are walls/planes.py Plane (n·x = d, n into the room). Coordinates are plan coords (m).
 
-공개 API
-  coverage_map(ply, plane, cell=.., band=..)      -> (덮임 0..1 (nv,nu), 면 안 셀 bool (nv,nu))
-  wall_seethrough(ply, planes, cameras, ...)      -> '벽 비침 %' (보이는 면 칸 중 덮임 < min_cover 넓이 비율, 광선 확인)
-  seethrough_cells(ply, planes, j, cameras, ...)  -> 면 하나의 칸별 비침·본 칸 (fill 벽 바탕층이 씀)
-  novel_views(centers, rotations, planes, ...)    -> 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 새 시점
-  novel_seethrough(ply, planes, views, ...)       -> '새 시점 비침 %' (새 시점 광선 덮임 < min_cover 비율, 면 종류별)
-  novel_bad_cells(ply, planes, j, views, ...)     -> 면 하나의 새 시점 비침 칸 (fill 바탕층 판정, fill.wall_judge = novel)
+Public API
+  coverage_map(ply, plane, cell=.., band=..)      -> (coverage 0..1 (nv,nu), in-plane cell bool (nv,nu))
+  wall_seethrough(ply, planes, cameras, ...)      -> 'wall see-through %' (area fraction of visible plane cells with
+    coverage < min_cover, ray-checked)
+  seethrough_cells(ply, planes, j, cameras, ...)  -> per-cell see-through/seen cells of one plane (used by fill wall
+    backdrop)
+  novel_views(centers, rotations, planes, ...)    -> novel views: training cameras moved ±0.5 m sideways, ±0.3 m
+    up/down, turned ±30 deg and down
+  novel_seethrough(ply, planes, views, ...)       -> 'novel-view see-through %' (fraction of novel-view rays with
+    coverage < min_cover, per plane kind)
+  novel_bad_cells(ply, planes, j, views, ...)     -> novel-view see-through cells of one plane (fill backdrop test,
+    fill.wall_judge = novel)
   repair_faces(ply, planes, *, cell=0.05, min_cover=0.5, max_hole_m2=4.0, cameras=None, rng=0, texture=None, ...)
-                                                   -> (새 GaussianPly, info)
-  repair_file(in_ply, out_ply, planes, **opts)    -> info   (in == out 이면 거부)
+                                                   -> (new GaussianPly, info)
+  repair_file(in_ply, out_ply, planes, **opts)    -> info   (refuses in == out)
 
-정한 것
-- 덮임 지도: 면 (u, v) 를 cell 크기 격자로. 면에서 |부호 거리| < band 이고 면 범위 안인 가우시안 (snap.assign 을
-  그 면 하나로 = 다른 면과 겹쳐도 셈. 모서리 셀이 이웃 면에 가우시안을 뺏겨 구멍으로 보이지 않게) 각각의
-  면 위 2D 공분산 Σ2 = B R S² Rᵀ Bᵀ (B = [U; V], 법선 방향으로 정사영 = 정면에서 본 모양).
-  셀 평균 알파 ≈ sigmoid(opacity) · sqrt(det Σ2 / det Σ2') · exp(-½ dᵀ Σ2'⁻¹ d), Σ2' = Σ2 + cell²/12 · I
-  (상자 평균을 가우시안으로 근사: 셀보다 작은 가우시안도 면적만큼 셈). 알파는 0.99 로 자름 (3DGS 래스터라이저와 같음).
-  셀 덮임 = 1 - Π(1 - ā) = 1 - exp(-τ), τ = Σ -log(1 - ā).
-- 구멍: 면 안 셀(contains_uv, 문 구멍 제외) 중 덮임 < min_cover. 8-이웃 연결 성분 하나 = 구멍 하나.
-  단 법선 방향 ±hole_search(0.3 m) 안 가우시안으로 다시 잰 덮임이 min_cover 이상인 셀은 구멍 아님 (11-28 검토:
-  면이 실제 벽과 1.5~2도 기울거나 몇 cm 떨어지면 band 6 cm 밖이라 빈 것으로 보고 실제 벽 앞에 두 번째 벽을 지음).
-  어느 면을 넘길지(맞춘 면만)는 stages/snap.py Repair 가 정함.
-  cameras 를 주면 (ray_check, 기본 켬, 11-28 wall_ab 버그 5) 남은 구멍 셀마다 그 셀을 보는 학습 카메라 최대 ray_cams 개에서
-  셀 중심으로 광선을 쏴, 면 앞 ray_front(6 cm) ~ 면 뒤 ray_behind(0.5 m) 구간 가우시안 불투명도를 합친 덮임(시점별 중앙값,
-  _ray_coverage)이 min_cover 이상이면 구멍 아님 (info covered_by_rays_m2). 학습된 3DGS 는 흰 벽을 면 수십 cm 뒤 가우시안이나
-  법선 방향으로 길쭉한 가우시안으로도 그려서, 면에 수직으로 잰 덮임으로는 학습 시점에서 불투명한 벽을 구멍으로 보고
-  위에 두 번째 층을 얹었음 (wall_ab A: -2.1 dB). ray_behind 를 너무 키우면 진짜 구멍 너머 옆방 내용을 덮임으로 셈.
-  cameras(도면 좌표 카메라 중심 (M,3)) 를 주면 어떤 카메라도 못 본 셀은 메우지 않음 (방 안쪽, max_view_dist 안,
-  입사각 < max_view_deg, 다른 면에 가리지 않음). 넓이 > max_hole_m2 인 구멍은 메우지 않음 (카메라 유무와 무관;
-  None 이면 제한 없음). 사진이 '벽이 있다' 고 말하지 않는 큰 빈 곳(유리, 열린 공간, 잘못 맞춘 면)을 막으려고.
-- 기증자: 같은 면에 (모든 면 중 가장 가까운 면으로 배정된) 가우시안 중 sigmoid(opacity) >= 0.2, 면 안쪽 긴 축
-  표준편차 <= max_donor_sigma, 중심이 구멍 둘레 rim_m 안의 '잘 덮인' 셀에 있는 것. 모자라면 둘레를 넓힘.
-- 개수: 둘레 셀의 기증자 개수 절사 평균 × (모자란 광학 깊이 / 둘레 광학 깊이 중앙값). 확률적 반올림.
-  놓은 뒤 덮임을 다시 계산해 아직 모자란 셀만 다시 (최대 passes 번).
-- 새 가우시안: 기증자 행을 통째로 복사 (속성 순서 그대로, 법선 nx.. 도). 위치만 목표 셀 안 무작위 점 (면 위,
-  부호 거리 0), DC 색 += color_smooth · (F(목표 셀) - F(기증자 셀)). F 는 면의 저주파 색장: 잘 덮인 셀의 불투명도
-  가중 평균 DC 를 (중앙값 ± 3 MAD 로 자른 뒤) 가우시안 정규화 합성곱(tone_sigma) 으로 펴고, 빈 곳은 가장 가까운 값.
-  같은 면 = 같은 법선이라 회전·SH 는 기증자 그대로.
-- texture (선택, {면 id: walls.facetex.FaceTexture}): 주면 새 가우시안의 DC 색은 텍스처의 그 (u, v) 색
-  (쌍선형, source > 0 인 픽셀만) 으로: f_dc = (rgb/255 - 0.5) / SH_C0. 기증자는 scale·rotation·opacity·고차 SH 만
-  줌. 텍스처가 없는 곳(source 0, 면 id 가 사전에 없음)은 위의 기증자 색 + 색장 차이 그대로.
-  texture_rest="keep"(기본): 고차 SH 는 기증자 것 (이웃과 같은 시점 의존 밝기 변화 - 텍스처는 여러 시점의 중앙값이라
-  SH 평균 0 과 맞음). "zero": 텍스처 색으로 칠한 가우시안의 f_rest 를 0 으로 (모든 방향에서 텍스처 색 그대로).
-  합성 데이터에서는 패치 차이를 잴 수 없어 (기증자 f_rest 평균 0) 기본은 keep, 실제 장면에서 비교 후 정할 것.
-- 원본 가우시안은 비트 그대로, 새 것은 뒤에 붙음. 주석(comments)도 그대로.
+Decisions
+- Coverage map: plane (u, v) on a cell-size grid. For each Gaussian with |signed distance| < band inside the plane
+  extent (snap.assign on that single plane = counted even if overlapping other planes, so corner cells don't lose
+  Gaussians to neighbours and look like holes), in-plane 2D covariance Σ2 = B R S² Rᵀ Bᵀ (B = [U; V], projected along
+  the normal = shape seen head-on). Cell mean alpha ≈ sigmoid(opacity) · sqrt(det Σ2 / det Σ2') · exp(-½ dᵀ Σ2'⁻¹ d),
+  Σ2' = Σ2 + cell²/12 · I (box average approximated by a Gaussian: Gaussians smaller than a cell count by area). Alpha
+  clipped to 0.99 (same as 3DGS rasterizers). Cell coverage = 1 - Π(1 - ā) = 1 - exp(-τ), τ = Σ -log(1 - ā).
+- Holes: in-plane cells (contains_uv, door holes excluded) with coverage < min_cover. One 8-connected component = one
+  hole. But cells whose coverage re-measured with Gaussians within ±hole_search (0.3 m) along the normal reaches
+  min_cover are not holes (11-28 review: a plane tilted 1.5-2 deg from the real wall or a few cm off lies outside band
+  6 cm, looks empty, and builds a second wall in front of the real one). Which planes are passed (fitted only) is
+  decided by stages/snap.py Repair. With cameras (ray_check, default on, 11-28 wall_ab bug 5), for each remaining hole
+  cell cast rays from up to ray_cams training cameras seeing it to the cell center; if coverage summing Gaussian
+  opacity from ray_front (6 cm) in front to ray_behind (0.5 m) behind the plane (per-view median, _ray_coverage)
+  reaches min_cover, it is not a hole (info covered_by_rays_m2). Trained 3DGS also draws white walls with Gaussians
+  tens of cm behind the plane or elongated along the normal, so coverage measured perpendicular to the plane saw walls
+  opaque in training views as holes and stacked a second layer on them (wall_ab A: -2.1 dB). Too large a ray_behind
+  counts the next room's content past a real hole as coverage. With cameras (plan-coords camera centers (M,3)), cells
+  no camera saw are not filled (inside the room, within max_view_dist, incidence < max_view_deg, not occluded by other
+  planes). Holes larger than max_hole_m2 are not filled (with or without cameras; None = no limit). Prevents filling
+  large gaps where photos don't say 'there is a wall' (glass, open space, misfitted planes).
+- Donors: Gaussians on the same plane (assigned to the nearest of all planes) with sigmoid(opacity) >= 0.2, longer
+  in-plane std <= max_donor_sigma, center in a 'well covered' cell within rim_m of the hole. If short, widen the rim.
+- Count: trimmed mean of donor counts in rim cells × (missing optical depth / median rim optical depth). Stochastic
+  rounding. After placing, recompute coverage and redo only still-short cells (up to passes times).
+- New Gaussians: donor row copied whole (property order kept, normals nx.. too). Only position = random point in the
+  target cell (on plane, signed distance 0), DC color += color_smooth · (F(target cell) - F(donor cell)). F is the
+  plane's low-frequency color field: opacity-weighted mean DC of well covered cells (clipped to median ± 3 MAD),
+  spread by normalized Gaussian convolution (tone_sigma), gaps take the nearest value. Same plane = same normal, so
+  rotation/SH stay the donor's.
+- texture (optional, {plane id: walls.facetex.FaceTexture}): if given, a new Gaussian's DC color is the texture color
+  at its (u, v) (bilinear, pixels with source > 0 only): f_dc = (rgb/255 - 0.5) / SH_C0. Donors provide only
+  scale/rotation/opacity/higher-order SH. Where there is no texture (source 0, plane id not in the dict), the donor
+  color + color field difference above is used. texture_rest="keep" (default): higher-order SH from the donor (same
+  view-dependent brightness as neighbours - the texture is a multi-view median, consistent with zero-mean SH). "zero":
+  set f_rest to 0 for texture-colored Gaussians (texture color from every direction). Synthetic data can't measure the
+  patch difference (donor f_rest mean 0), so default is keep; decide after comparing on real scenes.
+- Original Gaussians stay bit-identical; new ones are appended. Comments are kept too.
 """
 from __future__ import annotations
 
@@ -83,11 +97,11 @@ from ..plyio import GaussianPly
 from .planes import Plane
 from .snap import assign
 
-ALPHA_MAX = 0.99            # 3DGS 래스터라이저의 알파 상한
-DONOR_MIN_ALPHA = 0.2       # repair._rim_band 의 alpha > 0.2
-KNN = 10                    # repair._donors_from_rim 의 k
-MAX_R_CELLS = 24            # 한 가우시안이 덮임 지도에 닿는 반경 상한 (셀)
-RASTER_BATCH = 1 << 22      # 래스터 한 번에 다루는 (가우시안 x 셀) 쌍 수
+ALPHA_MAX = 0.99            # alpha cap of 3DGS rasterizers
+DONOR_MIN_ALPHA = 0.2       # alpha > 0.2 in repair._rim_band
+KNN = 10                    # k in repair._donors_from_rim
+MAX_R_CELLS = 24            # cap on the radius (cells) a Gaussian reaches in the coverage map
+RASTER_BATCH = 1 << 22      # (Gaussian x cell) pairs per raster batch
 
 
 def _sigmoid(x):
@@ -98,7 +112,7 @@ def _rng(rng):
     return rng if isinstance(rng, np.random.Generator) else np.random.default_rng(rng)
 
 
-# ---------------- 격자 ----------------
+# ---------------- grid ----------------
 class _Grid:
     def __init__(self, pl: Plane, cell: float):
         self.cell = cell
@@ -112,16 +126,16 @@ class _Grid:
 
 
 def _cells(u, v, cell, nu, nv):
-    """repair._cells: (u, v) -> 셀 번호, 범위 안 여부."""
+    """repair._cells: (u, v) -> cell index, in-range flag."""
     iu = np.floor(u / cell).astype(np.int64)
     iv = np.floor(v / cell).astype(np.int64)
     ok = (iu >= 0) & (iu < nu) & (iv >= 0) & (iv < nv)
     return iu, iv, ok
 
 
-# ---------------- 가우시안 -> 면 위 모양 ----------------
+# ---------------- Gaussian -> in-plane shape ----------------
 def _inplane(d: np.ndarray, g: np.ndarray, pl: Plane):
-    """g 번 가우시안들의 (u, v), 면 위 2D 공분산 (a, b, c) = (Σuu, Σuv, Σvv), 알파, 쓸 수 있는지."""
+    """(u, v), in-plane 2D covariance (a, b, c) = (Σuu, Σuv, Σvv), alpha, and validity of Gaussians g."""
     P = np.stack([d["x"][g], d["y"][g], d["z"][g]], 1).astype(np.float64)
     uv = pl.uv(P)
     q = np.stack([d[f"rot_{i}"][g] for i in range(4)], 1).astype(np.float64)
@@ -130,7 +144,7 @@ def _inplane(d: np.ndarray, g: np.ndarray, pl: Plane):
     q[~good] = (1.0, 0.0, 0.0, 0.0)
     R = plyio.quat_to_mat(q)
     S2 = np.exp(2.0 * np.stack([d[f"scale_{i}"][g] for i in range(3)], 1).astype(np.float64))
-    MU = np.einsum("j,njk->nk", pl.U, R)       # U 를 가우시안 축 좌표로
+    MU = np.einsum("j,njk->nk", pl.U, R)       # U in Gaussian axis coords
     MV = np.einsum("j,njk->nk", pl.V, R)
     a = np.einsum("nk,nk->n", MU * MU, S2)
     b = np.einsum("nk,nk->n", MU * MV, S2)
@@ -141,7 +155,7 @@ def _inplane(d: np.ndarray, g: np.ndarray, pl: Plane):
 
 
 def _raster_tau(uv, a, b, c, alpha, cell, nu, nv) -> np.ndarray:
-    """셀마다 광학 깊이 τ = Σ -log(1 - ā) (nv, nu). 모듈 설명의 상자 평균 근사."""
+    """Per-cell optical depth τ = Σ -log(1 - ā) (nv, nu). Box-average approximation from the module docstring."""
     tau = np.zeros(nv * nu)
     if len(uv) == 0:
         return tau.reshape(nv, nu)
@@ -183,7 +197,8 @@ def _face_members(xyz, pl: Plane, band: float, uv_margin: float) -> np.ndarray:
 
 def coverage_map(ply: GaussianPly, plane: Plane, cell: float = 0.05, band: float = 0.06,
                  uv_margin: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
-    """면 하나의 덮임 지도 (nv, nu) 0..1 와 면 안 셀 표시. 행 = v, 열 = u, 셀 (i, j) 중심 = ((j+.5)cell, (i+.5)cell)."""
+    """Coverage map (nv, nu) 0..1 of one plane and in-plane cell mask. Rows = v, columns = u, center of cell (i, j) =
+    ((j+.5)cell, (i+.5)cell)."""
     gr = _Grid(plane, cell)
     g = _face_members(ply.xyz, plane, band, uv_margin)
     uv, a, b, c, al, good = _inplane(ply.data, g, plane)
@@ -195,9 +210,9 @@ def seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, cameras=None
                      min_cover: float = 0.5, band: float = 0.06, uv_margin: float = 0.05,
                      hole_search: float | None = 0.30, max_view_dist: float = 12.0, max_view_deg: float = 80.0,
                      max_cams: int = 256, ray_behind: float = 0.5, ray_front: float = 0.06, ray_cams: int = 5) -> dict:
-    """면 planes[j] 하나의 칸별 판정 (wall_seethrough 와 fill 벽 바탕층이 같이 씀).
-    돌려줌 {"bad": 비침 칸 (nv,nu) (seen 과 AND 안 함), "seen": 카메라가 본 면 안 칸, "inside": 면 안 칸, "nu", "nv", "cell"}.
-    cameras 가 없으면 seen = inside, 광선 검사 없음."""
+    """Per-cell test for one plane planes[j] (shared by wall_seethrough and the fill wall backdrop).
+    Returns {"bad": see-through cells (nv,nu) (not ANDed with seen), "seen": in-plane cells seen by cameras, "inside":
+    in-plane cells, "nu", "nv", "cell"}. Without cameras, seen = inside and no ray check."""
     cams = None if cameras is None else np.asarray(cameras, np.float64).reshape(-1, 3)
     pl = planes[j]
     d = ply.data
@@ -235,11 +250,13 @@ def wall_seethrough(ply: GaussianPly, planes: list[Plane], cameras=None, *, cell
                     band: float = 0.06, uv_margin: float = 0.05, hole_search: float | None = 0.30,
                     max_view_dist: float = 12.0, max_view_deg: float = 80.0, max_cams: int = 256,
                     ray_behind: float = 0.5, ray_front: float = 0.06, ray_cams: int = 5) -> dict:
-    """'벽 비침 %': 면마다 학습 카메라가 볼 수 있는 면 안 칸 중 덮임 < min_cover 인 칸의 넓이 비율 (메우지는 않음).
-    구멍 판정은 repair_faces 와 같음: 면 띠(band) 래스터 덮임 -> ±hole_search 안 덮임 -> 학습 카메라 광선 덮임
-    (_ray_coverage, 면 뒤 ray_behind 까지) 셋 다 모자라야 비침. 불투명도 0.5 미만 개수(translucent_ratio)와 달리
-    실제로 벽 너머가 보이는 넓이를 잼. cameras (M,3) 가 없으면 모든 면 안 칸을 보고 광선 검사는 안 함.
-    칸 판정은 seethrough_cells. 돌려줌 {"faces": {id: {"kind", "seen_m2", "seethrough_m2", "pct"}}, "walls_pct", "all_pct", "cell", "min_cover", ...}."""
+    """'Wall see-through %': per plane, area fraction of in-plane cells visible to training cameras with coverage <
+    min_cover (no filling). Hole test same as repair_faces: plane band raster coverage -> coverage within ±hole_search
+    -> training camera ray coverage (_ray_coverage, up to ray_behind behind the plane); see-through only if all three
+    fall short. Unlike the count of opacity < 0.5 (translucent_ratio), this measures the area where you actually see
+    past the wall. Without cameras (M,3), all in-plane cells count as seen and no ray check is done. Cell test is
+    seethrough_cells. Returns {"faces": {id: {"kind", "seen_m2", "seethrough_m2", "pct"}}, "walls_pct", "all_pct",
+    "cell", "min_cover", ...}."""
     t0 = time.time()
     cams = None if cameras is None else np.asarray(cameras, np.float64).reshape(-1, 3)
     cell_a = cell * cell
@@ -262,21 +279,22 @@ def wall_seethrough(ply: GaussianPly, planes: list[Plane], cameras=None, *, cell
             "seconds": round(time.time() - t0, 2)}
 
 
-# ---------------- 새 시점 비침 (12-04) ----------------
-# 학습 카메라 광선으로만 재면 (wall_seethrough) 겹겹이 쌓인 반투명 스플랫이 학습 시점에서는 불투명해 보여 '0%' 가 나옴
-# (복도 1·2 LichtFeld 기본, 반투명 46~50%: 보고서 0.0% 인데 뷰어에서는 벽·바닥이 비침). VR 은 동선 밖에서 봄 ->
-# 학습 카메라를 옆·위아래로 옮기고 돌린 '새 시점' 에서 같은 광선 덮임(_ray_cov_rays)을 잼.
-NOVEL_LATERAL = 0.5          # 옆으로 최대 (m)
-NOVEL_HEIGHT = 0.3           # 위아래 최대 (m)
-NOVEL_YAW = 30.0             # 좌우 회전 최대 (도)
-NOVEL_PITCH = (-35.0, 15.0)  # 아래(-)~위(+) (도). 바닥·벽 아래쪽을 더 봄
-NOVEL_HFOV = 80.0            # 새 시점 화각 (도, 가로)
+# ---------------- novel-view see-through (12-04) ----------------
+# Measured only with training camera rays (wall_seethrough), stacked semi-transparent splats look opaque from training
+# views and give '0%' (corridors 1/2 LichtFeld default, 46-50% semi-transparent: report 0.0% but walls/floor
+# see-through in the viewer). VR views from off the path -> measure the same ray coverage (_ray_cov_rays) from 'novel
+# views': training cameras moved sideways/up/down and turned.
+NOVEL_LATERAL = 0.5          # max sideways (m)
+NOVEL_HEIGHT = 0.3           # max up/down (m)
+NOVEL_YAW = 30.0             # max left/right turn (deg)
+NOVEL_PITCH = (-35.0, 15.0)  # down(-) to up(+) (deg). Looks more at floor and lower walls
+NOVEL_HFOV = 80.0            # novel-view field of view (deg, horizontal)
 NOVEL_VFOV = 50.0
-STRICT_COVER = 0.9           # '거의 불투명' 기준 (0.5 는 뒤가 절반 비쳐도 통과)
+STRICT_COVER = 0.9           # 'nearly opaque' threshold (0.5 passes even if half the background shows through)
 
 
 def _up_vector(planes: list[Plane], rotations) -> np.ndarray:
-    """위쪽: 바닥 면 법선(방 안쪽 = 위) > 천장 법선 반대 > 카메라 아래축 평균 반대 > +z."""
+    """Up: floor normal (into room = up) > negated ceiling normal > negated mean camera down axis > +z."""
     for p in planes:
         if p.kind == "floor":
             return np.asarray(p.n, float)
@@ -284,14 +302,14 @@ def _up_vector(planes: list[Plane], rotations) -> np.ndarray:
         if p.kind == "ceiling":
             return -np.asarray(p.n, float)
     if rotations is not None and len(rotations):
-        u = -np.asarray(rotations, float)[:, 1, :].mean(0)       # COLMAP 카메라 y 축 = 아래
+        u = -np.asarray(rotations, float)[:, 1, :].mean(0)       # COLMAP camera y axis = down
         if np.linalg.norm(u) > 1e-6:
             return u / np.linalg.norm(u)
     return np.array([0.0, 0.0, 1.0])
 
 
 def _blocked(planes: list[Plane], A: np.ndarray, B: np.ndarray, margin: float) -> np.ndarray:
-    """A -> B 선분이 면(문 구멍 제외)을 지나거나 B 가 면에서 margin 안이면 True."""
+    """True if segment A -> B crosses a plane (excluding door holes) or B is within margin of a plane."""
     bad = np.zeros(len(B), bool)
     for p in planes:
         sa, sb = p.signed_dist(A), p.signed_dist(B)
@@ -313,10 +331,11 @@ def _blocked(planes: list[Plane], A: np.ndarray, B: np.ndarray, margin: float) -
 def novel_views(centers, rotations=None, planes: list[Plane] = (), *, n_base: int = 48, per_cam: int = 4,
                 lateral: float = NOVEL_LATERAL, height: float = NOVEL_HEIGHT, yaw_deg: float = NOVEL_YAW,
                 pitch_deg: tuple[float, float] = NOVEL_PITCH, margin: float = 0.15, rng=0) -> dict:
-    """학습 카메라에서 옮긴 새 시점. centers (M,3), rotations (M,3,3) COLMAP R (cam_from_world, 없으면 동선 방향을 앞으로).
-    학습 카메라 n_base 개(고르게)마다 per_cam 개: 옆 ±(0.4~1)·lateral, 위아래 ±height, 좌우 ±yaw_deg, 위아래 pitch_deg (균등 난수).
-    옮긴 길이 면(문 구멍 제외)을 지나거나 면에서 margin 안이면 절반으로 줄여 두 번 다시, 그래도 막히면 버림.
-    돌려줌 {"pos" (K,3), "fwd", "right", "up" (K,3) 단위, "base" (K,) 학습 카메라 번호}."""
+    """Novel views moved from training cameras. centers (M,3), rotations (M,3,3) COLMAP R (cam_from_world; if None,
+    path direction is forward). per_cam views for each of n_base training cameras (evenly spaced): sideways
+    ±(0.4-1)·lateral, up/down ±height, yaw ±yaw_deg, pitch pitch_deg (uniform random). If the move crosses a plane
+    (excluding door holes) or ends within margin of a plane, halve it and retry twice; if still blocked, drop. Returns
+    {"pos" (K,3), "fwd", "right", "up" (K,3) unit, "base" (K,) training camera index}."""
     rng = _rng(rng)
     C = np.asarray(centers, float).reshape(-1, 3)
     M = len(C)
@@ -327,10 +346,10 @@ def novel_views(centers, rotations=None, planes: list[Plane] = (), *, n_base: in
     Rs = None if rotations is None else np.asarray(rotations, float).reshape(-1, 3, 3)
     up = _up_vector(list(planes), Rs)
     if Rs is not None:
-        F = Rs[:, 2, :].copy()                                    # COLMAP 카메라 z 축 = 앞
+        F = Rs[:, 2, :].copy()                                    # COLMAP camera z axis = forward
     else:
         F = np.gradient(C, axis=0) if M > 1 else np.array([[1.0, 0.0, 0.0]])
-    F = F - (F @ up)[:, None] * up                                # 수평 앞
+    F = F - (F @ up)[:, None] * up                                # horizontal forward
     nf = np.linalg.norm(F, axis=1)
     alt = np.cross(up, [1.0, 0.0, 0.0]) if abs(up[0]) < 0.9 else np.cross(up, [0.0, 1.0, 0.0])
     F[nf < 1e-6] = alt / np.linalg.norm(alt)
@@ -356,7 +375,7 @@ def novel_views(centers, rotations=None, planes: list[Plane] = (), *, n_base: in
             pos[bad] = C[b][bad] + off[bad]
             bad[bad] = _blocked(list(planes), C[b][bad], pos[bad], margin)
         keep = ~bad
-    fh = np.cos(yaw)[:, None] * f0 + np.sin(yaw)[:, None] * r0 * -1.0   # 위에서 볼 때 반시계 = 왼쪽 (yaw +)
+    fh = np.cos(yaw)[:, None] * f0 + np.sin(yaw)[:, None] * r0 * -1.0   # CCW seen from above = left (yaw +)
     fwd = np.cos(pit)[:, None] * fh + np.sin(pit)[:, None] * up
     right = np.cross(fwd, up)
     right /= np.maximum(np.linalg.norm(right, axis=1, keepdims=True), 1e-12)
@@ -365,7 +384,7 @@ def novel_views(centers, rotations=None, planes: list[Plane] = (), *, n_base: in
 
 
 def _in_fov(views: dict, k: np.ndarray, T: np.ndarray, hfov: float, vfov: float) -> np.ndarray:
-    """(점 T (N,3), 시점 k (K',)) 마다 화면 안인지 (N, K')."""
+    """Whether each point T (N,3) is on screen for each view k (K',) (N, K')."""
     D = T[:, None, :] - views["pos"][k][None]
     z = np.einsum("nkc,kc->nk", D, views["fwd"][k])
     x = np.einsum("nkc,kc->nk", D, views["right"][k])
@@ -378,11 +397,12 @@ def novel_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views:
                            max_cells: int | None = 600, rays_per_cell: int = 3, max_view_dist: float = 8.0,
                            max_view_deg: float = 80.0, ray_behind: float = 0.5, ray_front: float = 0.06,
                            hfov: float = NOVEL_HFOV, vfov: float = NOVEL_VFOV, rng=0) -> dict:
-    """면 planes[j] 를 cell 칸으로 나눠, 새 시점(views)이 화면 안에서 가리지 않고 보는 칸마다 최대 rays_per_cell 개 시점에서
-    칸 중심으로 광선 덮임 (_ray_cov_rays: 면 앞 ray_front ~ 뒤 ray_behind 가우시안, 학습 시점 판정과 같은 식).
-    본 칸이 max_cells 보다 많으면 무작위로 골라 잼 (None = 전부).
-    돌려줌 {"seen" (nv,nu) 본 칸, "iv", "iu" 잰 칸 번호, "cov" (잰 칸, rays_per_cell) 덮임 (nan = 그 칸을 본 시점이 더 없음),
-            "view" (같은 모양) 그 광선의 시점 번호 (-1 = 없음), "nu", "nv", "cell", "n_seen"}."""
+    """Split plane planes[j] into cell cells; for each cell novel views (views) see on screen without occlusion, ray
+    coverage toward the cell center from up to rays_per_cell views (_ray_cov_rays: Gaussians from ray_front in front
+    to ray_behind behind, same as the training-view test). If seen cells exceed max_cells, a random subset is measured
+    (None = all). Returns {"seen" (nv,nu) seen cells, "iv", "iu" measured cell indices, "cov" (measured cells,
+    rays_per_cell) coverage (nan = no more views saw it),
+            "view" (same shape) view index of each ray (-1 = none), "nu", "nv", "cell", "n_seen"}."""
     rng = _rng(rng)
     pl = planes[j]
     gr = _Grid(pl, cell)
@@ -395,7 +415,7 @@ def novel_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views:
         return res
     cv_, cu_ = np.nonzero(inside)
     T = pl.point((cu_ + 0.5) * cell, (cv_ + 0.5) * cell)
-    front = np.flatnonzero(pos @ pl.n - pl.d > 0.05)              # _seen 이 고르는 시점과 같은 순서
+    front = np.flatnonzero(pos @ pl.n - pl.d > 0.05)              # same order as the views _seen picks
     if len(front) == 0:
         return res
     vis, vmat, vcams = _seen(pl, j, planes, T, pos, max_dist=max_view_dist, max_deg=max_view_deg, cell=cell,
@@ -409,7 +429,7 @@ def novel_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views:
         sel = np.sort(rng.choice(sel, max_cells, replace=False))
     if len(sel) == 0:
         return res
-    # 칸마다 본 시점 중 무작위 rays_per_cell 개 (고르게 섞음)
+    # per cell, rays_per_cell random views among those seeing it (evenly shuffled)
     vm = vmat[sel]
     pick = np.zeros_like(vm)
     for i in range(len(sel)):
@@ -441,11 +461,13 @@ def novel_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell
                      rays_per_cell: int = 3, max_view_dist: float = 8.0, max_view_deg: float = 80.0,
                      ray_behind: float = 0.5, ray_front: float = 0.06, hfov: float = NOVEL_HFOV,
                      vfov: float = NOVEL_VFOV, rng=0, per_view: bool = False) -> dict:
-    """'새 시점 비침 %': 면마다 새 시점이 보는 칸에서 쏜 광선 중 덮임 < min_cover 인 비율 (칸 넓이로 가중 = 보이는 넓이 중
-    비치는 넓이의 시점 평균). pct_strict 는 덮임 < strict_cover (0.9: 뒤가 10% 넘게 비침).
-    돌려줌 {"faces": {id: {"kind", "seen_m2", "seethrough_m2", "pct", "pct_strict", "rays"}}, "walls_pct", "floor_pct",
+    """'Novel-view see-through %': per plane, fraction of rays cast at cells seen by novel views with coverage <
+    min_cover (weighted by cell area = view-averaged see-through area among visible area). pct_strict uses coverage <
+    strict_cover (0.9: over 10% shows through). Returns {"faces": {id: {"kind", "seen_m2", "seethrough_m2", "pct",
+    "pct_strict", "rays"}}, "walls_pct", "floor_pct",
             "ceiling_pct", "all_pct", "walls_pct_strict", ..., "views", "cell", "min_cover", "strict_cover", "seconds"}.
-    per_view=True 면 "per_view": {"rays": [시점별 광선 수], "bad": [덮임 < min_cover 광선 수]} (비침 큰 시점 고르기용)."""
+    per_view=True adds "per_view": {"rays": [rays per view], "bad": [rays with coverage < min_cover]} (for picking the
+    worst views)."""
     t0 = time.time()
     rng = _rng(rng)
     faces: dict = {}
@@ -467,7 +489,7 @@ def novel_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell
              "rays": int(ok.sum())}
         if n_meas:
             m = ok.sum(1) > 0
-            fr = np.nansum(cov < min_cover, 1)[m] / ok.sum(1)[m]       # 칸마다 비치는 광선 비율
+            fr = np.nansum(cov < min_cover, 1)[m] / ok.sum(1)[m]       # see-through ray fraction per cell
             fs = np.nansum(cov < strict_cover, 1)[m] / ok.sum(1)[m]
             f["pct"] = round(100.0 * float(fr.mean()), 2)
             f["pct_strict"] = round(100.0 * float(fs.mean()), 2)
@@ -491,8 +513,8 @@ def novel_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell
 
 def novel_bad_cells(ply: GaussianPly, planes: list[Plane], j: int, views: dict, *, cell: float, min_cover: float,
                     frac: float = 1 / 3, **kw) -> tuple[np.ndarray, np.ndarray]:
-    """바탕층 판정용: 면 planes[j] 의 cell 칸 (전부 잼) 중 새 시점 광선의 frac 이상이 덮임 < min_cover 인 칸, 새 시점이 본 칸.
-    돌려줌 (bad (nv,nu), seen (nv,nu))."""
+    """For the backdrop test: cells of plane planes[j] (all measured) where >= frac of novel-view rays have coverage <
+    min_cover, and cells novel views saw. Returns (bad (nv,nu), seen (nv,nu))."""
     r = novel_seethrough_cells(ply, planes, j, views, cell=cell, max_cells=None, **kw)
     bad = np.zeros((r["nv"], r["nu"]), bool)
     cov = r["cov"]
@@ -504,11 +526,11 @@ def novel_bad_cells(ply: GaussianPly, planes: list[Plane], j: int, views: dict, 
     return bad, r["seen"]
 
 
-# ---------------- 카메라 가시성 ----------------
+# ---------------- camera visibility ----------------
 def _seen(pl: Plane, j: int, planes: list[Plane], targets: np.ndarray, cams: np.ndarray, *, max_dist: float,
           max_deg: float, cell: float, max_cams: int, return_matrix: bool = False):
-    """targets (면 위 3D 점) 마다 어떤 카메라라도 가리지 않고 볼 수 있는지.
-    return_matrix=True 면 (seen, 보임 행렬 (targets, 쓴 카메라) bool, 쓴 카메라 중심 (K,3))."""
+    """Whether each target (3D point on a plane) is visible unoccluded from any camera.
+    return_matrix=True returns (seen, visibility matrix (targets, cameras used) bool, centers of cameras used (K,3))."""
     seen = np.zeros(len(targets), bool)
     sdc = cams @ pl.n - pl.d
     cams = cams[sdc > 0.05]
@@ -523,7 +545,7 @@ def _seen(pl: Plane, j: int, planes: list[Plane], targets: np.ndarray, cams: np.
     mat = np.zeros((len(targets), len(cams)), bool) if return_matrix else None
     for s in range(0, len(targets), step):
         T = targets[s:s + step]
-        D = T[:, None, :] - cams[None]                    # 카메라 -> 목표
+        D = T[:, None, :] - cams[None]                    # camera -> target
         dist = np.linalg.norm(D, axis=2)
         ok = (dist < max_dist) & (sdc[None] / np.maximum(dist, 1e-9) > min_cos)
         for o, _ in others:
@@ -548,7 +570,7 @@ def _seen(pl: Plane, j: int, planes: list[Plane], targets: np.ndarray, cams: np.
 
 def _ray_coverage(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, vis: np.ndarray, cams: np.ndarray,
                   *, behind: float, front: float, n_cams: int, max_search: float = 0.3) -> np.ndarray:
-    """광선마다 덮임(_ray_cov_rays)의 점별 중앙값. 보는 카메라가 없는 점은 nan."""
+    """Per-point median of per-ray coverage (_ray_cov_rays). nan for points no camera sees."""
     out = np.full(len(targets), np.nan)
     rt, _, cov = _ray_cov_rays(d, g, pl, targets, vis, cams, behind=behind, front=front, n_cams=n_cams,
                                max_search=max_search)
@@ -566,16 +588,18 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
                   *, behind: float, front: float, n_cams: int, max_search: float = 0.3,
                   windows: list[tuple[float, float]] | None = None
                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """학습 카메라 광선으로 본 덮임 (11-28 wall_ab 버그 5). targets (M,3) 면 위 점마다 그 점을 보는 카메라(vis 행렬)
-    중 최대 n_cams 개(고르게)에서 점까지 쏜 광선이 면 앞 front ~ 면 뒤 behind (법선 방향 부호 거리) 구간에서 지나는
-    가우시안들의 불투명도를 합침: α_i = min(0.99, o_i · max_t exp(-½ (x(t)-μ)ᵀ Σ⁻¹ (x(t)-μ))) (광선 위 최댓값, t 는 구간
-    안으로 자름), 덮임 = 1 - Π(1 - α_i). 시점마다 덮임을 구해 중앙값. 학습된 3DGS 는 무늬 없는 흰 벽을 면에서 수십 cm
-    뒤 가우시안이나 법선 방향으로 길쭉한 가우시안으로도 그리는데, 면에 수직으로 잰 덮임(coverage_map)은 비스듬한
-    학습 시점에서 실제로 불투명한 칸을 구멍으로 봄 (wall_ab A: ±30 cm 로 재도 '구멍' 인 칸의 렌더 alpha 중앙값 1.0).
-    g: 후보 가우시안 번호 (면 근처로 미리 거른 것). 돌려줌 (광선의 점 번호, 카메라 번호, 덮임) 각 (R,).
-    후보 가우시안이 없으면 덮임 0 (비어 있음).
-    windows (12-04 N1, walls/vrview): [(front_i, behind_i), ...] 를 주면 front·behind 대신 구간마다 따로 덮임 -> 덮임 (R, W).
-    front_i 가 음수면 면 뒤 -front_i 부터 (예: (-0.04, 0.5) = 면 뒤 4 cm ~ 50 cm '뒤쪽 안개'). 후보는 가장 넓은 구간으로 한 번만 모음."""
+    """Coverage seen along training camera rays (11-28 wall_ab bug 5). For each target (M,3) on a plane, rays from up
+    to n_cams (evenly spaced) of the cameras seeing it (vis matrix) sum the opacity of Gaussians they pass between
+    front in front of and behind behind the plane (signed distance along the normal): α_i = min(0.99, o_i · max_t
+    exp(-½ (x(t)-μ)ᵀ Σ⁻¹ (x(t)-μ))) (max along the ray, t clipped to the window), coverage = 1 - Π(1 - α_i). Coverage
+    per view, then the median. Trained 3DGS draws textureless white walls with Gaussians tens of cm behind the plane
+    or elongated along the normal, and coverage measured perpendicular to the plane (coverage_map) saw cells actually
+    opaque from oblique training views as holes (wall_ab A: even measured at ±30 cm, median render alpha of 'hole'
+    cells was 1.0). g: candidate Gaussian indices (pre-filtered near the plane). Returns (ray point index, camera
+    index, coverage), each (R,). Coverage 0 (empty) if there are no candidate Gaussians. windows (12-04 N1,
+    walls/vrview): given [(front_i, behind_i), ...], coverage per window instead of front/behind -> coverage (R, W).
+    Negative front_i starts -front_i behind the plane (e.g. (-0.04, 0.5) = 4-50 cm behind the plane, 'fog behind').
+    Candidates gathered once with the widest window."""
     from scipy.spatial import cKDTree
 
     M = len(targets)
@@ -584,7 +608,7 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     empty = (np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0) if wins is None else np.zeros((0, W)))
     if M == 0 or len(cams) == 0:
         return empty
-    if wins is not None:                                        # 후보 모으기는 가장 넓은 구간으로
+    if wins is not None:                                        # gather candidates with the widest window
         front = max(a for a, _ in wins)
         behind = max(b for _, b in wins)
     mu = np.stack([d["x"][g], d["y"][g], d["z"][g]], 1).astype(np.float64)
@@ -599,7 +623,8 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     small = 3.0 * smax <= max_search
     tree = cKDTree(mu[small]) if small.any() else None
     small_i = np.flatnonzero(small)
-    big_i = np.flatnonzero(~small)[:4000]                       # 큰 가우시안은 모든 광선의 후보 (개수 제한)
+    # large Gaussians are candidates for every ray (capped count)
+    big_i = np.flatnonzero(~small)[:4000]
     rays_t, rays_c, rays_k = [], [], []
     for m in range(M):
         ks = np.flatnonzero(vis[m])
@@ -620,9 +645,9 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     D = T - C
     L = np.linalg.norm(D, axis=1)
     D /= L[:, None]
-    cos_in = np.maximum(-(D @ pl.n), 1e-3)                     # 광선이 면 안쪽에서 들어감 (n 은 방 안쪽)
-    t0 = L - front / cos_in                                     # 면 앞 front 지점
-    t1 = L + behind / cos_in                                    # 면 뒤 behind 지점
+    cos_in = np.maximum(-(D @ pl.n), 1e-3)                     # ray enters from the inner side (n points into the room)
+    t0 = L - front / cos_in                                     # point front in front of the plane
+    t1 = L + behind / cos_in                                    # point behind behind the plane
     tau = np.zeros((len(rt), W))
     if wins is None:
         lims = [(t0, t1)]
@@ -668,10 +693,10 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     return rt, rcam, cov[:, 0] if wins is None else cov
 
 
-# ---------------- 채우기 도움 (splat-repair 에서 고쳐 옮김) ----------------
+# ---------------- fill helpers (adapted from splat-repair) ----------------
 def _rim_density(cnt: np.ndarray, rim: np.ndarray) -> float:
-    """repair._repair_chart_body 의 per_cell (둘레 셀 기증자 개수의 중앙값) 을 10~90 백분위 절사 평균으로 바꿈:
-    셀당 2~3 개처럼 개수가 작으면 정수 중앙값이 밀도를 30% 까지 낮게 잡음."""
+    """per_cell from repair._repair_chart_body (median donor count of rim cells) changed to a 10-90 percentile trimmed
+    mean: with small counts like 2-3 per cell, the integer median underestimates density by up to 30%."""
     v = cnt[rim]
     if not v.size:
         return 1.0
@@ -681,12 +706,14 @@ def _rim_density(cnt: np.ndarray, rim: np.ndarray) -> float:
 
 
 def _deficit_fraction(tau_have: np.ndarray, tau_rim: float) -> np.ndarray:
-    """모자란 광학 깊이 비율 (repair._scale_opacity 의 광학 깊이 덧셈). 0 = 이미 둘레만큼, 1 = 비어 있음."""
+    """Missing optical depth fraction (optical depth addition of repair._scale_opacity). 0 = already at rim level, 1 =
+    empty."""
     return np.clip((tau_rim - tau_have) / max(tau_rim, 1e-9), 0.0, 1.0)
 
 
 def _pick_rim_donors(tree, pool_uv_n: int, targets_uv: np.ndarray, rng) -> np.ndarray:
-    """repair._donors_from_rim: k 이웃 중 역거리 가중으로 하나씩 확률적으로. 반환 = pool 안 번호."""
+    """repair._donors_from_rim: stochastic pick among k neighbours by inverse distance weight. Returns indices into
+    pool."""
     k = int(min(KNN, pool_uv_n))
     dd, jj = tree.query(targets_uv, k=k)
     if k == 1:
@@ -699,7 +726,8 @@ def _pick_rim_donors(tree, pool_uv_n: int, targets_uv: np.ndarray, rng) -> np.nd
 
 
 def _tone_field(dc_sum: np.ndarray, w_sum: np.ndarray, known: np.ndarray, sigma_cells: float) -> np.ndarray:
-    """면의 저주파 DC 색장 (nv, nu, 3). 잘 덮인 셀의 가중 평균을 중앙값 ± 3 MAD 로 자르고 정규화 합성곱, 빈 곳은 가장 가까운 값."""
+    """Low-frequency DC color field of the plane (nv, nu, 3). Weighted mean of well covered cells clipped to median ±
+    3 MAD, normalized convolution, gaps take the nearest value."""
     from scipy import ndimage
 
     nv, nu = known.shape
@@ -723,7 +751,7 @@ def _tone_field(dc_sum: np.ndarray, w_sum: np.ndarray, known: np.ndarray, sigma_
     return F
 
 
-# ---------------- 메인 ----------------
+# ---------------- main ----------------
 def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, min_cover: float = 0.5,
                  max_hole_m2: float | None = 4.0, cameras=None, rng=0, band: float = 0.06,
                  uv_margin: float = 0.05, rim_m: float = 0.25, max_donor_sigma: float = 0.25,
@@ -732,20 +760,21 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
                  texture: dict | None = None, texture_rest: str = "keep", hole_search: float | None = 0.30,
                  ray_check: bool = True, ray_behind: float = 0.5, ray_front: float = 0.06, ray_cams: int = 5
                  ) -> tuple[GaussianPly, dict]:
-    """면마다 덮임 < min_cover 인 셀(문 구멍 제외)을 같은 면 둘레 기증자의 통째 복사로 메운 새 PLY. 규칙은 모듈 설명.
+    """New PLY with cells of coverage < min_cover per plane (excluding door holes) filled by whole copies of rim
+    donors on the same plane. Rules in module docstring.
 
     info: n_added, n_before, n_after, seconds, params, faces[id] = {hole_m2_before, hole_m2_after, cover_before,
-    cover_after (면 안 셀 중 덮임 >= min_cover 비율), n_added, n_holes, n_holes_filled, skipped_large_m2,
-    unseen_m2, no_donor_m2, n_textured (texture 를 줬을 때)}."""
+    cover_after (fraction of in-plane cells with coverage >= min_cover), n_added, n_holes, n_holes_filled,
+    skipped_large_m2, unseen_m2, no_donor_m2, n_textured (when texture is given)}."""
     from scipy import ndimage
     from scipy.spatial import cKDTree
 
     t0 = time.time()
     plyio.check_required(ply.names)
     if not 0 < min_cover < 1:
-        raise ValueError("min_cover 는 0..1 사이")
+        raise ValueError("min_cover must be in 0..1")
     if texture_rest not in ("keep", "zero"):
-        raise ValueError("texture_rest 는 keep | zero")
+        raise ValueError("texture_rest must be keep | zero")
     rest_names = [k for k in ply.names if k.startswith("f_rest_")]
     rng = _rng(rng)
     d = ply.data
@@ -753,7 +782,7 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
     cams = None if cameras is None else np.asarray(cameras, np.float64).reshape(-1, 3)
     tau_thr = -np.log1p(-min_cover)
     xyz = ply.xyz
-    own, _ = assign(xyz, planes, band, uv_margin)        # 기증자: 가장 가까운 면 하나에만
+    own, _ = assign(xyz, planes, band, uv_margin)        # donors: only on their single nearest plane
     info: dict = {"n_before": int(N), "n_added": 0, "faces": {},
                   "params": {"cell": cell, "min_cover": min_cover, "max_hole_m2": max_hole_m2,
                              "cameras": None if cams is None else int(len(cams)), "band": band,
@@ -783,7 +812,8 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
         bad = inside & (tau < tau_thr)
         wide_cov = np.zeros_like(bad)
         if hole_search is not None and hole_search > band and bad.any():
-            # 면과 조금 기울거나 몇 cm 떨어진 실제 벽: band 안에서는 비어 보여도 ±hole_search 안에서 덮였으면 구멍 아님
+            # real wall slightly tilted or a few cm off the plane: looks empty within band but not a hole if covered
+            # within ±hole_search
             gw = _face_members(xyz, pl, hole_search, uv_margin)
             wuv, wa, wb, wc, wal, wgood = _inplane(d, gw, pl)
             tau_w = _raster_tau(wuv[wgood], wa[wgood], wb[wgood], wc[wgood], wal[wgood], cell, nu, nv)
@@ -792,7 +822,8 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
             bad &= ~wide_cov
         ray_cov = np.zeros_like(bad)
         if cams is not None and ray_check and bad.any():
-            # 학습 카메라 광선으로 다시 잼: 비스듬한 시점에서 면 뒤 ray_behind 안 가우시안이 이미 불투명하게 그리면 구멍 아님
+            # re-measure with training camera rays: not a hole if Gaussians within ray_behind behind the plane already
+            # render opaque from oblique views
             cv_, cu_ = np.nonzero(bad)
             T = pl.point((cu_ + 0.5) * cell, (cv_ + 0.5) * cell)
             _, vmat, vcams = _seen(pl, j, planes, T, cams, max_dist=max_view_dist, max_deg=max_view_deg, cell=cell,
@@ -811,7 +842,7 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
             fi["cover_after"] = fi["cover_before"]
             continue
 
-        # 기증자 후보 (이 면에 배정된 것) 와 셀별 개수·색 합
+        # donor candidates (assigned to this plane) and per-cell counts/color sums
         mine = own[g] == j
         big = np.sqrt(np.maximum(0.5 * (a + c) + np.sqrt(0.25 * (a - c) ** 2 + b * b), 0))
         don = mine & good & (al >= DONOR_MIN_ALPHA) & (big <= max_donor_sigma)
@@ -829,7 +860,7 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
         don_i = np.nonzero(don)[0]
         don_cell = (iv * nu + iu)[don_i]
 
-        # 구멍 성분
+        # hole components
         fill = bad.copy()
         if cams is not None:
             cv_, cu_ = np.nonzero(bad)
@@ -849,7 +880,7 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
             if max_hole_m2 is not None and area > max_hole_m2:
                 fi["skipped_large_m2"] += area
                 continue
-            # 둘레: 성분을 rim_m 만큼 키운 곳의 잘 덮인 셀. 기증자가 모자라면 넓힘
+            # rim: well covered cells in the component grown by rim_m. Widen if donors are short
             pool = None
             for grow in (1, 2, 4, 8):
                 rc = int(np.ceil(grow * rim_m / cell))
@@ -884,7 +915,7 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
                 ty, tx = cy[todo], cx[todo]
                 f = _deficit_fraction(tau[ty, tx], tau_rim)
                 if ps > 0:
-                    f = np.maximum(f, 0.25)               # 둘레만큼 됐는데도 기준 아래면 조금씩 더
+                    f = np.maximum(f, 0.25)               # still below threshold at rim level: add a bit more
                 want = per_cell * f
                 k = np.floor(want).astype(np.int64)
                 k += rng.random(len(want)) < (want - k)
@@ -896,7 +927,8 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
                 M = len(ty)
                 tu = (tx + rng.random(M)) * cell
                 tv = (ty + rng.random(M)) * cell
-                out = ~pl.contains_uv(np.stack([tu, tv], 1))   # 셀이 면 가장자리·문 구멍에 걸치면 셀 중심으로
+                # if the cell straddles a plane edge/door hole, use the cell center
+                out = ~pl.contains_uv(np.stack([tu, tv], 1))
                 tu[out] = (tx[out] + 0.5) * cell
                 tv[out] = (ty[out] + 0.5) * cell
                 loc = _pick_rim_donors(tree, len(pool), np.stack([tu, tv], 1), rng)
@@ -946,13 +978,13 @@ _REPAIR_KEYS = {k for k, p in inspect.signature(repair_faces).parameters.items()
 
 
 def repair_file(in_ply, out_ply, planes: list[Plane], **opts) -> dict:
-    """읽기 -> repair_faces -> 새 파일에 쓰기. in_ply 와 out_ply 가 같으면 거부 (원본 안 덮음)."""
+    """Read -> repair_faces -> write a new file. Refuses in_ply == out_ply (never overwrite the original)."""
     bad = set(opts) - _REPAIR_KEYS
     if bad:
-        raise TypeError(f"모르는 옵션 {sorted(bad)}")
+        raise TypeError(f"unknown options {sorted(bad)}")
     in_ply, out_ply = Path(in_ply), Path(out_ply)
     if in_ply.resolve() == out_ply.resolve():
-        raise ValueError("out_ply 가 in_ply 와 같음 - 원본을 덮어쓰지 않음")
+        raise ValueError("out_ply is the same as in_ply; refusing to overwrite the original")
     ply = plyio.read(in_ply)
     out, info = repair_faces(ply, planes, **opts)
     info = {"in": str(in_ply), "out": str(out_ply), "stats_before": plyio.stats(ply), **info,

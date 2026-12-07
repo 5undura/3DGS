@@ -1,23 +1,31 @@
-"""LingBot 깊이 -> 모델 좌표 점, 바닥·천장 면 (N2), 흰 면 초기 점 (N4). numpy + cv2 (scipy 있으면 빠름).
+"""LingBot depth -> model-space points, floor/ceiling planes (N2), seed points on white surfaces (N4).
+numpy + cv2 (faster with scipy).
 
-흐름 (register.lingbot_depth, register 끝에서 depth_step):
-1) 깊이 읽기 (external_poses.read_lingbot_depth, k 장마다 float16). 처리 크기 화소 -> 원래 사진 좌표 (덮기·자르기 되돌림)
-   -> 모델 카메라(왜곡 포함)로 광선. LingBot 깊이는 z 깊이(광학축), 축척은 그 실행의 제멋대로 단위.
-2) 프레임마다 축척: 그 사진이 본 정합 점(삼각측량)의 모델 z 깊이 / 그 화소 LingBot 깊이 의 중앙값 = s_f.
-   점이 min_pts 미만이면 둘레(앞뒤 8장) 바깥 자세 -> 모델 축척 x (점 축척 / 자세 축척 중앙 비), 그것도 없으면
-   앞뒤 프레임 s_f 중앙값, 전체 중앙값. 바깥 자세 -> 모델 닮음 변환 축척(s_sim3)과 비교:
-   depth_pose_ratio = 중앙 s_f / s_sim3 (1 이면 깊이와 자세 이동의 축척이 같음), 프레임 흩어짐, 묶음별 흐름을 기록.
-3) 점 = R^T (s_f · z · 광선) + C (모델 좌표). 법선 = 깊이 격자 이웃 차의 외적 (카메라 쪽으로). 깊이 경계·먼 점·낮은 신뢰도 뺌.
-   신뢰도는 프레임 안 백분위(conf_q)로 자름 (LingBot conf = 1 + exp(x), 절대 크기를 몰라서).
-4) 바닥·천장: 법선이 수직(normal_vert_deg 안)인 점에서 RANSAC 평면 (기울기 max_tilt_deg 안). 위를 보는 법선 = 바닥 후보,
-   아래를 보는 법선 = 천장 후보. 가장 많이 받친 평면을 고름 (scale_cue 의 "가장 낮은 봉우리" 와 달리 반사 바닥 거울상에 덜 속음).
-   천장은 배관·보 아랫면도 후보로 같이 기록 (ceiling candidates). 방(도면 다각형)마다 + 구간 전체.
-5) 초기 점 (seed_from_depth): 맞춘 면(planes.json fit·infer·fit_scaled)·깊이 바닥·천장마다 면 근처(±0.5 m) 깊이 점을
-   면 위 cell 칸으로 묶어, 칸 부호 거리 중앙값이 plane_tol 안이고 서로 다른 프레임 min_frames 장 이상인 칸만 후보
-   (칸 중앙 위치·색) -> 그 3D 칸에 SfM·면 초기 점이 min_sfm 개 미만일 때만. 개수 상한 = SfM 점 x max_frac.
+Flow (register.lingbot_depth, depth_step at the end of register):
+1) Read depth (external_poses.read_lingbot_depth, float16 every k frames). Processing-size pixels -> original image
+   coords (undo pad/crop) -> rays through the model camera (with distortion). LingBot depth is z depth (optical axis);
+   its scale is the run's arbitrary unit.
+2) Per-frame scale: median of (model z depth of registered (triangulated) points seen by the image / LingBot depth at
+   that pixel) = s_f. With fewer than min_pts points: neighborhood (8 frames each side) external pose -> model scale
+   x (median point/pose scale ratio); failing that, median s_f of neighboring frames, then the global median.
+   Compared with the external pose -> model similarity scale (s_sim3): depth_pose_ratio = median s_f / s_sim3
+   (1 means depth and pose translation share a scale); frame spread and per-chunk drift are recorded.
+3) Point = R^T (s_f · z · ray) + C (model coords). Normal = cross product of depth-grid neighbor differences (toward
+   camera). Depth edges, far points and low confidence are dropped.
+   Confidence is cut by an in-frame percentile (conf_q) (LingBot conf = 1 + exp(x); absolute size unknown).
+4) Floor/ceiling: RANSAC plane on points with vertical normals (within normal_vert_deg), tilt within max_tilt_deg.
+   Up-facing normal = floor candidate, down-facing = ceiling candidate. Picks the best-supported plane (unlike
+   scale_cue's "lowest peak", less fooled by mirror images in reflective floors).
+   Pipe/beam undersides are also recorded as ceiling candidates. Per room (floor plan polygon) + whole section.
+5) Seed points (seed_from_depth): for each fitted plane (planes.json fit/infer/fit_scaled) and depth floor/ceiling,
+   depth points near it (±0.5 m) are binned into cells on the plane; only cells whose median signed distance is within
+   plane_tol and seen by >= min_frames distinct frames are candidates (cell median position/color) -> only where the
+   3D cell has fewer than min_sfm SfM/plane seeds. Cap = SfM points x max_frac.
 
-좌표는 register 최종 모델 좌표 (도면 좌표 단위, z 위). 실제 m 가 아님: 도면 크기가 추정이면 merge 축척 고침 전 단위.
-ceiling_height_model 은 사람 손 높이 가정과 무관한 크기 단서 (merge 축척은 아직 안 씀, 기록만).
+Coordinates are register's final model coords (floor plan units, z up). Not real meters: if the plan size is
+estimated, these are units before merge rescaling.
+ceiling_height_model is a size cue independent of the hand-height assumption (merge scaling does not use it yet;
+recorded only).
 """
 from __future__ import annotations
 
@@ -31,30 +39,31 @@ import numpy as np
 from .colmap import external_poses as xp
 from .colmap import model as cmodel
 
-DEPTH_POINTS = "depth_points.npz"     # colmap/ 안: 모델 좌표 깊이 점 (walls depth_seed, coverage 가 씀)
-DEPTH_PLANES = "depth_planes.json"    # colmap/ 안: register.json depth_planes 와 같은 내용
+DEPTH_POINTS = "depth_points.npz"     # in colmap/: depth points in model coords (used by walls depth_seed, coverage)
+DEPTH_PLANES = "depth_planes.json"    # in colmap/: same content as register.json depth_planes
 
 
 @dataclass
 class DepthCfg:
-    conf_q: float = 0.5           # 프레임 안 신뢰도 이 분위수 이상만 (0.5 = 위 절반)
-    px_step: int = 4              # 깊이 화소 몇 칸마다 점 하나 (512x288 / 4 = 9,216 점/장)
-    max_dist: float = 8.0         # 카메라에서 이 거리(모델 단위) 넘는 점은 버림 (먼 깊이 오차가 큼)
-    min_pts: int = 20             # 프레임 축척에 쓸 정합 점 최소 수
-    max_points: int = 2_000_000   # 전체 점 상한 (프레임마다 고르게)
-    normal_k: int = 3             # 법선 계산 이웃 간격 (깊이 화소)
-    edge_rel: float = 0.08        # 이웃 깊이 차 / 깊이 가 이보다 크면 경계로 보고 버림
-    normal_vert_deg: float = 20.0 # 바닥·천장 후보: 법선이 수직에서 이 각 안
-    plane_tol: float = 0.03       # RANSAC 평면 inlier 거리 (모델 단위)
-    max_tilt_deg: float = 5.0     # 바닥·천장 평면 기울기 한도
+    conf_q: float = 0.5           # keep only confidence at or above this in-frame quantile (0.5 = top half)
+    px_step: int = 4              # one point every N depth pixels (512x288 / 4 = 9,216 points/frame)
+    max_dist: float = 8.0         # drop points farther than this from the camera (model units; far depth is noisy)
+    min_pts: int = 20             # minimum registered points for a frame scale
+    max_points: int = 2_000_000   # total point cap (spread evenly over frames)
+    normal_k: int = 3             # neighbor step for normals (depth pixels)
+    edge_rel: float = 0.08        # neighbor depth diff / depth above this is treated as an edge and dropped
+    normal_vert_deg: float = 20.0 # floor/ceiling candidates: normal within this angle of vertical
+    plane_tol: float = 0.03       # RANSAC plane inlier distance (model units)
+    max_tilt_deg: float = 5.0     # floor/ceiling plane tilt limit
     ransac_iters: int = 300
-    ransac_points: int = 200_000  # RANSAC 에 쓰는 점 상한 (무작위)
-    scale_mode: str = "frame"     # frame (프레임마다 정합 점으로) | global (모두 같은 축척 = 프레임 축척 중앙값, 비교용)
+    ransac_points: int = 200_000  # point cap for RANSAC (random)
+    scale_mode: str = "frame"     # frame (per frame, from registered points) | global (median frame scale, for comparison)
 
 
-# ---------------------------------------------------------------- 광선
+# ---------------------------------------------------------------- rays
 def cam_normalized(cam: cmodel.Camera, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """원래 사진 좌표 (COLMAP 화소 모서리 기준) -> 정규 좌표 (왜곡 풂). PINHOLE·SIMPLE_RADIAL·RADIAL·OPENCV."""
+    """Original image coords (COLMAP pixel-corner convention) -> normalized coords (undistorted).
+    PINHOLE, SIMPLE_RADIAL, RADIAL, OPENCV."""
     from .colmap.pair_verify import camera_to_cv
     K, dist = camera_to_cv(cam)
     x = np.asarray(x, float)
@@ -64,7 +73,7 @@ def cam_normalized(cam: cmodel.Camera, x: np.ndarray, y: np.ndarray) -> tuple[np
     k1, k2, p1, p2 = (float(v) for v in dist[:4])
     xd, yd = (x - K[0, 2]) / K[0, 0], (y - K[1, 2]) / K[1, 1]
     xn, yn = xd.copy(), yd.copy()
-    for _ in range(30):                                   # 고정점 반복 (COLMAP·OpenCV 왜곡 식, 4K 넓은 화각도 수렴)
+    for _ in range(30):                                   # fixed-point iteration (COLMAP/OpenCV model; converges for wide 4K FOV)
         r2 = xn * xn + yn * yn
         rad = 1 + k1 * r2 + k2 * r2 * r2
         dx = 2 * p1 * xn * yn + p2 * (r2 + 2 * xn * xn)
@@ -87,10 +96,10 @@ def _image_size(cam: cmodel.Camera, ds: xp.DepthSet) -> tuple[int, int]:
     return (int(cam.width), int(cam.height)) if cam.width else tuple(ds.image_wh)
 
 
-# ---------------------------------------------------------------- 축척
+# ---------------------------------------------------------------- scale
 def frame_scale(im: cmodel.Image, cam: cmodel.Camera, depth: np.ndarray, conf: np.ndarray, conf_thr: float,
                 pts: dict, ds: xp.DepthSet) -> tuple[float | None, int, float | None]:
-    """한 프레임: 정합 점 모델 z 깊이 / LingBot 깊이 의 중앙값. 돌려줌 (s_f, 점 수, 상대 흩어짐 MAD)."""
+    """One frame: median of registered-point model z depth / LingBot depth. Returns (s_f, n points, relative MAD)."""
     sel = np.flatnonzero(im.pid >= 0) if len(im.pid) else np.zeros(0, int)
     sel = [k for k in sel if int(im.pid[k]) in pts]
     if len(sel) < 3:
@@ -111,7 +120,8 @@ def frame_scale(im: cmodel.Image, cam: cmodel.Camera, depth: np.ndarray, conf: n
 
 
 def _fill_scales(order: list[str], s: dict[str, float | None], win: int = 5) -> tuple[dict[str, float], int]:
-    """점이 모자라 축척이 없는 프레임: 앞뒤 win 장 안 있는 값 중앙값, 없으면 전체 중앙값. 돌려줌 (채운 dict, 채운 수)."""
+    """Frames with no scale (too few points): median of available values within win frames each side, else global median.
+    Returns (filled dict, number filled)."""
     have = [s[n] for n in order if s.get(n)]
     glob = float(np.median(have)) if have else 1.0
     out, filled = {}, 0
@@ -126,9 +136,10 @@ def _fill_scales(order: list[str], s: dict[str, float | None], win: int = 5) -> 
 
 
 def local_pose_scales(ep, model: cmodel.Model, names: list[str], win: int = 8, min_span: float = 0.3) -> dict[str, float]:
-    """바깥 자세 -> 모델 축척을 프레임 둘레(앞뒤 win 장, 모든 사진)만으로: 두 출처 카메라 중심 Umeyama 축척.
-    LingBot 깊이 축척은 그때의 자세 이동 축척과 같다고 보고, 정합 점이 적은 프레임 축척에 씀. 둘레 움직임이
-    min_span(모델 단위) 보다 작으면 (제자리) 없음."""
+    """External pose -> model scale from the frame neighborhood only (win frames each side, all images): Umeyama scale of
+    camera centers from both sources. LingBot depth scale is assumed equal to the pose translation scale at that time;
+    used for frames with few registered points. Neighborhood motion
+    smaller than min_span (model units) (stationary) -> None."""
     from .colmap.revisit import umeyama
     cen = {im.name: im.center for im in model.images.values()}
     order = [n for n in ep.names if n in ep.c2w and n in cen]
@@ -156,7 +167,7 @@ def scale_report(order: list[str], s_f: dict, n_f: dict, mad_f: dict, s_sim3: fl
     vals = np.array([s_f[n] for n in order if s_f.get(n)], float)
     rep: dict = {"frames": len(order), "frames_with_scale": int(len(vals)), "sim3": _r(s_sim3, 6)}
     if not len(vals):
-        rep["message"] = "정합 점이 있는 깊이 프레임이 없음 -> 축척을 못 잼"
+        rep["message"] = "no depth frames with registered points -> cannot measure scale"
         return rep
     med = float(np.median(vals))
     dev = vals / med - 1.0
@@ -171,10 +182,10 @@ def scale_report(order: list[str], s_f: dict, n_f: dict, mad_f: dict, s_sim3: fl
     ch = [float(np.median(p)) / med for p in parts if len(p)]
     rep["chunks_rel"] = [round(c, 4) for c in ch]
     rep["drift_rel"] = _r(max(ch) - min(ch), 4) if ch else None
-    msg = f"프레임 축척 흩어짐 {rep['frame_rel_mad'] * 100:.1f}%, 5% 넘게 다른 프레임 {rep['frames_off_5pct']}/{len(vals)}"
+    msg = f"frame scale spread {rep['frame_rel_mad'] * 100:.1f}%, frames >5% off {rep['frames_off_5pct']}/{len(vals)}"
     if s_sim3:
-        msg += f", 깊이/자세 축척 비 {rep['depth_pose_ratio']:.3f}"
-    msg += f", 묶음 흐름 {rep['drift_rel'] * 100:.1f}%"
+        msg += f", depth/pose scale ratio {rep['depth_pose_ratio']:.3f}"
+    msg += f", chunk drift {rep['drift_rel'] * 100:.1f}%"
     rep["message"] = msg
     return rep
 
@@ -183,9 +194,10 @@ def _r(v, nd=4):
     return None if v is None else round(float(v), nd)
 
 
-# ---------------------------------------------------------------- 점
+# ---------------------------------------------------------------- points
 def _normals(P: np.ndarray, D: np.ndarray, k: int, edge_rel: float) -> tuple[np.ndarray, np.ndarray]:
-    """카메라 좌표 점 격자 P (h,w,3) -> 법선 (h,w,3, 카메라 쪽), 쓸 수 있는지 (h,w). 가장자리 k 칸·깊이 경계는 못 씀."""
+    """Camera-space point grid P (h,w,3) -> normals (h,w,3, toward camera), usable mask (h,w).
+    Border k cells and depth edges are unusable."""
     h, w = D.shape
     n = np.zeros_like(P)
     ok = np.zeros((h, w), bool)
@@ -201,7 +213,7 @@ def _normals(P: np.ndarray, D: np.ndarray, k: int, edge_rel: float) -> tuple[np.
     good = (nn > 1e-12) & ~edge & (D[k:-k, 2 * k:] > 0) & (D[k:-k, :-2 * k] > 0) & (D[2 * k:, k:-k] > 0) & \
         (D[:-2 * k, k:-k] > 0) & (dc > 0)
     c = c / np.maximum(nn, 1e-12)[..., None]
-    flip = np.einsum("ijk,ijk->ij", c, P[k:-k, k:-k]) > 0         # 카메라 쪽 (n · P < 0)
+    flip = np.einsum("ijk,ijk->ij", c, P[k:-k, k:-k]) > 0         # toward camera (n · P < 0)
     c[flip] *= -1
     n[k:-k, k:-k] = c
     ok[k:-k, k:-k] = good
@@ -209,7 +221,7 @@ def _normals(P: np.ndarray, D: np.ndarray, k: int, edge_rel: float) -> tuple[np.
 
 
 def _smooth(D: np.ndarray, valid: np.ndarray, r: int = 2) -> np.ndarray:
-    """유효 화소만 상자 평균 (법선 잡음 줄이기)."""
+    """Box average over valid pixels only (reduces normal noise)."""
     import cv2
     Dv = np.where(valid, D, 0).astype(np.float32)
     num = cv2.boxFilter(Dv, -1, (2 * r + 1, 2 * r + 1), normalize=False)
@@ -218,7 +230,7 @@ def _smooth(D: np.ndarray, valid: np.ndarray, r: int = 2) -> np.ndarray:
 
 
 def _read_rgb(path: Path, wh: tuple[int, int]):
-    """사진 (RGB) 과 원래 크기 대비 비율. 4K 는 1/2 로 읽음 (색만 씀). 못 읽으면 (None, 1)."""
+    """Image (RGB) and ratio to original size. 4K is read at 1/2 (color only). (None, 1) if unreadable."""
     import cv2
     if not path.is_file():
         return None, 1.0
@@ -231,16 +243,17 @@ def _read_rgb(path: Path, wh: tuple[int, int]):
 
 def build_depth_points(model: cmodel.Model, ds: xp.DepthSet, cfg: DepthCfg | None = None, ep=None,
                        frames_dir: Path | None = None, log=print, rng=0) -> tuple[dict, dict]:
-    """깊이 -> 모델 좌표 점. 돌려줌 (points {xyz f32, nrm f16, conf f16, frame i32, rgb u8, names, cam_C, scale},
-    scale_report). ep (ExternalPoses) 를 주면 바깥 자세 -> 모델 닮음 변환 축척과 비교."""
+    """Depth -> model-space points.
+    Returns (points {xyz f32, nrm f16, conf f16, frame i32, rgb u8, names, cam_C, scale},
+    scale_report). If ep (ExternalPoses) is given, compares with the external pose -> model similarity scale."""
     cfg = cfg or DepthCfg()
     gen = np.random.default_rng(rng)
     by_name = {im.name: im for im in model.images.values()}
     order = [n for n in ds.names if n in by_name]
     if not order:
-        raise ValueError("깊이 프레임 중 모델에 정합된 사진이 없음 (사진 이름 확인)")
+        raise ValueError("no depth frame is a registered image in the model (check image names)")
     pts = {pid: p.xyz for pid, p in model.points.items()}
-    # 1) 프레임 축척
+    # 1) frame scale
     thr, s_raw, n_f, mad_f = {}, {}, {}, {}
     di = {n: i for i, n in enumerate(ds.names)}
     for n in order:
@@ -259,9 +272,9 @@ def build_depth_points(model: cmodel.Model, ds: xp.DepthSet, cfg: DepthCfg | Non
             from .colmap import pose_compare as pc
             s_sim3, _, _, _ = pc.align_sim3(pc.from_external(ep), pc.from_model(model))
         except Exception as e:  # noqa: BLE001
-            log(f"참고: 바깥 자세 -> 모델 닮음 변환 못 구함 ({e})")
+            log(f"note: could not compute external pose -> model similarity ({e})")
     rep = scale_report(order, s_raw, n_f, mad_f, s_sim3)
-    # 정합 점이 모자란 프레임: 둘레 자세 축척 x (점 축척 / 자세 축척 중앙 비) -> 그것도 없으면 앞뒤 프레임 값
+    # Frames with too few registered points: neighborhood pose scale x (median point/pose ratio) -> else neighbor frames
     s_fill = dict(s_raw)
     if ep is not None:
         sp = local_pose_scales(ep, model, order)
@@ -283,7 +296,7 @@ def build_depth_points(model: cmodel.Model, ds: xp.DepthSet, cfg: DepthCfg | Non
         s_use = {n: float(s_sim3) for n in order}
         rep["fallback"] = "sim3"
     rep["filled_frames"] = filled
-    # 2) 점
+    # 2) points
     cam0 = model.cameras[by_name[order[0]].camera_id]
     wh = _image_size(cam0, ds)
     dw, dh = ds.depth_wh
@@ -338,7 +351,7 @@ def build_depth_points(model: cmodel.Model, ds: xp.DepthSet, cfg: DepthCfg | Non
                 rgb = img[yi, xi].astype(np.uint8)
         RGB.append(rgb)
     if not XS:
-        raise ValueError("쓸 수 있는 깊이 점이 없음 (신뢰도·거리 기준을 확인)")
+        raise ValueError("no usable depth points (check confidence/distance thresholds)")
     out = {"xyz": np.concatenate(XS), "nrm": np.concatenate(NS), "conf": np.concatenate(CS),
            "frame": np.concatenate(FS), "rgb": np.concatenate(RGB), "names": order, "cam_C": cams,
            "scale": np.array([s_use[n] for n in order])}
@@ -366,10 +379,10 @@ def load_points(path: Path) -> dict:
     return d
 
 
-# ---------------------------------------------------------------- 바닥·천장
+# ---------------------------------------------------------------- floor / ceiling
 def ransac_plane(P: np.ndarray, tol: float, max_tilt_deg: float, iters: int, rng,
                  up=np.array([0.0, 0.0, 1.0])) -> tuple[np.ndarray, float, np.ndarray] | None:
-    """수평에 가까운 평면 RANSAC + 최소제곱 다듬기. 돌려줌 (n (위쪽), d (n·x = d), inlier 마스크) 또는 None."""
+    """Near-horizontal plane RANSAC + least-squares refinement. Returns (n (up), d (n·x = d), inlier mask) or None."""
     if len(P) < 30:
         return None
     cmax = math.cos(math.radians(max_tilt_deg))
@@ -392,7 +405,7 @@ def ransac_plane(P: np.ndarray, tol: float, max_tilt_deg: float, iters: int, rng
     if best is None:
         return None
     n, d = best
-    for _ in range(3):                                   # 최소제곱 다듬기 (inlier 다시 고름)
+    for _ in range(3):                                   # least-squares refinement (re-pick inliers)
         inl = np.abs(P @ n - d) <= tol
         if inl.sum() < 3:
             break
@@ -410,14 +423,15 @@ def ransac_plane(P: np.ndarray, tol: float, max_tilt_deg: float, iters: int, rng
 
 
 def plane_z(n: np.ndarray, d: float, xy: np.ndarray) -> np.ndarray:
-    """평면 n·x = d 위 z (xy 에서)."""
+    """z on plane n·x = d (from xy)."""
     xy = np.atleast_2d(xy)
     return (d - n[0] * xy[:, 0] - n[1] * xy[:, 1]) / n[2]
 
 
 def fit_horizontal(xyz: np.ndarray, nrm: np.ndarray, ref_xy: np.ndarray, cfg: DepthCfg, kind: str, rng,
                    n_cand: int = 3) -> dict:
-    """kind floor: 위를 보는 법선, ceiling: 아래를 보는 법선. 가장 많이 받친 평면 + 후보 (먼저 찾은 것의 inlier 를 빼고 다시)."""
+    """kind floor: up-facing normals, ceiling: down-facing. Best-supported plane + candidates
+    (rerun after removing inliers of the ones found earlier)."""
     c = math.cos(math.radians(cfg.normal_vert_deg))
     nz = nrm[:, 2].astype(np.float32)
     m = nz >= c if kind == "floor" else nz <= -c
@@ -443,7 +457,7 @@ def fit_horizontal(xyz: np.ndarray, nrm: np.ndarray, ref_xy: np.ndarray, cfg: De
         if len(rest) < 30:
             break
     if not cands:
-        out["reason"] = "수직 법선 점에서 평면을 못 찾음"
+        out["reason"] = "no plane found among vertical-normal points"
         return out
     best = max(cands, key=lambda q: q["n"])
     out.update({"ok": True, "z": round(best["z"], 4), "n_inliers": best["n"], "frac": round(best["frac"], 3),
@@ -476,7 +490,8 @@ def _group_planes(xyz, nrm, cams, frame, cfg: DepthCfg, rng) -> dict:
 
 
 def depth_planes(dp: dict, cfg: DepthCfg | None = None, plan=None, rooms: list[str] | None = None, rng=0) -> dict:
-    """깊이 점 -> 바닥·천장 (구간 전체 + 방마다). plan(schemas.Plan) 과 rooms 를 주면 방 다각형 안 점·카메라로 따로."""
+    """Depth points -> floor/ceiling (whole section + per room).
+    With plan (schemas.Plan) and rooms, uses the points/cameras inside each room polygon separately."""
     cfg = cfg or DepthCfg()
     gen = np.random.default_rng(rng)
     xyz, nrm, frame = dp["xyz"], dp["nrm"], dp["frame"]
@@ -498,13 +513,13 @@ def depth_planes(dp: dict, cfg: DepthCfg | None = None, plan=None, rooms: list[s
     return rec
 
 
-# ---------------------------------------------------------------- 초기 점 (N4)
+# ---------------------------------------------------------------- seed points (N4)
 def _key1(k: np.ndarray, base: np.ndarray) -> np.ndarray:
     return (k[:, 0] * base[1] + k[:, 1]) * base[2] + k[:, 2]
 
 
 def _horizontal_planes(horizontal: list[dict], xyz: np.ndarray) -> list:
-    """{"kind", "z", "polygon"} -> walls.planes.Plane (다각형 없으면 점 범위를 덮는 사각형)."""
+    """{"kind", "z", "polygon"} -> walls.planes.Plane (rectangle covering the point extent if no polygon)."""
     from .walls.planes import CEILING, FLOOR, Plane
     out = []
     lo = xyz[:, :2].min(0) - 1 if len(xyz) else np.zeros(2)
@@ -526,14 +541,17 @@ def seed_from_depth(dp: dict, planes: list, sfm_xyz: np.ndarray, extra_xyz: np.n
                     max_frac: float = 0.2, plane_tol: float = 0.04, min_frames: int = 2, normal_deg: float = 30.0,
                     zone: float = 0.5, min_cell_points: int = 5, max_dist: float = 4.0, names: set[str] | None = None,
                     rng=0) -> tuple[np.ndarray, np.ndarray, dict]:
-    """깊이 점 -> 초기 점. 면(planes: walls.planes.Plane, horizontal: [{"kind", "z", "polygon"}] = 깊이 바닥·천장)마다:
-      면 zone 안 (|부호 거리| < zone, 면 범위 안, 법선이 normal_deg 안) 깊이 점을 면 위 cell 칸으로 묶음 ->
-      칸 깊이 점이 min_cell_points 개 이상, 부호 거리 중앙값이 plane_tol 안, 서로 다른 프레임 min_frames 장 이상이면 후보
-      (칸 깊이 점 중앙 위치·색).
-      (가려 뽑기 전 zone 전체의 중앙값이라 면이 틀리면(예: 15 cm) 잡음으로 tol 안에 든 점만 남는 일이 없음)
-    -> 후보가 든 3D cell 칸에 SfM(+extra = 면 초기 점)이 min_sfm 개 미만일 때만 -> 상한 SfM 점 x max_frac
-    (프레임 수·신뢰도 높은 칸 먼저). 카메라에서 max_dist 넘는 깊이 점은 안 씀 (깊이 오차는 거리에 비례: 1~3% x 5 m = 5~15 cm).
-    names 를 주면 그 프레임 깊이만 (data_clean 에 남은 사진). 돌려줌 (xyz, rgb, info)."""
+    """Depth points -> seed points. For each plane
+    (planes: walls.planes.Plane, horizontal: [{"kind", "z", "polygon"}] = depth floor/ceiling):
+      bin depth points in the plane zone (|signed dist| < zone, inside the plane extent, normal within normal_deg)
+      into cells on the plane -> candidate if the cell has >= min_cell_points depth points, median signed distance
+      within plane_tol, and >= min_frames distinct frames (cell median position/color).
+      (The median is over the whole zone before filtering, so a wrong plane (e.g. 15 cm off) does not end up keeping
+      only the noise points that happen to fall within tol)
+    -> only where the candidate's 3D cell has fewer than min_sfm SfM (+extra = plane seeds) -> cap SfM points x max_frac
+    (cells with more frames / higher confidence first). Depth points beyond max_dist from the camera are not used
+    (depth error grows with distance: 1-3% x 5 m = 5-15 cm).
+    With names, only those frames' depth (images kept in data_clean). Returns (xyz, rgb, info)."""
     gen = np.random.default_rng(rng)
     xyz = np.asarray(dp["xyz"], float)
     nrm = np.asarray(dp["nrm"], np.float32)
@@ -596,12 +614,12 @@ def seed_from_depth(dp: dict, planes: list, sfm_xyz: np.ndarray, extra_xyz: np.n
                 not_near_any_plane=int((keep & ~used).sum()), cells_on_plane=cells_ok, cells_off_plane=cells_off,
                 cells_few_frames=cells_few)
     if not cand_x:
-        info.update(n_added=0, cap=int(max_frac * len(sfm_xyz)), reason="면과 맞는 깊이 칸 없음")
+        info.update(n_added=0, cap=int(max_frac * len(sfm_xyz)), reason="no depth cells match a plane")
         return np.zeros((0, 3)), np.zeros((0, 3), np.uint8), info
     X = np.array(cand_x, float)
     Cc = np.array(cand_c, float)
     S = np.array(cand_s, float)
-    # 3D 칸: SfM·면 초기 점 수, 같은 칸 후보는 하나만 (모서리에서 두 면이 겹칠 때)
+    # 3D cells: SfM/plane seed counts; one candidate per cell (where two planes overlap at corners)
     occ = [np.asarray(sfm_xyz, float).reshape(-1, 3)]
     if extra_xyz is not None and len(extra_xyz):
         occ.append(np.asarray(extra_xyz, float).reshape(-1, 3))
@@ -633,7 +651,7 @@ def seed_from_depth(dp: dict, planes: list, sfm_xyz: np.ndarray, extra_xyz: np.n
     return X, np.clip(np.round(Cc), 0, 255).astype(np.uint8), info
 
 
-# ---------------------------------------------------------------- 구간 한 번에 (register depth_step, 스크립트)
+# ---------------------------------------------------------------- whole section at once (register depth_step, scripts)
 def _jsonable(v):
     if isinstance(v, dict):
         return {k: _jsonable(x) for k, x in v.items()}
@@ -651,7 +669,7 @@ def _jsonable(v):
 
 
 def scale_cue_compare(rec: dict, scale_cue: dict | None) -> dict | None:
-    """SfM 바닥 봉우리(register.json scale_cue)와 깊이 바닥·천장 비교 (같은 모델 좌표일 때만 뜻이 있음)."""
+    """Compare SfM floor peak (register.json scale_cue) with depth floor/ceiling (meaningful only in same model coords)."""
     if not scale_cue or not scale_cue.get("ok"):
         return None
     out = {}
@@ -667,7 +685,7 @@ def scale_cue_compare(rec: dict, scale_cue: dict | None) -> dict | None:
 
 def section_depth_cues(model: cmodel.Model, ds: xp.DepthSet, *, ep=None, frames_dir: Path | None = None,
                        cfg: DepthCfg | None = None, plan=None, log=print) -> tuple[dict, dict]:
-    """깊이 -> (depth_planes 기록, 깊이 점). plan 이 있으면 카메라가 든 방마다 따로."""
+    """Depth -> (depth_planes record, depth points). With plan, per room containing cameras."""
     import time
     t0 = time.time()
     cfg = cfg or DepthCfg()
@@ -682,5 +700,6 @@ def section_depth_cues(model: cmodel.Model, ds: xp.DepthSet, *, ep=None, frames_
            "settings": {k: getattr(cfg, k) for k in ("conf_q", "px_step", "max_dist", "plane_tol", "max_tilt_deg",
                                                     "normal_vert_deg")},
            "units": "model", "seconds": round(time.time() - t0, 1),
-           "note": "모델 좌표 단위 (도면 좌표). ceiling_height_model 은 손 높이 가정과 무관한 크기 단서, merge 축척에는 아직 안 씀"}
+           "note": "model coord units (floor plan coords). ceiling_height_model is a size cue independent of "
+                    "hand height, not used by merge scaling yet"}
     return _jsonable(rec), dp

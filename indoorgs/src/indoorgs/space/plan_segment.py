@@ -1,21 +1,28 @@
-"""도면 사진 -> 복도·방 영역 -> 박스 (원근 보정 뒤 그림에서). image_import.import_image(method="segment") 가 씀.
+"""Floor plan image -> corridor/room regions -> boxes (on the rectified image).
+Used by image_import.import_image(method="segment").
 
-순서 (모두 보정 이미지 px, ppm = px/m):
-1. 조명 고르기: 채널 최댓값(V)을 크게 팽창·흐림 = 종이 밝기 -> 나눔 (사진 밝기 기울기·그림자 줄임)
-2. 선(잉크) 마스크: 종이보다 어두운 곳. 채도 높고 밝은 색(빨강·초록 화살표, 소화기)은 벽이 아님.
-   작은 덩어리(글자·기호, 최대 변 < small_ink_m)는 지움. 굵은 벽이든 가는 이중선 벽이든 같음.
-3. 문 틈 닫기: 가로·세로 선 커널(door_m) 닫힘 -> 빈 공간 덩어리 (4-연결)
-4. 건물 밖 버림: 잉크가 가장 많은 덩어리(벽 전체)의 바깥 윤곽 안만. 테두리·범례·행동요령 상자는 건물 밖
-5. 덩어리 거름: 넓이 < min_room_m2, 폭(2*최대 거리변환) < min_width_m(이중선 사이 틈), 빗금(X)·계단 사선
-   (윤곽 둘레 중 비스듬한 변 비율 > hatch_frac) -> 버림
-6. 복도/방: 가늘고 긴 정도 thin = 넓이 / (4 * 최대거리²) 가 corridor_thin 이상이면 복도 후보.
-   복도 후보의 색이 방들 색과 다르면(색칠한 복도) 그 색(Lab 거리 colour_tol 안) 비율로 복도를 고르고,
-   벽 없이 이어진 복도색/다른색 부분은 나눔. 색이 같으면(크림색 바탕) 모양만으로.
-7. 박스: 영역(작은 돌기 열림, 글자 구멍 메움)에서 가장 큰 축 정렬 직사각형을 차례로 뽑음 (ㄱ·T 자 복도 -> 여러 박스)
-8. 문: 다른 영역 박스 둘이 벽(1m 안)을 사이에 두고 마주 보는 띠를 벽 방향으로 훑어, 잉크 없는 줄이
-   0.5~2.5m 이어진 곳 (호·글자는 2단계에서 지워져 문을 막지 않음)
-9. 믿음(conf, 0~1): 벽으로 둘러싸인 정도와 박스가 영역을 채우는 정도 (+ 색칠 복도면 색 일치)
-마법봉 magic_wand: 점 하나 -> 색 허용 오차 안에서 벽(문 틈 닫은 것) 넘지 않게 채움 -> 같은 7·9 단계.
+Steps (all in rectified image px, ppm = px/m):
+1. Flatten lighting: heavy dilate + blur of the channel max (V) = paper brightness -> divide (reduces gradients and
+   shadows)
+2. Line (ink) mask: darker than paper. Saturated bright colours (red/green arrows, extinguishers) are not walls.
+   Small blobs (text/symbols, max side < small_ink_m) removed. Same for thick walls and thin double-line walls.
+3. Close door gaps: closing with horizontal/vertical line kernels (door_m) -> empty-space blobs (4-connected)
+4. Drop outside the building: keep only inside the outer contour of the most-ink blob (all walls). Border, legend and
+   instruction boxes are outside
+5. Blob filter: area < min_room_m2, width (2*max distance transform) < min_width_m (gap between double lines),
+   hatching (X) / stair diagonals (share of slanted edges on the contour > hatch_frac) -> dropped
+6. Corridor/room: slenderness thin = area / (4 * max_dist²) >= corridor_thin -> corridor candidate.
+   If corridor candidates differ in colour from rooms (coloured corridors), corridors are chosen by the share of that
+   colour (Lab distance within colour_tol), and corridor-colour/other-colour parts joined without a wall are split.
+   Same colour (cream background): shape only.
+7. Boxes: repeatedly take the largest axis-aligned rectangle from the region (small bumps opened, text holes filled)
+   (L/T corridors -> several boxes)
+8. Doors: for two boxes of different regions facing each other across a wall (within 1m), scan the band along the
+   wall for ink-free rows running 0.5-2.5m (arcs/text were removed in step 2 and don't block doors)
+9. Confidence (conf, 0-1): how enclosed by walls and how well the boxes fill the region (+ colour match for coloured
+   corridors)
+Magic wand (magic_wand): one point -> fill within colour tolerance without crossing walls (gap-closed) -> same steps
+7 and 9.
 """
 from __future__ import annotations
 
@@ -28,24 +35,24 @@ import numpy as np
 
 @dataclass
 class SegOptions:
-    door_m: float = 1.2           # 이보다 좁은 틈은 문으로 보고 닫음
+    door_m: float = 1.2           # narrower gaps are treated as doors and closed
     min_room_m2: float = 2.0
-    min_width_m: float = 0.8      # 영역 폭이 이보다 작으면 벽 속 틈(이중선 사이)
-    small_ink_m: float = 0.8      # 이보다 작은 잉크 덩어리 = 글자·기호
-    ink_rel: float = 0.88         # 종이 밝기 대비 이보다 어두우면 잉크 (위 한계. 가는 선은 흐려서 0.8 이면 끊김)
+    min_width_m: float = 0.8      # narrower regions are gaps inside walls (between double lines)
+    small_ink_m: float = 0.8      # smaller ink blobs = text/symbols
+    ink_rel: float = 0.88         # ink if darker than this x paper (upper bound; faint thin lines break at 0.8)
     corridor_thin: float = 2.6
-    colour_tol: float = 14.0      # Lab 거리
+    colour_tol: float = 14.0      # Lab distance
     hatch_frac: float = 0.25
-    open_m: float = 0.3           # 영역 돌기 지우기
-    min_box_m: float = 0.6        # 박스 최소 변
-    cover: float = 0.96           # 영역을 이만큼 덮으면 박스 그만
+    open_m: float = 0.3           # remove region bumps
+    min_box_m: float = 0.6        # minimum box side
+    cover: float = 0.96           # stop adding boxes once this much of the region is covered
 
 
 @dataclass
 class Item:
     kind: str                       # corridor | room
-    mask: np.ndarray                # bool, 보정 이미지 크기
-    boxes: list[tuple[int, int, int, int]]   # px (c0, r0, c1, r1) 끝 제외
+    mask: np.ndarray                # bool, rectified image size
+    boxes: list[tuple[int, int, int, int]]   # px (c0, r0, c1, r1), end exclusive
     conf: float
     thin: float = 0.0
     info: dict = field(default_factory=dict)
@@ -53,10 +60,10 @@ class Item:
 
 @dataclass
 class Prepared:
-    norm: np.ndarray                # float32 BGR, 종이 = 1
+    norm: np.ndarray                # float32 BGR, paper = 1
     lab: np.ndarray                 # float32 Lab (0..100, -128..127)
-    ink: np.ndarray                 # uint8 0/1, 작은 덩어리 뺀 잉크
-    closed: np.ndarray              # uint8 0/1, 문 틈 닫은 잉크
+    ink: np.ndarray                 # uint8 0/1, ink without small blobs
+    closed: np.ndarray              # uint8 0/1, ink with door gaps closed
     building: np.ndarray            # bool
     ppm: float
 
@@ -71,15 +78,17 @@ def normalise(img: np.ndarray, ppm: float) -> np.ndarray:
 
 
 def ink_mask(norm: np.ndarray, rel: float = 0.88, long_px: int = 0) -> np.ndarray:
-    """종이보다 어두운 곳 = 잉크. 단 빨강·초록 쪽으로 색이 뚜렷한 곳(대피 화살표·소화기·현위치)은 벽이 아님:
-    채널 비율(rgb/합)이 종이 비율보다 R 또는 G 가 0.1 넘게 크면 뺌. 크림색 종이·올리브 벽은 비율이 비슷해서 남음."""
+    """Darker than paper = ink. Except clearly red/green areas (exit arrows, extinguishers, you-are-here) are not
+    walls: removed if the channel ratio (rgb/sum) of R or G exceeds the paper's by more than 0.1. Cream paper and
+    olive walls have similar ratios and stay."""
     v = norm.max(axis=2)
     c = norm / np.maximum(norm.sum(axis=2, keepdims=True), 1e-3)
     bright = v > np.percentile(v, 60)
     p0 = np.median(c[bright], axis=0) if bright.any() else np.full(3, 1 / 3, np.float32)
     colourful = ((c[..., 2] - p0[2] > 0.1) | (c[..., 1] - p0[1] > 0.1)) & (v > 0.3)
-    # 긴 색 선(화살표, 최대 변 >= long_px)의 어두운 가장자리(흐림·JPEG)도 벽이 아님: 2px 넓혀서 뺌.
-    # 작은 기호(소화기)는 넓히지 않음: 문 옆에 붙어 있어 넓히면 문 틈이 커져 방이 복도와 붙음
+    # Dark edges (blur/JPEG) of long colour lines (arrows, max side >= long_px) are not walls either: dilate 2px and
+    # remove. Small symbols (extinguishers) are not dilated: they sit next to doors, and dilating widens the gap so
+    # rooms join the corridor
     if long_px:
         n, lab, st, _ = cv2.connectedComponentsWithStats(colourful.astype(np.uint8), connectivity=8)
         big = np.zeros(n, bool)
@@ -90,8 +99,8 @@ def ink_mask(norm: np.ndarray, rel: float = 0.88, long_px: int = 0) -> np.ndarra
 
 
 def drop_small(mask: np.ndarray, min_px: float, ppm: float | None = None) -> np.ndarray:
-    """작은 덩어리(최대 변 < min_px) 지움. ppm 을 주면 글자 줄처럼 꽉 찬 덩어리도 지움:
-    최대 변 < 5m, 최소 변 > 0.5m, bbox 채움 > 0.22 (벽 선은 가늘거나, 그물이면 채움이 낮음)."""
+    """Remove small blobs (max side < min_px). With ppm, also remove dense blobs like text lines:
+    max side < 5m, min side > 0.5m, bbox fill > 0.22 (wall lines are thin, or have low fill if a mesh)."""
     n, lab, st, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     w, h, a = st[1:, cv2.CC_STAT_WIDTH], st[1:, cv2.CC_STAT_HEIGHT], st[1:, cv2.CC_STAT_AREA]
     keep = np.zeros(n, bool)
@@ -103,7 +112,7 @@ def drop_small(mask: np.ndarray, min_px: float, ppm: float | None = None) -> np.
 
 
 def long_lines(ink: np.ndarray, run_px: int) -> np.ndarray:
-    """가로·세로로 run_px 이상 이어진 잉크 (벽 선)."""
+    """Ink running >= run_px horizontally/vertically (wall lines)."""
     r = max(3, run_px)
     h = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (r, 1)))
     v = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, r)))
@@ -111,9 +120,10 @@ def long_lines(ink: np.ndarray, run_px: int) -> np.ndarray:
 
 
 def strip_text(ink: np.ndarray, ppm: float, run_m: float = 1.2) -> np.ndarray:
-    """벽에 붙은 글자·호 지우기: 긴 가로·세로 선(run_m, 끊긴 점선은 3px 닫아 이음) 근처 잉크는 남기고,
-    나머지 조각은 가는 선 모양(짧은 변 <= 0.3m, 긴 변 >= 0.3m: 문 옆 짧은 벽)과 긴 사선(1.5m 이상, 채움 < 0.15: 빗금 X)만
-    남김. 글자는 짧은 변이 굵고 꽉 차서, 문 호는 짧아서 빠짐."""
+    """Remove text/arcs attached to walls: keep ink near long horizontal/vertical lines (run_m; dashed lines joined by
+    a 3px close); of the remaining pieces keep only thin lines (short side <= 0.3m, long side >= 0.3m: short walls
+    beside doors) and long diagonals (>= 1.5m, fill < 0.15: X hatching). Text has a thick short side and is dense;
+    door arcs are short, so both are dropped."""
     inks = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     L = cv2.dilate(long_lines(inks, int(run_m * ppm)), np.ones((3, 3), np.uint8))
     resid = (ink & (1 - L)).astype(np.uint8)
@@ -121,7 +131,7 @@ def strip_text(ink: np.ndarray, ppm: float, run_m: float = 1.2) -> np.ndarray:
     w, h, a = st[1:, cv2.CC_STAT_WIDTH], st[1:, cv2.CC_STAT_HEIGHT], st[1:, cv2.CC_STAT_AREA]
     keep = np.zeros(n, bool)
     line = (np.minimum(w, h) <= 0.3 * ppm) & (np.maximum(w, h) >= 0.3 * ppm)
-    diag = (np.maximum(w, h) >= 1.5 * ppm) & (a / np.maximum(w * h, 1) < 0.15)   # 긴 사선 (빗금 X·계단): 빗금 칸 알아보기에 필요
+    diag = (np.maximum(w, h) >= 1.5 * ppm) & (a / np.maximum(w * h, 1) < 0.15)   # long diagonals (X hatching, stairs): for hatch cells
     keep[1:] = line | diag
     return (ink & L) | keep[lab].astype(np.uint8)
 
@@ -134,11 +144,12 @@ def close_gaps(ink: np.ndarray, gap_px: int) -> np.ndarray:
 
 
 def building_mask(ink: np.ndarray) -> np.ndarray:
-    """잉크가 가장 많은 덩어리(벽 전체)의 바깥 윤곽 안. 그림 거의 전체를 두르는 덩어리(포스터 테두리선)는 후보에서 뺌."""
+    """Inside the outer contour of the most-ink blob (all walls). Blobs framing almost the whole image (poster border)
+    are excluded."""
     n, lab, st, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
     H, W = ink.shape
     x, y, w, h, a = (st[1:, k] for k in range(5))
-    inner = ~((w > 0.9 * W) & (h > 0.9 * H))          # 포스터 테두리선 (그림 거의 전체를 두름)
+    inner = ~((w > 0.9 * W) & (h > 0.9 * H))          # poster border line (frames almost the whole image)
     if n <= 1 or not inner.any():
         return np.ones(ink.shape, bool)
     i = 1 + int(np.argmax(np.where(inner, a, -1)))
@@ -153,20 +164,21 @@ def prepare(img: np.ndarray, ppm: float, opts: SegOptions | None = None) -> Prep
     o = opts or SegOptions()
     norm = normalise(img, ppm)
     lab = cv2.cvtColor(np.clip(norm, 0, 1).astype(np.float32), cv2.COLOR_BGR2Lab)
-    # 문턱: Otsu + 0.11 (색칠한 복도·문 틈이 종이보다 조금 어두운 굵은 벽 그림) 과 ink_rel(흐린 가는 선) 중 작은 것
+    # Threshold: smaller of Otsu + 0.11 (thick-wall drawings with coloured corridors/door gaps slightly darker than
+    # paper) and ink_rel (faint thin lines)
     v8 = (np.clip(norm.max(axis=2), 0, 1) * 255).astype(np.uint8)
     otsu = cv2.threshold(v8, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[0] / 255
     rel = min(o.ink_rel, otsu + 0.11)
     ink = strip_text(drop_small(ink_mask(norm, rel, int(1.5 * ppm)), o.small_ink_m * ppm, ppm), ppm)
     closed = close_gaps(ink, int(round(o.door_m * ppm)))
-    k = max(3, int(0.3 * ppm) | 1)      # 건물 고르기는 점선 끊김만 이은 잉크로 (문 틈 닫기는 옆 상자까지 이어 붙일 수 있음)
+    k = max(3, int(0.3 * ppm) | 1)      # building from ink with only dashed gaps joined (door closing may join side boxes)
     bld = building_mask(cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8)))
     return Prepared(norm, lab, ink, closed, bld, ppm)
 
 
-# ---------------- 박스 ----------------
+# ---------------- boxes ----------------
 def _max_rect(grid: np.ndarray) -> tuple[int, int, int, int, int]:
-    """bool 격자에서 가장 큰 직사각형 (넓이, r0, c0, r1, c1) 끝 제외."""
+    """Largest rectangle in a bool grid (area, r0, c0, r1, c1), end exclusive."""
     R, C = grid.shape
     h = np.zeros(C + 1, np.int32)
     best = (0, 0, 0, 0, 0)
@@ -188,7 +200,8 @@ def _max_rect(grid: np.ndarray) -> tuple[int, int, int, int, int]:
 
 
 def _grow(rect, region: np.ndarray, taken: np.ndarray, frac: float = 0.6):
-    """직사각형 변을 바깥 줄이 region 안에 frac 이상이고 이미 뽑은 박스(taken)와 안 겹치면 한 줄씩 넓힘."""
+    """Grow a rectangle one row at a time while the outer row is >= frac inside region and doesn't overlap taken
+    boxes."""
     c0, r0, c1, r1 = rect
 
     def ok(rs, cs):
@@ -210,7 +223,7 @@ def _grow(rect, region: np.ndarray, taken: np.ndarray, frac: float = 0.6):
 
 
 def boxes_from_mask(mask: np.ndarray, ppm: float, opts: SegOptions | None = None) -> list[tuple[int, int, int, int]]:
-    """bool 영역 -> 겹치지 않는 축 정렬 박스들 (c0, r0, c1, r1 px, 끝 제외). 큰 것부터."""
+    """bool region -> non-overlapping axis-aligned boxes (c0, r0, c1, r1 px, end exclusive). Largest first."""
     o = opts or SegOptions()
     ys, xs = np.nonzero(mask)
     if len(xs) == 0:
@@ -259,7 +272,7 @@ def clean_region(m: np.ndarray, ppm: float, opts: SegOptions) -> np.ndarray:
     op = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))).astype(bool)
     if op.sum() == 0:
         return m
-    # 열림으로 떨어져 나간 작은 조각은 버리고 가장 큰 덩어리만
+    # Drop small pieces split off by the opening; keep only the largest blob
     n, lab, st, _ = cv2.connectedComponentsWithStats(op.astype(np.uint8), connectivity=4)
     if n > 2:
         op = lab == 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
@@ -267,7 +280,7 @@ def clean_region(m: np.ndarray, ppm: float, opts: SegOptions) -> np.ndarray:
 
 
 def thinness(m: np.ndarray) -> tuple[float, float]:
-    """(thin = 넓이/(4 r²), 폭 2r px). r = 최대 거리변환."""
+    """(thin = area/(4 r²), width 2r px). r = max distance transform."""
     d = cv2.distanceTransform(np.pad(m.astype(np.uint8), 1), cv2.DIST_L2, 5)
     r = float(d.max())
     return float(m.sum()) / max(4 * r * r, 1.0), 2 * r
@@ -284,13 +297,13 @@ def diagonal_fraction(m: np.ndarray, ppm: float) -> float:
         L = math.dist(a, b)
         ang = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 90
         tot += L
-        if 6 < ang < 84:          # 납작한 X 빗금(22x3m 칸이면 7.8도)도 잡게
+        if 6 < ang < 84:          # also catches flat X hatching (7.8 degrees for a 22x3m cell)
             diag += L
     return diag / max(tot, 1e-9)
 
 
 def enclosure(m: np.ndarray, wall: np.ndarray) -> float:
-    """영역 둘레 바로 바깥(2px) 중 벽(닫힌 잉크) 비율."""
+    """Share of walls (closed ink) just outside (2px) the region perimeter."""
     u = m.astype(np.uint8)
     ring = cv2.dilate(u, np.ones((5, 5), np.uint8)) & (1 - u)
     n = ring.sum()
@@ -337,9 +350,9 @@ def make_item(m: np.ndarray, prep: Prepared, opts: SegOptions, kind: str | None 
     return Item(kind, m, boxes, round(float(np.clip(conf, 0, 1)), 3), th, info)
 
 
-# ---------------- 전체 분할 ----------------
+# ---------------- full segmentation ----------------
 def segment(img: np.ndarray, ppm: float, opts: SegOptions | None = None, prep: Prepared | None = None) -> dict:
-    """돌려줌: {items, doors[(cx_px, cy_px, width_px, a_idx, b_idx)], dropped{reason: n}, prep, colour_mode}"""
+    """Returns: {items, doors[(cx_px, cy_px, width_px, a_idx, b_idx)], dropped{reason: n}, prep, colour_mode}"""
     o = opts or SegOptions()
     prep = prep or prepare(img, ppm, o)
     H, W = prep.ink.shape
@@ -373,7 +386,7 @@ def segment(img: np.ndarray, ppm: float, opts: SegOptions | None = None, prep: P
             dropped["narrow"] += 1
             continue
         comps.append((m, th, _median_lab(prep.lab, m, prep.norm, o.ink_rel)))
-    # 색칠한 복도인지
+    # coloured corridors?
     thin_c = [c for c in comps if c[1] >= o.corridor_thin]
     rest = [c for c in comps if c[1] < o.corridor_thin]
     corr_lab = None
@@ -393,7 +406,7 @@ def segment(img: np.ndarray, ppm: float, opts: SegOptions | None = None, prep: P
             frac = cm[m].mean()
             cpart = m & cm
             rpart = m & ~cm
-            if 0.15 < frac < 0.85 and cpart.sum() > min_a and rpart.sum() > min_a:   # 벽 없이 붙은 복도 + 방
+            if 0.15 < frac < 0.85 and cpart.sum() > min_a and rpart.sum() > min_a:   # corridor + room joined without a wall
                 pieces += [(cpart, "corridor"), (rpart, "room")]
             else:
                 pieces.append((m, "corridor" if frac >= 0.5 else "room"))
@@ -420,10 +433,11 @@ def long_lines(ink: np.ndarray, run_px: int) -> np.ndarray:
 def find_doors(prep: Prepared, items: list[Item], o: SegOptions,
                max_wall_m: float = 1.0, min_w_m: float = 0.5, max_w_m: float = 2.5,
                soft: list | None = None) -> list[tuple[float, float, float, int, int]]:
-    """서로 다른 영역의 박스 두 개가 벽 하나(max_wall_m 안)를 사이에 두고 마주 보면, 그 사이 띠를 벽 방향으로 훑어
-    잉크가 하나도 없는 줄이 min_w_m~max_w_m 이어진 곳 = 문. 돌려줌 (cx, cy, 폭 px, 영역 a, 영역 b).
-    soft 를 주면 문마다 '반 밝기 폭'(px)을 더함: 잉크 문턱(종이의 0.88)은 흐린 사진에서 벽 가장자리 번짐까지 잉크로 봐서
-    틈이 좁게 나옴 -> 띠 열마다 가장 어두운 밝기가 (종이 + 벽 밝기)/2 보다 밝은 곳까지 넓힘 (축척 추정용, plan_scale)."""
+    """If two boxes of different regions face each other across one wall (within max_wall_m), scan the band between
+    them along the wall; ink-free rows running min_w_m-max_w_m = door. Returns (cx, cy, width px, region a, region b).
+    With soft, adds a 'half-brightness width' (px) per door: the ink threshold (0.88 of paper) counts wall-edge bleed
+    in blurry images as ink, so gaps come out narrow -> widen to where each band column's darkest value is brighter
+    than (paper + wall)/2 (for scale estimation, plan_scale)."""
     ppm = prep.ppm
     vmax = prep.norm.max(axis=2) if soft is not None else None
     gap = int(max_wall_m * ppm)
@@ -434,7 +448,7 @@ def find_doors(prep: Prepared, items: list[Item], o: SegOptions,
             if ka == kb:
                 continue
             for horiz in (True, False):
-                # horiz: A 위/아래에 B (가로벽). 좌표를 바꿔 한 가지 코드로
+                # horiz: B above/below A (horizontal wall). Swap coordinates to share one code path
                 if horiz:
                     (a0, a1, ar0, ar1), (b0, b1, br0, br1) = (A[0], A[2], A[1], A[3]), (B[0], B[2], B[1], B[3])
                 else:
@@ -451,7 +465,7 @@ def find_doors(prep: Prepared, items: list[Item], o: SegOptions,
                 s0, s1 = max(0, s0 - 2), s1 + 2
                 strip = prep.ink[s0:s1, lo:hi] if horiz else prep.ink[lo:hi, s0:s1].T
                 free = strip.sum(axis=0) == 0
-                # 이어진 빈 줄 구간
+                # runs of empty rows
                 run = 0
                 for t in range(len(free) + 1):
                     if t < len(free) and free[t]:
@@ -470,13 +484,14 @@ def find_doors(prep: Prepared, items: list[Item], o: SegOptions,
 
 
 def _soft_width(vmax: np.ndarray, horiz: bool, s0: int, s1: int, a: int, b: int, run: int) -> float:
-    """문 틈 [a, b) (벽 방향 좌표)을 반 밝기 기준으로 넓힌 폭 px. 띠 = 벽 가로질러 s0..s1."""
+    """Door gap [a, b) (wall-direction coords) widened by the half-brightness rule, in px. Band = s0..s1 across the
+    wall."""
     n = vmax.shape[1] if horiz else vmax.shape[0]
     lo, hi = max(0, a - run), min(n, b + run)
     strip = vmax[s0:s1, lo:hi] if horiz else vmax[lo:hi, s0:s1].T
     if strip.size == 0:
         return float(run)
-    col = strip.min(axis=0)                          # 열마다 가장 어두운 곳
+    col = strip.min(axis=0)                          # darkest value per column
     paper = float(np.median(col[a - lo:b - lo])) if b > a else 1.0
     wall = float(np.percentile(col, 5))
     if paper - wall < 0.15:
@@ -490,45 +505,47 @@ def _soft_width(vmax: np.ndarray, horiz: bool, s0: int, s1: int, a: int, b: int,
     return float(max(run, R - L))
 
 
-# ---------------- 마법봉 ----------------
+# ---------------- magic wand ----------------
 def magic_wand(prep: Prepared, point_px: tuple[float, float], tol: float = 18.0, opts: SegOptions | None = None) -> Item:
-    """점(보정 이미지 px) -> 영역 Item. 벽(문 틈 닫은 잉크)은 넘지 않고, 찍은 곳 바탕색과 Lab 거리 tol 넘게 다른
-    밝은 큰 덩어리(1.5m 이상: 다른 색 방·복도)도 넘지 않음. 어두운 글자·작은 기호는 지나감(구멍은 메움)."""
+    """Point (rectified image px) -> region Item. Does not cross walls (gap-closed ink) or bright large blobs (>=
+    1.5m: other-colour rooms/corridors) whose Lab distance from the clicked background exceeds tol. Passes dark
+    text/small symbols (holes filled)."""
     o = opts or SegOptions()
     ppm = prep.ppm
     H, W = prep.ink.shape
     x, y = int(round(point_px[0])), int(round(point_px[1]))
     if not (0 <= x < W and 0 <= y < H):
-        raise ValueError("점이 도면 밖")
+        raise ValueError("point outside the plan")
     barrier = prep.closed.astype(bool)
     if barrier[y, x]:
-        # 벽·글자 위를 찍었으면 0.6m 안의 가장 가까운 빈 곳
+        # if a wall/text was clicked, use the nearest empty spot within 0.6m
         r = max(2, int(0.6 * ppm))
         y0, x0 = max(0, y - r), max(0, x - r)
         ys, xs = np.nonzero(~barrier[y0:y + r + 1, x0:x + r + 1])
         if len(xs) == 0:
-            raise ValueError("벽 위를 찍음 (방 안쪽을 찍을 것)")
+            raise ValueError("clicked on a wall (click inside a room)")
         k = int(np.argmin((ys + y0 - y) ** 2 + (xs + x0 - x) ** 2))
         y, x = int(ys[k] + y0), int(xs[k] + x0)
-    rr = max(1, int(0.5 * ppm))            # 바탕색 = 둘레 0.5m 안 밝은 30% (글자 위를 찍어도 바탕)
+    rr = max(1, int(0.5 * ppm))            # background = brightest 30% within 0.5m (background even if text was clicked)
     win = (slice(max(0, y - rr), y + rr + 1), slice(max(0, x - rr), x + rr + 1))
     bright = prep.norm[win].max(axis=2) >= np.percentile(prep.norm[win].max(axis=2), 70)
     seed = np.median(prep.lab[win][bright], axis=0)
-    # 밝은 면의 색 차이만 경계로 봄 (어두운 글자·선은 지나감)
+    # only colour differences of bright surfaces count as boundaries (dark text/lines pass)
     differ = (np.linalg.norm(prep.lab - seed, axis=2) >= tol) & (prep.norm.max(axis=2) > 0.75) & ~barrier
     big = drop_small(differ.astype(np.uint8), 1.5 * ppm).astype(bool)
     free = (~barrier & ~big).astype(np.uint8)
     n, lab = cv2.connectedComponents(free, connectivity=4)
     if lab[y, x] == 0:
-        raise ValueError("찍은 곳이 바탕색과 너무 다름 (허용 오차를 늘릴 것)")
+        raise ValueError("clicked spot differs too much from the background (increase tolerance)")
     reg = lab == lab[y, x]
     if reg.sum() > 0.6 * H * W or reg[0].any() or reg[-1].any() or reg[:, 0].any() or reg[:, -1].any():
-        raise ValueError("영역이 닫히지 않음 (벽 틈이 문보다 넓거나 도면 밖). 허용 오차를 줄이거나 직접 그릴 것")
+        raise ValueError("region not closed (wall gap wider than a door, or outside the plan); "
+                         "lower tolerance or draw it manually")
     if prep.building[reg].mean() < 0.5:
-        raise ValueError("건물 바깥 (건물 벽 안쪽을 찍을 것)")
+        raise ValueError("outside the building (click inside the building walls)")
     it = make_item(reg, prep, o)
     if it is None:
-        raise ValueError(f"영역이 너무 작음 (< {o.min_room_m2} m²)")
+        raise ValueError(f"region too small (< {o.min_room_m2} m²)")
     it.info["seed_px"] = [x, y]
     return it
 

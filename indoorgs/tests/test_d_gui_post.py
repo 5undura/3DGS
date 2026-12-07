@@ -1,4 +1,4 @@
-"""GUI: 벽·정리 결과 API, 면 텍스처 파일, 후처리 설정 저장 (gui/post.py)."""
+"""GUI: wall/cleanup results API, face texture files, saving post-processing settings (gui/post.py)."""
 import json
 import shutil
 from pathlib import Path
@@ -25,7 +25,7 @@ def _wall(pid, x, src="fit"):
 
 
 def make_project(tmp_path):
-    """데모 프로젝트 + corridor1 의 planes/walls/clean/repair JSON, 면 텍스처."""
+    """Demo project + corridor1 planes/walls/clean/repair JSON and face textures."""
     root = tmp_path / "demo"
     shutil.copytree(DEMO, root)
     sec = root / "sections" / "corridor1"
@@ -43,7 +43,7 @@ def make_project(tmp_path):
     run.mkdir(parents=True)
     (run / "splat.ply").write_bytes(b"ply\n")
     (run / "splat_walls.ply").write_bytes(b"ply\n")
-    # NaN 이 든 walls.json (snap 이 실제로 쓸 수 있는 값)
+    # walls.json containing NaN (a value snap can actually write)
     (run / "walls.json").write_text(
         '{"version": 1, "flatness_before": {"thick_m": 0.05}, "flatness_after": {"thick_m": NaN},'
         ' "n_moved": 120, "n_removed": 7, "planes_used": ["corridor1:w1"], "warnings": ["경고: x"],'
@@ -135,7 +135,7 @@ def test_texture_file_rejects_symlink_out(proj):
     try:
         (tex / "link.png").symlink_to(proj / "secret.png")
     except OSError:
-        pytest.skip("symlink 불가")
+        pytest.skip("symlink not supported")
     from indoorgs.project import Project
     sp = Project(proj).section("corridor1")
     with pytest.raises(ValueError):
@@ -155,9 +155,9 @@ def test_settings_roundtrip(client, proj):
     text = yml.read_text(encoding="utf-8")
     cfg = config.load(yml)
     assert (cfg.walls.seed, cfg.walls.repair, cfg.walls.texture, cfg.walls.band, cfg.walls.color_tol) == (False, False, False, 0.04, 0.2)
-    assert cfg.walls.remove_behind is True                         # 안 보낸 항목 유지
+    assert cfg.walls.remove_behind is True                         # items not sent are kept
     assert cfg.cleanup.steps == ["needles", "floaters"]
-    # 다른 줄·주석은 그대로
+    # other lines and comments untouched
     assert "# 형식 예시" in text and "# 학습 후 정리" in text
     keep = [ln for ln in before.splitlines() if not ln.startswith(("walls:", "cleanup:"))]
     assert [ln for ln in text.splitlines() if not ln.startswith(("walls:", "cleanup:"))] == keep
@@ -169,12 +169,12 @@ def test_settings_roundtrip(client, proj):
     ({"walls": {"band": -1}}, "band"),
     ({"walls": {"band": "x"}}, "band"),
     ({"walls": {"seed": "yes"}}, "seed"),
-    ({"walls": {"search": 0.5}}, "못 고치는"),
+    ({"walls": {"search": 0.5}}, "cannot edit"),
     ({"cleanup": {"steps": ["zzz"]}}, "cleanup.steps"),
     ({"cleanup": {"steps": ["sh", "sh"]}}, "cleanup.steps"),
-    ({"tools": {}}, "모르는"),
-    ({"extract": {"max_frames": 10}}, "max_frames"),       # 0 또는 50 이상 (config 검사)
-    ({"extract": {"max_frames": 1100.5}}, "정수"),
+    ({"tools": {}}, "unknown"),
+    ({"extract": {"max_frames": 10}}, "max_frames"),       # 0 or 50+ (config check)
+    ({"extract": {"max_frames": 1100.5}}, "integer"),
     ({"extract": {"sharp_ratio": 5}}, "sharp_ratio"),
 ])
 def test_settings_bad_is_400(client, proj, bad, msg):

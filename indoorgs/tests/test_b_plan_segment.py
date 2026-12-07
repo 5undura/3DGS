@@ -1,4 +1,4 @@
-"""B: 대피도 사진 영역 분할 (plan_segment) · 합성 대피도 (plan_synth) · 마법봉 API."""
+"""B: evacuation plan image segmentation (plan_segment), synthetic plans (plan_synth), magic wand API."""
 import json
 import shutil
 from pathlib import Path
@@ -45,7 +45,7 @@ def test_synth_truth():
     kinds = [k for k, _ in p.truth.values()]
     assert kinds.count("corridor") == 1 and kinds.count("room") == 9
     corr = p.truth["corr"][1]
-    # ㄱ자 복도 = 가로 28 x 2.5 + 세로 2.5 x 13.5 에서 벽 두께만큼 줄어든 넓이 (0.05m 칸)
+    # L corridor = horizontal 28 x 2.5 + vertical 2.5 x 13.5, minus wall thickness (0.05m cells)
     assert corr.sum() * p.truth_res ** 2 == pytest.approx(27.7 * 2.2 + 2.2 * 13.5, rel=0.06)
     assert len(layout("hall").doors) == 17
 
@@ -57,15 +57,15 @@ def test_segment_photo_T_thin(t_thin):
     assert sum(1 for x in items if x["kind"] == "corridor") == 1
     assert sum(1 for x in items if x["kind"] == "room") == 9
     corr = next(x for x in items if x["kind"] == "corridor")
-    assert len(corr["rooms"]) == 2                                   # T 자 -> 박스 2개
+    assert len(corr["rooms"]) == 2                                   # T shape -> 2 boxes
     best = _best(p, res)
     assert min(best.values()) > 0.8, best
     assert all(0 <= x["conf"] <= 1 for x in items)
-    # 문: 정답 문 중심 0.8m 안에 대부분
+    # doors: most within 0.8m of true door centers
     found = [d.center for d in res.model.doors]
     hit = sum(1 for q in p.doors_m if any(np.hypot(q[0] - f[0], q[1] - f[1]) < 0.8 for f in found))
     assert hit >= 0.8 * len(p.doors_m)
-    # 한 복도 박스끼리는 통로로 이어짐
+    # boxes of one corridor are joined by passages
     assert any(set(d.rooms) == set(corr["rooms"]) for d in res.model.doors)
     assert res.model.source["method"] == "segment"
 
@@ -75,10 +75,10 @@ def test_segment_colour_corridor_and_legend():
     ph, c = photograph(p, seed=1)
     res = import_image(ph, corners=c, size_m=p.size_m, px_per_m=PPM)
     seg = res.extra["seg"]
-    assert seg["colour_mode"]                                         # 색칠한 복도
+    assert seg["colour_mode"]                                         # coloured corridors
     best = _best(p, res)
     assert best["corr"] > 0.85 and min(best.values()) > 0.85, best
-    # 범례·행동요령 상자는 건물 밖이라 방이 아님: 찾은 항목 수 = 정답 10
+    # legend/instruction boxes are outside the building, not rooms: found items = truth 10
     assert len(res.extra["items"]) == 10
 
 
@@ -87,7 +87,7 @@ def test_segment_hatch_dropped():
     ph, c = photograph(p, seed=0)
     res = import_image(ph, corners=c, size_m=p.size_m, px_per_m=PPM)
     assert res.extra["seg"]["dropped"]["hatch"] >= 2
-    assert any("빗금" in w for w in res.warnings)
+    assert any("hatched" in w for w in res.warnings)
 
 
 def test_binary_method_kept(t_thin):
@@ -100,14 +100,14 @@ def test_binary_method_kept(t_thin):
 
 def test_boxes_from_mask_L():
     m = np.zeros((200, 300), bool)
-    m[20:60, 20:280] = True          # 가로
-    m[60:180, 230:280] = True        # 세로
+    m[20:60, 20:280] = True          # horizontal
+    m[60:180, 230:280] = True        # vertical
     boxes = ps.boxes_from_mask(m, 20.0)
     assert len(boxes) == 2
     cov = np.zeros_like(m, np.uint8)
     for c0, r0, c1, r1 in boxes:
         cov[r0:r1, c0:c1] += 1
-    assert cov.max() == 1                                             # 겹치지 않음
+    assert cov.max() == 1                                             # no overlap
     assert (cov.astype(bool) & m).sum() / m.sum() > 0.97
 
 
@@ -117,7 +117,7 @@ def test_magic_wand(t_thin):
     img = res.extra["rectified"]
     prep = res.extra["seg"]["prep"]
     H = img.shape[0]
-    # 방 r6 (B106) 가운데: 글자 위를 찍어도 방 전체
+    # center of room r6 (B106): clicking on text still gives the whole room
     g = p.truth["r6"][1]
     ys, xs = np.nonzero(g)
     xm, ym = xs.mean() * p.truth_res, p.size_m[1] - ys.mean() * p.truth_res
@@ -126,7 +126,7 @@ def test_magic_wand(t_thin):
     x0, y0, x1, y1 = ps.px_box_to_m(it.boxes[0], H, PPM)
     iou = (_iou(p, [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]) & g).sum() / (_iou(p, [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]) | g).sum()
     assert iou > 0.85
-    with pytest.raises(ValueError):                                   # 건물 밖 = 닫히지 않음
+    with pytest.raises(ValueError):                                   # outside the building = not closed
         ps.magic_wand(prep, (5, 5))
 
 

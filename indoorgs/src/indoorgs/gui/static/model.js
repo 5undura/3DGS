@@ -1,10 +1,10 @@
-// plan.json <-> 편집용 모델. 형식은 CONTRACT.md 4절
+// plan.json <-> editing model. Format in CONTRACT.md section 4
 export const SNAP = 0.1;
 export const snap = (v, on = true) => on ? Math.round(v / SNAP) * SNAP : v;
 export const r3 = v => Math.round(v * 1000) / 1000;
 const RAD = Math.PI / 180;
 
-// 박스 -> 바닥 다각형 (schemas.box_to_floor 와 같은 식, 반시계)
+// box -> floor polygon (same formula as schemas.box_to_floor, counterclockwise)
 export function boxFloor(r) {
   const c = Math.cos(r.yaw * RAD), s = Math.sin(r.yaw * RAD);
   return [[-r.w / 2, -r.d / 2], [r.w / 2, -r.d / 2], [r.w / 2, r.d / 2], [-r.w / 2, r.d / 2]]
@@ -18,7 +18,7 @@ function area2(p) {
   return a;
 }
 
-// 직사각형 floor 는 박스로 바꿔서 편집할 수 있게
+// convert rectangular floors to boxes so they can be edited
 function rectToBox(floor) {
   if (floor.length !== 4) return null;
   let p = area2(floor) < 0 ? [...floor].reverse() : floor;
@@ -29,7 +29,7 @@ function rectToBox(floor) {
   const p3 = [p[0][0] + e1[0], p[0][1] + e1[1]];
   if (Math.hypot(p3[0] - p[3][0], p3[1] - p[3][1]) > 1e-3) return null;
   let yaw = Math.atan2(e0[1], e0[0]) / RAD, W = w, D = d;
-  // 각도를 -45..45 로 (90도 돌리면 가로·세로가 바뀜)
+  // normalize angle to -45..45 (a 90° turn swaps width and depth)
   while (yaw >= 45) { yaw -= 90; [W, D] = [D, W]; }
   while (yaw < -45) { yaw += 90; [W, D] = [D, W]; }
   const cx = p.reduce((a, q) => a + q[0], 0) / 4, cy = p.reduce((a, q) => a + q[1], 0) / 4;
@@ -73,7 +73,7 @@ export function pointInPoly([x, y], pts) {
   return inside;
 }
 
-// 점 -> 선분 가장 가까운 점
+// point -> closest point on a segment
 export function projSeg(p, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
   const u = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) : 0;
@@ -81,7 +81,7 @@ export function projSeg(p, a, b) {
   return { q, u, dist: Math.hypot(p[0] - q[0], p[1] - q[1]) };
 }
 
-// 방 다각형 벽 중 가장 가까운 것
+// closest wall of the room polygons
 export function nearestWall(p, poly) {
   let best = null;
   for (let i = 0; i < poly.length; i++) {
@@ -91,7 +91,7 @@ export function nearestWall(p, poly) {
   return best;
 }
 
-// 꺾은선: 누적 거리, 위치, 투영 (pathing.Polyline 과 같은 식)
+// polyline: cumulative distance, position, projection (same formulas as pathing.Polyline)
 export class Polyline {
   constructor(pts) {
     this.pts = pts; this.cum = [0];

@@ -1,8 +1,8 @@
-"""공간 도구 (담당 B): 박스 편집 모델, 도면(DXF·SVG·사진) 불러오기.
+"""Space tools (owner B): box-editing model, floor plan import (DXF, SVG, image).
 
-GUI 는 SpaceModel 하나만 들고 편집하고, save()/load() 로 plan.json 을 읽고 쓴다.
-불러오기 함수는 모두 DraftResult(model, warnings, segments, dropped, extra) 를 돌려준다.
-DXF 는 ezdxf, 사진은 OpenCV 가 필요해서 각 모듈 안에서 늦게 불러온다.
+The GUI edits a single SpaceModel and reads/writes plan.json with save()/load().
+All import functions return DraftResult(model, warnings, segments, dropped, extra).
+DXF needs ezdxf and images need OpenCV, so each module imports them lazily.
 """
 from .draft import DraftOptions, DraftResult
 from .model import Box, Issue, SpaceDoor, SpaceModel, SpaceRoom

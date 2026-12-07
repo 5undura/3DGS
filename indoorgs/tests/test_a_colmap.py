@@ -19,7 +19,7 @@ def test_model_roundtrip_and_remove(tmp_path):
     assert n == 1 and 5 not in new.images and len(new.frames) == 11
     for p in new.points.values():
         assert 5 not in p.track[:, 0] and len(p.track) >= 2
-    # 살아남은 점만 가리킴
+    # points only to surviving points
     alive = set(new.points)
     for im in new.images.values():
         assert all(x == -1 or x in alive for x in im.pid)
@@ -52,7 +52,7 @@ def test_write_pose_priors(tmp_path):
                       {"image": "zz.jpg", "xyz": [0, 0, 0]}]}
     n, missing = database.write_pose_priors(db, pri)
     assert n == 1 and missing == ["zz.jpg"]
-    n, _ = database.write_pose_priors(db, pri)          # 다시 써도 중복 안 됨
+    n, _ = database.write_pose_priors(db, pri)          # rewriting does not duplicate
     assert database.count_pose_priors(db) == 1
     with sqlite3.connect(str(db)) as c:
         row = c.execute("SELECT corr_data_id, corr_sensor_id, corr_sensor_type, position, position_covariance,"

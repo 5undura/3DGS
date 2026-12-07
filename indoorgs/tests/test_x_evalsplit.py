@@ -1,4 +1,4 @@
-"""train.eval_list: 평가 사진을 프레임 순번으로 고정 (trainers/evalsplit.py, 12-04 N5)."""
+"""train.eval_list: pin eval images by frame index (trainers/evalsplit.py, 12-04 N5)."""
 import json
 from pathlib import Path
 
@@ -19,7 +19,8 @@ EVERY = 8
 
 
 def brush_pick(names, every=EVERY):
-    """Brush v0.3.0 colmap.rs: images.bin 이름순 정렬 후 enumerate, i % every == 0 -> 평가 (LichtFeld 도 이름순·같은 규칙)."""
+    """Brush v0.3.0 colmap.rs: sort images.bin by name, enumerate, i % every == 0 -> eval
+    (LichtFeld: same name order and rule)."""
     return {n for i, n in enumerate(sorted(names)) if i % every == 0}
 
 
@@ -40,7 +41,8 @@ def test_frame_index():
 
 @pytest.mark.parametrize("drop", [set(), {3, 4, 9, 17, 18, 30}, {1, 9, 17, 25, 33}])
 def test_slots_match_every_n_rule(drop):
-    """등록 장수가 바뀌어도 학습기 every-N 규칙이 고른 사진 = 고정 목록 (+ 목록 밖은 eval_extra 로 기록)."""
+    """Even if the registered count changes, images picked by the trainer's every-N rule = pinned list
+    (+ extras recorded in eval_extra)."""
     names = [f"f_{i:05d}_{i * 7:06d}.jpg" for i in range(1, 60) if i not in drop]
     ev = evalsplit.pick_eval(names, "auto", EVERY)
     assert ev == {n for n in names if evalsplit.frame_index(n) % EVERY == 0}
@@ -50,23 +52,23 @@ def test_slots_match_every_n_rule(drop):
     picked = {back[n] for n in brush_pick(new)}
     assert picked == set(info["eval_stable"]) | set(info["eval_extra"])
     assert set(info["eval_stable"]) == ev - set(info["eval_dropped"])
-    assert not (picked & (set(names) - ev - set(info["eval_extra"])))       # 학습 사진이 평가로 새지 않음
+    assert not (picked & (set(names) - ev - set(info["eval_extra"])))       # training images don't leak into eval
     assert len(info["eval_extra"]) + len(info["eval_dropped"]) <= 2
 
 
 def test_stable_across_registrations():
     a = [f"f_{i:05d}_{i:06d}.jpg" for i in range(1, 200)]
-    b = [n for n in a if hash(n) % 7]                                      # 일부가 등록 안 된 실행
+    b = [n for n in a if hash(n) % 7]                                      # run where some are unregistered
     sa = set(evalsplit.plan_slots(a, evalsplit.pick_eval(a, "auto", EVERY), EVERY)[1]["eval_stable"])
     sb = set(evalsplit.plan_slots(b, evalsplit.pick_eval(b, "auto", EVERY), EVERY)[1]["eval_stable"])
     assert sb <= sa and len(sb) >= 0.7 * len(sa)
-    # 예전 규칙 (등록 순번)은 거의 다 달라짐
+    # the old rule (registration index) differs almost everywhere
     old_a, old_b = brush_pick(a), brush_pick(b)
     assert len(old_a & old_b) < 0.5 * len(old_b)
 
 
 def test_list_file(tmp_path):
-    (tmp_path / "eval.txt").write_text("# 평가\nf_00002_000020\nf_00005_000050.jpg\n", encoding="utf-8")
+    (tmp_path / "eval.txt").write_text("# eval\nf_00002_000020\nf_00005_000050.jpg\n", encoding="utf-8")
     names = [f"f_{i:05d}_{i * 10:06d}.jpg" for i in range(1, 10)]
     assert evalsplit.pick_eval(names, "eval.txt", EVERY, base=tmp_path) == {"f_00002_000020.jpg", "f_00005_000050.jpg"}
 
@@ -81,14 +83,14 @@ def test_build_folder(tmp_path):
     assert all((tmp_path / "data_eval" / "images" / n).exists() for n in names)
     assert (tmp_path / "data_eval" / "init.ply").exists()
     orig = {im.id: im for im in m.images.values()}
-    for im in out.images.values():                                         # 자세는 그대로, 이름만
+    for im in out.images.values():                                         # poses unchanged, names only
         np.testing.assert_allclose(im.t, orig[im.id].t)
         assert rec["rename"][im.name] == orig[im.id].name
     picked = {rec["rename"][n] for n in brush_pick(names)}
     assert set(rec["eval_stable"]) <= picked
     assert all(evalsplit.frame_index(n) % EVERY == 0 for n in rec["eval_stable"])
     assert len(out.points) == len(m.points)
-    evalsplit.build(d, tmp_path / "data_eval", "auto", EVERY)               # 다시 만들기 (표시 있음)
+    evalsplit.build(d, tmp_path / "data_eval", "auto", EVERY)               # rebuild (marker present)
     (tmp_path / "other").mkdir()
     with pytest.raises(FileExistsError):
         evalsplit.build(d, tmp_path / "other", "auto", EVERY)
@@ -127,7 +129,7 @@ def test_train_with_eval_list(tmp_path, monkeypatch):
         write_brush_ply(out / "export_5000.ply", 50, opacity_logit=2.0)
         (out / "eval_5000").mkdir()
         names = sorted(im.name for im in cm.read_model(data / "sparse" / "0").images.values())
-        for i, n in enumerate(names):                                     # Brush 규칙대로 평가 렌더
+        for i, n in enumerate(names):                                     # eval renders per the Brush rule
             if i % 8 == 0:
                 cv2.imencode(".png", img)[1].tofile(str(out / "eval_5000" / (Path(n).stem + ".png")))
         return 0
@@ -141,5 +143,5 @@ def test_train_with_eval_list(tmp_path, monkeypatch):
     ev = json.loads((paths.train_run("brush", "fast") / "eval.json").read_text())
     assert ev["eval_list"]["stable"] == ["f_00008_000070.jpg", "f_00016_000150.jpg"]
     assert ev["n_eval"] == 2 and ev["psnr"] > 35
-    assert all(w.startswith("f_") for w in ev["worst"])                   # 원래 이름으로
-    assert (paths.data_clean / "images" / "f_00001_000000.jpg").exists()   # 원본 그대로
+    assert all(w.startswith("f_") for w in ev["worst"])                   # original names
+    assert (paths.data_clean / "images" / "f_00001_000000.jpg").exists()   # source untouched

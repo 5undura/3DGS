@@ -1,18 +1,21 @@
-"""1. 추출 (담당 A). 영상 -> frames/*.jpg + frames/done.json
+"""1. Extraction (owner A). Video -> frames/*.jpg + frames/done.json
 
-저장소 1_extract/pick_best.py 를 함수로 옮김 (동작 같음):
-선명하고(국소 중앙값의 sharp_ratio 배 이상) 마지막으로 남긴 프레임과 충분히 다른(min_diff) 프레임만 남김.
-max_gap 초 동안 아무것도 안 남으면 그 구간에서 가장 선명한 프레임을 강제로 남김(빈틈 방지).
-- 저장은 cv2.imencode + tofile (cv2.imwrite 는 Windows 한글 경로에서 조용히 실패)
-- 파일명 f_<순번 5자리>_<원본 프레임 번호 6자리>.jpg, done.json 에 fps·total_frames·count·args
-- done.json 은 맨 마지막에 씀. done.json 없이 frames/ 가 있으면 끊긴 실행 -> frames_failed_<시각> 으로 치우고 다시
+Port of the repo's 1_extract/pick_best.py as a function (same behavior):
+keeps only frames that are sharp (>= sharp_ratio x local median) and differ enough (min_diff) from the last kept frame.
+If nothing is kept for max_gap seconds, the sharpest frame in that span is forced (prevents gaps).
+- Saved with cv2.imencode + tofile (cv2.imwrite fails silently on non-ASCII paths on Windows)
+- File names f_<5-digit index>_<6-digit source frame number>.jpg; done.json holds fps, total_frames, count, args
+- done.json is written last. frames/ without done.json = interrupted run -> moved to frames_failed_<time> and redone
 
-최대 장수 (max_frames > 0, project.yaml extract.max_frames 기본 1100):
-위 규칙으로 고른 프레임은 "후보". 1번째 읽기에서 후보와 프레임 간 차이(움직임)만 재고 저장 안 함 ->
-후보가 max_frames 넘으면 thin_candidates 로 솎음 -> 2번째 읽기에서 고른 것만 저장 (안 고른 프레임은 파일로 안 생김).
-솎기: 좌표 u = 시간 절반 + 누적 움직임 절반 -> u 를 같은 폭 칸으로 나눠 칸마다 가장 선명한 후보(강제 후보는 x0.85).
-칸 수는 장수 <= max_frames 인 가장 큰 값 (이분 탐색). 회전 구간은 움직임이 커서 u 가 빨리 늘어 더 많이 남음.
-그 뒤 빈틈 > gap_limit 초면 후보로 메우고, 넘친 만큼 빈틈이 안 커지는 곳(u 간격 가장 작은 곳)부터 뺌. 같은 입력 -> 같은 결과
+Frame limit (max_frames > 0, project.yaml extract.max_frames default 1100):
+Frames picked by the rules above are "candidates". Pass 1 only measures candidates and inter-frame difference
+(motion) and saves nothing -> if candidates exceed max_frames, thin_candidates thins them -> pass 2 saves only the
+picked ones (unpicked frames never become files).
+Thinning: coordinate u = half time + half cumulative motion -> split u into equal-width bins, keep the sharpest
+candidate per bin (forced candidates x0.85). Bin count = largest value with count <= max_frames (binary search).
+Turns have high motion, so u grows fast and more frames are kept there.
+Then gaps > gap_limit seconds are filled from candidates, and any excess is removed where gaps don't grow (smallest
+u spacing first). Same input -> same output
 """
 from __future__ import annotations
 
@@ -30,25 +33,26 @@ from .base import Stage, StageContext, StageResult
 
 @dataclass
 class PickArgs:
-    min_diff: float = 6.0        # 마지막으로 남긴 프레임과 평균 밝기 차 (0-255)
-    sharp_ratio: float = 0.75    # 국소(약 2초) 선명도 중앙값의 이 배 미만은 버림
-    max_gap: float = 1.0         # 초. 이만큼 아무것도 안 남으면 가장 선명한 것 강제로
-    min_gap: int = 3             # 프레임. 이보다 가깝게는 안 남김
-    abs_floor_pct: float = 0.0   # 영상 전체 선명도의 이 백분위 미만은 버림 (0 = 끔, 영상을 두 번 읽음)
-    sharp_res: int = 960         # 선명도 잴 때 긴 변 (0 = 원본)
+    min_diff: float = 6.0        # mean brightness difference from the last kept frame (0-255)
+    sharp_ratio: float = 0.75    # drop below this x the local (~2 s) median sharpness
+    max_gap: float = 1.0         # seconds. If nothing is kept for this long, force the sharpest
+    min_gap: int = 3             # frames. Never keep frames closer than this
+    abs_floor_pct: float = 0.0   # drop below this percentile of whole-video sharpness (0 = off; reads the video twice)
+    sharp_res: int = 960         # long side for sharpness measurement (0 = original)
     jpeg_quality: int = 95
-    max_frames: int = 0          # 최대 장수 (0 = 제한 없음 = pick_best 그대로 한 번 읽기)
-    thin_time_weight: float = 0.5  # 솎기 좌표에서 시간 몫 (나머지는 움직임). 1 = 시간만 고르게
-    thin_gap_s: float = 0.0      # 솎은 뒤 허용 빈틈(초). 0 = 자동 max(1.5, 2.5 x 길이/max_frames)
+    max_frames: int = 0          # frame limit (0 = no limit = single pass like pick_best)
+    thin_time_weight: float = 0.5  # share of time in the thinning coordinate (rest is motion). 1 = evenly by time only
+    thin_gap_s: float = 0.0      # allowed gap after thinning (s). 0 = auto max(1.5, 2.5 x duration/max_frames)
 
 
-FORCED_PENALTY = 0.85            # 솎을 때 강제(빈틈 메우기) 후보는 선명도 x 이것 -> 필요할 때만 남음
+FORCED_PENALTY = 0.85            # thinning: forced (gap-fill) candidates get sharpness x this -> kept only if needed
 
 
 def thin_candidates(idx, sharp, forced, fps: float, budget: int, cum_motion=None,
                     time_weight: float = 0.5, gap_s: float = 0.0) -> tuple[list[int], dict]:
-    """후보 프레임(원본 번호 idx, 선명도, 강제 여부)을 budget 장 이하로 솎음. (남길 원본 번호 오름차순, 기록 dict).
-    cum_motion: 원본 프레임 번호별 누적 움직임 (프레임 간 썸네일 차이 합). None 이면 시간만."""
+    """Thin candidate frames (source index idx, sharpness, forced) to <= budget.
+    Returns (kept source indices ascending, record dict).
+    cum_motion: cumulative motion per source frame index (sum of inter-frame thumbnail diffs). None = time only."""
     import numpy as np
     idx = np.asarray(idx, dtype=np.int64)
     order = np.argsort(idx, kind="stable")
@@ -74,17 +78,17 @@ def thin_candidates(idx, sharp, forced, fps: float, budget: int, cum_motion=None
     u = w * ut + (1 - w) * um
     score = sharp * np.where(forced, FORCED_PENALTY, 1.0)
     rank = np.empty(n, dtype=np.int64)
-    rank[np.lexsort((idx, -score))] = np.arange(n)       # 0 = 가장 선명 (같으면 앞 프레임)
+    rank[np.lexsort((idx, -score))] = np.arange(n)       # 0 = sharpest (ties: earlier frame)
 
     def pick(nb: int) -> np.ndarray:
         b = np.minimum((u * nb).astype(np.int64), nb - 1)
-        o = np.lexsort((rank, b))                         # 칸 순, 칸 안에서는 선명한 순
+        o = np.lexsort((rank, b))                         # by bin, sharpest first within a bin
         first = np.ones(n, dtype=bool)
         first[1:] = b[o][1:] != b[o][:-1]
         return np.sort(o[first])
 
     lo, hi = int(budget), int(budget) * 64
-    while lo < hi:                                        # 장수 <= budget 인 가장 큰 칸 수
+    while lo < hi:                                        # largest bin count with count <= budget
         mid = (lo + hi + 1) // 2
         if len(pick(mid)) <= budget:
             lo = mid
@@ -93,7 +97,8 @@ def thin_candidates(idx, sharp, forced, fps: float, budget: int, cum_motion=None
     ch = pick(lo).tolist()
     lim = gap_s if gap_s > 0 else max(1.5, 2.5 * T / budget)
 
-    # 빈틈 메우기: 앞뒤 고른 것 사이(처음·끝은 첫·마지막 후보 시각까지)가 lim 초 넘으면 그 안의 후보 하나 (가운데 절반 우선, 가장 선명)
+    # Fill gaps: if the span between picks (start/end: up to first/last candidate time) exceeds lim s, add one
+    # candidate in it (middle half first, sharpest)
     filled = 0
     while True:
         bounds = [None] + ch + [None]
@@ -107,7 +112,7 @@ def thin_candidates(idx, sharp, forced, fps: float, budget: int, cum_motion=None
             lo_i = 0 if a is None else a + 1
             hi_i = n if b is None else b
             if lo_i >= hi_i:
-                continue                                  # 후보 자체가 없는 빈틈
+                continue                                  # gap with no candidates at all
             inside = np.arange(lo_i, hi_i)
             g = tb - ta
             mid = inside[(t[inside] >= ta + g / 4) & (t[inside] <= tb - g / 4)]
@@ -119,7 +124,8 @@ def thin_candidates(idx, sharp, forced, fps: float, budget: int, cum_motion=None
         ch = sorted(ch + [add])
         filled += 1
 
-    # 넘치면 빼기: 빼도 빈틈이 lim 이하인 것 중 u 간격(앞뒤)이 가장 작은 것 (같으면 덜 선명한 것)
+    # Remove excess: among picks whose removal keeps gaps <= lim, the one with the smallest u spacing (before+after)
+    # (ties: less sharp)
     removed = 0
     while len(ch) > budget:
         best, best_key = None, None
@@ -149,7 +155,7 @@ def thin_candidates(idx, sharp, forced, fps: float, budget: int, cum_motion=None
 
 
 def _sharpness(frame, sharp_res: int):
-    """(라플라시안 분산, 960px 회색 이미지). pick_best.sharpness 와 같음."""
+    """(Laplacian variance, 960px gray image). Same as pick_best.sharpness."""
     import cv2
     h, w = frame.shape[:2]
     s = 960.0 / max(h, w)
@@ -170,7 +176,7 @@ def _open(video: str):
     import cv2
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
-        raise RuntimeError(f"영상을 열 수 없음: {video}")
+        raise RuntimeError(f"cannot open video: {video}")
     return cap
 
 
@@ -185,13 +191,14 @@ def _floor(video: str, pct: float, sharp_res: int) -> float:
         vals.append(_sharpness(frame, sharp_res)[0])
     cap.release()
     if not vals:
-        raise RuntimeError(f"프레임 없음: {video}")
+        raise RuntimeError(f"no frames: {video}")
     return float(np.percentile(np.array(vals), pct))
 
 
 def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
-    """pick_best 규칙으로 영상을 한 번 읽음. 남길 때마다 on_keep(frame, 번호, 강제여부).
-    돌려줌: fps, total(읽은 수), header(영상 정보 수), forced, motion(프레임 간 썸네일 차이, 번호별)."""
+    """Read the video once with the pick_best rules. Calls on_keep(frame, index, forced) for each kept frame.
+    Returns: fps, total (frames read), header (frame count from video info), forced,
+    motion (inter-frame thumbnail diff per index)."""
     import cv2
     import numpy as np
     cap = _open(video)
@@ -202,7 +209,7 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
     floor = _floor(video, a.abs_floor_pct, a.sharp_res) if a.abs_floor_pct > 0 else None
 
     last_thumb, last_keep, prev_thumb = None, -10 ** 9, None
-    cand = None   # (선명도, 번호, 프레임, 썸네일): 마지막으로 남긴 뒤 가장 선명한 것
+    cand = None   # (sharpness, index, frame, thumbnail): sharpest since the last kept frame
     idx = kept = forced = 0
     motion: list[float] = []
     t0 = time.time()
@@ -234,10 +241,10 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
             last_thumb, last_keep, cand = cand[3], cand[1], None
         idx += 1
         if idx % 3000 == 0:
-            log(f"  {idx}/{header} 프레임, {kept}장 (강제 {forced}), {idx / (time.time() - t0):.1f} f/s")
+            log(f"  {idx}/{header} frames, {kept} kept (forced {forced}), {idx / (time.time() - t0):.1f} f/s")
     cap.release()
     if idx == 0:
-        raise RuntimeError(f"프레임을 하나도 못 읽음: {video}")
+        raise RuntimeError(f"no frames read: {video}")
     return {"fps": fps, "total": idx, "header": header, "kept": kept, "forced": forced,
             "motion": motion, "seconds": time.time() - t0}
 
@@ -250,13 +257,13 @@ def _writer(out_dir: Path, a: PickArgs):
         state["n"] += 1
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, a.jpeg_quality])
         if not ok:
-            raise RuntimeError(f"JPEG 인코딩 실패 (프레임 {i})")
+            raise RuntimeError(f"JPEG encoding failed (frame {i})")
         buf.tofile(str(out_dir / f"f_{state['n']:05d}_{i:06d}.jpg"))
     return save, state
 
 
 def _save_selected(video: str, out_dir: Path, a: PickArgs, keep: list[int], log: Callable[[str], None]) -> int:
-    """2번째 읽기: 원본 번호 keep 인 프레임만 저장 (나머지는 grab 만)."""
+    """Pass 2: save only frames whose source index is in keep (grab the rest)."""
     want = set(keep)
     last = max(keep)
     save, st = _writer(out_dir, a)
@@ -273,17 +280,17 @@ def _save_selected(video: str, out_dir: Path, a: PickArgs, keep: list[int], log:
             break
         idx += 1
         if idx % 3000 == 0:
-            log(f"  저장 {idx}/{last + 1} 프레임, {st['n']}장, {idx / (time.time() - t0):.1f} f/s")
+            log(f"  saved {idx}/{last + 1} frames, {st['n']} kept, {idx / (time.time() - t0):.1f} f/s")
     cap.release()
     if st["n"] != len(want):
-        raise RuntimeError(f"2번째 읽기에서 프레임이 모자람 ({st['n']}/{len(want)}장, {idx} 프레임에서 끝)")
+        raise RuntimeError(f"pass 2: not enough frames ({st['n']}/{len(want)}, ended at frame {idx})")
     return st["n"]
 
 
 def pick_frames(video: str, out_dir: Path, a: PickArgs,
                 log: Callable[[str], None] = lambda m: None) -> dict:
-    """영상에서 쓸 만한 프레임을 골라 out_dir 에 저장. done.json 에 들어갈 내용(dict)을 돌려줌.
-    a.max_frames > 0 이면 두 번 읽음 (1번째: 후보·움직임만, 2번째: 솎아 고른 것만 저장)."""
+    """Pick usable frames from the video and save to out_dir. Returns the done.json content (dict).
+    With a.max_frames > 0, reads twice (pass 1: candidates and motion only, pass 2: save the thinned picks)."""
     import numpy as np
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -291,19 +298,20 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
     if a.max_frames <= 0:
         save, _ = _writer(out_dir, a)
         r = _scan(video, a, log, lambda fr, i, f, s: save(fr, i))
-        log(f"{video}: {r['fps']:.3f} fps, {r['total']} 프레임")
-        log(f"끝: {r['kept']}장 (빈틈 메우려 강제 {r['forced']}), {time.time() - t_start:.0f}초")
+        log(f"{video}: {r['fps']:.3f} fps, {r['total']} frames")
+        log(f"done: {r['kept']} frames (forced to fill gaps {r['forced']}), {time.time() - t_start:.0f}s")
         if r["kept"] > 3000:
-            log("경고: 3000장 넘음 -> 정합이 느림. extract.max_frames 를 켤 것 (예: 1100)")
+            log("warning: over 3000 frames -> slow registration. Set extract.max_frames (e.g. 1100)")
         elif r["kept"] < 800:
-            log("참고: 800장 미만. 정합이 끊기면 extract.min_diff 를 줄일 것 (예: 4)")
+            log("note: under 800 frames. If registration breaks, lower extract.min_diff (e.g. 4)")
         return {"version": schemas.VERSION, "video": str(video), "fps": r["fps"], "total_frames": r["total"],
                 "count": r["kept"], "forced": r["forced"], "args": asdict(a)}
 
     cands: list[tuple[int, float, bool]] = []
     r = _scan(video, a, log, lambda fr, i, f, s: cands.append((i, float(s), bool(f))))
     fps = r["fps"]
-    log(f"{video}: {fps:.3f} fps, {r['total']} 프레임. 후보 {len(cands)}장 (강제 {r['forced']}), 1번째 읽기 {r['seconds']:.0f}초")
+    log(f"{video}: {fps:.3f} fps, {r['total']} frames. {len(cands)} candidates (forced {r['forced']}), "
+        f"pass 1 {r['seconds']:.0f}s")
     if not cands:
         return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"],
                 "count": 0, "forced": 0, "args": asdict(a)}
@@ -311,18 +319,18 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
     keep, info = thin_candidates([c[0] for c in cands], [c[1] for c in cands], [c[2] for c in cands], fps,
                                  a.max_frames, cum, a.thin_time_weight, a.thin_gap_s)
     if info["applied"]:
-        log(f"후보 {len(cands)}장이 최대 {a.max_frames}장보다 많아 {len(keep)}장으로 줄임 "
-            f"(정합 시간 때문). 선명한 것 위주, 도는 곳은 더 촘촘히, 가장 긴 빈틈 {info['max_gap_s']:.1f}초"
-            + (" (후보 자체 빈틈이 더 김)" if info["max_gap_s"] > info["gap_limit_s"] else ""))
+        log(f"{len(cands)} candidates > max {a.max_frames}, thinned to {len(keep)} "
+            f"(registration time). Sharpest first, denser in turns, longest gap {info['max_gap_s']:.1f}s"
+            + (" (candidates themselves have a longer gap)" if info["max_gap_s"] > info["gap_limit_s"] else ""))
         if info["over_budget"]:
-            log(f"참고: 빈틈을 {info['gap_limit_s']:.1f}초 안으로 지키느라 최대 장수보다 {len(keep) - a.max_frames}장 많음")
+            log(f"note: {len(keep) - a.max_frames} over the limit to keep gaps <= {info['gap_limit_s']:.1f}s")
     else:
-        log(f"후보 {len(cands)}장 <= 최대 {a.max_frames}장, 모두 남김")
+        log(f"{len(cands)} candidates <= max {a.max_frames}, all kept")
     n = _save_selected(video, out_dir, a, keep, log)
     forced_kept = info["forced_kept"]
-    log(f"끝: {n}장 (빈틈 메우기 강제 {forced_kept}), {time.time() - t_start:.0f}초")
+    log(f"done: {n} frames (forced to fill gaps {forced_kept}), {time.time() - t_start:.0f}s")
     if n < 800:
-        log("참고: 800장 미만. 정합이 끊기면 extract.min_diff 를 줄일 것 (예: 4)")
+        log("note: under 800 frames. If registration breaks, lower extract.min_diff (e.g. 4)")
     thin = dict(info)
     thin["read_seconds"] = round(r["seconds"], 1)
     return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"],
@@ -334,7 +342,8 @@ class Extract(Stage):
     name = "extract"
 
     def applies(self, ctx: StageContext) -> bool:
-        # 예전 정합 가져오기 구간 (sections[].import_model): 사진은 그 폴더 것을 씀 -> 영상에서 안 뽑음
+        # Section importing an old registration (sections[].import_model): images come from that folder,
+        # nothing extracted from video
         return not getattr(ctx.section, "import_model", None)
 
     def outputs(self, ctx: StageContext) -> list[Path]:
@@ -345,13 +354,13 @@ class Extract(Stage):
 
     def is_done(self, ctx: StageContext) -> bool:
         done = super().is_done(ctx)
-        if done and not ctx.rerun:     # 끝난 추출이 지금 max_frames 보다 많으면 알림만 (뒤 단계도 다시 돌아야 해서 자동으로는 안 다시 뽑음)
+        if done and not ctx.rerun:     # done but above current max_frames: notice only (no auto re-extract)
             try:
                 d = schemas.read_json(ctx.paths.frames_done)
                 mf = ctx.project.cfg.extract.max_frames
                 if mf > 0 and int(d.get("count", 0)) > mf and int((d.get("args") or {}).get("max_frames", 0)) != mf:
-                    ctx.log(f"참고: 이미 뽑은 프레임 {d['count']}장 > extract.max_frames {mf}. "
-                            f"줄이려면 --rerun extract (이전 frames 는 frames_prev_<시각> 으로 보관)")
+                    ctx.log(f"note: already extracted {d['count']} frames > extract.max_frames {mf}. "
+                            f"To reduce: --rerun extract (previous frames kept as frames_prev_<time>)")
             except Exception:  # noqa: BLE001
                 pass
         return done
@@ -359,21 +368,21 @@ class Extract(Stage):
     def run(self, ctx: StageContext) -> StageResult:
         video = ctx.section.video
         if not Path(video).exists():
-            return StageResult(False, f"영상 없음: {video}")
+            return StageResult(False, f"video not found: {video}")
         frames = ctx.paths.frames
         if frames.exists() and any(frames.iterdir()):
             old = move_aside(frames)
-            ctx.log(f"끝나지 않은 frames -> {old.name} 로 옮기고 다시")
+            ctx.log(f"unfinished frames -> moved to {old.name}, retrying")
         e = ctx.project.cfg.extract
         args = PickArgs(min_diff=e.min_diff, sharp_ratio=e.sharp_ratio, max_frames=e.max_frames)
         try:
             done = pick_frames(video, frames, args, ctx.log)
         except Exception as ex:  # noqa: BLE001
             old = move_aside(frames)
-            return StageResult(False, f"추출 실패: {ex} (중간 결과 {old.name if old else '-'})")
+            return StageResult(False, f"extraction failed: {ex} (partial results {old.name if old else '-'})")
         if done["count"] == 0:
             old = move_aside(frames)
-            return StageResult(False, f"남긴 프레임 0장 (중간 결과 {old.name if old else '-'})")
+            return StageResult(False, f"0 frames kept (partial results {old.name if old else '-'})")
         schemas.write_json(ctx.paths.frames_done, done)
-        return StageResult(True, f"{done['count']}장 / {done['total_frames']} 프레임 ({done['fps']:.3f} fps)",
+        return StageResult(True, f"{done['count']} kept / {done['total_frames']} frames ({done['fps']:.3f} fps)",
                            [ctx.paths.frames_done])

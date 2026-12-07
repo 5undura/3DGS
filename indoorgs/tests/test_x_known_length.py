@@ -1,4 +1,5 @@
-"""scale.known_length (줄자 실측) + 구간끼리 크기 일치 검사 (colmap/known_length.py, merge.scale_correction, 12-04 N5)."""
+"""scale.known_length (tape measurements) + cross-section scale consistency check (colmap/known_length.py,
+merge.scale_correction, 12-04 N5)."""
 import numpy as np
 import pytest
 
@@ -26,7 +27,7 @@ def test_measure_box():
     w = kl.corridor_width(pl, (5.0, 0.3))
     assert w["value"] == pytest.approx(3.4, abs=1e-6) and len(w["ids"]) == 2
     assert kl.ceiling_height(pl, (5.0, 0.0))["value"] == pytest.approx(2.7, abs=1e-6)
-    assert kl.corridor_width(pl, (5.0, 5.0)) is None                    # 방 밖
+    assert kl.corridor_width(pl, (5.0, 5.0)) is None                    # outside the room
 
 
 def test_measure_and_combine():
@@ -41,7 +42,7 @@ def test_measure_and_combine():
     assert c["factor"] == pytest.approx(1 / 1.1, rel=1e-5) and c["max_resid_pct"] < 0.01
     assert items[0]["after_m"] == pytest.approx(3.4, abs=1e-3)
     no = kl.measure({"kind": "door_height", "value_m": 2.0, "model_m": 2.2}, sp, ref, 1.1)
-    assert no["model_m"] == pytest.approx(2.0) and "warn" in no                # building_factor 없음 -> 지금 값 1.1
+    assert no["model_m"] == pytest.approx(2.0) and "warn" in no                # no building_factor -> current value 1.1
     bad = kl.measure({"kind": "corridor_width", "value_m": 3.4, "section": "a"}, {"a": []}, ref, 1.0)
     assert "error" in bad and kl.combine([bad]) is None
 
@@ -69,10 +70,10 @@ def test_consistency():
     assert ok["warn"] is None and ok["spread_pct"]["ceiling_height"] < 1 and "corridor_width" in ok["spread_pct"]
     sp["corridor2"] = box_planes(w=3.6, h=2.85, cx=20.0, room="B")
     bad = kl.consistency(sp, ref)
-    assert "천장 높이" in bad["warn"] and "복도 폭" in bad["warn"]
+    assert "ceiling height" in bad["warn"] and "corridor width" in bad["warn"]
     rooms = kl.consistency({"room3": box_planes(w=6.0), "corridor1": box_planes(cx=20.0, room="B")},
                            {"room3": (5.0, 0.0), "corridor1": (20.0, 0.0)})
-    assert "corridor_width" not in rooms["spread_pct"]                     # 방 폭은 복도와 비교 안 함
+    assert "corridor_width" not in rooms["spread_pct"]                     # room widths are not compared with corridors
 
 
 def _with_planes(tmp_path, src, known=None, k=1.3):
@@ -93,7 +94,8 @@ def _with_planes(tmp_path, src, known=None, k=1.3):
 
 @pytest.mark.parametrize("src", ["estimated", "measured"])
 def test_merge_known_length_first(tmp_path, src):
-    """줄자가 있으면 카메라 높이(1.3)·도면 출처와 무관하게 줄자 값으로 (모델 복도 폭 3.4 x 1.2 = 4.08, 실측 3.4 -> x1/1.2)."""
+    """With tape measurements, use them regardless of camera height (1.3) and floor-plan source (model corridor width
+    3.4 x 1.2 = 4.08, measured 3.4 -> x1/1.2)."""
     pr, P = _with_planes(tmp_path, src, [{"kind": "corridor_width", "value_m": 3.4}], k=1.2)
     res, logs = run_merge(pr)
     assert res.ok, res.message
@@ -103,7 +105,7 @@ def test_merge_known_length_first(tmp_path, src):
     it = sc["known_length"]["items"][0]
     assert it["model_m"] == pytest.approx(3.4 * 1.2, rel=1e-4) and abs(it["resid_pct"]) < 0.01
     np.testing.assert_allclose(plyio.read(pr.building_ply).xyz, P / 1.2, atol=1e-4)
-    assert any("줄자" in m for m in logs)
+    assert any("tape measurement" in m for m in logs)
 
 
 def test_merge_known_length_unmeasurable_falls_back(tmp_path):
@@ -111,7 +113,8 @@ def test_merge_known_length_unmeasurable_falls_back(tmp_path):
     res, _ = run_merge(pr)
     assert res.ok
     sc = schemas.read_json(pr.layout_json)["scale"]
-    assert sc["applied"] and sc.get("source") != "known_length" and "known_warn" in sc   # 카메라 높이 방식 그대로
+    # camera-height method unchanged
+    assert sc["applied"] and sc.get("source") != "known_length" and "known_warn" in sc
     assert "error" in sc["known_length"]["items"][0]
 
 
@@ -121,4 +124,4 @@ def test_merge_without_known_length_unchanged(tmp_path):
     sc = schemas.read_json(pr.layout_json)["scale"]
     assert sc["applied"] and "known_length" not in sc
     con = sc["consistency"]
-    assert con["ceiling_height"]["a"] == pytest.approx(2.7 * 1.3 * sc["factor"], rel=1e-4)   # 최종 크기로 잰 값
+    assert con["ceiling_height"]["a"] == pytest.approx(2.7 * 1.3 * sc["factor"], rel=1e-4)   # measured at final size

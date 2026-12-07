@@ -1,4 +1,4 @@
-"""F: 재실행 규칙(--rerun, 새 번호 폴더, _prev_), 최신 학습 폴더, 실행 취소."""
+"""F: rerun rules (--rerun, new numbered folder, _prev_), latest training folder, run cancellation."""
 import json
 import sys
 import threading
@@ -18,7 +18,7 @@ from test_a_train import BRUSH_HELP, setup
 from a_fixtures import FakeRunner, arg, write_brush_ply
 
 
-# ---------------- 최신 학습 폴더 ----------------
+# ---------------- latest training folder ----------------
 def test_latest_and_new_train_run(tmp_path):
     from indoorgs.project import SectionPaths
     sp = SectionPaths(tmp_path / "s")
@@ -31,7 +31,7 @@ def test_latest_and_new_train_run(tmp_path):
         if done:
             (sp.train / name / "splat.ply").write_bytes(b"x")
     assert [n for n, _ in sp.train_runs("brush", "default")] == [1, 2, 10]
-    assert sp.latest_train_run("brush", "default").name == "brush_default_2"     # 끝난 것 중 가장 큰 번호
+    assert sp.latest_train_run("brush", "default").name == "brush_default_2"     # highest number among finished ones
     assert sp.new_train_run("brush", "default").name == "brush_default_11"
     (sp.train / "brush_default_10" / "splat.ply").write_bytes(b"x")
     assert sp.latest_train_run("brush", "default").name == "brush_default_10"
@@ -45,7 +45,7 @@ def test_fill_merge_use_latest(tmp_path):
     assert merge.section_ply(p, ctx.section, ctx.paths).parent.name == "brush_fast_2"
 
 
-# ---------------- --rerun train (실제 Train 단계, 가짜 Brush) ----------------
+# ---------------- --rerun train (real Train stage, fake Brush) ----------------
 def _done_until_train(ctx):
     ps = ctx.paths
     cm.write_model(cm.read_model(ps.data_clean / "sparse" / "0"), ps.data / "sparse" / "0")
@@ -74,17 +74,17 @@ def test_rerun_train_new_folder(tmp_path, monkeypatch):
     run_all(p, until="train", echo=None)
     assert steps == ["brush_fast"]
     first = (ctx.paths.train / "brush_fast" / "splat.ply").read_bytes()
-    run_all(p, until="train", echo=None)                      # 끝남 -> 다시 안 돌림
+    run_all(p, until="train", echo=None)                      # finished -> not rerun
     assert steps == ["brush_fast"]
     assert run_all(p, until="train", echo=None, rerun="train")
     assert run_all(p, until="train", echo=None, rerun="train")
     assert steps == ["brush_fast", "brush_fast_2", "brush_fast_3"]
-    assert (ctx.paths.train / "brush_fast" / "splat.ply").read_bytes() == first    # 이전 결과 그대로
+    assert (ctx.paths.train / "brush_fast" / "splat.ply").read_bytes() == first    # previous result kept
     assert ctx.paths.latest_train_run("brush", "fast").name == "brush_fast_3"
-    # 앞 단계는 다시 안 돌고 이전 결과도 안 옮김
+    # earlier stages don't rerun and previous results aren't moved
     assert not list(ctx.paths.root.glob("*_prev_*"))
     log = (p.logs / "s1_train.log").read_text(encoding="utf-8")
-    assert "다시 돌림" in log
+    assert "train: rerun (--rerun)" in log
 
 
 def test_rerun_cli_option(tmp_path, monkeypatch):
@@ -95,10 +95,10 @@ def test_rerun_cli_option(tmp_path, monkeypatch):
     assert cli.main(["run", str(p.root), "--until", "train"]) == 0
     assert cli.main(["run", str(p.root), "--until", "train", "--rerun", "train"]) == 0
     assert steps == ["brush_fast", "brush_fast_2"]
-    assert cli.main(["run", str(p.root), "--rerun", "zzz"]) == 2           # 모르는 단계
+    assert cli.main(["run", str(p.root), "--rerun", "zzz"]) == 2           # unknown stage
 
 
-# ---------------- 다른 단계: _prev_<시각> ----------------
+# ---------------- other stages: _prev_<time> ----------------
 class Toy(Stage):
     def __init__(self, name, scope="section", sleep=None):
         self.name, self.scope, self.sleep = name, scope, sleep
@@ -119,7 +119,7 @@ class Toy(Stage):
             r = runner.run([sys.executable, "-c", f"import time; time.sleep({self.sleep})"],
                            log_file=self._dir(ctx).parent / "tool.log")
             if not r.ok:
-                return StageResult(False, f"코드 {r.code}")
+                return StageResult(False, f"code {r.code}")
         self._dir(ctx).mkdir(parents=True, exist_ok=True)
         (self._dir(ctx) / "r.txt").write_text(f"run {self.runs}")
         return StageResult(True)
@@ -141,7 +141,7 @@ def test_rerun_moves_prev(tmp_path, monkeypatch):
     assert [s.runs for s in st] == [1, 2, 2]
     sec = p.section("s1").root
     prev = list(sec.glob("out_b_prev_*"))
-    assert len(prev) == 1 and (prev[0] / "r.txt").read_text() == "run 1"      # 이전 결과 보존
+    assert len(prev) == 1 and (prev[0] / "r.txt").read_text() == "run 1"      # previous result kept
     assert (sec / "out_b" / "r.txt").read_text() == "run 2"
     assert not list(sec.glob("out_a_prev_*"))
     assert len(list(p.root.glob("out_c_prev_*"))) == 1
@@ -149,7 +149,7 @@ def test_rerun_moves_prev(tmp_path, monkeypatch):
         run_all(p, echo=None, rerun="zzz")
 
 
-# ---------------- 취소 ----------------
+# ---------------- cancel ----------------
 def test_cancel_kills_process(tmp_path, monkeypatch):
     st = [Toy("slow", sleep=60), Toy("after")]
     monkeypatch.setattr(base, "all_stages", lambda: st)
@@ -159,10 +159,10 @@ def test_cancel_kills_process(tmp_path, monkeypatch):
     t0 = time.time()
     assert run_all(p, echo=None, cancel=ev) is False
     assert time.time() - t0 < 8
-    assert st[1].runs == 0                                     # 다음 단계는 안 돎
-    assert "취소" in (p.logs / "s1_slow.log").read_text(encoding="utf-8")
-    assert "취소로 멈춤" in (p.section("s1").root / "tool.log").read_text(encoding="utf-8")
-    # 다음 실행은 이어서 (취소된 단계부터)
+    assert st[1].runs == 0                                     # next stage doesn't run
+    assert "cancelled" in (p.logs / "s1_slow.log").read_text(encoding="utf-8")
+    assert "stopped: cancelled" in (p.section("s1").root / "tool.log").read_text(encoding="utf-8")
+    # next run resumes (from the cancelled stage)
     st[0].sleep = None
     assert run_all(p, echo=None)
     assert [x.runs for x in st] == [2, 1]
@@ -186,7 +186,7 @@ def test_gui_cancel(tmp_path, monkeypatch):
     monkeypatch.setattr(base, "all_stages", lambda: st)
     p = toy_project(tmp_path)
     c = TestClient(create_app(p.root))
-    assert c.post("/api/run/cancel").status_code == 409        # 실행 중 아님
+    assert c.post("/api/run/cancel").status_code == 409        # not running
     assert c.post("/api/run", json={}).status_code == 200
     time.sleep(0.5)
     t0 = time.time()
@@ -197,4 +197,4 @@ def test_gui_cancel(tmp_path, monkeypatch):
             break
         time.sleep(0.05)
     assert not s["running"] and s["ok"] is False and time.time() - t0 < 8
-    assert any("취소" in line for line in s["lines"])
+    assert any("cancelled" in line for line in s["lines"])

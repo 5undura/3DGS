@@ -25,7 +25,7 @@ def test_rdp_and_resample():
 
 def test_anchor_edit_and_json_roundtrip(tmp_path):
     p = schemas.parse_path({"version": 1, "stroke": [[0, 0], [10, 0]], "anchors": [{"t": 0, "s": 0}, {"t": 20, "s": 10}]})
-    p = add_anchor(p, 10, point=(4, 0.7))                 # 선 위로 붙음
+    p = add_anchor(p, 10, point=(4, 0.7))                 # snapped onto the line
     assert [a.t for a in p.anchors] == [0, 10, 20] and p.anchors[1].point == pytest.approx((4, 0))
     p = move_anchor(p, 1, t=8, s=5)
     assert p.anchors[1].s == 5 and p.anchors[1].point is None
@@ -46,7 +46,7 @@ def test_outside_and_duration():
     segs = outside_segments(bad, plan)
     assert len(segs) == 1 and segs[0]["start"][0] == pytest.approx(6.5, abs=0.15)
     w = path_warnings(bad, plan, video_duration=60)
-    assert any("방 밖" in x for x in w) and any("영상 길이" in x for x in w)
+    assert any("leaves rooms" in x for x in w) and any("video length" in x for x in w)
     assert check_duration(cam, 80.5) == []
 
 
@@ -60,4 +60,4 @@ def test_prior_writes_warnings(tmp_path):
     schemas.write_json(frames / "done.json", {"version": 1, "fps": 24.0, "count": 5, "total_frames": 24 * 120})
     run_all(Project(root), only_section="room_b117", until="prior", echo=None)
     w = schemas.read_json(root / "sections" / "room_b117" / "colmap" / "priors_warnings.json")
-    assert w["video_duration"] == 120 and any("영상 길이" in x for x in w["warnings"])
+    assert w["video_duration"] == 120 and any("video length" in x for x in w["warnings"])

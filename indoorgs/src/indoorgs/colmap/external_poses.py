@@ -1,23 +1,30 @@
-"""바깥 자세(외부 SLAM·학습 모델이 낸 카메라 자세) 읽기. numpy 만 (사진 크기 읽을 때 PIL 또는 OpenCV).
+"""Read external poses (camera poses produced by an external SLAM / learned model). numpy only (PIL or OpenCV to read
+image size).
 
-지금 읽는 형식 두 가지 (read_external 이 알아서 고름):
-1) LingBot-Map 2.0 (Robbyant, github.com/Robbyant/lingbot-map-v2, 가중치 robbyant/lingbot-map-v2-base-streaming)
-   `infer.py --images <폴더> --output <새 폴더>` 출력 폴더. **CC BY-NC 4.0 (비상업)**: 연구·시험용으로만.
-   출력 형식 (lingbot_map2/utils/cli.py, load_fn.py, pose_enc.py 를 읽어 확인, 2026-12-02 클론):
-   - manifest.json: status ("running" | "failed" | "complete"), image_paths (입력 순서 = 파일 이름 자연 순서),
-     input_wh [w, h] (처리 크기, 기본 512x288), pose_convention "C2W", scene_scale "arbitrary", completed_outputs [npz 이름]
-   - <start:06d>_<end:06d>.npz: poses_c2w [N,4,4], intrinsics [N,3,3] (처리 크기 기준, 주점 = 가운데 W/2·H/2),
-     raw_indices [N] (image_paths 번호), depth [N,h,w,1]·depth_conf [N,h,w] (처리 크기, 자세 이동과 같은 제멋대로 축척,
-     z 깊이 = 광학축 방향. --no-depth 면 없음. read_lingbot_depth 가 따로 읽음), (frame_indices, pose_enc 는 안 읽음)
-   - 카메라 축 OpenCV (x 오른쪽, y 아래, z 앞) = COLMAP 카메라와 같음. 첫 묶음은 scale_frames(8)장, 그 뒤는 1장씩
-   - 사진은 "덮기" 크기 바꿈 + 가운데 자르기 (cover_resize): s = max(w/W, h/H), round(W s) x round(H s) 로 줄인 뒤
-     가운데 w x h. 4K 16:9 -> 512x288 은 자르기 없음. 내부 파라미터는 원래 크기로 되돌려 씀 (rescale_K)
-   - 공개 가중치는 루프 보정(GCR) 없는 온라인 모델 -> 재방문 때 드리프트가 남을 수 있음
-2) 일반 JSON (다른 바깥 자세용, write_pose_json 이 씀):
-   {"version": 1, "source": "...", "frames": [{"image": "f_00001_000000.jpg", "c2w": 4x4, "K": 3x3 (선택, 원래 크기)}],
-    "image_wh": [W, H] (선택)}
+Two formats are read now (read_external picks automatically):
+1) LingBot-Map 2.0 (Robbyant, github.com/Robbyant/lingbot-map-v2, weights robbyant/lingbot-map-v2-base-streaming)
+   output folder of `infer.py --images <folder> --output <new folder>`. **CC BY-NC 4.0 (non-commercial)**:
+   research/testing only. Output format (checked by reading lingbot_map2/utils/cli.py, load_fn.py, pose_enc.py, cloned
+   2026-12-02):
+   - manifest.json: status ("running" | "failed" | "complete"), image_paths (input order = natural file-name order),
+     input_wh [w, h] (processing size, default 512x288), pose_convention "C2W", scene_scale "arbitrary",
+     completed_outputs [npz names]
+   - <start:06d>_<end:06d>.npz: poses_c2w [N,4,4], intrinsics [N,3,3] (processing size, principal point = center W/2,
+     H/2), raw_indices [N] (image_paths indices), depth [N,h,w,1], depth_conf [N,h,w] (processing size, same arbitrary
+     scale as pose translation, z depth = along the optical axis. Absent with --no-depth. Read separately by
+     read_lingbot_depth), (frame_indices, pose_enc not read)
+   - camera axes OpenCV (x right, y down, z forward) = same as COLMAP camera. First batch is scale_frames(8) images,
+     then 1 at a time
+   - images are "cover" resized + center cropped (cover_resize): s = max(w/W, h/H), shrink to round(W s) x round(H s),
+     then center w x h. 4K 16:9 -> 512x288 has no crop. Intrinsics are converted back to the original size (rescale_K)
+   - public weights are an online model without loop correction (GCR) -> drift may remain on revisits
+2) generic JSON (for other external poses, written by write_pose_json):
+   {"version": 1, "source": "...", "frames": [{"image": "f_00001_000000.jpg", "c2w": 4x4, "K": 3x3 (optional, original
+   size)}],
+    "image_wh": [W, H] (optional)}
 
-돌려주는 자세는 모두 c2w (카메라 -> 월드, OpenCV 카메라 축). 축척·원점은 출처마다 제멋대로 (scene_scale arbitrary).
+Returned poses are all c2w (camera -> world, OpenCV camera axes). Scale and origin are arbitrary per source (scene_scale
+arbitrary).
 """
 from __future__ import annotations
 
@@ -32,28 +39,29 @@ import numpy as np
 
 LINGBOT_MANIFEST = "manifest.json"
 POSE_JSON = "poses.json"
-DEPTH_STORE = "indoorgs_depth.npz"   # poses 단계가 LingBot 출력 폴더 안에 쓰는 깊이 간추림 (k 장마다, float16)
+# depth digest written by the poses stage inside the LingBot output folder (every k images, float16)
+DEPTH_STORE = "indoorgs_depth.npz"
 _NPZ_RE = re.compile(r"^(\d{6})_(\d{6})\.npz$")
 
 
 class ExternalPoseError(ValueError):
-    """바깥 자세를 못 읽음 (한국어 메시지)."""
+    """Cannot read external poses."""
 
 
 @dataclass
 class ExternalPoses:
     source: str                                  # "lingbot" | "json"
-    names: list[str]                             # 입력 순서
-    c2w: dict[str, np.ndarray]                   # 이름 -> 4x4
-    K: dict[str, np.ndarray] = field(default_factory=dict)   # 이름 -> 3x3 (원래 사진 크기 기준, 없으면 빈 dict)
-    image_wh: tuple[int, int] | None = None      # 원래 사진 크기 (K 의 기준)
+    names: list[str]                             # input order
+    c2w: dict[str, np.ndarray]                   # name -> 4x4
+    K: dict[str, np.ndarray] = field(default_factory=dict)   # name -> 3x3 (original image size; empty dict if none)
+    image_wh: tuple[int, int] | None = None      # original image size (reference for K)
     info: dict = field(default_factory=dict)
 
     def __len__(self) -> int:
         return len(self.c2w)
 
     def arrays(self, names: list[str] | None = None) -> tuple[list[str], np.ndarray, np.ndarray]:
-        """(있는 이름들, R_wc (n,3,3), C (n,3)). names 를 주면 그 순서로 있는 것만."""
+        """(present names, R_wc (n,3,3), C (n,3)). If names is given, only those present, in that order."""
         nm = [n for n in (self.names if names is None else names) if n in self.c2w]
         if not nm:
             return [], np.zeros((0, 3, 3)), np.zeros((0, 3))
@@ -61,15 +69,16 @@ class ExternalPoses:
         return nm, T[:, :3, :3].copy(), T[:, :3, 3].copy()
 
     def focal(self) -> float | None:
-        """원래 크기 기준 초점거리 중앙값 (fx, fy 평균). K 가 없으면 None."""
+        """Median focal length at original size (mean of fx, fy). None if no K."""
         if not self.K:
             return None
         f = [0.5 * (k[0, 0] + k[1, 1]) for k in self.K.values()]
         return float(np.median(f))
 
     def scale_K_to(self, wh: tuple[int, int]) -> None:
-        """K 를 원래 사진 크기 wh 기준으로 (register 가 DB 카메라 크기로 부름). 처리 크기 K 면 덮기·자르기를 되돌리고,
-        다른 크기 기준이면 비율로. 기준 크기를 모르는 일반 JSON K 는 그대로 두고 wh 만 적음."""
+        """K relative to original image size wh (register calls it with the DB camera size). For processing-size K, undo
+        cover/crop; for another reference size, scale by ratio. Generic JSON K with unknown reference size is left as is
+        and only wh is recorded."""
         wh = (int(wh[0]), int(wh[1]))
         if self.K and self.image_wh != wh:
             in_wh = self.info.get("input_wh")
@@ -83,7 +92,8 @@ class ExternalPoses:
         self.info["image_wh"] = list(wh)
 
     def fingerprint(self) -> str:
-        """자세 내용 지문 (register 의 완료 표시용: 바깥 자세가 바뀌면 짝 후보부터 다시)."""
+        """Pose content fingerprint (for register's done marker: if external poses change, redo from pair
+        candidates)."""
         h = hashlib.sha1(self.source.encode())
         for n in sorted(self.c2w):
             h.update(n.encode())
@@ -92,12 +102,13 @@ class ExternalPoses:
 
 
 def basename(p: str) -> str:
-    """윈도·리눅스(WSL) 경로 모두에서 파일 이름만."""
+    """File name only, for both Windows and Linux (WSL) paths."""
     return re.split(r"[\\/]", str(p))[-1]
 
 
 def cover_crop(raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> tuple[float, float, int, int]:
-    """LingBot load_fn.cover_resize 와 같은 계산: (sx, sy, left, top). sx = 줄인 너비 / 원래 너비 (반올림 때문에 sx, sy 가 조금 다름)."""
+    """Same computation as LingBot load_fn.cover_resize: (sx, sy, left, top). sx = resized width / original width (sx,
+    sy differ slightly due to rounding)."""
     W, H = map(int, raw_wh)
     w, h = map(int, out_wh)
     s = max(w / W, h / H)
@@ -106,8 +117,8 @@ def cover_crop(raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> tuple[float,
 
 
 def rescale_K(K: np.ndarray, raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> np.ndarray:
-    """처리 크기(out_wh) 기준 K -> 원래 크기(raw_wh) 기준. 화소 모서리 기준 좌표 (COLMAP 과 같음, 주점 W/2 = 가운데):
-    원래 x = (처리 x + left) / sx."""
+    """K at processing size (out_wh) -> K at original size (raw_wh). Pixel-corner coordinates (same as COLMAP, principal
+    point W/2 = center): original x = (processing x + left) / sx."""
     sx, sy, left, top = cover_crop(raw_wh, out_wh)
     K = np.asarray(K, float)
     out = np.eye(3)
@@ -120,7 +131,7 @@ def rescale_K(K: np.ndarray, raw_wh: tuple[int, int], out_wh: tuple[int, int]) -
 
 
 def image_size(path: Path) -> tuple[int, int] | None:
-    """사진 크기 (w, h). 못 읽으면 None."""
+    """Image size (w, h). None if unreadable."""
     path = Path(path)
     if not path.is_file():
         return None
@@ -139,18 +150,18 @@ def image_size(path: Path) -> tuple[int, int] | None:
 
 
 def _check_pose(T: np.ndarray, what: str) -> np.ndarray:
-    """4x4 c2w 검사 + 회전을 가장 가까운 회전 행렬로 (SVD). 틀리면 ExternalPoseError."""
+    """Check 4x4 c2w + project rotation to the nearest rotation matrix (SVD). ExternalPoseError if invalid."""
     T = np.asarray(T, float)
     if T.shape == (3, 4):
         T = np.vstack([T, [0, 0, 0, 1.0]])
     if T.shape != (4, 4):
-        raise ExternalPoseError(f"{what}: 자세 모양이 {T.shape} (4x4 여야 함)")
+        raise ExternalPoseError(f"{what}: pose shape is {T.shape} (must be 4x4)")
     if not np.all(np.isfinite(T)):
-        raise ExternalPoseError(f"{what}: 자세에 nan/inf 가 있음")
+        raise ExternalPoseError(f"{what}: pose contains nan/inf")
     R = T[:3, :3]
     U, S, Vt = np.linalg.svd(R)
     if np.linalg.det(U @ Vt) < 0 or S.min() < 0.5 or S.max() > 2.0:
-        raise ExternalPoseError(f"{what}: 회전 행렬이 아님 (특이값 {np.round(S, 3).tolist()})")
+        raise ExternalPoseError(f"{what}: not a rotation matrix (singular values {np.round(S, 3).tolist()})")
     T = T.copy()
     T[:3, :3] = U @ Vt
     return T
@@ -158,34 +169,35 @@ def _check_pose(T: np.ndarray, what: str) -> np.ndarray:
 
 def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_dir: Path | None = None,
                  allow_incomplete: bool = False) -> ExternalPoses:
-    """LingBot-Map 2.0 출력 폴더 -> ExternalPoses (이름 = manifest image_paths 의 파일 이름).
-    image_wh: 원래 사진 크기. 없으면 frames_dir/<이름> 또는 manifest 경로의 첫 사진에서 읽음 (못 읽으면 K 는 처리 크기 그대로,
-    info["K_scaled"] = False). allow_incomplete: status 가 complete 가 아니어도 있는 npz 만 읽음 (끊긴 실행 확인용)."""
+    """LingBot-Map 2.0 output folder -> ExternalPoses (names = file names of manifest image_paths).
+    image_wh: original image size. If missing, read from frames_dir/<name> or the first image at a manifest path (if
+    unreadable, K stays at processing size, info["K_scaled"] = False). allow_incomplete: read available npz even if
+    status is not complete (to inspect interrupted runs)."""
     d = Path(out_dir)
     mf = d / LINGBOT_MANIFEST
     if not d.is_dir():
-        raise ExternalPoseError(f"LingBot 출력 폴더가 없음: {d}")
+        raise ExternalPoseError(f"LingBot output folder not found: {d}")
     if not mf.is_file():
-        raise ExternalPoseError(f"{mf} 없음: LingBot infer.py --output 폴더가 아님")
+        raise ExternalPoseError(f"{mf} missing: not a LingBot infer.py --output folder")
     try:
         man = json.loads(mf.read_text(encoding="utf-8"))
     except ValueError as e:
-        raise ExternalPoseError(f"{mf} 를 못 읽음 (JSON 오류 {e})") from None
+        raise ExternalPoseError(f"Cannot read {mf} (JSON error {e})") from None
     status = man.get("status")
     if status != "complete" and not allow_incomplete:
-        why = {"running": "아직 도는 중이거나 중간에 끊김", "failed": f"실패 ({man.get('error', '')})"}.get(
-            status, f"상태 {status!r}")
-        raise ExternalPoseError(f"LingBot 실행이 끝나지 않음: {why}. 다시 돌리고 status 가 complete 인지 확인 ({mf})")
+        why = {"running": "still running or interrupted", "failed": f"failed ({man.get('error', '')})"}.get(
+            status, f"status {status!r}")
+        raise ExternalPoseError(f"LingBot run did not finish: {why}. Rerun and check that status is complete ({mf})")
     conv = man.get("pose_convention")
     if conv not in (None, "C2W"):
-        raise ExternalPoseError(f"pose_convention {conv!r}: C2W 만 읽음")
+        raise ExternalPoseError(f"pose_convention {conv!r}: only C2W is supported")
     paths = man.get("image_paths") or []
     if not paths:
-        raise ExternalPoseError(f"{mf}: image_paths 가 비어 있음")
+        raise ExternalPoseError(f"{mf}: image_paths is empty")
     names = [basename(p) for p in paths]
     if len(set(names)) != len(names):
         dup = sorted({n for n in names if names.count(n) > 1})[:5]
-        raise ExternalPoseError(f"입력 사진 이름이 겹침 {dup} (폴더가 여러 개 섞였는지 확인)")
+        raise ExternalPoseError(f"Duplicate input image names {dup} (check whether multiple folders were mixed)")
     in_wh = tuple(int(v) for v in (man.get("input_wh") or (0, 0)))
     files = man.get("completed_outputs") or sorted(p.name for p in d.glob("*.npz") if _NPZ_RE.match(p.name))
     c2w: dict[str, np.ndarray] = {}
@@ -193,10 +205,10 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
     for fn in files:
         p = d / fn
         if not p.is_file():
-            raise ExternalPoseError(f"manifest 에 있는 {fn} 가 없음 (출력 폴더를 옮기다 빠졌는지 확인)")
+            raise ExternalPoseError(f"{fn} listed in manifest is missing (lost when moving the output folder?)")
         with np.load(p, allow_pickle=False) as z:
             if "poses_c2w" not in z.files:
-                raise ExternalPoseError(f"{fn}: poses_c2w 없음")
+                raise ExternalPoseError(f"{fn}: no poses_c2w")
             P = np.asarray(z["poses_c2w"], float)
             Ks = np.asarray(z["intrinsics"], float) if "intrinsics" in z.files else None
             if "raw_indices" in z.files:
@@ -204,23 +216,23 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
             else:
                 m = _NPZ_RE.match(fn)
                 if not m:
-                    raise ExternalPoseError(f"{fn}: raw_indices 도 없고 이름도 <시작>_<끝>.npz 가 아님")
+                    raise ExternalPoseError(f"{fn}: no raw_indices and name is not <start>_<end>.npz")
                 idx = np.arange(int(m.group(1)), int(m.group(2)))
         if P.ndim != 3 or len(P) != len(idx):
-            raise ExternalPoseError(f"{fn}: poses_c2w {P.shape} 와 번호 {len(idx)}개가 안 맞음")
+            raise ExternalPoseError(f"{fn}: poses_c2w {P.shape} does not match {len(idx)} indices")
         for k, i in enumerate(idx):
             if not 0 <= i < len(names):
-                raise ExternalPoseError(f"{fn}: 번호 {i} 가 입력 사진 수 {len(names)} 밖")
+                raise ExternalPoseError(f"{fn}: index {i} is outside input image count {len(names)}")
             nm = names[i]
             c2w[nm] = _check_pose(P[k], f"{fn} #{i} ({nm})")
             if Ks is not None:
                 Kp[nm] = np.asarray(Ks[k], float).reshape(3, 3)
     if not c2w:
-        raise ExternalPoseError(f"{d}: 자세가 든 npz 가 없음")
+        raise ExternalPoseError(f"{d}: no npz containing poses")
     missing = [n for n in names if n not in c2w]
     if missing and not allow_incomplete:
-        raise ExternalPoseError(f"자세가 없는 사진 {len(missing)}장 (예: {missing[:3]}). 출력이 덜 끝남")
-    # 원래 사진 크기
+        raise ExternalPoseError(f"{len(missing)} images without poses (e.g. {missing[:3]}). Output is incomplete")
+    # original image size
     wh = tuple(int(v) for v in image_wh) if image_wh else None
     if wh is None:
         for cand in ([Path(frames_dir) / names[0]] if frames_dir else []) + [Path(paths[0])]:
@@ -241,31 +253,31 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
             "aspect_cropped": bool(left or top) if left is not None else None,
             "scene_scale": man.get("scene_scale"), "keyframe_interval": man.get("keyframe_interval"),
             "persistent": len(man.get("persistent_raw_ids") or []),
-            "license": "CC BY-NC 4.0 (LingBot-Map 2.0, 비상업)"}
+            "license": "CC BY-NC 4.0 (LingBot-Map 2.0, non-commercial)"}
     if sx is not None and abs(sx - sy) > 1e-3:
         info["axis_scale_diff"] = round(abs(sx - sy), 5)
     return ExternalPoses("lingbot", names, c2w, K, wh, info)
 
 
 def read_pose_json(path: Path) -> ExternalPoses:
-    """일반 JSON (모듈 설명 2) -> ExternalPoses."""
+    """Generic JSON (module docstring 2) -> ExternalPoses."""
     path = Path(path)
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        raise ExternalPoseError(f"바깥 자세 파일이 없음: {path}") from None
+        raise ExternalPoseError(f"External pose file not found: {path}") from None
     except ValueError as e:
-        raise ExternalPoseError(f"{path} 를 못 읽음 (JSON 오류 {e})") from None
+        raise ExternalPoseError(f"Cannot read {path} (JSON error {e})") from None
     fr = d.get("frames") if isinstance(d, dict) else None
     if not fr:
-        raise ExternalPoseError(f"{path}: frames 가 비어 있음 (형식: {{\"frames\": [{{\"image\", \"c2w\"}}]}})")
+        raise ExternalPoseError(f"{path}: frames is empty (format: {{\"frames\": [{{\"image\", \"c2w\"}}]}})")
     names, c2w, K = [], {}, {}
     for k, f in enumerate(fr):
         nm = basename(f.get("image", ""))
         if not nm or "c2w" not in f:
-            raise ExternalPoseError(f"{path}: frames[{k}] 에 image 또는 c2w 가 없음")
+            raise ExternalPoseError(f"{path}: frames[{k}] is missing image or c2w")
         if nm in c2w:
-            raise ExternalPoseError(f"{path}: 사진 이름이 겹침 {nm}")
+            raise ExternalPoseError(f"{path}: duplicate image name {nm}")
         names.append(nm)
         c2w[nm] = _check_pose(np.asarray(f["c2w"], float), f"{path.name} {nm}")
         if f.get("K") is not None:
@@ -293,7 +305,7 @@ def write_pose_json(ep: ExternalPoses, path: Path) -> None:
 
 def read_external(path: Path, image_wh: tuple[int, int] | None = None, frames_dir: Path | None = None,
                   allow_incomplete: bool = False) -> ExternalPoses:
-    """폴더에 manifest.json 이 있으면 LingBot, poses.json 이 있으면 일반 JSON, .json 파일이면 일반 JSON."""
+    """LingBot if the folder has manifest.json, generic JSON if it has poses.json or if it is a .json file."""
     p = Path(path)
     if p.is_dir() and (p / LINGBOT_MANIFEST).is_file():
         return read_lingbot(p, image_wh, frames_dir, allow_incomplete)
@@ -302,25 +314,26 @@ def read_external(path: Path, image_wh: tuple[int, int] | None = None, frames_di
     if p.is_file() and p.suffix.lower() == ".json":
         return read_pose_json(p)
     if not p.exists():
-        raise ExternalPoseError(f"바깥 자세 경로가 없음: {p}")
-    raise ExternalPoseError(f"{p}: {LINGBOT_MANIFEST}(LingBot 출력) 또는 {POSE_JSON} 가 없음")
+        raise ExternalPoseError(f"External pose path not found: {p}")
+    raise ExternalPoseError(f"{p}: no {LINGBOT_MANIFEST} (LingBot output) or {POSE_JSON}")
 
 
 def rot_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:
-    """두 회전 차이 (도)."""
+    """Difference between two rotations (deg)."""
     c = (np.trace(Ra.T @ Rb) - 1.0) / 2.0
     return math.degrees(math.acos(max(-1.0, min(1.0, float(c)))))
 
 
-# ---------------------------------------------------------------- 깊이 (12-05, register.lingbot_depth)
+# ---------------------------------------------------------------- depth (12-05, register.lingbot_depth)
 @dataclass
 class DepthSet:
-    """LingBot 깊이 묶음. depth·conf (M, h, w) float16, 처리 크기(depth_wh) 화소. 값은 LingBot 단위 (자세 이동과 같은 축척)."""
+    """LingBot depth bundle. depth, conf (M, h, w) float16, processing-size (depth_wh) pixels. Values in LingBot units
+    (same scale as pose translation)."""
     names: list[str]
     depth: np.ndarray
     conf: np.ndarray
-    input_wh: tuple[int, int]                    # LingBot 처리 크기 (cover_resize 결과)
-    image_wh: tuple[int, int] | None             # 원래 사진 크기
+    input_wh: tuple[int, int]                    # LingBot processing size (cover_resize result)
+    image_wh: tuple[int, int] | None             # original image size
     info: dict = field(default_factory=dict)
 
     def __len__(self) -> int:
@@ -332,7 +345,7 @@ class DepthSet:
 
 
 def depth_order_pick(n: int, stride: int) -> list[int]:
-    """입력 순서 번호 중 깊이를 남길 것: 0, stride, 2 stride, ... (마지막 장도)."""
+    """Input-order indices whose depth to keep: 0, stride, 2 stride, ... (plus the last image)."""
     stride = max(1, int(stride))
     k = list(range(0, n, stride))
     if n and k[-1] != n - 1:
@@ -342,18 +355,18 @@ def depth_order_pick(n: int, stride: int) -> list[int]:
 
 def _depth_arrays(z, fn: str) -> tuple[np.ndarray, np.ndarray]:
     if "depth" not in z.files:
-        raise ExternalPoseError(f"{fn}: depth 없음 (LingBot 을 --no-depth 로 돌렸음. register.lingbot_depth: true 로 다시)")
+        raise ExternalPoseError(f"{fn}: no depth (LingBot ran with --no-depth; rerun with register.lingbot_depth: true)")
     D = np.asarray(z["depth"])
     if D.ndim == 4 and D.shape[-1] == 1:
         D = D[..., 0]
     if D.ndim != 3:
-        raise ExternalPoseError(f"{fn}: depth 모양 {D.shape} ([N,h,w,1] 또는 [N,h,w] 여야 함)")
+        raise ExternalPoseError(f"{fn}: depth shape {D.shape} (must be [N,h,w,1] or [N,h,w])")
     if "depth_conf" in z.files:
         Cf = np.asarray(z["depth_conf"])
         if Cf.ndim == 4 and Cf.shape[-1] == 1:
             Cf = Cf[..., 0]
         if Cf.shape != D.shape:
-            raise ExternalPoseError(f"{fn}: depth_conf {Cf.shape} 와 depth {D.shape} 모양이 다름")
+            raise ExternalPoseError(f"{fn}: depth_conf {Cf.shape} and depth {D.shape} shapes differ")
     else:
         Cf = np.ones_like(D)
     return D, Cf
@@ -369,7 +382,7 @@ def read_depth_store(path: Path) -> DepthSet:
 
 
 def write_depth_store(ds: DepthSet, path: Path) -> Path:
-    """깊이 간추림 npz (float16). 1,100장 4장마다 = 275장 x 512x288 x 2 x 2 B = 약 160 MB."""
+    """Depth digest npz (float16). 1,100 images, every 4th = 275 images x 512x288 x 2 x 2 B = about 160 MB."""
     path = Path(path)
     tmp = path.with_name(path.stem + "_tmp.npz")
     np.savez(tmp, names=np.array(ds.names), depth=ds.depth.astype(np.float16), conf=ds.conf.astype(np.float16),
@@ -381,8 +394,9 @@ def write_depth_store(ds: DepthSet, path: Path) -> Path:
 
 def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int] | None = None,
                        frames_dir: Path | None = None, use_store: bool = True) -> DepthSet:
-    """LingBot 출력 폴더의 깊이 (k = stride 장마다, float16). 폴더에 DEPTH_STORE 가 있고 그 간격이 stride 를 나누면 그것을 씀.
-    없으면 npz 를 하나씩 열어 depth·depth_conf 를 읽음 (모두 float32 로 두면 1,100장 1.3 GB 라 고른 장만)."""
+    """Depth from the LingBot output folder (every k = stride images, float16). If the folder has DEPTH_STORE and its
+    spacing divides stride, use it. Otherwise open each npz and read depth, depth_conf (all as float32 would be 1.3 GB
+    for 1,100 images, so only selected images)."""
     d = Path(out_dir)
     store = d / DEPTH_STORE
     if use_store and store.is_file():
@@ -399,11 +413,11 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
             return ds
     mf = d / LINGBOT_MANIFEST
     if not mf.is_file():
-        raise ExternalPoseError(f"{mf} 없음: 깊이를 읽을 LingBot 출력 폴더가 아님")
+        raise ExternalPoseError(f"{mf} missing: not a LingBot output folder to read depth from")
     try:
         man = json.loads(mf.read_text(encoding="utf-8"))
     except ValueError as e:
-        raise ExternalPoseError(f"{mf} 를 못 읽음 (JSON 오류 {e})") from None
+        raise ExternalPoseError(f"Cannot read {mf} (JSON error {e})") from None
     paths = man.get("image_paths") or []
     names = [basename(p) for p in paths]
     in_wh = tuple(int(v) for v in (man.get("input_wh") or (0, 0)))
@@ -413,10 +427,10 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
     for fn in files:
         m = _NPZ_RE.match(fn)
         if m and not any(int(m.group(1)) <= i < int(m.group(2)) for i in want):
-            continue                                   # 고른 장이 없는 묶음은 열지 않음
+            continue                                   # do not open batches with no selected images
         p = d / fn
         if not p.is_file():
-            raise ExternalPoseError(f"manifest 에 있는 {fn} 가 없음")
+            raise ExternalPoseError(f"{fn} listed in manifest is missing")
         with np.load(p, allow_pickle=False) as z:
             idx = np.asarray(z["raw_indices"], int).reshape(-1) if "raw_indices" in z.files else \
                 np.arange(int(m.group(1)), int(m.group(2)))
@@ -429,7 +443,7 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
                 got_d.append(D[k].astype(np.float16))
                 got_c.append(Cf[k].astype(np.float16))
     if not got_n:
-        raise ExternalPoseError(f"{d}: 깊이가 든 npz 가 없음")
+        raise ExternalPoseError(f"{d}: no npz containing depth")
     wh = tuple(int(v) for v in image_wh) if image_wh else None
     if wh is None:
         for cand in ([Path(frames_dir) / names[0]] if frames_dir else []) + [Path(paths[0])]:
@@ -443,16 +457,17 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
     info = {"dir": str(d), "stride": int(stride), "frames": len(names), "kept": len(got_n),
             "order": names, "depth_wh": [int(D.shape[2]), int(D.shape[1])], "dtype": "float16"}
     if in_wh[0] > 0 and (D.shape[2], D.shape[1]) != in_wh:
-        info["note"] = f"깊이 크기 {D.shape[2]}x{D.shape[1]} != input_wh {in_wh[0]}x{in_wh[1]} (비율로 맞춤)"
+        info["note"] = f"depth size {D.shape[2]}x{D.shape[1]} != input_wh {in_wh[0]}x{in_wh[1]} (scaled by ratio)"
     return DepthSet([got_n[i] for i in order], D, np.stack([got_c[i] for i in order]),
                     in_wh if in_wh[0] > 0 else (int(D.shape[2]), int(D.shape[1])), wh, info)
 
 
 def depth_to_image_px(u, v, image_wh: tuple[int, int], input_wh: tuple[int, int],
                       depth_wh: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """깊이 화소 번호 (u, v) (처리 크기, 정수 = 화소) -> 원래 사진 좌표 (COLMAP: 화소 모서리 기준, 화소 가운데 = i + 0.5).
-    덮기 크기 바꿈 + 가운데 자르기를 되돌림: 원래 x = (처리 x + left) / sx, 처리 x = u + 0.5.
-    (LingBot 의 자체 역투영은 u 를 그대로 쓰고 cx = W/2: 처리 화소 반 칸 차이 = 4K 에서 약 3.75 px, 0.1° 미만)"""
+    """Depth pixel index (u, v) (processing size, integer = pixel) -> original image coordinates (COLMAP: pixel-corner
+    origin, pixel center = i + 0.5). Undo cover resize + center crop: original x = (processing x + left) / sx,
+    processing x = u + 0.5. (LingBot's own back-projection uses u as is with cx = W/2: half a processing pixel off
+    = about 3.75 px at 4K, under 0.1°)"""
     sx, sy, left, top = cover_crop(image_wh, input_wh)
     u = np.asarray(u, float)
     v = np.asarray(v, float)
@@ -464,7 +479,8 @@ def depth_to_image_px(u, v, image_wh: tuple[int, int], input_wh: tuple[int, int]
 
 def image_to_depth_px(x, y, image_wh: tuple[int, int], input_wh: tuple[int, int],
                       depth_wh: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """depth_to_image_px 의 반대: 원래 사진 좌표 -> 깊이 화소 번호 (실수, 쌍선형 보간용)."""
+    """Inverse of depth_to_image_px: original image coordinates -> depth pixel index (float, for bilinear
+    interpolation)."""
     sx, sy, left, top = cover_crop(image_wh, input_wh)
     u = np.asarray(x, float) * sx - left - 0.5
     v = np.asarray(y, float) * sy - top - 0.5

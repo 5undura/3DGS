@@ -1,12 +1,15 @@
-"""COLMAP 모델(sparse/N) 읽기·쓰기 - numpy 만. 저장소 tools/fill/colmap_io.py, tools/diagnose.py 를 옮겨 넓힘.
+"""Read/write COLMAP models (sparse/N) - numpy only. Ported and extended from the repo's tools/fill/colmap_io.py,
+tools/diagnose.py.
 
-형식은 COLMAP 4.2.1 소스 src/colmap/scene/reconstruction_io_binary.cc 로 확인 (2026-11-27):
-- cameras.bin  : u64 개수, [i32 id, i32 model, u64 w, u64 h, f64 params...]
-- images.bin   : u64 개수, [u32 id, f64 qw qx qy qz, f64 tx ty tz, u32 camera_id, name\\0, u64 n, (f64 x, f64 y, u64 point3D_id)*n]
-- points3D.bin : u64 개수, [u64 id, f64 xyz, u8 rgb, f64 error, u64 L, (u32 image_id, u32 point2D_idx)*L]
-- frames.bin (4.x): u64 개수, [u32 frame_id, u32 rig_id, f64 qw..tz(7), u32 n, (i32 sensor_type, u32 sensor_id, u64 data_id)*n]
-- rigs.bin (4.x): 손대지 않고 그대로 복사
-txt 모델은 읽기만 (cameras/images/points3D). 쓰기는 항상 bin.
+Format checked against COLMAP 4.2.1 source src/colmap/scene/reconstruction_io_binary.cc (2026-11-27):
+- cameras.bin  : u64 count, [i32 id, i32 model, u64 w, u64 h, f64 params...]
+- images.bin   : u64 count, [u32 id, f64 qw qx qy qz, f64 tx ty tz, u32 camera_id, name\\0, u64 n, (f64 x, f64 y, u64
+  point3D_id)*n]
+- points3D.bin : u64 count, [u64 id, f64 xyz, u8 rgb, f64 error, u64 L, (u32 image_id, u32 point2D_idx)*L]
+- frames.bin (4.x): u64 count, [u32 frame_id, u32 rig_id, f64 qw..tz(7), u32 n, (i32 sensor_type, u32 sensor_id, u64
+  data_id)*n]
+- rigs.bin (4.x): copied as is, untouched
+txt models are read only (cameras/images/points3D). Always written as bin.
 """
 from __future__ import annotations
 
@@ -42,7 +45,7 @@ class Image:
     camera_id: int
     name: str
     xy: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
-    pid: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int64))   # -1 = 3D 점 없음
+    pid: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int64))   # -1 = no 3D point
 
     @property
     def R(self) -> np.ndarray:
@@ -50,7 +53,7 @@ class Image:
 
     @property
     def center(self) -> np.ndarray:
-        """카메라 중심 (월드 좌표) = -R^T t"""
+        """Camera center (world coords) = -R^T t"""
         return -self.R.T @ self.t
 
 
@@ -103,10 +106,10 @@ def find_model(folder: Path) -> tuple[Path, str]:
         for ext in ("bin", "txt"):
             if (d / f"images.{ext}").is_file():
                 return d, ext
-    raise FileNotFoundError(f"COLMAP 모델을 찾지 못함: {folder}")
+    raise FileNotFoundError(f"COLMAP model not found: {folder}")
 
 
-# ---------------- 읽기 ----------------
+# ---------------- read ----------------
 def _read_cameras_bin(p: Path) -> dict[int, Camera]:
     data = p.read_bytes()
     off, cams = 8, {}
@@ -202,7 +205,7 @@ def read_model(folder: Path) -> Model:
 
 
 def count_images(folder: Path) -> int:
-    """등록된 사진 수 (images.bin 앞 8바이트만 읽음)."""
+    """Number of registered images (reads only the first 8 bytes of images.bin)."""
     d, ext = find_model(folder)
     if ext == "bin":
         with (d / "images.bin").open("rb") as f:
@@ -210,7 +213,7 @@ def count_images(folder: Path) -> int:
     return len(_read_txt(d)[1])
 
 
-# ---------------- 쓰기 (bin) ----------------
+# ---------------- write (bin) ----------------
 def write_model(model: Model, out: Path) -> None:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -250,11 +253,11 @@ def write_model(model: Model, out: Path) -> None:
 
 
 def remove_images(model: Model, names: set[str]) -> tuple[Model, int]:
-    """사진을 뺀 새 모델 (COLMAP image_deleter 와 같은 결과를 목표로).
-    - 사진 삭제, 3D 점 트랙에서 그 사진 관측 삭제, 관측이 2개 미만이 된 점 삭제
-    - 삭제된 점을 가리키던 다른 사진의 point3D_id 는 -1
-    - frames.bin 에서 그 사진(data_id) 삭제, 빈 프레임은 삭제
-    돌려줌: (새 모델, 지운 사진 수)"""
+    """New model with images removed (aims to match COLMAP image_deleter).
+    - delete images, delete their observations from 3D point tracks, delete points left with fewer than 2 observations
+    - point3D_id of other images pointing to deleted points becomes -1
+    - delete those images (data_id) from frames.bin, delete empty frames
+    Returns (new model, number of images removed)"""
     drop = {iid for iid, im in model.images.items() if im.name in names}
     images = {iid: Image(im.id, im.q, im.t, im.camera_id, im.name, im.xy, im.pid.copy())
               for iid, im in model.images.items() if iid not in drop}

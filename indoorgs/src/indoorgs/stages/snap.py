@@ -1,15 +1,18 @@
-"""4½. 벽에 붙이기 (train 뒤, fill 앞). train/<run>/splat.ply + walls/planes.json -> train/<run>/splat_walls.ply, walls.json
+"""4½. Snap to walls (after train, before fill). train/<run>/splat.ply + walls/planes.json ->
+train/<run>/splat_walls.ply, walls.json
 
-- 벽 뒤(문 구멍이 아닌 곳)와 바닥 아래·천장 위 부유물을 지우고
-- 면에서 band 안의 스플랫을 면 위로 옮겨 법선 방향으로 납작하게 (walls/snap.py)
-- 원본 splat.ply 는 그대로. fill·merge 는 splat_walls.ply 가 있으면 그것을 씀 (stages/fill.py train_ply)
-- 맞춘 면(planes.json fit source "fit")만 씀. 바닥·천장은 스플랫 밀도 봉우리로 한 번 더 확인 (walls/snap.py).
-  불투명 스플랫 절반 넘게 도면 방 밖이면 도면 좌표 PLY 가 아닌 것으로 보고 건너뜀 (walls.json skipped).
-- 낡은 결과 고르지 않기: best_ply 는 설정(walls.snap/repair, config.cleanup_on)과 시각을 확인
-  (repaired >= 그 입력, clean >= 그 입력, walls >= splat.ply. 입력 이름은 clean.json·repair.json "input" 과도 대조)
+- remove floaters behind walls (outside door holes), below the floor and above the ceiling
+- move splats within band of a plane onto it and flatten them along the normal (walls/snap.py)
+- original splat.ply untouched. fill/merge use splat_walls.ply if present (stages/fill.py train_ply)
+- only fitted planes (planes.json fit source "fit"). Floor/ceiling are rechecked against the splat density peak
+  (walls/snap.py). If over half the opaque splats are outside the plan rooms, the PLY is treated as not in plan coords
+  and skipped (walls.json skipped).
+- never pick stale results: best_ply checks settings (walls.snap/repair, config.cleanup_on) and mtimes
+  (repaired >= its input, clean >= its input, walls >= splat.ply; input names are also checked against
+  clean.json/repair.json "input")
 
-정리(Cleanup, "cleanup"): snap 뒤·repair 앞. splat_walls.ply(유효할 때) 또는 splat.ply -> splat_clean.ply, clean.json,
-removed_clean.ply (지운 스플랫만, 사람이 열어 확인용). 도면 좌표가 아닌 구간에서도 돎 (walls/cleanup.py).
+Cleanup ("cleanup"): after snap, before repair. splat_walls.ply (if valid) or splat.ply -> splat_clean.ply, clean.json,
+removed_clean.ply (removed splats only, for manual inspection). Runs on non-plan-coords sections too (walls/cleanup.py).
 """
 from __future__ import annotations
 
@@ -37,8 +40,8 @@ def latest_run(ctx: StageContext) -> Path:
 
 
 def walls_ply_flags(project, paths) -> tuple[bool, bool]:
-    """(splat_walls.ply 를 써도 되나, splat_repaired.ply 를 써도 되나) - 지금 설정·좌표 기준.
-    설정을 끄거나 구간이 도면 좌표가 아니게 되면 예전에 만든 파일은 안 씀."""
+    """(may use splat_walls.ply, may use splat_repaired.ply) - by current settings/coords.
+    If a setting is turned off or the section is no longer in plan coords, previously built files are not used."""
     from .diagnose import paths_in_plan_coords
     wc = project.cfg.walls
     snap_on = bool(wc.enabled and wc.snap and project.has_space and paths_in_plan_coords(paths))
@@ -46,14 +49,16 @@ def walls_ply_flags(project, paths) -> tuple[bool, bool]:
 
 
 def chain_flags(project, paths) -> tuple[bool, bool, bool]:
-    """(snap, repair, cleanup) 결과를 써도 되나 - 지금 설정·좌표 기준. best_ply(run, *chain_flags(..)) 로 씀."""
+    """Whether (snap, repair, cleanup) results may be used - by current settings/coords. Used as best_ply(run,
+    *chain_flags(..))."""
     snap_on, rep_on = walls_ply_flags(project, paths)
     from ..config import cleanup_on
     return snap_on, rep_on, cleanup_on(project.cfg)
 
 
 def train_ply(ctx: StageContext) -> Path:
-    """fill·merge 가 쓸 학습 결과: 메운 것 > 정리한 것 > 벽에 붙인 것 > splat.ply (설정이 켜져 있고 입력보다 새것일 때만)."""
+    """Training result for fill/merge: repaired > cleaned > wall-snapped > splat.ply (only if enabled and newer than
+    its input)."""
     return best_ply(latest_run(ctx), *chain_flags(ctx.project, ctx.paths))
 
 
@@ -62,7 +67,8 @@ def _mtime(p: Path) -> float:
 
 
 def _made_from(out: Path, js: Path, src: Path) -> bool:
-    """out 이 있고 src 보다 새것이고, js 에 적힌 입력 이름("input")이 있으면 src 와 같음 (설정을 바꿔 입력이 달라진 경우)."""
+    """out exists, is newer than src, and if js records an input name ("input") it matches src (input changes after
+    settings change)."""
     if not out.exists() or _mtime(out) < _mtime(src):
         return False
     if js.exists():
@@ -76,9 +82,10 @@ def _made_from(out: Path, js: Path, src: Path) -> bool:
 
 
 def best_ply(run: Path, use_snap: bool = True, use_repair: bool = True, use_clean: bool = True) -> Path:
-    """splat_repaired.ply > splat_clean.ply > splat_walls.ply > splat.ply. 각자 설정이 켜져 있고 바로 앞 입력보다 새것일 때만
-    (시각이 거꾸로면 - 앞 단계를 다시 돌렸는데 뒤 단계는 안 돎 - 낡은 결과로 보고 안 씀).
-    입력: walls <- splat.ply, clean <- (유효한 walls, 없으면 splat.ply), repaired <- (유효한 clean, 없으면 walls; snap 필요)."""
+    """splat_repaired.ply > splat_clean.ply > splat_walls.ply > splat.ply. Each only if enabled and newer than its
+    direct input (reversed mtimes - an earlier stage rerun without the later one - mean a stale result, not used).
+    Inputs: walls <- splat.ply, clean <- (valid walls, else splat.ply), repaired <- (valid clean, else walls; needs
+    snap)."""
     cur = run / "splat.ply"
     walls = run / SNAP_PLY
     walls_ok = use_snap and walls.exists() and _mtime(walls) >= _mtime(cur)
@@ -92,12 +99,12 @@ def best_ply(run: Path, use_snap: bool = True, use_repair: bool = True, use_clea
 
 
 def cleanup_input(ctx: StageContext) -> Path:
-    """cleanup 의 입력: 유효한 splat_walls.ply, 아니면 splat.ply."""
+    """cleanup input: valid splat_walls.ply, else splat.ply."""
     return best_ply(latest_run(ctx), walls_ply_flags(ctx.project, ctx.paths)[0], False, False)
 
 
 def repair_input(ctx: StageContext) -> Path:
-    """repair 의 입력: 유효한 splat_clean.ply (walls 에서 만든 것), 아니면 splat_walls.ply."""
+    """repair input: valid splat_clean.ply (built from walls), else splat_walls.ply."""
     run = latest_run(ctx)
     snap_on, _, clean_on = chain_flags(ctx.project, ctx.paths)
     cur = best_ply(run, snap_on, False, clean_on)
@@ -105,20 +112,23 @@ def repair_input(ctx: StageContext) -> Path:
 
 
 def load_planes(paths) -> tuple[list, dict, dict]:
-    """walls/planes.json -> (면 목록, 맞춤 정보 {id: fit 항목}, 원본 dict)."""
+    """walls/planes.json -> (plane list, fit info {id: fit entry}, raw dict)."""
     d = schemas.read_json(paths.planes_json)
     planes = [wp.plane_from_json(q) for q in d["planes"]]
     fit = {f["id"]: f for f in d.get("fit", [])}
     return planes, fit, d
 
 
-TRUSTED_SOURCES = ("fit", "infer")   # "infer" = walls.trust_plan_dims 로 맞춘 평행 면에서 옮긴 면 (사용자가 도면 치수를 믿을 때만 생김)
+# "infer" = plane moved from a fitted parallel plane via walls.trust_plan_dims (only when the user trusts plan
+# dimensions)
+TRUSTED_SOURCES = ("fit", "infer")
 
 
 def fitted_planes(planes: list, fit: dict) -> list:
-    """정합 점으로 맞춘 면만 (fit source == "fit", 또는 walls.trust_plan_dims 로 추정한 "infer"). 도면 그대로인 면(source "plan", 점 부족 등)은 실제 위치를 모르므로
-    벽 뒤 지우기·붙이기·메우기·초기 점 심기에 안 씀 (11-28 검토: 도면 천장 2.6 m / 실제 2.8 m -> 실제 천장 100% 삭제,
-    1.5도 기운 실제 벽 앞에 두 번째 벽). fit 정보가 없는 면도 안 씀."""
+    """Only planes fitted to registration points (fit source == "fit", or "infer" from walls.trust_plan_dims).
+    Plan-only planes (source "plan", too few points, etc.) have unknown real positions, so they are not used for
+    behind-wall removal, snapping, repair or seeding (11-28 review: plan ceiling 2.6 m / real 2.8 m -> real ceiling
+    100% deleted, a second wall in front of a real wall tilted 1.5 deg). Planes without fit info are not used either."""
     return [p for p in planes if fit.get(p.id, {}).get("source") in TRUSTED_SOURCES]
 
 
@@ -139,7 +149,8 @@ class Snap(Stage):
                 run / REPAIR_PLY, run / REPAIR_JSON]
 
     def is_done(self, ctx: StageContext) -> bool:
-        """출력이 있고 입력(splat.ply, planes.json)보다 새것. 건너뛴 기록(walls.json skipped)도 입력보다 새것이면 끝."""
+        """Output exists and is newer than the inputs (splat.ply, planes.json). A skip record (walls.json skipped)
+        newer than the inputs also counts as done."""
         run = latest_run(ctx)
         inputs = max(_mtime(run / "splat.ply"), _mtime(ctx.paths.planes_json))
         js = run / SNAP_JSON
@@ -158,21 +169,22 @@ class Snap(Stage):
         run = latest_run(ctx)
         src = run / "splat.ply"
         if not src.exists():
-            return StageResult(False, f"{src} 없음 (train 먼저)")
+            return StageResult(False, f"{src} missing (run train first)")
         if not p.planes_json.exists():
-            return StageResult(False, "walls/planes.json 없음 (walls 단계 먼저)")
+            return StageResult(False, "walls/planes.json missing (run walls first)")
         planes, fit, _ = load_planes(p)
         used = fitted_planes(planes, fit)
         unfit = [q.id for q in planes if q not in used]
         if unfit:
-            ctx.log(f"맞추지 못한 면 {len(unfit)}개는 안 씀 (도면 그대로라 실제 위치 모름): {', '.join(unfit)}")
+            ctx.log(f"skipping {len(unfit)} unfitted planes (plan only, real position unknown): {', '.join(unfit)}")
         from ..colmap.scale_cue import plan_for_section
         plan, _ = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
         out = run / SNAP_PLY
-        for old in (out, run / CLEAN_PLY, run / REMOVED_PLY, run / REPAIR_PLY):   # 낡은 결과가 남지 않게 (fill 이 잘못 고름)
+        # don't leave stale results (fill would pick them)
+        for old in (out, run / CLEAN_PLY, run / REMOVED_PLY, run / REPAIR_PLY):
             if old.exists():
                 from ..colmap.runner import move_aside
-                ctx.log(f"낡은 {old.name} -> {move_aside(old, 'prev').name}")
+                ctx.log(f"stale {old.name} moved to {move_aside(old, 'prev').name}")
         info = snap.snap_file(src, out, used, plan, band=wc.band, color_tol=wc.color_tol,
                               remove_behind=wc.remove_behind, flatten=wc.flatten)
         info["unfitted_planes"] = unfit
@@ -180,20 +192,24 @@ class Snap(Stage):
             ctx.log(w)
         schemas.write_json(run / SNAP_JSON, {"version": schemas.VERSION, **_jsonable(info)})
         if info.get("skipped"):
-            return StageResult(True, f"건너뜀: {info['skipped']}", [run / SNAP_JSON], skipped=True)
+            return StageResult(True, f"skipped: {info['skipped']}", [run / SNAP_JSON], skipped=True)
         fb, fa = info.get("flatness_before", {}), info.get("flatness_after", {})
-        # thick_m = 면까지 거리 + 법선 방향 두께 (rms_m 은 붙이면 당연히 0 이 되므로 두께를 같이 봄)
-        msg = (f"벽 평탄도(두께 포함 RMS) {fb.get('thick_m', float('nan')) * 100:.1f} -> "
+        # thick_m = distance to plane + thickness along normal (rms_m is trivially 0 after snapping, so thickness is
+        # checked too)
+        msg = (f"wall flatness (RMS incl. thickness) {fb.get('thick_m', float('nan')) * 100:.1f} -> "
                f"{fa.get('thick_m', float('nan')) * 100:.1f}cm, "
-               f"붙임 {info.get('n_moved', 0):,}, 지움 {info.get('n_removed', 0):,}, 면 {len(used)}/{len(planes)}")
+               f"snapped {info.get('n_moved', 0):,}, removed {info.get('n_removed', 0):,}, "
+               f"planes {len(used)}/{len(planes)}")
         return StageResult(True, msg, self.outputs(ctx))
 
 
 class Repair(Stage):
-    """4¾. 면 메우기 (snap·cleanup 뒤). splat_clean.ply(유효할 때) 또는 splat_walls.ply -> splat_repaired.ply, repair.json
+    """4¾. Plane repair (after snap/cleanup). splat_clean.ply (if valid) or splat_walls.ply -> splat_repaired.ply,
+    repair.json
 
-    면을 칸으로 나눠 불투명하게 덮인 정도를 재고, 덜 덮인 칸(비치거나 빈 곳)을 둘레의 멀쩡한 스플랫을 통째로 복사해 메움
-    (splat-repair Fast Fill 의 rim 방식을 도면 면에 맞게 고친 것, indoorgs/NOTICE). 학습 카메라가 볼 수 있던 칸만 메움."""
+    Splits planes into cells, measures opaque coverage, and fills under-covered cells (see-through or empty) by
+    copying intact nearby splats whole (splat-repair Fast Fill rim method adapted to plan planes, indoorgs/NOTICE).
+    Only cells the training cameras could see are filled."""
     name = "repair"
     invalidate_when_skipped = True
 
@@ -208,7 +224,7 @@ class Repair(Stage):
     def is_done(self, ctx: StageContext) -> bool:
         run = latest_run(ctx)
         if _snap_skipped(run):
-            return True                               # snap 이 건너뜀 -> 메울 입력 없음
+            return True                               # snap skipped -> nothing to repair
         return super().is_done(ctx) and _made_from(run / REPAIR_PLY, run / REPAIR_JSON, repair_input(ctx))
 
     def run(self, ctx: StageContext) -> StageResult:
@@ -221,22 +237,23 @@ class Repair(Stage):
         run = latest_run(ctx)
         src = repair_input(ctx)
         if _snap_skipped(run):
-            return StageResult(True, "건너뜀: snap 이 건너뜀 (walls.json skipped)", [], skipped=True)
+            return StageResult(True, "skipped: snap was skipped (walls.json skipped)", [], skipped=True)
         if not src.exists():
-            return StageResult(False, f"{src} 없음 (snap 먼저)")
+            return StageResult(False, f"{src} missing (run snap first)")
         if not p.planes_json.exists():
-            return StageResult(False, "walls/planes.json 없음 (walls 단계 먼저)")
+            return StageResult(False, "walls/planes.json missing (run walls first)")
         all_planes, fit, _ = load_planes(p)
         planes = fitted_planes(all_planes, fit)
-        try:                                          # snap 이 실제로 쓴 면 (바닥·천장 밀도 확인을 통과한 것)
+        # planes snap actually used (passed the floor/ceiling density check)
+        try:
             used = schemas.read_json(run / SNAP_JSON).get("planes_used")
         except Exception:  # noqa: BLE001
             used = None
         if used is not None:
             planes = [q for q in planes if q.id in set(used)]
-        ctx.log(f"입력 {src.name}")
+        ctx.log(f"input {src.name}")
         if len(planes) < len(all_planes):
-            ctx.log(f"메우기에 쓰는 면 {len(planes)}/{len(all_planes)} (맞춘 면·확인된 면만)")
+            ctx.log(f"repair planes {len(planes)}/{len(all_planes)} (fitted/verified only)")
         cams, m = None, None
         mdir = source_dir(ctx) / "sparse" / "0"
         if mdir.exists():
@@ -248,45 +265,47 @@ class Repair(Stage):
         info = repair.repair_file(src, run / REPAIR_PLY, planes, cameras=cams, texture=texture,
                                   min_cover=wc.repair_min_cover, max_hole_m2=wc.repair_max_hole_m2)
         schemas.write_json(run / REPAIR_JSON, {"version": schemas.VERSION, "input": src.name, **_jsonable(info)})
-        return StageResult(True, f"메운 스플랫 {info.get('n_added', 0):,}개"
-                           + (f" (면 텍스처 {len(texture)}개)" if texture else ""), self.outputs(ctx))
+        return StageResult(True, f"filled splats {info.get('n_added', 0):,}"
+                           + (f" (plane textures {len(texture)})" if texture else ""), self.outputs(ctx))
 
     def _textures(self, ctx: StageContext, planes, model):
-        """walls/tex/ 에 면 텍스처가 있으면 읽고(사용자가 고친 PNG 포함), 없으면 사진으로 만들어 저장.
-        실패하면 None (repair 는 둘레 기증자 색 + 색장 보정으로 메움)."""
+        """Read plane textures from walls/tex/ if present (incl. user-edited PNGs), else build from photos and save.
+        None on failure (repair then fills with neighbour donor colors + color field correction)."""
         from ..walls import facetex
         from .walls import source_dir
         p = ctx.paths
         try:
             if p.textures.is_dir() and any(p.textures.glob("*.json")):
                 tex = facetex.load_textures(p.textures, planes)
-                ctx.log(f"면 텍스처 {len(tex)}개 읽음 ({p.textures})")
+                ctx.log(f"read {len(tex)} plane textures ({p.textures})")
                 return tex or None
             if model is None:
                 return None
             tex = facetex.build_face_textures(planes, model, source_dir(ctx) / "images")
             facetex.save_textures(tex, p.textures, planes)
-            ctx.log(f"면 텍스처 {len(tex)}개 만듦 -> {p.textures} (PNG 를 고치면 다음 repair 에 반영)")
+            ctx.log(f"built {len(tex)} plane textures in {p.textures} (edited PNGs apply on next repair)")
             return tex or None
         except Exception as e:  # noqa: BLE001
-            ctx.log(f"경고: 면 텍스처 실패 {e} -> 둘레 색으로 메움")
+            ctx.log(f"warning: plane texture failed: {e}; filling with neighbour colors")
             return None
 
 
 class Cleanup(Stage):
-    """4⅝. 학습 후 자동 정리 (snap 뒤, repair 앞). 모든 구간 (도면 좌표가 아니어도: 부유물·바늘·거대·SH 는 스플랫만 봄).
-    입력 cleanup_input (splat_walls.ply 유효하면 그것, 아니면 splat.ply) -> splat_clean.ply, clean.json, removed_clean.ply.
-    - 도면 좌표면 planes.json 의 면 + plan 을 넘겨 면 근처는 보호하고 방 밖은 남기며 "air" 기준을 씀.
-      면은 맞춘 면(fit)과, 맞추지 못한 면은 도면 위치 그대로 모두 넘김: cleanup 에서 면은 지우지 않게 '보호'만 하므로
-      더 넓게 주는 쪽이 안전 (맞춘 면만 주면 점이 없어 못 맞춘 흰 천장이 air 기준으로 통째로 지워질 수 있음).
-    - COLMAP 모델(data_clean/sparse/0, 없으면 data)과 카메라 중심 -> "through"·"camera" 기준.
-    - 바늘 쪼개기로 스플랫 수가 늘어남 (기록만: clean.json quality_before/after count, 보고서)."""
+    """4⅝. Automatic post-training cleanup (after snap, before repair). All sections (also non-plan coords:
+    floaters/needles/huge/SH look only at splats). Input cleanup_input (splat_walls.ply if valid, else splat.ply) ->
+    splat_clean.ply, clean.json, removed_clean.ply.
+    - In plan coords, pass planes.json planes + plan: protect near planes, keep outside-room splats, use the "air"
+      criterion. Pass both fitted planes (fit) and unfitted planes at plan position: cleanup only 'protects' planes
+      from removal, so wider is safer (fitted only could let an unfittable point-less white ceiling be wiped out by
+      the air criterion).
+    - COLMAP model (data_clean/sparse/0, else data) and camera centers -> "through" and "camera" criteria.
+    - Needle splitting increases the splat count (recorded only: clean.json quality_before/after count, report)."""
     name = "cleanup"
     invalidate_when_skipped = True
 
     def applies(self, ctx: StageContext) -> bool:
         from ..config import cleanup_on
-        return cleanup_on(ctx.project.cfg)      # auto: Brush 만 (LichtFeld 는 벽 번짐, config.CleanupCfg)
+        return cleanup_on(ctx.project.cfg)      # auto: Brush only (LichtFeld smears walls, config.CleanupCfg)
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         run = latest_run(ctx)
@@ -312,10 +331,10 @@ class Cleanup(Stage):
         run = latest_run(ctx)
         src = cleanup_input(ctx)
         if not src.exists():
-            return StageResult(False, f"{src} 없음 (train 먼저)")
-        for old in (run / CLEAN_PLY, run / REMOVED_PLY, run / REPAIR_PLY):   # 낡은 결과는 덮지 않고 옆으로
+            return StageResult(False, f"{src} missing (run train first)")
+        for old in (run / CLEAN_PLY, run / REMOVED_PLY, run / REPAIR_PLY):   # move stale results aside, don't overwrite
             if old.exists():
-                ctx.log(f"낡은 {old.name} -> {move_aside(old, 'prev').name}")
+                ctx.log(f"stale {old.name} moved to {move_aside(old, 'prev').name}")
         in_plan = bool(ctx.project.has_space and model_in_plan_coords(ctx))
         plan, planes = None, None
         if in_plan:
@@ -324,18 +343,18 @@ class Cleanup(Stage):
             if walls_apply(ctx) and p.planes_json.exists():
                 planes, fit, _ = load_planes(p)
                 nf = len(fitted_planes(planes, fit))
-                ctx.log(f"보호할 면 {len(planes)}개 (맞춘 면 {nf}, 나머지는 도면 위치)")
+                ctx.log(f"protected planes {len(planes)} ({nf} fitted, rest at plan position)")
             else:
-                ctx.log("walls/planes.json 없음 -> 면 보호·air 는 도면 면으로")
+                ctx.log("walls/planes.json missing; plane protection/air use plan planes")
         else:
-            ctx.log("도면 좌표가 아님: 면·방 기준 없이 일반 정리만 (미터 단위 문턱은 정합 축척에 따라 근사)")
+            ctx.log("not plan coords: generic cleanup only, no plane/room criteria (metric thresholds approximate)")
         model, cams = None, None
         mdir = source_dir(ctx) / "sparse" / "0"
         if mdir.exists():
             model = cmodel.read_model(mdir)
             cams = np.array([im.center for im in model.images.values()]) if model.images else None
         steps = tuple(cc.steps)
-        ctx.log(f"입력 {src.name}, 단계 {', '.join(steps)}")
+        ctx.log(f"input {src.name}, steps {', '.join(steps)}")
         info = cleanup.cleanup_file(src, run / CLEAN_PLY, planes=planes, plan=plan, cameras=cams, model=model,
                                     removed_ply=run / REMOVED_PLY, steps=steps)
         info.update(input=src.name, plan_coords=in_plan, n_planes=len(planes) if planes else 0,
@@ -345,7 +364,7 @@ class Cleanup(Stage):
 
 
 def clean_summary(info: dict) -> str:
-    """clean.json -> 한 줄 (단계 로그·보고서)."""
+    """clean.json -> one line (stage log, report)."""
     fl = info.get("floaters") or {}
     hg = info.get("huge") or {}
     nd = info.get("needles") or {}
@@ -355,15 +374,15 @@ def clean_summary(info: dict) -> str:
         rb["huge"] = hg["n_removed"]
     n0 = (info.get("quality_before") or {}).get("count")
     n1 = (info.get("quality_after") or {}).get("count")
-    parts = ["지움 " + (", ".join(f"{k} {v:,}" for k, v in rb.items()) if rb else "지움 0")]
+    parts = ["removed " + (", ".join(f"{k} {v:,}" for k, v in rb.items()) if rb else "removed 0")]
     if nd:
-        parts.append(f"바늘 {nd.get('n_needles', 0):,}개 -> 조각 {nd.get('n_pieces', 0):,}")
+        parts.append(f"needles {nd.get('n_needles', 0):,} split into {nd.get('n_pieces', 0):,} pieces")
     if hg.get("n_split"):
-        parts.append(f"거대 쪼갬 {hg['n_split']:,}")
+        parts.append(f"huge split {hg['n_split']:,}")
     if sh:
-        parts.append(f"SH 줄임 {sh.get('n_damped', 0):,}")
+        parts.append(f"SH damped {sh.get('n_damped', 0):,}")
     if n0 is not None and n1 is not None:
-        parts.append(f"스플랫 {n0:,} -> {n1:,} ({(n1 / n0 - 1) if n0 else 0:+.1%})")
+        parts.append(f"splats {n0:,} -> {n1:,} ({(n1 / n0 - 1) if n0 else 0:+.1%})")
     return ", ".join(parts)
 
 

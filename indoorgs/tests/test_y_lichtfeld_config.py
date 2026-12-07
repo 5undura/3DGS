@@ -1,4 +1,5 @@
-"""train.lichtfeld_overrides (12-05): 바탕 training_config.json + 덮어쓸 키 -> run/lichtfeld_config.json, --config=."""
+"""train.lichtfeld_overrides (12-05): base training_config.json + overridden keys -> run/lichtfeld_config.json,
+--config=."""
 import json
 import os
 import time
@@ -19,7 +20,7 @@ LF_HELP = " ".join(REGISTRY["lichtfeld"].required_options) + " LichtFeld Studio 
 
 
 def fake_opt(**kw):
-    """v0.5.4.3 training_config.json optimization 표 흉내 (필수 12키 + 몇 개)."""
+    """Mimics the v0.5.4.3 training_config.json optimization table (12 required keys + a few)."""
     o = {k: 0.001 for k in lf.REQUIRED_KEYS}
     o.update(iterations=30000, sh_degree=3, refine_every=163, start_refine=0, stop_refine=28500,
              strategy="mrnf", max_cap=5000000, opacity_decay=0.004, opacity_reg=0.0, pose_opt=True,
@@ -45,24 +46,24 @@ def cmd_for(preset="default", eval_split=False):
 def test_build_config_applies_known_key_and_matches_cli():
     opt = lf.build_config(fake_opt(), {"opacity_decay": 0}, cmd_for("default", eval_split=False))
     assert opt["opacity_decay"] == 0
-    assert opt["iterations"] == 80000 and opt["max_cap"] == 3000000 and opt["sh_degree"] == 2   # 명령줄과 같게
+    assert opt["iterations"] == 80000 and opt["max_cap"] == 3000000 and opt["sh_degree"] == 2   # same as command line
     assert opt["pose_opt"] is True and opt["headless"] is True
-    assert opt["enable_eval"] is False          # 바탕은 평가 켠 실행이지만 이번 명령엔 --eval 없음 -> json 도 끔
+    assert opt["enable_eval"] is False          # base was an eval run but this command has no --eval -> off in json too
     assert opt["strategy"] == "mrnf" and opt["eval_steps"] == [7000, 30000] and opt["stop_refine"] == 28500
-    # fast 프리셋엔 --pose-opt 가 없음 -> json 의 true 를 꺼야 함 (켜기만 하는 옵션이라 명령줄이 못 끔)
+    # fast preset has no --pose-opt -> json true must be turned off (enable-only flag, CLI can't turn it off)
     assert lf.build_config(fake_opt(), {"opacity_decay": 0}, cmd_for("fast"))["pose_opt"] is False
 
 
 def test_build_config_rejects_unknown_cli_and_wrong_type():
-    with pytest.raises(ValueError, match="모르는 키"):
+    with pytest.raises(ValueError, match="unknown key"):
         lf.build_config(fake_opt(), {"opacity_decay_x": 0}, cmd_for())
     for k in ("iterations", "max_cap", "sh_degree", "strategy", "bg_mode", "pose_opt"):
-        with pytest.raises(ValueError, match="명령 옵션"):
+        with pytest.raises(ValueError, match="set by command options"):
             lf.build_config(fake_opt(bg_mode="modulation"), {k: 1}, cmd_for())
-    with pytest.raises(ValueError, match="형식"):
+    with pytest.raises(ValueError, match="type differs"):
         lf.build_config(fake_opt(), {"opacity_decay": "0"}, cmd_for())
-    with pytest.raises(ValueError, match="형식"):
-        lf.build_config(fake_opt(), {"opacity_decay_rendered_only": 1}, cmd_for())   # bool 키에 숫자
+    with pytest.raises(ValueError, match="type differs"):
+        lf.build_config(fake_opt(), {"opacity_decay_rendered_only": 1}, cmd_for())   # number for a bool key
     with pytest.raises(ValueError, match="strategy"):
         lf.build_config(fake_opt(strategy="mcmc"), {"opacity_decay": 0}, cmd_for())
 
@@ -72,7 +73,7 @@ def test_read_optimization_needs_required_keys(tmp_path):
     f.write_text(json.dumps({"opacity_decay": 0}))
     with pytest.raises(ValueError, match="iterations"):
         lf.read_optimization(f)
-    f.write_text(json.dumps(fake_opt()))          # optimization 표만 있는 평평한 json 도 됨
+    f.write_text(json.dumps(fake_opt()))          # a flat json with only the optimization table also works
     assert lf.read_optimization(f)["opacity_decay"] == 0.004
 
 
@@ -82,7 +83,7 @@ def test_find_template_newest_and_skips_override_runs(tmp_path):
     write_cfg(td / "lichtfeld_default" / "eval" / "training_config.json", fake_opt(), t0)
     write_cfg(td / "lichtfeld_quick" / "training_config.json", fake_opt(), t0 + 10)
     write_cfg(td / "lichtfeld_default_2" / "training_config.json", fake_opt(opacity_decay=0.0), t0 + 20)
-    (td / "lichtfeld_default_2" / lf.CONFIG_NAME).write_text("{}")       # overrides 로 돌린 실행 -> 바탕 아님
+    (td / "lichtfeld_default_2" / lf.CONFIG_NAME).write_text("{}")       # run with overrides -> not a base
     write_cfg(td / "brush_default" / "training_config.json", fake_opt(), t0 + 30)
     assert lf.find_template([td]) == td / "lichtfeld_quick" / "training_config.json"
     assert lf.find_template([tmp_path / "none", td], skip=td / "lichtfeld_quick") == \
@@ -90,7 +91,7 @@ def test_find_template_newest_and_skips_override_runs(tmp_path):
     assert lf.find_template([tmp_path / "none"]) is None
 
 
-# ---------------- 설정 ----------------
+# ---------------- settings ----------------
 def test_config_default_and_validation(tmp_path):
     assert config.TrainCfg().lichtfeld_overrides == {} and config.TrainCfg().lichtfeld_template is None
     base = {"sections": [{"name": "s1", "video": "v.mp4"}]}
@@ -102,7 +103,7 @@ def test_config_default_and_validation(tmp_path):
         config.parse({**base, "train": {"trainer": "lichtfeld", "lichtfeld_overrides": [1]}})
 
 
-# ---------------- 학습 단계 ----------------
+# ---------------- training stage ----------------
 def lf_setup(tmp_path, yaml):
     root = make_project(tmp_path / "p", extra_yaml=yaml)
     exe = root / "tools" / "lfs.exe"
@@ -169,7 +170,7 @@ def test_train_without_template_fails_clearly(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "run", fake)
     res = Train().run(StageContext(p, sec, paths, lambda m: None))
     assert not res.ok and "eval_split: true" in res.message and "lichtfeld_template" in res.message
-    assert not seen                                   # 학습기는 안 돌림
+    assert not seen                                   # trainer not run
 
 
 def test_train_explicit_template_and_unknown_key(tmp_path, monkeypatch):
@@ -183,4 +184,4 @@ def test_train_explicit_template_and_unknown_key(tmp_path, monkeypatch):
     assert gen["opacity_reg"] == 0.01 and gen["opacity_decay"] == 0
     p.cfg.train.lichtfeld_overrides = {"nope": 1}
     res = Train().run(StageContext(p, sec, paths, lambda m: None, rerun=True))
-    assert not res.ok and "모르는 키" in res.message
+    assert not res.ok and "unknown key" in res.message

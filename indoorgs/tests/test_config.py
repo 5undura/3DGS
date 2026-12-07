@@ -14,12 +14,12 @@ def test_demo_loads():
 
 
 @pytest.mark.parametrize("bad, msg", [
-    ({"sections": []}, "비어"),
-    ({"sections": [{"name": "복도", "video": "a"}]}, "영문"),
-    ({"sections": [{"name": "a", "video": "x"}, {"name": "a", "video": "y"}]}, "중복"),
+    ({"sections": []}, "empty"),
+    ({"sections": [{"name": "복도", "video": "a"}]}, "ASCII"),
+    ({"sections": [{"name": "a", "video": "x"}, {"name": "a", "video": "y"}]}, "duplicate"),
     ({"sections": [{"name": "a", "video": "x"}], "train": {"trainer": "postshot"}}, "train.trainer"),
-    ({"sections": [{"name": "a", "video": "x"}], "trian": {}}, "모르는 최상위"),
-    ({"sections": [{"name": "a", "video": "x"}], "extract": {"min_dif": 3}}, "모르는 항목"),
+    ({"sections": [{"name": "a", "video": "x"}], "trian": {}}, "unknown top-level"),
+    ({"sections": [{"name": "a", "video": "x"}], "extract": {"min_dif": 3}}, "unknown key"),
 ])
 def test_bad_configs(bad, msg):
     with pytest.raises(config.ConfigError, match=msg):

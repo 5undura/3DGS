@@ -1,6 +1,7 @@
-"""이음부 사진 맞춤 (colmap/seam_register.py, merge.seam_image_align, 12-04).
-가짜 COLMAP 으로 명령 순서·옵션 이름·닮음 변환·기록·다시 쓰기, merge 연결(M_B = M_A S, 벽 선·ICP 건너뜀)을 봄.
-실제 COLMAP(pycolmap shim) 검증은 experiments/real_fixes/seam_image_eval.py (RESULTS_seam_image.md)."""
+"""Seam image alignment (colmap/seam_register.py, merge.seam_image_align, 12-04).
+Uses a fake COLMAP to check command order, option names, similarity, records, reuse, and merge wiring
+(M_B = M_A S, wall lines/ICP skipped).
+Real COLMAP (pycolmap shim) validation: experiments/real_fixes/seam_image_eval.py (RESULTS_seam_image.md)."""
 import math
 import re
 import shutil
@@ -32,7 +33,7 @@ def look(yaw, pitch=0.0):
     f = np.array([math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), math.sin(pitch)])
     r = np.cross(f, [0, 0, 1.0])
     r /= np.linalg.norm(r)
-    return np.stack([r, np.cross(f, r), f], 1)        # R_wc (열 = x 오른쪽, y 아래, z 앞)
+    return np.stack([r, np.cross(f, r), f], 1)        # R_wc (columns = x right, y down, z forward)
 
 
 def apply_pose(M, Rw, C):
@@ -40,11 +41,11 @@ def apply_pose(M, Rw, C):
     return (M[:3, :3] / s) @ Rw, M[:3, :3] @ C + M[:3, 3]
 
 
-# ---------------- 닮음 변환 ----------------
+# ---------------- similarity ----------------
 def test_fit_sim3_straight_corridor_with_outliers():
     rng = np.random.default_rng(0)
     n = 30
-    C = np.c_[np.linspace(0, 6, n), rng.normal(0, 0.05, n), 1.4 + rng.normal(0, 0.02, n)]   # 거의 한 줄 (굴림 못 정하는 배치)
+    C = np.c_[np.linspace(0, 6, n), rng.normal(0, 0.05, n), 1.4 + rng.normal(0, 0.02, n)]   # nearly one line (roll hard to determine)
     Rw = np.array([look(rng.normal(0, 0.4), rng.normal(0, 0.1)) for _ in range(n)])
     T = sim3(1.18, 37, 2.0, (1, -2, 0.3))
     RA, CA = zip(*[apply_pose(T, R, c) for R, c in zip(Rw, C)])
@@ -64,12 +65,12 @@ def test_fit_sim3_refuses():
     Rw = np.array([look(0.1 * k) for k in range(5)])
     C = np.zeros((5, 3))
     S, rec = sr.fit_sim3(Rw, C, Rw, C, min_n=3)
-    assert S is None and "한 점" in rec["reason"]
+    assert S is None and "one point" in rec["reason"]
     S, rec = sr.fit_sim3(Rw[:2], C[:2], Rw[:2], C[:2], min_n=6)
-    assert S is None and "최소" in rec["reason"]
+    assert S is None and "min" in rec["reason"]
 
 
-# ---------------- 고르기·짝 ----------------
+# ---------------- selection, pairs ----------------
 def test_pick_seam_thin_and_door():
     s = np.arange(0, 20, 0.05)
     CA = np.c_[s, np.ones_like(s), np.full_like(s, 1.4)]
@@ -79,10 +80,10 @@ def test_pick_seam_thin_and_door():
     ia, ib, how = sr.pick_seam(CA, FA, CB, FB, sr.Opts(dist=3.0, max_images=40))
     assert how == "cameras" and len(ia) and len(ib)
     assert np.all(np.hypot(*(CA[ia, :2] - [21, 1]).T) < 3.2) and np.all(CB[ib, 1] < 4.0)
-    assert len(ia) <= 40 and len(ia) < (CA[:, 0] > 18).sum() / 2                        # 25 cm 칸으로 솎음
+    assert len(ia) <= 40 and len(ia) < (CA[:, 0] > 18).sum() / 2                        # thinned by 25 cm cells
     _, ib2, _ = sr.pick_seam(CA, FA, CB, FB, sr.Opts(dist=3.0, max_images=5))
     assert len(ib2) == 5
-    # 멀리 떨어진(시작 배치가 틀린) 두 구간: 같은 문 근처 카메라로
+    # two sections far apart (wrong start placement): via cameras near the same door
     CB2 = CB + [0, 4.0, 0]
     ia3, ib3, how3 = sr.pick_seam(CA, FA, CB2, FB, sr.Opts(dist=4.0), doors=[("AB", (21.0, 3.5))])
     assert how3 == "door AB" and len(ia3) >= 6 and len(ib3) >= 6
@@ -105,8 +106,8 @@ def test_set_camera(tmp_path):
     assert sr.db_camera_size(db, 1) == (64, 48)
 
 
-# ---------------- 가짜 COLMAP 으로 한 쌍 ----------------
-E_B = sim3(0.85, 37.0, 2.0, (4.0, -7.0, 1.3))           # 정답 -> B 모델
+# ---------------- one pair with a fake COLMAP ----------------
+E_B = sim3(0.85, 37.0, 2.0, (4.0, -7.0, 1.3))           # truth -> B model
 
 
 def gt_cams():
@@ -132,8 +133,9 @@ def write_model(folder: Path, cams, M, two_cams: bool = False):
 
 
 class FakeColmap:
-    """feature_extractor: 사진마다 DB 행 (실행마다 카메라 하나), image_registrator: B 사진을 정답 자세(A = 정답 좌표)로,
-    bundle_adjuster: 그대로 복사. 부른 명령·옵션을 calls 에."""
+    """feature_extractor: one DB row per image (one camera per run);
+    image_registrator: B images at true poses (A = truth coordinates);
+    bundle_adjuster: plain copy. Called commands and options go into calls."""
 
     def __init__(self, gtB, noise=0.0, wrong=()):
         self.calls, self.gt = [], {f"b__{n}": (R, C) for n, R, C in gtB}
@@ -185,7 +187,7 @@ def pair_setup(tmp_path):
     a = sr.Source("A", tmp_path / "A" / "sparse" / "0", tmp_path / "A" / "images")
     b = sr.Source("B", tmp_path / "B" / "sparse" / "0", tmp_path / "B" / "images")
     P = sim3(1.0, 0, 0, (21.0, 3.0, 0.0))
-    D = sim3(1.0, 0, 0, (0.15, 0, 0)) @ P @ sim3(1.1, 1.5) @ np.linalg.inv(P)     # 도면 거칠기 (중심 = B 시작 근처)
+    D = sim3(1.0, 0, 0, (0.15, 0, 0)) @ P @ sim3(1.1, 1.5) @ np.linalg.inv(P)     # plan roughness (center near B start)
     return a, b, B, D @ np.linalg.inv(E_B)
 
 
@@ -204,14 +206,14 @@ def test_align_pair_fake_colmap(tmp_path, monkeypatch):
     ops = [c for c, _ in fake.calls]
     assert ops[:5] == ["feature_extractor", "feature_extractor", "matches_importer", "point_triangulator",
                        "image_registrator"] and "bundle_adjuster" in ops
-    # COLMAP 옵션 이름: register.py 가 이미 쓰는 것만 (extract_args 로 넘긴 사용자 옵션 제외)
+    # COLMAP option names: only those register.py already uses (excluding user options passed via extract_args)
     for _, opts in fake.calls:
         for o in opts:
             if o != "--X":
                 assert f'"{o}"' in REGISTER_SRC, o
     pairs = (tmp_path / "w" / "pairs.txt").read_text().split()
     assert all(re.match(r"^[ab]__", n) for n in pairs)
-    # 구간 출력은 그대로, 같은 입력이면 다시 씀 (COLMAP 안 부름)
+    # section outputs unchanged; same input -> reused (COLMAP not called)
     n0 = len(fake.calls)
     S2, rec2 = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts(), extract_args=["--X", "1"])
     assert len(fake.calls) == n0 and rec2.get("cached") and np.allclose(S, S2)
@@ -219,7 +221,8 @@ def test_align_pair_fake_colmap(tmp_path, monkeypatch):
 
 
 def test_align_pair_two_camera_model(tmp_path, monkeypatch):
-    """같이 학습 묶음 (c1_·c2_ 카메라 둘) 이 A: 사진을 빼지 않고 카메라마다 DB 카메라 하나 (12-07 final_v2: 주 카메라만 써 A 19장 빠짐)."""
+    """Joint training set (two cameras c1_, c2_) as A: no images dropped, one DB camera per camera
+    (12-07 final_v2: using only the main camera dropped 19 A images)."""
     A, B = gt_cams()
     write_model(tmp_path / "A", A, np.eye(4), two_cams=True)
     write_model(tmp_path / "B", B, E_B)
@@ -240,18 +243,18 @@ def test_align_pair_two_camera_model(tmp_path, monkeypatch):
 def test_align_pair_refusals(tmp_path, monkeypatch):
     a, b, B, MB0 = pair_setup(tmp_path)
     S, rec = sr.align_pair(None, a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts())
-    assert S is None and "COLMAP 없음" in rec["reason"]
+    assert S is None and "COLMAP not found" in rec["reason"]
     monkeypatch.setattr(runner, "run", FakeColmap(B, noise=0.004))
-    # 시작 배치가 이음부에서 max_change 넘게 다르면 (잘못 붙은 것으로 봄) 안 씀
+    # seam off the start placement by more than max_change (taken as wrongly attached) -> not used
     far = sim3(1.0, 0, 0, (1.5, 0, 0)) @ MB0
     S, rec = sr.align_pair("colmap", a, b, np.eye(4), far, tmp_path / "w2", sr.Opts(max_change=1.0))
-    assert S is None and "시작 배치와 이음부" in rec["reason"] and not rec["applied"]
-    # 카메라가 멀면 고를 사진이 없음
+    assert S is None and "seam off start placement" in rec["reason"] and not rec["applied"]
+    # cameras far apart -> no images to select
     S, rec = sr.align_pair("colmap", a, b, np.eye(4), sim3(1, 0, 0, (0, 30, 0)) @ MB0, tmp_path / "w3", sr.Opts())
-    assert S is None and "이음부 사진 부족" in rec["reason"]
+    assert S is None and "too few seam images" in rec["reason"]
 
 
-# ---------------- merge 연결 ----------------
+# ---------------- merge wiring ----------------
 def test_merge_uses_image_seam(tmp_path, monkeypatch):
     import test_p_merge_seams as tp
     from indoorgs.stages import merge as mg
@@ -272,21 +275,21 @@ def test_merge_uses_image_seam(tmp_path, monkeypatch):
     lay = schemas.read_json(pr.layout_json)
     a, b = lay["sections"]["a"], lay["sections"]["b"]
     assert "+seamimg" in b["source"] and b["seam_image_align"]["applied"]
-    assert "skipped" in b["seam"] and "level" not in b and b.get("icp") == "이음부 사진 맞춤 구간이라 안 함"
+    assert "skipped" in b["seam"] and "level" not in b and b.get("icp") == "skipped: seam-image-aligned"
     assert np.allclose(np.array(b["matrix_4x4"]), np.array(a["matrix_4x4"]) @ np.linalg.inv(E), atol=1e-6)
-    assert "seam_image_align" not in a and any("이음부 사진 맞춤 -> a" in m for m in logs)
+    assert "seam_image_align" not in a and any("seam image alignment -> a" in m for m in logs)
 
 
 def test_merge_image_seam_fallback(tmp_path, monkeypatch):
     import test_p_merge_seams as tp
     from indoorgs.stages import merge as mg
     from indoorgs.stages.base import StageContext
-    pr, _ = tp.seam_project(tmp_path, "merge: {seam_max_shift: 2.5, seam_max_yaw: 8.0}\n")     # tools.colmap 없음
+    pr, _ = tp.seam_project(tmp_path, "merge: {seam_max_shift: 2.5, seam_max_yaw: 8.0}\n")     # no tools.colmap
     res = mg.Merge().run(StageContext(pr, None, None, lambda m: None))
     assert res.ok
     b = schemas.read_json(pr.layout_json)["sections"]["b"]
-    assert not b["seam_image_align"]["applied"] and "COLMAP 없음" in b["seam_image_align"]["reason"]
-    assert "+seamimg" not in b["source"] and b["seam"]["shift"]["applied"]          # 예전 벽 선 맞춤
+    assert not b["seam_image_align"]["applied"] and "COLMAP not found" in b["seam_image_align"]["reason"]
+    assert "+seamimg" not in b["source"] and b["seam"]["shift"]["applied"]          # old wall-line alignment
 
 
 def test_config_seam_image_fields():
@@ -299,7 +302,7 @@ def test_config_seam_image_fields():
 
 
 def test_seam_rejected_when_room_leaves_clicked_room():
-    """12-07 final_v2 room4: 사진 맞춤이 비슷한 다른 문에 붙어 방이 복도로 들어감 -> 안 씀."""
+    """12-07 final_v2 room4: image alignment attached to a similar other door, room moved into the corridor -> rejected."""
     from indoorgs import schemas
     from indoorgs.stages.merge import _seam_leaves_room
     plan = schemas.parse_plan({"version": 1, "units": "m", "doors": [], "rooms": [
@@ -308,7 +311,7 @@ def test_seam_rejected_when_room_leaves_clicked_room():
     rng = np.random.default_rng(0)
     C = np.c_[rng.uniform(3.5, 6.5, 200), rng.uniform(2.5, 4.5, 200), np.full(200, 1.4)]
     lay = {"matrix": np.eye(4), "room_hint": {"rooms": ["rm"]}}
-    assert _seam_leaves_room("x", C, lay, sim3(1, 0, 0, (0.2, 0.1, 0)), plan) is None       # 조금 다듬기
-    why = _seam_leaves_room("x", C, lay, sim3(1, 0, 0, (0, -2.5, 0)), plan)                 # 복도 안으로
-    assert why and "벗어남" in why
-    assert _seam_leaves_room("x", C, {"matrix": np.eye(4)}, sim3(1, 0, 0, (0, -2.5, 0)), plan) is None  # 찍은 방 없음
+    assert _seam_leaves_room("x", C, lay, sim3(1, 0, 0, (0.2, 0.1, 0)), plan) is None       # small refinement
+    why = _seam_leaves_room("x", C, lay, sim3(1, 0, 0, (0, -2.5, 0)), plan)                 # into the corridor
+    assert why and "left captured room" in why
+    assert _seam_leaves_room("x", C, {"matrix": np.eye(4)}, sim3(1, 0, 0, (0, -2.5, 0)), plan) is None  # no captured room

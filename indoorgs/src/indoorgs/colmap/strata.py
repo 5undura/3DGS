@@ -1,16 +1,18 @@
-"""후보 짝을 거리 띠별로 솎아 고르기 (register.candidates: strata). spatial_matcher 대신 matches_importer --match_type pairs.
+"""Thin out candidate pairs by distance band (register.candidates: strata). matches_importer --match_type pairs instead
+of spatial_matcher.
 
-COLMAP 4.2.1 spatial_matcher (controllers/pairing.cc SpatialPairGenerator) 는 사진마다 위치가 가까운 순
-max_num_neighbors 장 (faiss kNN, max_distance 넘으면 끊음)을 고른다. 촘촘한 영상(1,380장)에서는 가까운 300장이
-수 m 안에서 다 차서, 모델을 멀리서 이어 주는 먼 짝(복도 끝을 같은 방향으로 보는 짝 등)이 빠진다
-(prior_matching/RESULTS.md 결론 4: 6 m·80장은 7번 중 6번 실패).
+COLMAP 4.2.1 spatial_matcher (controllers/pairing.cc SpatialPairGenerator) picks, per image, the max_num_neighbors
+nearest by position (faiss kNN, cut beyond max_distance). In dense video (1,380 images) the nearest 300 all fall within
+a few m, so the distant pairs that tie the model together (e.g. pairs looking down a corridor end in the same direction)
+are missed (prior_matching/RESULTS.md conclusion 4: 6 m / 80 images failed 6 of 7 runs).
 
-여기서는 위치 제약(priors.json, 수평 거리만 = spatial ignore_z 1 과 같음)으로:
-  - 앞뒤 seq_overlap 장 안의 짝은 뺌 (sequential_matcher 가 이미 매칭)
-  - 거리 near_m 안: 모두
-  - near_m ~ max_distance: band_m 너비 띠마다, 사진 i 의 후보(i 보다 뒤 사진, 순서대로) 중 every 장에 1장만.
-    (순번 + i) % every == 0 으로 골라 사진마다 다른 후보가 뽑히게 (띠 전체로는 고르게 덮음)
-돌려주는 짝은 (i, j), i < j (이름 순 = 시간 순 번호).
+Here, using position priors (priors.json, horizontal distance only = same as spatial ignore_z 1):
+  - pairs within seq_overlap images are skipped (sequential_matcher already matched them)
+  - within near_m: all
+  - near_m ~ max_distance: per band of width band_m, only 1 in every images of image i's candidates (later images, in
+    order). Chosen by (index + i) % every == 0 so each image gets different candidates (the band as a whole is evenly
+    covered)
+Returned pairs are (i, j), i < j (name order = time-order indices).
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ import numpy as np
 
 def strata_pairs(P: np.ndarray, seq_overlap: int, near_m: float, band_m: float, max_distance: float,
                  every: int) -> tuple[list[tuple[int, int]], dict]:
-    """P: (N,2|3) 위치 (시간 순, 위치 없으면 nan). 돌려줌: (짝 목록, 띠별 짝 수 통계)."""
+    """P: (N,2|3) positions (time order, nan if none). Returns (pair list, pair count stats per band)."""
     P = np.asarray(P, float)[:, :2]
     n = len(P)
     every = max(1, int(every))
@@ -58,6 +60,6 @@ def strata_pairs(P: np.ndarray, seq_overlap: int, near_m: float, band_m: float, 
 
 
 def priors_positions(priors: dict, names: list[str]) -> np.ndarray:
-    """priors.json -> 이름 순서대로 위치 (없으면 nan)."""
+    """priors.json -> positions in name order (nan if none)."""
     m = {f["image"]: f["xyz"] for f in priors.get("frames", [])}
     return np.array([m.get(nm, [np.nan, np.nan, np.nan]) for nm in names], float)

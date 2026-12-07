@@ -1,20 +1,24 @@
-"""합성 비상대피도 (시험·정확도 측정용, 실내만): 정답 방·복도 마스크가 있는 포스터 그림과 그 '벽에 붙은 포스터 사진'.
+"""Synthetic evacuation plans (testing/accuracy, indoor only): a poster image with ground-truth room/corridor masks
+and a 'photo of the poster on a wall'.
 
-배치 (벽 중심선 좌표 m, 건물 왼아래 = 0,0):
-  long  긴 복도 + 양쪽 방, 빗금 빈 칸 하나
-  L     ㄱ자 복도 (가로 + 오른쪽 세로)
-  T     T자 복도 (가로 + 아래로 내려가는 줄기)
-  hall  학생회관 지하 흉내: 가운데 넓은 가로 복도, 위·아래 방 줄, 위로 올라가는 계단실, 아래 빗금 칸
+Layouts (wall centerline coords in m, building lower-left = 0,0):
+  long  long corridor + rooms on both sides, one hatched empty cell
+  L     L-shaped corridor (horizontal + right vertical)
+  T     T-shaped corridor (horizontal + stem going down)
+  hall  mimics the student-union basement: wide central horizontal corridor, room rows above/below, stairwell going
+        up, hatched cell below
 
-그림 방식 (style):
-  thick   굵고 어두운 벽, 복도는 색으로 칠함, 방은 옅은 색·흰색, 초록 대피 화살표
-  thin    실제 학생회관 대피도처럼: 크림색 바탕, 올리브색 가는 이중선 벽(두 줄 사이 = 벽 두께), 복도 색 없음,
-          빨간 화살표·점선, 소화기 기호, 문 호(arc), X 빗금 칸, 계단 사선
-공통 장식: 방 번호 글자, 현위치(빨간 점 + 사람 기호 대신 'HERE'), 20m/25m 거리 글자, 위 파란 제목 띠, 빨간 테두리,
-  안쪽 테두리선(네 점은 이 선의 모서리), 테두리 안 오른쪽 아래 범례 상자, 아래 행동요령 상자.
-OpenCV Hershey 글꼴이라 한글은 영문으로 대신 씀 (이 PC 에 CJK 글꼴 없음).
+Drawing styles (style):
+  thick   thick dark walls, coloured corridors, pale/white rooms, green exit arrows
+  thin    like the real student-union evacuation plan: cream background, thin olive double-line walls
+          (gap = wall thickness), no corridor colour, red arrows/dashed lines, extinguisher symbols, door arcs,
+          X-hatched cells, stair diagonals
+Common decorations: room number text, you-are-here (red dot + 'HERE' instead of a person icon), 20m/25m distance
+  labels, blue title band on top, red border, inner border line (the four points are its corners), legend box at
+  lower right inside the border, instruction box at the bottom.
+OpenCV Hershey fonts, so Korean text is replaced with English (no CJK font on this PC).
 
-좌표: 정답과 불러온 결과 모두 '안쪽 테두리선 사각형' 왼아래가 (0, 0), y 위, m.
+Coords: both ground truth and imported results use the lower-left of the 'inner border rectangle' as (0, 0), y up, m.
 """
 from __future__ import annotations
 
@@ -24,13 +28,13 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-Rect = tuple[float, float, float, float]   # x0, y0, x1, y1 (벽 중심선 m)
+Rect = tuple[float, float, float, float]   # x0, y0, x1, y1 (wall centerline m)
 
 
 @dataclass
 class Item:
     id: str
-    kind: str                 # room | corridor | void (빗금 칸·계단: 정답에서 방 아님)
+    kind: str                 # room | corridor | void (hatched cell/stairs: not a room in ground truth)
     rects: list[Rect]
     label: str = ""
 
@@ -40,8 +44,8 @@ class Door:
     x: float
     y: float
     width: float
-    horizontal_wall: bool     # True = 가로벽에 난 문 (틈이 x 방향)
-    swing: int = 1            # 호 방향 (+1 / -1)
+    horizontal_wall: bool     # True = door in a horizontal wall (gap along x)
+    swing: int = 1            # arc direction (+1 / -1)
 
 
 @dataclass
@@ -49,8 +53,8 @@ class Layout:
     name: str
     items: list[Item]
     doors: list[Door]
-    here: tuple[float, float] = (0.0, 0.0)          # 현위치
-    arrows: list[list[tuple[float, float]]] = field(default_factory=list)   # 대피 경로 꺾은선
+    here: tuple[float, float] = (0.0, 0.0)          # you-are-here
+    arrows: list[list[tuple[float, float]]] = field(default_factory=list)   # evacuation route polylines
 
 
 def _row(prefix: str, xs, y0, y1, start: int) -> list[Item]:
@@ -85,9 +89,9 @@ def layout(name: str) -> Layout:
                   Door(16.25, 3, 1.0, False, 1), Door(26.5, 6, 1.0, True, 1)]
         return Layout(name, items, doors, (15, 8), [[(15, 10), (15, 1)], [(12, 13.25), (1, 13.25)]])
     if name == "hall":
-        # 넓은 가로 복도 (x 4~50, y 9~14) + 오른쪽 위 계단실 (x 24~27, y 14~25)
+        # wide horizontal corridor (x 4-50, y 9-14) + upper-right stairwell (x 24-27, y 14-25)
         corr = Item("corr", "corridor", [(4, 9, 50, 14)])
-        below = _row("r", [4, 9.5, 15, 20.5, 26, 31.5, 37, 42.5], 3, 9, 7)        # B107~B113 (작은 번호 오른쪽은 생략)
+        below = _row("r", [4, 9.5, 15, 20.5, 26, 31.5, 37, 42.5], 3, 9, 7)        # B107-B113 (small numbers on the right omitted)
         upper_l = _row("r", [12, 18, 21, 24], 14, 18.5, 14)                       # B114~B116
         upper_r = _row("r", [27, 33, 41, 49], 14, 21, 1)                         # B101~B103
         items = [corr] + below + upper_l + upper_r
@@ -99,7 +103,7 @@ def layout(name: str) -> Layout:
         doors += [Door(x + 1.2, 14, 1.0, True, 1) for x in (4, 12, 18, 21, 27, 33, 41)]
         doors += [Door(50, 12.5, 1.0, False, 1), Door(25.5, 14, 1.2, True, 1)]
         return Layout(name, items, doors, (22, 11.5), [[(20, 11.5), (6, 11.5), (6, 13)], [(24, 11.5), (25.5, 11.5), (25.5, 23)]])
-    raise ValueError(f"모르는 배치: {name}")
+    raise ValueError(f"unknown layout: {name}")
 
 
 LAYOUTS = ("long", "L", "T", "hall")
@@ -107,13 +111,13 @@ LAYOUTS = ("long", "L", "T", "hall")
 
 @dataclass
 class Poster:
-    image: np.ndarray                     # BGR 포스터 그림
-    corners: np.ndarray                   # 안쪽 테두리선 네 모서리 (왼위, 오른위, 오른아래, 왼아래) px
-    size_m: tuple[float, float]           # 그 사각형 실제 크기
+    image: np.ndarray                     # BGR poster image
+    corners: np.ndarray                   # four corners of the inner border line (TL, TR, BR, BL) px
+    size_m: tuple[float, float]           # real size of that rectangle
     ppm: float
-    truth: dict[str, tuple[str, np.ndarray]]   # id -> (kind, bool 마스크, 테두리 좌표계, truth_res m/칸, 원점 왼아래)
+    truth: dict[str, tuple[str, np.ndarray]]   # id -> (kind, bool mask, border coords, truth_res m/cell, origin lower-left)
     truth_res: float
-    doors_m: list[tuple[float, float]]    # 문 중심 (테두리 좌표 m)
+    doors_m: list[tuple[float, float]]    # door centers (border coords m)
     layout: Layout
     style: str
 
@@ -129,23 +133,23 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
     allr = [r for it in lay.items for r in it.rects]
     bx0, by0 = min(r[0] for r in allr), min(r[1] for r in allr)
     bx1, by1 = max(r[2] for r in allr), max(r[3] for r in allr)
-    # 안쪽 테두리 = 건물 바깥 + margin (오른쪽은 범례 자리 더)
+    # inner border = building outline + margin (extra on the right for the legend)
     fx0, fy0 = bx0 - T / 2 - margin_m, by0 - T / 2 - margin_m - 6.0
     fx1, fy1 = bx1 + T / 2 + margin_m + 10.0, by1 + T / 2 + margin_m
     FW, FH = fx1 - fx0, fy1 - fy0
-    pad_l, pad_t, pad_r, pad_b = 60, 140, 60, 60       # 테두리 바깥 (제목 띠, 빨간 테두리)
+    pad_l, pad_t, pad_r, pad_b = 60, 140, 60, 60       # outside the border (title band, red border)
     W, H = int(round(FW * ppm)) + pad_l + pad_r, int(round(FH * ppm)) + pad_t + pad_b
     paper = (200, 236, 244) if style == "thin" else (245, 245, 245)
     img = np.full((H, W, 3), paper, np.uint8)
 
-    def P(x, y):    # 건물 m -> 그림 px (실수, 픽셀 경계 기준)
+    def P(x, y):    # building m -> image px (float, pixel-edge based)
         return pad_l + (x - fx0) * ppm, pad_t + (fy1 - y) * ppm
 
     def Pi(x, y):
         p = P(x, y)
         return int(round(p[0])), int(round(p[1]))
 
-    # ---- 마스크 (그림 해상도) ----
+    # ---- masks (image resolution) ----
     def rect_mask(rects, grow=0.0):
         m = np.zeros((H, W), np.uint8)
         for x0, y0, x1, y1 in rects:
@@ -172,7 +176,7 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
     band = building & (1 - free)
     wall_col = (60, 85, 70) if style == "thin" else (35, 35, 35)
 
-    # ---- 칠하기 ----
+    # ---- painting ----
     corr_col = tuple(int(v) for v in rng.choice([(150, 225, 250), (190, 235, 190), (235, 215, 170)]))
     for it in lay.items:
         m = inter[it.id].astype(bool)
@@ -182,7 +186,7 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
             elif it.kind == "room":
                 img[m] = (255, 255, 255) if rng.random() < 0.5 else tuple(int(v) for v in rng.integers(215, 250, 3))
     if style == "thick":
-        img[(free & building & (1 - sum(inter.values()).clip(0, 1))).astype(bool)] = corr_col   # 문 틈
+        img[(free & building & (1 - sum(inter.values()).clip(0, 1))).astype(bool)] = corr_col   # door gaps
         img[band.astype(bool)] = wall_col
     else:
         cs, _ = cv2.findContours(band, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
@@ -191,7 +195,7 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
     line_t = max(1, int(round(0.06 * ppm)))
     font = cv2.FONT_HERSHEY_SIMPLEX
     red = (40, 40, 210)
-    # 빗금 칸 (X) / 계단 사선
+    # hatched cells (X) / stair diagonals
     for it in lay.items:
         if it.kind != "void":
             continue
@@ -205,7 +209,7 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
             else:
                 cv2.line(img, a, b, wall_col, line_t, cv2.LINE_AA)
                 cv2.line(img, (a[0], b[1]), (b[0], a[1]), wall_col, line_t, cv2.LINE_AA)
-    # 문 호
+    # door arcs
     for d in lay.doors:
         r = int(d.width * 0.8 * ppm)
         if d.horizontal_wall:
@@ -218,7 +222,7 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
             st, en = (-180, -90) if d.swing < 0 else (-90, 0)
         cv2.ellipse(img, c, (r, r), 0, st, en, wall_col, line_t, cv2.LINE_AA)
         cv2.line(img, c, e, wall_col, line_t, cv2.LINE_AA)
-    # 방 번호, 소화기
+    # room numbers, extinguishers
     for it in lay.items:
         if it.kind != "room":
             continue
@@ -228,11 +232,11 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
         (tw, th), _ = cv2.getTextSize(it.label, font, s, 2)
         p = Pi(cx, cy)
         cv2.putText(img, it.label, (p[0] - tw // 2, p[1] + th // 2), font, s, (45, 45, 45), max(1, int(ppm / 25)), cv2.LINE_AA)
-        if rng.random() < 0.6:   # 빨간 소화기 (작은 기둥 + T)
+        if rng.random() < 0.6:   # red extinguisher (small post + T)
             q = Pi(x0 + 0.6, y1 - 0.7)
             cv2.rectangle(img, (q[0] - 3, q[1] - 2), (q[0] + 3, q[1] + int(0.5 * ppm)), red, -1)
             cv2.line(img, (q[0] - 6, q[1] - 4), (q[0] + 6, q[1] - 4), red, 2)
-    # 대피 화살표 (빨강 / thick 이면 초록) + 거리 글자
+    # exit arrows (red / green if thick) + distance labels
     arr = red if style == "thin" else (60, 165, 60)
     aw = max(2, int(round(0.12 * ppm)))
     for path in lay.arrows:
@@ -242,11 +246,11 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
         cv2.arrowedLine(img, pts[-2], pts[-1], arr, aw, cv2.LINE_AA, tipLength=min(0.3, 1.2 * ppm / max(1, math.dist(pts[-2], pts[-1]))))
         mid = ((pts[0][0] + pts[1][0]) // 2, (pts[0][1] + pts[1][1]) // 2 - 6)
         cv2.putText(img, f"{int(round(math.dist(path[0], path[-1])))}m", mid, font, ppm / 40 * 0.6, arr, 2, cv2.LINE_AA)
-    # 현위치
+    # you-are-here
     h = Pi(*lay.here)
     cv2.circle(img, h, int(0.35 * ppm), red, -1, cv2.LINE_AA)
     cv2.putText(img, "HERE", (h[0] - int(0.6 * ppm), h[1] + int(0.9 * ppm)), font, ppm / 40 * 0.6, red, 2, cv2.LINE_AA)
-    # 안쪽 테두리선 (둥근 모서리 흉내 없이 사각), 범례, 행동요령, 제목 띠, 빨간 테두리
+    # inner border line (square, no rounded corners), legend, instructions, title band, red border
     c0, c1 = Pi(fx0, fy1), Pi(fx1, fy0)
     cv2.rectangle(img, c0, (c1[0] - 1, c1[1] - 1), (50, 50, 50), max(1, int(0.05 * ppm)))
     lx0, ly0 = Pi(fx1 - 9.0, by0 + 6.0)
@@ -268,7 +272,7 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
     cv2.putText(img, "EMERGENCY EVACUATION MAP B1", (pad_l + 40, pad_t - 50), font, 1.4, (255, 255, 255), 3, cv2.LINE_AA)
     cv2.rectangle(img, (6, 6), (W - 7, H - 7), (40, 40, 200), 12)
 
-    # ---- 정답 (테두리 좌표, 왼아래 원점, truth_res m/칸) ----
+    # ---- ground truth (border coords, lower-left origin, truth_res m/cell) ----
     tw_, th_ = int(round(FW / truth_res)), int(round(FH / truth_res))
     truth = {}
     for it in lay.items:
@@ -283,7 +287,7 @@ def render(lay: Layout | str, style: str = "thin", ppm: float = 40.0, margin_m: 
 
 def photograph(poster: Poster, seed: int = 0, out_w: int = 2000, poster_frac: float = 0.45, tilt: float = 0.08,
                blur: float = 0.8, light: float = 0.35, noise: float = 3.0, jpeg: int = 75) -> tuple[np.ndarray, np.ndarray]:
-    """벽에 붙은 포스터를 아래에서 비스듬히 찍은 사진 흉내. 돌려줌 (사진, 네 점 사진 좌표)."""
+    """Mimics a photo of a wall poster taken obliquely from below. Returns (photo, four points in photo coords)."""
     rng = np.random.default_rng(seed)
     img = poster.image
     h, w = img.shape[:2]
@@ -292,19 +296,19 @@ def photograph(poster: Poster, seed: int = 0, out_w: int = 2000, poster_frac: fl
     ph = pw * h / w
     x0, y0 = out_w * 0.3, out_h * 0.38
     dst = np.float32([[x0, y0], [x0 + pw, y0], [x0 + pw, y0 + ph], [x0, y0 + ph]])
-    # 아래에서 찍음: 아래 변이 조금 넓고, 왼쪽이 기울어짐 + 무작위
+    # shot from below: bottom edge slightly wider, left side tilted + random
     dst[2, 0] += pw * tilt * 0.5
     dst[3, 0] -= pw * tilt * 0.5 + pw * 0.03
     dst += rng.uniform(-1, 1, (4, 2)).astype(np.float32) * np.float32([pw, ph]) * 0.015
     src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
     Hm = cv2.getPerspectiveTransform(src, dst)
     wall = np.full((out_h, out_w, 3), (175, 222, 235), np.uint8)
-    cv2.rectangle(wall, (0, int(out_h * 0.5)), (int(out_w * 0.1), int(out_h * 0.78)), (40, 40, 200), -1)   # 빨간 종이
+    cv2.rectangle(wall, (0, int(out_h * 0.5)), (int(out_w * 0.1), int(out_h * 0.78)), (40, 40, 200), -1)   # red paper
     cv2.rectangle(wall, (int(out_w * 0.77), int(out_h * 0.4)), (int(out_w * 0.9), int(out_h * 0.73)), (235, 235, 235), -1)
-    for i in range(12):                                                                 # 옆 안내문 글자
+    for i in range(12):                                                                 # neighboring notice text
         cv2.line(wall, (int(out_w * 0.78), int(out_h * (0.43 + 0.022 * i))), (int(out_w * 0.88), int(out_h * (0.43 + 0.022 * i))),
                  (60, 60, 160) if i % 3 == 0 else (40, 40, 40), 2)
-    cv2.rectangle(wall, (0, int(out_h * 0.05)), (out_w, int(out_h * 0.14)), (110, 150, 160), -1)                # 그림자 띠
+    cv2.rectangle(wall, (0, int(out_h * 0.05)), (out_w, int(out_h * 0.14)), (110, 150, 160), -1)                # shadow band
     warped = cv2.warpPerspective(img, Hm, (out_w, out_h), flags=cv2.INTER_AREA)
     m = cv2.warpPerspective(np.full((h, w), 255, np.uint8), Hm, (out_w, out_h), flags=cv2.INTER_NEAREST) > 0
     ph_ = wall.copy()
@@ -314,7 +318,7 @@ def photograph(poster: Poster, seed: int = 0, out_w: int = 2000, poster_frac: fl
     if light:
         yy, xx = np.mgrid[0:out_h, 0:out_w].astype(np.float32)
         g = 1 - light * (xx / out_w) * 0.7 - light * ((yy / out_h - 0.35) ** 2) * 1.2
-        ph_ = ph_.astype(np.float32) * g[..., None] * np.float32([0.96, 1.0, 1.02])   # 따뜻한 조명
+        ph_ = ph_.astype(np.float32) * g[..., None] * np.float32([0.96, 1.0, 1.02])   # warm lighting
     ph_ = np.clip(ph_ + rng.normal(0, noise, ph_.shape), 0, 255).astype(np.uint8)
     ok, buf = cv2.imencode(".jpg", ph_, [cv2.IMWRITE_JPEG_QUALITY, jpeg])
     ph_ = cv2.imdecode(buf, cv2.IMREAD_COLOR)

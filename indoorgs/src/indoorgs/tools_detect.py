@@ -1,13 +1,13 @@
-"""외부 도구(COLMAP, Brush, LichtFeld) 자동 찾기.
+"""Auto-detection of external tools (COLMAP, Brush, LichtFeld).
 
-찾는 곳 (이 순서로 모은 뒤 최신 수정 시각 순으로 정렬):
+Search locations (collected in this order, then sorted by newest modification time):
   1. PATH
-  2. 흔한 위치: C:/tools (깊이 제한 안에서 전부), %LOCALAPPDATA%·%ProgramFiles%·%ProgramFiles(x86)%
-     (이 셋은 너무 커서 이름에 colmap/brush/lichtfeld 가 들어간 바로 아래 폴더만)
-  3. 주어진 루트 (예: F:/Sample/tools) 아래 폴더 깊이 4 까지
+  2. Common locations: C:/tools (everything within the depth limit), %LOCALAPPDATA%, %ProgramFiles%, %ProgramFiles(x86)%
+     (these three are large: only direct subfolders whose name contains colmap/brush/lichtfeld)
+  3. Folders under given roots (e.g. F:/Sample/tools) up to depth 4
 
-`indoorgs init --search <폴더>` 가 1순위 후보로 project.yaml 을 채우고,
-`indoorgs check` 는 설정된 경로 말고 다른 후보를 보여 준다.
+`indoorgs init --search <folder>` fills project.yaml with the top candidate;
+`indoorgs check` lists candidates other than the configured path.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-# 도구 -> 실행 파일 이름 (대소문자 무시). 앞쪽이 Windows 이름
+# tool -> executable names (case-insensitive). Windows names first
 TOOL_FILES: dict[str, tuple[str, ...]] = {
     "colmap": ("COLMAP.bat", "colmap.exe"),
     "brush": ("brush_app.exe",),
@@ -24,7 +24,7 @@ TOOL_FILES: dict[str, tuple[str, ...]] = {
 }
 KEYWORDS = {"colmap": "colmap", "brush": "brush", "lichtfeld": "lichtfeld"}
 MAX_DEPTH = 4
-# 훑지 않는 폴더 (크고 실행 파일이 아닌 것: vcpkg 빌드 캐시 등)
+# Folders not scanned (large, no executables: vcpkg build cache etc.)
 SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", "vcpkg", "vcpkg_installed",
              "vcpkg_cache", "cmakefiles", "_deps", "$recycle.bin", "system volume information"}
 
@@ -46,7 +46,7 @@ def _match(name: str) -> str | None:
 
 
 def _walk(root: Path, max_depth: int):
-    """root 아래 파일을 폴더 깊이 max_depth 까지 (root = 0). 권한 오류·링크 고리는 건너뜀."""
+    """Files under root up to folder depth max_depth (root = 0). Permission errors and link loops are skipped."""
     stack = [(root, 0)]
     seen: set[str] = set()
     while stack:
@@ -78,7 +78,7 @@ def _cand(tool: str, p: Path, source: str) -> Candidate | None:
 
 
 def common_roots(env: dict | None = None) -> list[tuple[Path, bool]]:
-    """(폴더, 키워드 거르기) 목록. 키워드 거르기 = 바로 아래에서 도구 이름이 든 폴더만 들어감."""
+    """List of (folder, keyword filter). Keyword filter = only direct subfolders containing a tool name are entered."""
     env = os.environ if env is None else env
     out: list[tuple[Path, bool]] = []
     if os.name == "nt" or env.get("SystemDrive"):
@@ -91,7 +91,7 @@ def common_roots(env: dict | None = None) -> list[tuple[Path, bool]]:
 
 def find_tools(search_roots=(), env: dict | None = None, use_path: bool = True,
                use_common: bool = True, max_depth: int = MAX_DEPTH) -> dict[str, list[Candidate]]:
-    """도구별 후보 목록 (최신 수정 시각 먼저, 같은 파일은 한 번)."""
+    """Candidates per tool (newest modification first, each file once)."""
     env = os.environ if env is None else env
     found: dict[str, list[Candidate]] = {t: [] for t in TOOL_FILES}
 
@@ -138,14 +138,14 @@ def best(found: dict[str, list[Candidate]]) -> dict[str, str | None]:
 
 
 def yaml_path(p: str) -> str:
-    """project.yaml 에 쓸 경로: 슬래시로 바꾸고 작은따옴표로 감쌈 (공백·# 안전)."""
+    """Path for project.yaml: forward slashes, single-quoted (safe with spaces and #)."""
     s = p.replace("\\", "/")
     return "'" + s.replace("'", "''") + "'"
 
 
 def roots_from_config(paths) -> list[str]:
-    """설정된 도구 경로의 두 단계 위 폴더 (F:/Sample/tools/colmap/COLMAP.bat -> F:/Sample/tools).
-    LichtFeld 는 build 아래라 더 깊어서, 'tools' 같은 상위 폴더를 쓰려면 --search 로 주는 편이 정확함."""
+    """Folder two levels above the configured tool path (F:/Sample/tools/colmap/COLMAP.bat -> F:/Sample/tools).
+    LichtFeld sits deeper under build, so pass a parent like 'tools' with --search to be exact."""
     out: list[str] = []
     for p in paths:
         if not p:
@@ -157,7 +157,7 @@ def roots_from_config(paths) -> list[str]:
 
 
 def other_candidates(found: dict[str, list[Candidate]], configured: dict[str, str | None]) -> dict[str, list[str]]:
-    """설정된 경로를 뺀 나머지 후보 경로."""
+    """Candidate paths other than the configured one."""
     def same(a: str, b: str | None) -> bool:
         return bool(b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
     return {t: [c.path for c in cs if not same(c.path, configured.get(t))] for t, cs in found.items()}

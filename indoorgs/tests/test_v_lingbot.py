@@ -1,4 +1,5 @@
-"""LingBot-Map 2.0 자동 실행 (poses 단계), check 점검, GUI 빠른 정합 토글 (12-04). 가짜 LingBot = 실제 출력 형식을 쓰는 작은 스크립트."""
+"""LingBot-Map 2.0 auto-run (poses stage), check, GUI fast-registration toggle (12-04).
+Fake LingBot = small script writing the real output format."""
 from __future__ import annotations
 
 import json
@@ -93,15 +94,15 @@ def calls(log: Path) -> list[dict]:
     return [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
 
-# ---------------------------------------------------------------- 단계
+# ---------------------------------------------------------------- stage
 def test_stage_order_and_applies(tmp_path, monkeypatch):
     names = [s.name for s in base.all_stages()]
     assert names.index("prior") < names.index("poses") < names.index("register")
     root, ctx, logs, log, fk = setup(tmp_path, monkeypatch, mode="two_pass")
-    assert not Poses().applies(ctx)                       # 기본 two_pass: 안 돎
+    assert not Poses().applies(ctx)                       # default two_pass: does not run
     root, ctx, logs, log, fk = setup(tmp_path / "b", monkeypatch)
     assert Poses().applies(ctx)
-    # 직접 둔 바깥 자세 (예전 자리 sections/<s>/external/manifest.json) 가 있으면 안 돎
+    # does not run if user-supplied external poses exist (old location sections/<s>/external/manifest.json)
     (ctx.paths.root / "external").mkdir(parents=True)
     (ctx.paths.root / "external" / "manifest.json").write_text("{}")
     assert not Poses().applies(ctx)
@@ -125,13 +126,13 @@ def test_poses_run_writes_lingbot_output_and_register_reads_it(tmp_path, monkeyp
     assert argv[argv.index("--checkpoint") + 1] == str(fk["ck"] / "model_weights.pt")
     assert argv[argv.index("--config") + 1] == str(fk["ck"] / "config.json")
     assert "--no-depth" in argv and ("--no-compile" in argv) == (os.name == "nt")
-    # 이 python 에는 flashinfer 가 없음 -> 대체 모듈이 PYTHONPATH 맨 앞
+    # this python has no flashinfer -> shim first on PYTHONPATH
     assert c[0]["pythonpath"].split(os.pathsep)[0] == str(lb.shim_dir())
     assert Path(c[0]["cwd"]).resolve() == fk["repo"].resolve()
     d = json.loads((out / DONE).read_text(encoding="utf-8"))
     assert d["frames"] == 12 and d["poses"] == 12 and d["frames_fp"] and "BY-NC" in d["license"]
     assert (ctx.project.logs / "s1_poses_lingbot.log").is_file()
-    # register 기본 경로 = 이 폴더, 읽으면 사진 12장 모두
+    # register default path = this folder; reading it gives all 12 images
     from indoorgs.stages.register import external_path
     assert external_path(ctx) == out
     ep = xp.read_external(out, frames_dir=ctx.paths.frames)
@@ -143,15 +144,15 @@ def test_poses_compile_flag_and_extra_args(tmp_path, monkeypatch):
     seen = {}
 
     def fake_run(cmd, log_file=None, timeout=None, env=None, cwd=None, **kw):
-        if "-c" in cmd:                                  # needs_shim 점검
+        if "-c" in cmd:                                  # needs_shim probe
             return runner.ToolResult(0, [lb.PROBE_TAG + json.dumps({"torch": "2.8", "flashinfer": "0.2.5"})])
         seen.update(cmd=cmd, timeout=timeout, env=env)
         return runner.ToolResult(1, ["boom"])
     monkeypatch.setattr(runner, "run", fake_run)
     r = Poses().run(ctx)
-    assert not r.ok and "LingBot 실패" in r.message and "boom" in r.message
+    assert not r.ok and "LingBot failed" in r.message and "boom" in r.message
     assert "--no-compile" in seen["cmd"] and seen["timeout"] == 180 * 60
-    if os.name != "nt":                                   # 진짜 flashinfer 가 있으면 대체 모듈 안 씀
+    if os.name != "nt":                                   # shim not used if real flashinfer exists
         assert str(lb.shim_dir()) not in seen["env"].get("PYTHONPATH", "")
 
 
@@ -160,27 +161,27 @@ def test_poses_rerun_rules(tmp_path, monkeypatch):
     pj = ctx.project
     assert run_all(pj, until="poses", echo=None)
     assert len(calls(log)) == 1
-    assert run_all(pj, until="poses", echo=None)          # 끝났으면 건너뜀
+    assert run_all(pj, until="poses", echo=None)          # skipped when done
     assert len(calls(log)) == 1
-    # 설정이 바뀌면 알림만 (다시 안 돎)
+    # settings changed -> notice only (no rerun)
     y = root / "project.yaml"
     y.write_text(y.read_text(encoding="utf-8").replace("mode: external", "mode: external, lingbot_args: ['--x']"),
                  encoding="utf-8")
     pj = Project(root)
     sec, paths = pj.sections()[0]
     msgs = []
-    assert Poses().is_done(StageContext(pj, sec, paths, msgs.append)) and any("설정이 바뀜" in m for m in msgs)
+    assert Poses().is_done(StageContext(pj, sec, paths, msgs.append)) and any("settings changed" in m for m in msgs)
     y.write_text(y.read_text(encoding="utf-8").replace(", lingbot_args: ['--x']", ""), encoding="utf-8")
     pj = Project(root)
-    # --rerun poses: 이전 출력은 lingbot_prev_<시각> 으로, 새 폴더에 다시 (LingBot 은 있는 폴더를 거부)
+    # --rerun poses: previous output to lingbot_prev_<time>, rerun in a new folder (LingBot refuses existing folders)
     assert run_all(pj, until="poses", rerun="poses", echo=None)
     assert len(calls(log)) == 2
     ext = paths.root / "external"
     assert (ext / "lingbot" / DONE).is_file() and len(list(ext.glob("lingbot_prev_*"))) == 1
-    # 사진이 바뀌면 알림
+    # images changed -> notice
     (paths.frames / "f_00001_000000.jpg").write_bytes(b"other-bytes")
     msgs = []
-    assert Poses().is_done(StageContext(pj, sec, paths, msgs.append)) and any("사진이 바뀜" in m for m in msgs)
+    assert Poses().is_done(StageContext(pj, sec, paths, msgs.append)) and any("images changed" in m for m in msgs)
 
 
 def test_poses_failed_run_moved_aside_next_time(tmp_path, monkeypatch):
@@ -189,7 +190,7 @@ def test_poses_failed_run_moved_aside_next_time(tmp_path, monkeypatch):
     r = Poses().run(ctx)
     assert not r.ok and "CUDA out of memory" in r.message
     out = out_dir(ctx.paths)
-    assert out.is_dir() and not (out / DONE).exists()      # 실패 출력은 그대로 (지우지 않음)
+    assert out.is_dir() and not (out / DONE).exists()      # failed output kept as is (not deleted)
     monkeypatch.setenv("FAKE_LB_MODE", "ok")
     r = Poses().run(ctx)
     assert r.ok, r.message
@@ -205,7 +206,7 @@ def test_poses_adopts_existing_complete_output(tmp_path, monkeypatch):
                     "--images", str(ctx.paths.frames), "--output", str(out)], check=True, capture_output=True)
     n = len(calls(log))
     r = Poses().run(ctx)
-    assert r.ok and "있던 출력" in r.message and len(calls(log)) == n
+    assert r.ok and "existing output" in r.message and len(calls(log)) == n
     assert json.loads((out / DONE).read_text(encoding="utf-8"))["adopted"] is True
 
 
@@ -213,14 +214,14 @@ def test_poses_order_check_and_missing_tools(tmp_path, monkeypatch):
     root, ctx, logs, log, fk = setup(tmp_path, monkeypatch)
     monkeypatch.setenv("FAKE_LB_MODE", "shuffle")
     r = Poses().run(ctx)
-    assert not r.ok and "순서" in r.message
-    assert check_order(["a", "b"], ["a", "b", "c"]).startswith("LingBot 입력에 없는")
+    assert not r.ok and "order" in r.message
+    assert "missing from LingBot input" in check_order(["a", "b"], ["a", "b", "c"])
     assert check_order(["x", "a", "b"], ["a", "b"]) is None
     root2 = make_project(tmp_path / "q", n_frames=3, extra_yaml="register: {mode: external}\n")
     pj = Project(root2)
     sec, paths = pj.sections()[0]
     r = Poses().run(StageContext(pj, sec, paths, lambda m: None))
-    assert not r.ok and "LingBot 못 씀" in r.message and "external_poses" in r.message
+    assert not r.ok and "LingBot unavailable" in r.message and "external_poses" in r.message
 
 
 def test_config_lingbot_fields():
@@ -234,7 +235,7 @@ def test_config_lingbot_fields():
         parse({**base_, "register": {"lingbot_args": "--x"}})
 
 
-# ---------------------------------------------------------------- 점검·찾기
+# ---------------------------------------------------------------- check / discovery
 def test_parse_probe():
     assert lb.parse_probe("hello\nINDOORGS_PROBE {\"torch\": \"2.8.0\", \"cuda\": true}\n") == {"torch": "2.8.0", "cuda": True}
     assert lb.parse_probe("Traceback\nboom") is None
@@ -253,26 +254,26 @@ def test_check_probe_results(tmp_path, monkeypatch):
     out["text"] = lb.PROBE_TAG + json.dumps({"python": "3.11.9", "torch": "2.8.0+cu128", "cuda": True, "gpu": "RTX 5090",
                                              "gpu_mem_gb": 31.4, "flashinfer_error": "ModuleNotFoundError"})
     c = lb.check(_tools(fk))
-    assert c["ok"] and "RTX 5090" in c["summary"] and c["flashinfer"] == "대체 모듈"
-    assert any("덜 받았" in w for w in c["warnings"])       # 가짜 가중치 100 바이트
+    assert c["ok"] and "RTX 5090" in c["summary"] and c["flashinfer"] == "shim"
+    assert any("download may be incomplete" in w for w in c["warnings"])       # fake weights 100 bytes
     out["text"] = lb.PROBE_TAG + json.dumps({"torch": "2.8.0+cpu", "cuda": False})
     c = lb.check(_tools(fk))
-    assert not c["ok"] and "CUDA 안 됨" in c["summary"]
+    assert not c["ok"] and "CUDA unavailable" in c["summary"]
     out["text"] = lb.PROBE_TAG + json.dumps({"torch_error": "ModuleNotFoundError('torch')"})
-    assert "torch 못 읽음" in lb.check(_tools(fk))["summary"]
+    assert "torch import failed" in lb.check(_tools(fk))["summary"]
     out["text"] = "Traceback ...\nSyntaxError"
-    assert "점검 실패" in lb.check(_tools(fk))["summary"]
+    assert "probe failed" in lb.check(_tools(fk))["summary"]
     out["text"] = lb.PROBE_TAG + json.dumps({"torch": "2.8", "cuda": True, "gpu_mem_gb": 8.0})
-    assert any("GPU 메모리 8.0" in w for w in lb.check(_tools(fk))["warnings"])
+    assert any("GPU memory 8.0" in w for w in lb.check(_tools(fk))["warnings"])
     from indoorgs.config import Tools
     c = lb.check(Tools())
-    assert not c["configured"] and c["summary"] == "설정 안 됨"
+    assert not c["configured"] and c["summary"] == "not configured"
     c = lb.check(Tools(lingbot_python=str(tmp_path / "nope.exe"), lingbot_repo=str(tmp_path)), run_probe=False)
-    assert not c["ok"] and len(c["problems"]) == 4      # python·infer.py·가중치·config
+    assert not c["ok"] and len(c["problems"]) == 4      # python, infer.py, weights, config
 
 
 def test_check_probe_real_subprocess(tmp_path):
-    """진짜 점검 스크립트를 이 python 으로 (torch 가 없어도 형식은 읽혀야 함)."""
+    """Real probe script with this python (format must parse even without torch)."""
     d = lb.probe(sys.executable)
     assert "python" in d and ("torch" in d or "torch_error" in d)
 
@@ -307,7 +308,7 @@ def test_cli_check_reports_lingbot(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(runner, "run", fake)
     cli.main(["check", str(root)])
     o = capsys.readouterr().out
-    assert "LingBot  : 못 씀" in o and "CUDA 안 됨" in o and "BY-NC" in o and "poses 단계 실패" in o
+    assert "LingBot  : unusable" in o and "CUDA unavailable" in o and "BY-NC" in o and "poses stage fails" in o
 
 
 # ---------------------------------------------------------------- GUI
@@ -334,7 +335,7 @@ def test_gui_lingbot_toggle_and_plan(tmp_path, monkeypatch):
     assert g["enabled"] is False and g["available"] is True and "RTX 5090" in g["summary"] and "BY-NC" in g["license"]
     r = c.put("/api/settings/lingbot", json={"enabled": True})
     assert r.status_code == 200 and r.json()["enabled"] is True
-    assert len(probes) == 1                                   # 점검은 서버 동안 한 번 (refresh=1 이면 다시)
+    assert len(probes) == 1                                   # probed once per server (again with refresh=1)
     txt = y.read_text(encoding="utf-8")
     assert "mode: external" in txt and "# 끝 주석" in txt and Project(root).cfg.register.mode == "external"
     plan = c.get("/api/run/plan").json()

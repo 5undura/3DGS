@@ -21,7 +21,7 @@ def setup(tmp_path, preset="fast", eval_split=True):
     p = Project(root)
     sec, paths = p.sections()[0]
     cm.write_model(make_model(10), paths.data_clean / "sparse" / "0")
-    img = np.dstack([np.tile(np.linspace(0, 255, 64), (48, 1))] * 3).astype(np.uint8)   # 매끈한 그림 (JPEG 손실 작음)
+    img = np.dstack([np.tile(np.linspace(0, 255, 64), (48, 1))] * 3).astype(np.uint8)   # smooth image (little JPEG loss)
     (paths.data_clean / "images").mkdir()
     for i in range(10):
         cv2.imencode(".jpg", img)[1].tofile(str(paths.data_clean / "images" / f"f_{i + 1:05d}_{i * 10:06d}.jpg"))
@@ -81,7 +81,7 @@ def test_train_detect_missing_option(tmp_path, monkeypatch):
     p, ctx, _ = setup(tmp_path)
     monkeypatch.setattr(runner, "run", lambda cmd, **k: ToolResult(0, ["--max-splats only, v0.4.0"]))
     res = Train().run(ctx)
-    assert not res.ok and "옵션 없음" in res.message
+    assert not res.ok and "missing options" in res.message
     info = REGISTRY["brush"].detect(Project(p.root).cfg.tools.brush)
     assert info.found and info.version == "0.4.0" and "--total-steps" in info.missing_options
 
@@ -96,7 +96,7 @@ def test_lichtfeld_metrics(tmp_path):
     assert lf.evaluate(tmp_path / "none", tmp_path) is None
 
 
-# ---------------- 옵션 검사·평가 나누기 (학습 쪽 a·b) ----------------
+# ---------------- option checks / eval split (training side a, b) ----------------
 def _all_commands(ad, eval_split=True):
     from indoorgs.trainers.base import long_options
     out = set()
@@ -109,7 +109,7 @@ def _all_commands(ad, eval_split=True):
 
 
 def test_required_options_cover_every_long_option_used():
-    """명령(모든 프리셋, finetune 포함)에 쓰는 긴 옵션은 모두 detect(--help 검사) 대상이어야 함"""
+    """All long options used in commands (all presets, incl. finetune) must be covered by detect (--help check)"""
     for name, ad in REGISTRY.items():
         used = _all_commands(ad)
         checked = set(ad.required_options) | set(ad.finetune_options)
@@ -122,7 +122,7 @@ def test_has_option_word_boundary():
     from indoorgs.trainers.base import has_option, missing_options
     text = "  --eval-every <N>\n  --test-every=8  --headless"
     assert has_option(text, "--eval-every") and has_option(text, "--test-every")
-    assert not has_option(text, "--eval")                       # --eval-every 의 앞부분만 맞음
+    assert not has_option(text, "--eval")                       # only a prefix of --eval-every
     assert missing_options(["--eval", "--headless"], text) == ["--eval"]
 
 
@@ -133,7 +133,7 @@ def test_eval_split_off_drops_eval_options():
     off = br.command("exe", Path("d"), Path("o"), pr, "8gb", eval_split=False)
     assert "--eval-split-every" in on and not {"--eval-split-every", "--eval-every", "--eval-save-to-disk"} & set(off)
     assert [c for c in on if c not in ("--eval-split-every", "8", "--eval-every", "--eval-save-to-disk")
-            and c != str(pr.iters)] == [c for c in off if c != str(pr.iters)]   # 나머지는 같음 (기준선 그대로)
+            and c != str(pr.iters)] == [c for c in off if c != str(pr.iters)]   # rest identical (baseline unchanged)
     ft = br.finetune_command("exe", Path("d"), Path("o"), pr, 30000, 1000, 1e-6, 6e-3, False, eval_split=False)
     assert "--eval-split-every" not in ft
     lo = lf.command("exe", Path("d"), Path("o"), lf.presets()["default"], "8gb", eval_split=False)
@@ -164,11 +164,11 @@ def test_train_without_eval_split(tmp_path, monkeypatch):
     assert "--eval-split-every" not in seen["cmd"]
     ev = json.loads((paths.train_run("brush", "fast") / "eval.json").read_text())
     assert ev["eval_split"] is False and ev["psnr"] is None
-    assert any("모든 사진" in m for m in logs)
+    assert any("all images" in m for m in logs)
 
 
 def test_eval_split_default_off_trains_all_photos(tmp_path, monkeypatch):
-    """12-03 기본: 최종 학습은 모든 사진 (평가 나누기 옵션 없음, eval.json psnr null·eval_split false)."""
+    """12-03 default: final training uses all images (no eval split option, eval.json psnr null, eval_split false)."""
     from indoorgs import config
     assert config.TrainCfg().eval_split is False
     root = make_project(tmp_path / "p", extra_yaml="train: {trainer: brush, preset: fast}\n")
@@ -196,9 +196,9 @@ def test_eval_split_default_off_trains_all_photos(tmp_path, monkeypatch):
 
 
 def test_first_run_example_is_baseline():
-    """examples/first_run/project.yaml: Brush 기준선 그대로, 학습에 영향 주는 벽 기능·정리·재학습은 끔"""
+    """examples/first_run/project.yaml: Brush baseline unchanged; wall features, cleanup and retraining that affect training are off"""
     from indoorgs import config
-    from indoorgs.stages.finetune import fingerprint  # noqa: F401  (import 만 확인)
+    from indoorgs.stages.finetune import fingerprint  # noqa: F401  (import check only)
     c = config.load(Path(__file__).resolve().parents[1] / "examples" / "first_run" / "project.yaml")
     assert (c.train.trainer, c.train.preset, c.train.eval_split) == ("brush", "default", True)
     pr = REGISTRY["brush"].presets()["default"]
@@ -209,7 +209,7 @@ def test_first_run_example_is_baseline():
 
 
 def test_train_extra_args_appended(tmp_path, monkeypatch):
-    """train.extra_args 는 학습 명령 끝에 붙음 (LichtFeld --bg-mode=random 시험용, 같은 이름 기본 옵션은 빠짐)."""
+    """train.extra_args are appended to the training command (for LichtFeld --bg-mode=random tests; same-name default options dropped)."""
     root = make_project(tmp_path / "p", extra_yaml="train: {trainer: brush, preset: fast, extra_args: ['--foo=1', '--bar']}\n")
     p = Project(root)
     sec, paths = p.sections()[0]
@@ -233,4 +233,4 @@ def test_train_extra_args_appended(tmp_path, monkeypatch):
     from indoorgs.trainers.lichtfeld import LichtFeld
     lf = LichtFeld()
     cmd = lf.command("lfs.exe", Path("d"), Path("o"), lf.presets()["fast"], "12gb")
-    assert "--bg-mode=modulation" in cmd     # 기본. extra_args 의 --bg-mode=random 이 오면 train.py 가 이걸 뺌
+    assert "--bg-mode=modulation" in cmd     # default. train.py drops it when extra_args has --bg-mode=random

@@ -1,4 +1,4 @@
-"""experiments/seethrough/pixel_holes.py: 화소 분홍 % (PLAN_FIX_ALL C2)."""
+"""experiments/seethrough/pixel_holes.py: pixel pink % (PLAN_FIX_ALL C2)."""
 import sys
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from indoorgs import plyio  # noqa: E402
 
 
 def _room(floor=True, step=0.12):
-    """3 x 3 x 2.5 m 상자 면에 불투명 납작 스플랫. floor=False 면 바닥 없음."""
+    """Opaque flat splats on the faces of a 3 x 3 x 2.5 m box. floor=False: no floor."""
     pts, nrm = [], []
     g = np.arange(-1.5, 1.5 + 1e-9, step)
     h = np.arange(0, 2.5 + 1e-9, step)
@@ -46,19 +46,19 @@ def test_floor_hole_shows_as_pink_looking_down():
 
 
 def test_section_coordinates_match_building():
-    """PLY 를 구간 좌표로 줘도 (M 역변환) 같은 값."""
+    """Same values when the PLY is given in section coordinates (inverse of M)."""
     ply = _room(False)
     M = np.eye(4)
     M[:3, :3] = 2.0 * np.eye(3)
     M[:3, 3] = [5, 0, 0]
-    # 구간 좌표 PLY (건물 = M @ 구간): 위치만 역변환, 크기도 1/2
+    # section-coordinate PLY (building = M @ section): positions inverse-transformed, sizes 1/2 too
     d = ply.data.copy()
-    d["x"] = d["x"] / 2; d["y"] = d["y"] / 2; d["z"] = d["z"] / 2   # 건물 (x+5) -> 구간 ((x+5)-5)/2
+    d["x"] = d["x"] / 2; d["y"] = d["y"] / 2; d["z"] = d["z"] / 2   # building (x+5) -> section ((x+5)-5)/2
     for i in range(3):
         d[f"scale_{i}"] = d[f"scale_{i}"] - np.log(2.0)
     sec = plyio.GaussianPly(d)
     eyes = np.array([[5.0, 0.0, 1.4]])
-    # 건물 좌표 PLY 도 같은 자리로 옮김
+    # building-coordinate PLY moved to the same place
     b = ply.data.copy(); b["x"] = b["x"] + 5
     a1 = ph.measure(plyio.GaussianPly(b), eyes, [0, 180], [-60], 48, 1.0, 15.0, log=lambda m: None)
     a2 = ph.measure(sec, eyes, [0, 180], [-60], 48, 1.0, 15.0, M_ply=M, log=lambda m: None)

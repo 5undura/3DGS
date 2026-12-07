@@ -1,18 +1,22 @@
-"""5½. 후처리 뒤 짧은 재학습 (fill 뒤, merge 앞). 후처리한 PLY -> train/<run>/finetune/splat_ft.ply, finetune.json,
-eval.json, stats.json, train_log.txt
+"""5½. Short retraining after post-processing (after fill, before merge). Post-processed PLY ->
+train/<run>/finetune/splat_ft.ply, finetune.json, eval.json, stats.json, train_log.txt
 
-wall_ab RESULTS2 E: snap·floaters 등으로 고친 PLY 에서 1000 반복 더 학습하면 raw + 같은 재학습을 이김 (고친 자리를 장면이 다시 맞춤).
-- 입력 = 지금 merge 가 쓸 PLY (finetune_input): fill/holes_backdrop.ply 가 있으면 그것, 없으면
-  최신 학습 폴더의 best_ply (repaired > clean > walls > splat.ply, 설정·시각 확인. stages/snap.best_ply)
-- Brush: train/<run>/finetune/data/ 에 학습 데이터(data_clean, 없으면 data) 를 링크한 보기 폴더를 만들고 입력 PLY 를
-  init.ply 로 (하드 링크, 안 되면 복사). 원본 data_clean·data_seed 는 안 건드림. 원래 반복 번호(export_<N>.ply 의 N,
-  없으면 프리셋 반복 수)에서 이어 finetune.iters 반복: --start-iter N --total-steps N+iters, 위치·크기 학습률 시작=끝
-  (Brush 는 --start-iter 로 시작해도 학습률 일정을 처음 값부터 다시 시작하므로), --growth-stop-iter N (늘리기 없음),
-  refine=False 면 --refine-every 를 total 보다 크게 (지우고 다시 뽑기도 없음). 옵션 이름: trainers/brush.py OPT_*.
-- LichtFeld: 밀도 조절을 끄는 확인된 방법이 없어 건너뜀 (applies 에서 로그). trainers/lichtfeld.py
-- 입력 PLY 는 덮어쓰지 않음. 다시 돌리면 이전 finetune/ 은 finetune_prev_<시각> 로, 실패하면 finetune_failed_<시각> 로.
-- merge 는 finetune_valid 일 때만 splat_ft.ply 를 씀: 설정이 켜져 있고(학습기 지원), finetune.json 의 입력 경로·입력 시각·
-  설정이 지금과 같고, splat_ft.ply 가 입력보다 새것. 앞 단계를 다시 돌려 입력이 바뀌면 낡은 결과로 보고 안 씀.
+wall_ab RESULTS2 E: training 1000 more iterations from a PLY fixed by snap/floaters etc. beats raw + the same
+retraining (the scene re-fits the fixed areas).
+- Input = the PLY merge would use now (finetune_input): fill/holes_backdrop.ply if present, else the latest training
+  folder's best_ply (repaired > clean > walls > splat.ply, settings/time checked. stages/snap.best_ply)
+- Brush: build a view folder train/<run>/finetune/data/ linking the training data (data_clean, else data) and put the
+  input PLY there as init.ply (hard link, else copy). Source data_clean/data_seed untouched. Continue finetune.iters
+  iterations from the original iteration number (N of export_<N>.ply, else the preset iteration count):
+  --start-iter N --total-steps N+iters, position/scale learning rates start=end (Brush restarts the learning rate
+  schedule from the initial value even with --start-iter), --growth-stop-iter N (no growth), with refine=False
+  --refine-every larger than total (no prune/resample either). Option names: trainers/brush.py OPT_*.
+- LichtFeld: skipped, no verified way to disable densification (logged in applies). trainers/lichtfeld.py
+- Input PLY is never overwritten. On rerun the previous finetune/ moves to finetune_prev_<time>; on failure to
+  finetune_failed_<time>.
+- merge uses splat_ft.ply only if finetune_valid: enabled (trainer supports it), finetune.json input path/input time/
+  settings match the current ones, and splat_ft.ply is newer than the input. If an earlier stage is rerun and the
+  input changes, the result is treated as stale and not used.
 """
 from __future__ import annotations
 
@@ -48,12 +52,12 @@ def ft_dir(project, paths) -> Path:
 
 
 def ft_supported(project) -> tuple[bool, str]:
-    """(이 학습기로 finetune 가능, 아니면 이유)."""
+    """(finetune possible with this trainer, else reason)."""
     t = project.cfg.train.trainer
     ad = REGISTRY.get(t)
     if ad is None or t not in FINETUNE_TRAINERS or ad.finetune_unsupported:
         return False, (ad.finetune_unsupported if ad is not None and ad.finetune_unsupported
-                       else f"{t}: finetune 지원 안 함")
+                       else f"{t}: finetune not supported")
     return True, ""
 
 
@@ -62,7 +66,7 @@ def ft_on(project) -> bool:
 
 
 def finetune_input(project, paths) -> Path:
-    """finetune 의 입력 = finetune 이 없을 때 merge 가 쓰는 PLY (fill > best_ply)."""
+    """finetune input = the PLY merge uses when there is no finetune (fill > best_ply)."""
     from .fill import fill_valid
     if project.cfg.fill.enabled and fill_valid(project, paths):
         return paths.fill_ply
@@ -78,23 +82,23 @@ def _rel(p: Path, root: Path) -> str:
 
 
 def fingerprint(project) -> dict:
-    """결과를 다시 써도 되는지 가르는 설정 (바뀌면 다시 재학습)."""
+    """Settings that decide whether the result can be reused (retrain if they change)."""
     f, t = project.cfg.finetune, project.cfg.train
     fp = {"trainer": t.trainer, "preset": t.preset, "iters": int(f.iters), "lr_mean": float(f.lr_mean),
           "lr_scale": float(f.lr_scale), "refine": bool(f.refine)}
-    fp["eval_split"] = bool(t.eval_split)    # 12-03 부터 늘 적음 (기본 false). 예전 기록에 없으면 true 였던 것 (_same_config)
+    fp["eval_split"] = bool(t.eval_split)    # recorded since 12-03 (default false); missing in old records = true
     return fp
 
 
 def _same_config(rec_cfg, project) -> bool:
-    """finetune.json config 가 지금 설정과 같은지. eval_split 이 없는 예전 기록 = 예전 기본 true."""
+    """Whether finetune.json config matches current settings. Old records without eval_split = old default true."""
     if not isinstance(rec_cfg, dict):
         return False
     return {"eval_split": True, **rec_cfg} == fingerprint(project)
 
 
 def finetune_valid(project, paths) -> Path | None:
-    """써도 되는 splat_ft.ply, 아니면 None (설정 꺼짐·학습기 미지원·입력이 바뀜·설정이 바뀜·낡음)."""
+    """Usable splat_ft.ply, else None (disabled, trainer unsupported, input changed, settings changed, stale)."""
     if not ft_on(project):
         return None
     d = ft_dir(project, paths)
@@ -112,24 +116,24 @@ def finetune_valid(project, paths) -> Path | None:
         return None
     im = rec.get("input_mtime")
     if im is None or abs(float(im) - _mtime(src)) > 1e-3 or rec.get("input_size") != src.stat().st_size:
-        return None                                   # 입력이 다른 파일로 바뀜 (예: 예전 것을 되돌려 놓음)
+        return None                                   # input replaced by a different file (e.g. an old one restored)
     return out
 
 
 def section_ply(project, paths) -> Path:
-    """merge 가 쓸 구간 PLY: 유효한 splat_ft.ply > fill > best_ply."""
+    """Section PLY for merge: valid splat_ft.ply > fill > best_ply."""
     return finetune_valid(project, paths) or finetune_input(project, paths)
 
 
 def start_iter(run: Path, preset_iters: int) -> int:
-    """원래 학습의 마지막 반복 번호: run 의 export_<N>.ply 중 가장 큰 N, 없으면 프리셋 반복 수."""
+    """Last iteration of the original training: largest N among export_<N>.ply in run, else preset iterations."""
     ns = [int(p.stem.split("_")[-1]) for p in run.glob("export_*.ply") if p.stem.split("_")[-1].isdigit()]
     return max(ns) if ns else int(preset_iters)
 
 
-# ---------------- 데이터 보기 폴더 (원본 폴더에 init.ply 를 넣지 않으려고) ----------------
+# ---------------- data view folder (so init.ply is never put in the source folder) ----------------
 def _is_dir_link(p: Path) -> bool:
-    """심볼릭 링크 또는 Windows 정션 (지울 때 대상이 아니라 링크만 지우려고)."""
+    """Symlink or Windows junction (so deleting removes only the link, not the target)."""
     if p.is_symlink():
         return True
     isj = getattr(os.path, "isjunction", None)          # 3.12+
@@ -143,7 +147,7 @@ def _is_dir_link(p: Path) -> bool:
 
 
 def _link_dir(src: Path, dst: Path) -> str:
-    """폴더 링크: 심볼릭 링크 > (Windows) 정션 > 파일마다 하드 링크(안 되면 복사). 돌려줌 방식 이름."""
+    """Folder link: symlink > (Windows) junction > per-file hard links (else copies). Returns the method name."""
     try:
         os.symlink(src, dst, target_is_directory=True)
         return "symlink"
@@ -168,7 +172,7 @@ def _link_dir(src: Path, dst: Path) -> str:
 
 
 def build_data_view(src_data: Path, view: Path, init_ply: Path) -> dict:
-    """view/ 에 src_data 의 맨 위 항목을 링크하고 init_ply 를 view/init.ply 로 (하드 링크, 안 되면 복사)."""
+    """Link top-level entries of src_data into view/ and put init_ply as view/init.ply (hard link, else copy)."""
     from ..trainers.brush import INIT_PLY
     from .train import link_or_copy
     view.mkdir(parents=True)
@@ -186,7 +190,7 @@ def build_data_view(src_data: Path, view: Path, init_ply: Path) -> dict:
 
 
 def remove_data_view(view: Path) -> None:
-    """보기 폴더의 폴더 링크만 지움 (링크 대상 = 원본은 그대로). 하드 링크·복사한 파일은 그대로 둠."""
+    """Remove only folder links in the view folder (link targets = sources untouched). Hard-linked/copied files stay."""
     if not view.is_dir():
         return
     for e in view.iterdir():
@@ -194,7 +198,7 @@ def remove_data_view(view: Path) -> None:
             if e.is_symlink():
                 e.unlink()
             else:
-                os.rmdir(e)                            # 정션: 링크만 지워짐
+                os.rmdir(e)                            # junction: only the link is removed
 
 
 def _has_init_ply(d: Path) -> list[Path]:
@@ -231,46 +235,47 @@ class Finetune(Stage):
         ad = REGISTRY[cfg.train.trainer]
         run = _latest_run(pr, p)
         if not (run / "splat.ply").exists():
-            return StageResult(False, f"{run / 'splat.ply'} 없음 (train 먼저)")
+            return StageResult(False, f"{run / 'splat.ply'} not found (run train first)")
         src = finetune_input(pr, p)
         if not src.exists():
-            return StageResult(False, f"입력 PLY 없음: {src}")
+            return StageResult(False, f"input PLY not found: {src}")
         exe = getattr(cfg.tools, cfg.train.trainer)
         info = ad.detect(exe)
         if not info.found:
             return StageResult(False, info.message)
         if info.missing_options:
-            return StageResult(False, f"{info.message} - 학습기 버전이 다름 ({exe})")
+            return StageResult(False, f"{info.message} - trainer version differs ({exe})")
         try:
             help_text = ad.help_text(exe)
         except Exception as e:  # noqa: BLE001
-            return StageResult(False, f"{ad.name}: --help 실행 실패 {e}")
+            return StageResult(False, f"{ad.name}: --help failed {e}")
         from ..trainers.base import missing_options
         miss = missing_options(ad.finetune_options, help_text)
         if miss:
-            return StageResult(False, f"{ad.name}: finetune 옵션 없음 {miss} (버전 확인, 끄려면 finetune: {{enabled: false}})")
+            return StageResult(False, f"{ad.name}: missing finetune options {miss} "
+                                      f"(check version; to disable: finetune: {{enabled: false}})")
         presets = ad.presets()
         if cfg.train.preset not in presets:
-            return StageResult(False, f"프리셋 없음: {cfg.train.preset} (가능: {list(presets)})")
+            return StageResult(False, f"unknown preset: {cfg.train.preset} (available: {list(presets)})")
         preset = presets[cfg.train.preset]
-        # 사진·카메라만 쓰므로 data_clean (data_seed 는 같은 사진·카메라에 점만 더한 것; init.ply 가 시작 스플랫을 대신함)
+        # images/cameras only -> data_clean (data_seed = same images/cameras plus points; init.ply replaces start splats)
         data_src = next((d for d in (p.data_clean, p.data) if (d / "sparse" / "0").exists()), None)
         only = None
         if cfg.train.eval_split and cfg.train.eval_list is not None and (p.data_eval / "split.json").exists():
-            # train.eval_list: 원래 학습과 같은 평가 나누기 (이름 바꾼 링크 폴더, trainers/evalsplit.py)
+            # train.eval_list: same eval split as the original training (renamed link folder, trainers/evalsplit.py)
             data_src = p.data_eval
             sp = schemas.read_json(p.data_eval / "split.json")
             stable = set(sp.get("eval_stable", []))
             only = {Path(new).stem for new, old in sp.get("rename", {}).items() if old in stable}
         if data_src is None:
-            return StageResult(False, "학습 데이터 없음: data_clean/sparse/0, data/sparse/0 (register 먼저)")
+            return StageResult(False, "no training data: data_clean/sparse/0, data/sparse/0 (run register first)")
         dup = _has_init_ply(data_src)
         if dup:
-            return StageResult(False, f"학습 데이터 폴더에 이미 init.ply 가 있음 ({dup[0]}): Brush 가 어느 것을 쓸지 모름")
+            return StageResult(False, f"training data folder already has init.ply ({dup[0]}): unclear which one Brush would use")
 
         d = run / FT_DIR
         if d.exists():
-            ctx.log(f"이전 {d.name} -> {move_aside(d, 'prev').name}")
+            ctx.log(f"previous {d.name} -> {move_aside(d, 'prev').name}")
         d.mkdir(parents=True)
         view = d / DATA_VIEW
         try:
@@ -278,20 +283,20 @@ class Finetune(Stage):
         except OSError as e:
             remove_data_view(view)
             old = move_aside(d)
-            return StageResult(False, f"데이터 보기 폴더 만들기 실패: {e} -> {old.name if old else '-'}")
+            return StageResult(False, f"data view folder failed: {e} -> {old.name if old else '-'}")
         s0 = start_iter(run, preset.iters)
         es = cfg.train.eval_split
         cmd = ad.finetune_command(exe, view, d, preset, s0, fc.iters, fc.lr_mean, fc.lr_scale, fc.refine, eval_split=es)
-        ctx.log(f"입력 {_rel(src, p.root)} -> 반복 {s0} -> {s0 + fc.iters} (데이터 {data_src.name}, "
-                f"위치 학습률 {fc.lr_mean:g}, 크기 {fc.lr_scale:g} 고정, 늘리기 없음"
-                f"{'' if fc.refine else ', 지우고 다시 뽑기 없음'})")
+        ctx.log(f"input {_rel(src, p.root)} -> iter {s0} -> {s0 + fc.iters} (data {data_src.name}, "
+                f"position lr {fc.lr_mean:g}, scale {fc.lr_scale:g} fixed, no growth"
+                f"{'' if fc.refine else ', no prune/resample'})")
         r = runner.run(cmd, log_file=d / "train_log.txt")
         remove_data_view(view)
         result = ad.find_result(d)
         if not r.ok or result is None:
             tail = " / ".join(r.tail[-3:])
             old = move_aside(d)
-            return StageResult(False, f"재학습 실패 (코드 {r.code}, PLY {'있음' if result else '없음'}): {tail} "
+            return StageResult(False, f"finetune failed (code {r.code}, PLY {'present' if result else 'missing'}): {tail} "
                                       f"-> {old.name if old else '-'}")
         out = d / FT_PLY
         link_or_copy(result, out)
@@ -300,7 +305,7 @@ class Finetune(Stage):
             stats_in = ply_stats(src)
         except Exception as e:  # noqa: BLE001
             old = move_aside(d)
-            return StageResult(False, f"PLY 읽기 실패: {e} -> {old.name if old else '-'}")
+            return StageResult(False, f"PLY read failed: {e} -> {old.name if old else '-'}")
         from .walls import seethrough_stats
         see = seethrough_stats(ctx, out)
         if see is not None:
@@ -309,7 +314,7 @@ class Finetune(Stage):
         ev = ad.evaluate(d, data_src, only=only) if es else None
         if ev is None:
             if es:
-                ctx.log("경고: 평가 결과 없음 (eval.json 에 psnr=null)")
+                ctx.log("warning: no evaluation result (psnr=null in eval.json)")
             ev = {"psnr": None, "ssim": None, "n_eval": 0}
         schemas.write_json(d / "eval.json", {"version": schemas.VERSION, **ev, "eval_split": es})
         ev0 = None
@@ -323,7 +328,8 @@ class Finetune(Stage):
             "data_view": modes, "start_iter": s0, "end_iter": s0 + fc.iters, "result": result.name,
             "count_before": stats_in["count"], "translucent_before": stats_in["translucent_ratio"],
             "psnr_train": ev0, "command": cmd})
-        msg = (f"{stats_in['count']:,} -> {stats['count']:,}개, 반투명 {stats_in['translucent_ratio'] * 100:.1f} -> "
-               f"{stats['translucent_ratio'] * 100:.1f}%, PSNR {ev0 if ev0 is not None else '-'} (학습) -> "
+        msg = (f"{stats_in['count']:,} -> {stats['count']:,} splats, "
+               f"semi-transparent {stats_in['translucent_ratio'] * 100:.1f} -> "
+               f"{stats['translucent_ratio'] * 100:.1f}%, PSNR {ev0 if ev0 is not None else '-'} (train) -> "
                f"{ev['psnr'] if ev['psnr'] is not None else '-'}")
         return StageResult(True, msg, self.outputs(ctx))

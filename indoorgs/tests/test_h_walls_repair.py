@@ -1,4 +1,4 @@
-"""walls/repair: 면의 비치는 곳·빈 곳을 둘레 스플랫 통째 복사로 메우기 (합성 데이터)."""
+"""walls/repair: filling see-through/empty spots on planes by whole copies of rim splats (synthetic data)."""
 import numpy as np
 import pytest
 
@@ -9,8 +9,8 @@ from indoorgs.walls.planes import planes_from_plan
 
 CELL = 0.05
 MIN_COVER = 0.5
-HOLE = (3.0, 1.2, 0.25)          # 빈 원 (u, v, 반지름)
-THIN = (0.5, 2.5, 0.6, 1.2)      # 반투명 사각형 (u0, u1, v0, v1)
+HOLE = (3.0, 1.2, 0.25)          # empty circle (u, v, radius)
+THIN = (0.5, 2.5, 0.6, 1.2)      # semi-transparent rectangle (u0, u1, v0, v1)
 
 
 def make_planes():
@@ -18,12 +18,12 @@ def make_planes():
         {"id": "A", "floor": [[0, 0], [4, 0], [4, 3], [0, 3]], "floor_z": 0.0, "ceiling_z": 2.6}],
         "doors": [{"id": "d", "rooms": ["A"], "center": [1.5, 0.0], "width": 1.0, "height": 2.1}]})
     planes = planes_from_plan(plan)
-    wall = next(p for p in planes if p.id == "A:w0")     # y = 0 벽, n = +y, 문 구멍 u 1..2, v 0..2.1
+    wall = next(p for p in planes if p.id == "A:w0")     # wall y = 0, n = +y, door hole u 1..2, v 0..2.1
     return planes, wall
 
 
 def build(names, seed=0, spacing=0.03):
-    """A:w0 위 납작한 가우시안 격자. 문 구멍과 HOLE 은 비우고 THIN 은 거의 투명하게."""
+    """Grid of flat Gaussians on A:w0. Door hole and HOLE left empty, THIN nearly transparent."""
     planes, wall = make_planes()
     rng = np.random.default_rng(seed)
     uu, vv = np.meshgrid(np.arange(0.015, wall.size[0], spacing), np.arange(0.015, wall.size[1], spacing))
@@ -37,9 +37,9 @@ def build(names, seed=0, spacing=0.03):
     P = wall.point(U, V) + wall.n * rng.normal(0, 0.002, N)[:, None]
     for i, c in enumerate("xyz"):
         ply.data[c] = P[:, i]
-    # 회전: 법선(+y) 축이 가우시안 z 축이 되게 x 축으로 -90도, 그 다음 법선 둘레 무작위
+    # rotation: -90 deg about x so the normal (+y) axis becomes the Gaussian z axis, then random about the normal
     th = rng.uniform(0, np.pi, N)
-    qn = np.stack([np.cos(th / 2), np.zeros(N), np.sin(th / 2), np.zeros(N)], 1)     # 법선(+y) 둘레
+    qn = np.stack([np.cos(th / 2), np.zeros(N), np.sin(th / 2), np.zeros(N)], 1)     # about the normal (+y)
     q0 = np.array([np.cos(-np.pi / 4), np.sin(-np.pi / 4), 0, 0])                    # z -> +y
     q = plyio.quat_mul(qn, np.broadcast_to(q0, (N, 4)).copy())
     for i in range(4):
@@ -66,42 +66,42 @@ def test_repair_wall(names):
     src = ply.data.copy()
     N = len(src)
     cov0, inside = repair.coverage_map(ply, wall, CELL)
-    assert (inside & (cov0 < MIN_COVER)).sum() * CELL ** 2 > 0.6     # 빈 원 + 반투명 사각형
+    assert (inside & (cov0 < MIN_COVER)).sum() * CELL ** 2 > 0.6     # empty circle + semi-transparent rectangle
 
     out, info = repair.repair_faces(ply, [wall], cell=CELL, min_cover=MIN_COVER, rng=1)
-    np.testing.assert_array_equal(ply.data, src)                      # 입력 안 바뀜
+    np.testing.assert_array_equal(ply.data, src)                      # input unchanged
     assert out.names == names
-    np.testing.assert_array_equal(out.data[:N], src)                  # 원본 비트 그대로
+    np.testing.assert_array_equal(out.data[:N], src)                  # originals bit-identical
     new = out.data[N:]
     assert len(new) == info["n_added"] > 100
 
     cov1, _ = repair.coverage_map(out, wall, CELL)
-    assert not (inside & (cov1 < MIN_COVER)).any()                    # 면 안에 덮임 모자란 셀 없음
+    assert not (inside & (cov1 < MIN_COVER)).any()                    # no under-covered cells left in the plane
     fi = info["faces"]["A:w0"]
     assert fi["hole_m2_before"] > 0.6 and fi["hole_m2_after"] == 0 and fi["cover_after"] == 1.0
     assert fi["cover_before"] < 1.0
 
     P = np.stack([new["x"], new["y"], new["z"]], 1).astype(float)
-    assert np.abs(wall.signed_dist(P)).max() < 1e-5                   # 면 위
+    assert np.abs(wall.signed_dist(P)).max() < 1e-5                   # on the plane
     uv = wall.uv(P)
-    assert wall.contains_uv(uv).all()                                 # 문 구멍·면 밖에는 안 놓음
+    assert wall.contains_uv(uv).all()                                 # nothing in door holes or outside the plane
     door = (uv[:, 0] > 1.0) & (uv[:, 0] < 2.0) & (uv[:, 1] < 2.1)
     assert not door.any()
-    # 새 것은 구멍 쪽에만
+    # new ones only near the holes
     in_hole = (uv[:, 0] - HOLE[0]) ** 2 + (uv[:, 1] - HOLE[1]) ** 2 < (HOLE[2] + 0.15) ** 2
     in_thin = (uv[:, 0] > THIN[0] - 0.15) & (uv[:, 0] < THIN[1] + 0.15) & (uv[:, 1] > THIN[2] - 0.15) & \
               (uv[:, 1] < THIN[3] + 0.15)
     assert (in_hole | in_thin).mean() > 0.95
     assert in_hole.sum() > 20 and in_thin.sum() > 20
 
-    # 통째 복사: scale·rot·SH·opacity 가 어떤 원본 하나와 비트까지 같음 (불투명한 기증자만)
+    # whole copy: scale/rot/SH/opacity bit-identical to some original (opaque donors only)
     orig = set(_rows_key(src, names))
     assert all(k in orig for k in _rows_key(new, names))
     assert repair._sigmoid(new["opacity"]).min() >= repair.DONOR_MIN_ALPHA
     if "nx" in names:
         orig_n = {tuple(r) for r in np.stack([src[k] for k in ("nx", "ny", "nz")], 1).view(np.uint32)}
         assert all(tuple(r) in orig_n for r in np.stack([new[k] for k in ("nx", "ny", "nz")], 1).view(np.uint32))
-    # DC 는 저주파 색장만큼만 옮김 (원본 DC 범위 안팎)
+    # DC shifted only by the low-frequency color field (around the original DC range)
     assert np.abs(new["f_dc_0"]).max() < np.abs(src["f_dc_0"]).max() + 0.5
 
 
@@ -115,7 +115,8 @@ def test_no_tone_shift_keeps_dc():
 
 
 def test_big_empty_faces_skipped_and_others_untouched():
-    """나머지 면(벽 3개·바닥·천장)은 스플랫이 없음 -> 하나의 큰 구멍 > max_hole_m2 -> 안 메움. 기증자는 면을 넘지 않음."""
+    """Other planes (3 walls, floor, ceiling) have no splats -> one big hole > max_hole_m2 -> not filled. Donors don't
+    cross planes."""
     ply, planes, wall = build(plyio.lichtfeld_names(2), seed=4)
     out, info = repair.repair_faces(ply, planes, rng=0)
     for p in planes:
@@ -126,21 +127,21 @@ def test_big_empty_faces_skipped_and_others_untouched():
             assert fi["n_added"] == 0 and fi["skipped_large_m2"] > 4.0 and fi["hole_m2_after"] > 4.0
     P = out.xyz[ply.n:]
     assert np.abs(wall.signed_dist(P)).max() < 1e-5
-    # 제한을 풀어도 기증자가 없는 면은 못 메움
+    # even without the limit, planes without donors can't be filled
     _, info2 = repair.repair_faces(ply, planes, max_hole_m2=None, rng=0)
     assert info2["faces"]["A:floor"]["n_added"] == 0 and info2["faces"]["A:floor"]["no_donor_m2"] > 4.0
 
 
 def test_cameras_visibility():
     ply, planes, wall = build(plyio.brush_names(2), seed=5)
-    inside_cam = np.array([[2.5, 2.0, 1.4]])          # 방 안, 벽 앞
-    behind_cam = np.array([[2.5, -2.0, 1.4]])         # 벽 뒤
+    inside_cam = np.array([[2.5, 2.0, 1.4]])          # inside the room, in front of the wall
+    behind_cam = np.array([[2.5, -2.0, 1.4]])         # behind the wall
     _, a = repair.repair_faces(ply, planes, cameras=inside_cam, rng=0)
     _, b = repair.repair_faces(ply, [wall], cameras=behind_cam, rng=0)
     assert a["faces"]["A:w0"]["n_added"] > 0 and a["faces"]["A:w0"]["hole_m2_after"] == 0
     assert b["n_added"] == 0 and b["faces"]["A:w0"]["unseen_m2"] == pytest.approx(
         b["faces"]["A:w0"]["hole_m2_before"])
-    # 다른 벽(A:w2, x = 4)이 가리는 카메라: 방 밖 x > 4 에서 비스듬히 -> 가려서 못 봄
+    # camera occluded by another wall (A:w2, x = 4): oblique from outside the room x > 4 -> occluded, can't see
     occl_cam = np.array([[6.0, 1.0, 1.2]])
     _, c = repair.repair_faces(ply, planes, cameras=occl_cam, max_hole_m2=None, rng=0)
     assert c["faces"]["A:w0"]["n_added"] == 0
@@ -166,16 +167,16 @@ def test_no_holes_no_change():
     full = ply.data[repair._sigmoid(ply.data["opacity"]) > 0.5]
     ply2 = plyio.GaussianPly(full, ["comment x"])
     cov, inside = repair.coverage_map(ply2, wall)
-    # 빈 원이 남아 있으니 그것만 메워짐; 원 안쪽이 아닌 셀은 처음부터 덮여 있어야 함
+    # the empty circle remains, so only it gets filled; cells outside the circle must be covered from the start
     out, info = repair.repair_faces(ply2, [wall], rng=0)
     assert out.comments == ["comment x"]
     assert info["faces"]["A:w0"]["hole_m2_after"] == 0
 
 
-# ---------------- 11-28 검토 회귀 ----------------
+# ---------------- 11-28 review regressions ----------------
 def test_tilted_real_wall_is_not_a_hole():
-    """실제 벽이 면과 1.5~2도 기울어 band(6 cm) 밖으로 나가도 ±0.3 m 안에서 덮였으면 구멍 아님
-    (예전: 실제 벽 앞 몇 cm 에 두 번째 벽을 지음)."""
+    """A real wall tilted 1.5-2 deg from the plane, out of band (6 cm), is not a hole if covered within ±0.3 m
+    (before: a second wall was built a few cm in front of the real wall)."""
     from indoorgs.walls.planes import Plane, WALL
     names = plyio.brush_names(2)
     L, H = 6.0, 2.6
@@ -201,13 +202,13 @@ def test_tilted_real_wall_is_not_a_hole():
     assert info["n_added"] == 0 and fi["hole_m2_before"] == 0
     assert fi["covered_off_plane_m2"] > 1.0
     _, old = repair.repair_faces(ply, [plan_pl], cameras=cams, max_hole_m2=None, hole_search=None)
-    assert old["n_added"] > 0                                  # 예전 동작: 두 번째 벽
+    assert old["n_added"] > 0                                  # old behavior: second wall
 
 
 def test_ray_coverage_skips_wall_drawn_behind_plane():
-    """wall_ab 버그 5: 학습된 3DGS 가 빈 원(HOLE) 자리를 면 40 cm 뒤 가우시안으로 그리고 있으면 (±30 cm 밖 = hole_search 로도
-    못 봄) 학습 카메라에서는 불투명 -> 카메라 광선 덮임으로 구멍 아님. 반투명 사각형(THIN)은 그대로 메움.
-    ray_check=False 면 예전처럼 빈 원도 메움."""
+    """wall_ab bug 5: if trained 3DGS draws the empty circle (HOLE) with Gaussians 40 cm behind the plane (outside ±30
+    cm = missed even by hole_search), it is opaque from training cameras -> not a hole by camera ray coverage. The
+    semi-transparent rectangle (THIN) is still filled. With ray_check=False the empty circle is filled as before."""
     names = plyio.brush_names(2)
     ply, planes, wall = build(names, seed=6)
     rng = np.random.default_rng(6)
@@ -238,13 +239,14 @@ def test_ray_coverage_skips_wall_drawn_behind_plane():
 
 
 def test_wall_seethrough_measures_holes_not_opacity_count():
-    """'벽 비침 %': HOLE(빈 원 0.196 m²) + THIN(반투명 사각형 1.2 m²) 이 벽 A:w0 (보이는 넓이) 중 비율.
-    문 구멍은 면 밖. 메운 뒤에는 줄어듦."""
+    """'Wall see-through %': fraction of HOLE (empty circle 0.196 m²) + THIN (semi-transparent rectangle 1.2 m²) in
+    wall A:w0 (visible area). The door hole is outside the plane. Decreases after filling."""
     names = plyio.brush_names(2)
     ply, planes, wall = build(names)
     r = repair.wall_seethrough(ply, [wall], cell=CELL)
     f = r["faces"]["A:w0"]
-    # THIN 중 문 구멍(u 1..2) 과 겹친 1.0 x 0.6 은 면 밖. 가장자리는 둘레 스플랫이 번져 조금 덮임
+    # the 1.0 x 0.6 of THIN overlapping the door hole (u 1..2) is outside the plane. Edges are partly covered by
+    # spreading rim splats
     expect = np.pi * HOLE[2] ** 2 + (THIN[1] - THIN[0] - 1.0) * (THIN[3] - THIN[2])
     assert f["seethrough_m2"] == pytest.approx(expect, rel=0.3)
     assert f["seen_m2"] == pytest.approx(wall.area(), rel=0.05)
@@ -257,22 +259,23 @@ def test_wall_seethrough_measures_holes_not_opacity_count():
 def test_wall_seethrough_with_cameras_only_counts_seen_cells():
     names = plyio.brush_names(2)
     ply, planes, wall = build(names)
-    cams = np.array([[3.0, 1.5, 1.2]])          # 방 안, 벽 오른쪽 앞
+    cams = np.array([[3.0, 1.5, 1.2]])          # inside the room, front right of the wall
     r = repair.wall_seethrough(ply, planes, cams, cell=0.1)
     f = r["faces"]["A:w0"]
     assert 0 < f["seen_m2"] <= wall.area() + 1e-6
-    assert f["seethrough_m2"] > 0                # HOLE 은 카메라 앞
+    assert f["seethrough_m2"] > 0                # HOLE is in front of the camera
     assert r["cameras"] == 1 and r["all_pct"] is not None
 
 
-# ---------------- 새 시점 비침 (12-04) ----------------
+# ---------------- novel-view see-through (12-04) ----------------
 def louver_wall(names, wall, u_ranges, opaque_u=None, step=0.2, rng=0):
-    """벽 뒤(면 뒤 0~25 cm)에 면에 수직인 얇은 판(블라인드)을 u 방향 step 간격으로. 비스듬히 보면 판이 겹쳐 불투명,
-    정면에서 보면 판 사이로 뒤가 보임 (학습 시점에서만 불투명한 겹친 스플랫 흉내). opaque_u 범위는 보통 납작한 벽."""
+    """Thin slats (blinds) perpendicular to the plane behind the wall (0-25 cm behind), spaced step along u. Obliquely
+    the slats overlap and look opaque; head-on you see through between them (mimics overlapping splats opaque only
+    from training views). opaque_u range is a normal flat wall."""
     rng = np.random.default_rng(rng)
     P, axes, sc = [], [], []
     U, n = wall.U, wall.n
-    V = np.cross(n, U)                                             # 오른손 축 (U, V, n) -> 쿼터니언
+    V = np.cross(n, U)                                             # right-handed axes (U, V, n) -> quaternion
     for u0, u1 in u_ranges:
         for u in np.arange(u0 + step / 2, u1, step):
             for sd in (-0.04, -0.12, -0.20):
@@ -304,7 +307,7 @@ def louver_wall(names, wall, u_ranges, opaque_u=None, step=0.2, rng=0):
 
 
 def head_on_views(points, wall, dist=1.5):
-    """점들 앞 dist 에서 벽을 정면으로 보는 시점 (repair.novel_views 와 같은 모양)."""
+    """Views looking head-on at the wall from dist in front of the points (same shape as repair.novel_views)."""
     pos = np.asarray(points, float) + dist * wall.n
     fwd = np.tile(-wall.n, (len(pos), 1))
     up = np.tile(wall.V, (len(pos), 1))
@@ -313,11 +316,12 @@ def head_on_views(points, wall, dist=1.5):
 
 
 def test_novel_seethrough_sees_what_training_rays_miss():
-    """학습 카메라는 벽을 비스듬히만 봄 -> 겹친 판이 불투명 (학습 시점 비침 ~0). 정면 새 시점에서는 판 사이로 비침."""
+    """Training cameras see the wall only obliquely -> overlapping slats opaque (training-view see-through ~0).
+    Head-on novel views see through between slats."""
     names = plyio.brush_names(2)
     planes, wall = make_planes()
     ply = louver_wall(names, wall, [(0.0, 1.0), (2.0, 2.8)], opaque_u=(2.8, 4.0))
-    cams = np.array([[3.9, 0.8, 1.3], [3.9, 0.9, 1.0]])           # 오른쪽 끝에서 비스듬히
+    cams = np.array([[3.9, 0.8, 1.3], [3.9, 0.9, 1.0]])           # oblique from the right end
     old = repair.wall_seethrough(ply, [wall], cams, cell=0.1)
     assert old["walls_pct"] < 10
     views = head_on_views([wall.point(0.5, 1.3), wall.point(2.4, 1.3)], wall)
@@ -326,7 +330,7 @@ def test_novel_seethrough_sees_what_training_rays_miss():
     assert f["pct"] > 50 and nv["walls_pct"] == f["pct"]
     assert f["pct_strict"] >= f["pct"]
     assert nv["floor_pct"] is None and nv["views"] == 2
-    # 같은 판을 납작한 불투명 벽으로 바꾸면 새 시점에서도 안 비침
+    # replacing the same slats with a flat opaque wall: no see-through from novel views either
     flat = louver_wall(names, wall, [], opaque_u=(0.0, 4.0))
     nv2 = repair.novel_seethrough(flat, [wall], views, cell=0.1, max_cells=None)
     assert nv2["walls_pct"] < 2
@@ -337,25 +341,26 @@ def test_novel_seethrough_sees_what_training_rays_miss():
 
 
 def test_novel_views_stay_in_room_and_respect_offsets():
-    planes, wall = make_planes()                                   # 방 A: x 0..4, y 0..3, 높이 2.6
+    planes, wall = make_planes()                                   # room A: x 0..4, y 0..3, height 2.6
     M = 20
     C = np.stack([np.linspace(0.5, 3.5, M), np.full(M, 1.5), np.full(M, 1.4)], 1)
     V = repair.novel_views(C, None, planes, n_base=10, per_cam=4, rng=3)
     K = len(V["pos"])
     assert 30 <= K <= 40
     off = V["pos"] - C[V["base"]]
-    assert np.abs(off[:, 2]).max() <= 0.3 + 1e-9                  # 위아래 ±0.3 (위 = 바닥 법선 = +z)
-    assert np.abs(off[:, 1]).max() <= 0.5 + 1e-9                  # 동선(x) 옆 = y
+    assert np.abs(off[:, 2]).max() <= 0.3 + 1e-9                  # up/down ±0.3 (up = floor normal = +z)
+    assert np.abs(off[:, 1]).max() <= 0.5 + 1e-9                  # sideways from the path (x) = y
     assert np.abs(off[:, 1]).min() > 0.0
-    for p in planes:                                               # 모두 방 안, 면에서 0.15 m 넘게
+    for p in planes:                                               # all inside the room, more than 0.15 m from planes
         assert (p.signed_dist(V["pos"]) > 0.15 - 1e-9).all()
     for k in ("fwd", "right", "up"):
         np.testing.assert_allclose(np.linalg.norm(V[k], axis=1), 1.0, atol=1e-9)
     pitch = np.degrees(np.arcsin(V["fwd"][:, 2]))
     assert pitch.min() >= -35 - 1e-6 and pitch.max() <= 15 + 1e-6
-    yaw = np.degrees(np.arctan2(V["fwd"][:, 1], V["fwd"][:, 0]))   # 동선 방향 = +x
+    yaw = np.degrees(np.arctan2(V["fwd"][:, 1], V["fwd"][:, 0]))   # path direction = +x
     assert np.abs(yaw).max() <= 30 + 1e-6
-    # 좁은 복도 (폭 0.8 m): 옆 0.5 m 는 벽을 넘거나 너무 가까움 -> 줄이거나 버림, 벽은 절대 안 넘음
+    # narrow corridor (0.8 m wide): 0.5 m sideways crosses or nears the wall -> shortened or dropped, never crosses
+    # the wall
     from indoorgs.schemas import parse_plan
     narrow = planes_from_plan(parse_plan({"version": 1, "units": "m", "rooms": [
         {"id": "N", "floor": [[0, 0], [6, 0], [6, 0.8], [0, 0.8]], "floor_z": 0.0, "ceiling_z": 2.4}]}))

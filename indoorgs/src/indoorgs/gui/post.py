@@ -1,10 +1,10 @@
-"""GUI: 학습 후 단계(walls·snap·cleanup·repair) 결과 읽기와 후처리 설정 저장.
+"""GUI: reading results of post-training stages (walls, snap, cleanup, repair) and saving post-processing settings.
 
-- section_walls(project, name, run): planes.json · walls.json · clean.json · repair.json · walls/tex 목록을 한 번에.
-  없는 파일은 None, 못 읽는 파일은 errors 에 이유. NaN/inf 는 None (JSON 응답이 깨지지 않게).
-- texture_file(project, name, file): walls/tex 안 PNG 만 (이름 검사 + 폴더 밖 거부).
-- post_settings / save_post_settings: project.yaml 의 walls·cleanup 중 GUI 가 고치는 항목만.
-  저장은 그 항목 줄만 바꿔 다른 줄·주석·모르는 키는 그대로 두고, config.parse 로 검사한 뒤 원자적으로 씀.
+- section_walls(project, name, run): planes.json, walls.json, clean.json, repair.json and the walls/tex list in one go.
+  Missing files are None, unreadable files get a reason in errors. NaN/inf become None (so the JSON response does not break).
+- texture_file(project, name, file): only PNGs inside walls/tex (name check + reject paths outside the folder).
+- post_settings / save_post_settings: only the walls/cleanup items in project.yaml that the GUI edits.
+  Saving changes only those item lines, keeping other lines, comments and unknown keys; checked with config.parse, then written atomically.
 """
 from __future__ import annotations
 
@@ -18,20 +18,20 @@ import yaml
 from .. import config as config_mod
 from .. import schemas
 
-# stages/snap.py 와 같은 파일 이름 (import 하면 무거운 단계 모듈을 다 읽어서 여기 적음)
+# same file names as stages/snap.py (written out here since importing would load all the heavy stage modules)
 SNAP_JSON, CLEAN_JSON, REPAIR_JSON = "walls.json", "clean.json", "repair.json"
 PLYS = {"splat": "splat.ply", "walls": "splat_walls.ply", "clean": "splat_clean.ply",
         "repaired": "splat_repaired.ply", "removed": "removed_clean.ply"}
 TEX_NAME = re.compile(r"^[A-Za-z0-9_\-][A-Za-z0-9_.\-]*\.png$")
 RUN_NAME = re.compile(r"^[A-Za-z0-9_\-]+$")
 
-# GUI 에서 고치는 항목: (키, 형, 최소, 최대)
+# items edited in the GUI: (key, type, min, max)
 WALLS_EDIT = {"enabled": bool, "seed": bool, "snap": bool, "repair": bool, "texture": bool,
               "band": (0.0, 0.5), "color_tol": (0.0, 1.0)}
 CLEANUP_EDIT = {"enabled": "auto_bool", "steps": list}     # enabled: "auto" | true | false
-# 사진 뽑기 (stages/extract.py pick_best). max_frames: 0 = 제한 없음, 아니면 50 이상 (config.py 검사)
+# frame extraction (stages/extract.py pick_best). max_frames: 0 = no limit, otherwise 50 or more (checked in config.py)
 EXTRACT_EDIT = {"max_frames": ("int", 0, 100000), "min_diff": (0.5, 40.0), "sharp_ratio": (0.1, 1.5)}
-# 정합 방식 (빠른 정합 = external: LingBot-Map 2.0, 비상업). 끄면 기본 two_pass
+# registration mode (fast registration = external: LingBot-Map 2.0, non-commercial). Off = default two_pass
 REGISTER_EDIT = {"mode": ("choice", "two_pass", "anchored", "external")}
 EDIT = {"walls": WALLS_EDIT, "cleanup": CLEANUP_EDIT, "extract": EXTRACT_EDIT, "register": REGISTER_EDIT}
 
@@ -56,7 +56,7 @@ def _read(path: Path, errors: dict, key: str):
     try:
         return _finite(schemas.read_json(path))
     except (OSError, ValueError) as e:
-        errors[key] = f"{path.name} 읽기 실패: {e}"
+        errors[key] = f"failed to read {path.name}: {e}"
         return None
 
 
@@ -103,7 +103,7 @@ def section_walls(project, sp, run: str | None = None) -> dict:
     names = [d.name for d in runs]
     if run:
         if run not in names:
-            raise KeyError(f"학습 폴더 없음: {run} (있는 것: {names})")
+            raise KeyError(f"no training folder: {run} (available: {names})")
         rd = sp.train / run
     elif runs:
         t = project.cfg.train
@@ -124,27 +124,27 @@ def section_walls(project, sp, run: str | None = None) -> dict:
             try:
                 out["clean_summary"] = clean_summary(out["clean"])
             except (TypeError, ValueError, AttributeError) as e:
-                errors["clean"] = f"clean.json 요약 실패: {e}"
+                errors["clean"] = f"failed to summarize clean.json: {e}"
     out["errors"] = errors
     return out
 
 
 def texture_file(sp, file: str) -> Path:
-    """walls/tex 안의 PNG 경로. 이름이 이상하거나 폴더 밖이면 ValueError, 없으면 FileNotFoundError."""
+    """Path of a PNG inside walls/tex. ValueError if the name is odd or outside the folder, FileNotFoundError if missing."""
     if not TEX_NAME.match(file or "") or ".." in file:
-        raise ValueError("텍스처 파일 이름이 잘못됨")
+        raise ValueError("invalid texture file name")
     root = sp.textures
     f = root / file
     try:
         f.resolve().relative_to(root.resolve())
     except ValueError:
-        raise ValueError("텍스처 폴더 밖")
+        raise ValueError("outside the texture folder")
     if not f.is_file():
         raise FileNotFoundError(file)
     return f
 
 
-# ---------------- 설정 ----------------
+# ---------------- settings ----------------
 def post_settings(cfg) -> dict:
     w, c = cfg.walls, cfg.cleanup
     return {"walls": {k: getattr(w, k) for k in WALLS_EDIT},
@@ -156,7 +156,7 @@ def post_settings(cfg) -> dict:
 
 
 def lingbot_settings(cfg, chk: dict | None) -> dict:
-    """GUI '빠른 정합 (LingBot, 비상업용)': 켜짐 = register.mode external. chk = lingbot.check 결과 (없으면 모름)."""
+    """GUI 'Fast registration (LingBot, non-commercial)': on = register.mode external. chk = lingbot.check result (unknown if absent)."""
     from .. import lingbot as lb
     return {"enabled": cfg.register.mode == "external", "mode": cfg.register.mode, "license": lb.LICENSE,
             "user_poses": cfg.register.external_poses,
@@ -167,53 +167,53 @@ def lingbot_settings(cfg, chk: dict | None) -> dict:
 
 
 def save_lingbot(path: Path, enabled: bool) -> dict:
-    """빠른 정합 켬/끔 -> project.yaml register.mode (external / two_pass). 다른 줄은 그대로."""
+    """Fast registration on/off -> project.yaml register.mode (external / two_pass). Other lines untouched."""
     if not isinstance(enabled, bool):
-        raise SettingsError("enabled: 켬/끔(true/false)이어야 함")
+        raise SettingsError("enabled: must be on/off (true/false)")
     return save_post_settings(path, {"register": {"mode": "external" if enabled else "two_pass"}})
 
 
 def _check(body: dict) -> dict:
-    """GUI 가 보낸 {walls: {...}, cleanup: {...}} -> 고칠 값만 (형·범위 검사)."""
+    """{walls: {...}, cleanup: {...}} sent by the GUI -> only the values to change (type and range checked)."""
     if not isinstance(body, dict):
-        raise SettingsError("JSON 객체여야 함")
+        raise SettingsError("must be a JSON object")
     extra = set(body) - set(EDIT)
     if extra:
-        raise SettingsError(f"모르는 항목 {sorted(extra)} ({', '.join(EDIT)} 만)")
+        raise SettingsError(f"unknown items {sorted(extra)} (only {', '.join(EDIT)})")
     out = {}
     for sec, spec in EDIT.items():
         vals = body.get(sec)
         if vals is None:
             continue
         if not isinstance(vals, dict):
-            raise SettingsError(f"{sec}: 객체여야 함")
+            raise SettingsError(f"{sec}: must be an object")
         bad = set(vals) - set(spec)
         if bad:
-            raise SettingsError(f"{sec}: GUI 에서 못 고치는 항목 {sorted(bad)}")
+            raise SettingsError(f"{sec}: items the GUI cannot edit {sorted(bad)}")
         got = {}
         for k, v in vals.items():
             t = spec[k]
             if t == "auto_bool":
                 if not (isinstance(v, bool) or v == "auto"):
-                    raise SettingsError(f"{sec}.{k}: auto 또는 켬/끔(true/false)이어야 함")
+                    raise SettingsError(f"{sec}.{k}: must be auto or on/off (true/false)")
             elif t is bool:
                 if not isinstance(v, bool):
-                    raise SettingsError(f"{sec}.{k}: 켬/끔(true/false)이어야 함")
+                    raise SettingsError(f"{sec}.{k}: must be on/off (true/false)")
             elif isinstance(t, tuple) and t[0] == "choice":
                 if v not in t[1:]:
-                    raise SettingsError(f"{sec}.{k} = {v!r}: {', '.join(t[1:])} 중 하나")
+                    raise SettingsError(f"{sec}.{k} = {v!r}: must be one of {', '.join(t[1:])}")
             elif isinstance(t, tuple) and t[0] == "int":
                 _, lo, hi = t
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not lo <= v <= hi:
-                    raise SettingsError(f"{sec}.{k} = {v!r}: {lo}..{hi} 사이 정수")
+                    raise SettingsError(f"{sec}.{k} = {v!r}: integer between {lo}..{hi}")
                 v = int(v)
             elif t is list:
                 if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
-                    raise SettingsError(f"{sec}.{k}: 글자 목록이어야 함")
+                    raise SettingsError(f"{sec}.{k}: must be a list of strings")
             else:
                 lo, hi = t
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
-                    raise SettingsError(f"{sec}.{k} = {v!r}: {lo}..{hi} 사이 숫자")
+                    raise SettingsError(f"{sec}.{k} = {v!r}: number between {lo}..{hi}")
                 v = float(v)
             got[k] = v
         out[sec] = got
@@ -222,13 +222,13 @@ def _check(body: dict) -> dict:
 
 def _dump_flow(v) -> str:
     out = yaml.safe_dump(v, default_flow_style=True, allow_unicode=True, width=10 ** 6, sort_keys=False).strip()
-    if out.endswith("\n..."):                  # 단일 값은 문서 끝 표시가 붙음
+    if out.endswith("\n..."):                  # a scalar gets a document-end marker
         out = out[:-4].strip()
     return out
 
 
 def _split_comment(line: str) -> tuple[str, str]:
-    """'key: value   # 설명' -> ('key: value', '   # 설명'). '#' 앞이 YAML 로 읽혀야 주석으로 봄."""
+    """'key: value   # note' -> ('key: value', '   # note'). Treated as a comment only if the part before '#' parses as YAML."""
     for m in re.finditer(r"\s+#", line):
         head = line[:m.start()]
         try:
@@ -240,7 +240,7 @@ def _split_comment(line: str) -> tuple[str, str]:
 
 
 def _edit_text(text: str, key: str, updates: dict, merged: dict) -> str:
-    """최상위 key 블록에서 updates 의 항목만 바꾼 text. 블록이 없으면 끝에 merged 를 흐름 형식으로 붙임."""
+    """text with only the updates items changed in the top-level key block. If there is no block, merged is appended at the end in flow style."""
     lines = text.splitlines()
     start = next((i for i, ln in enumerate(lines) if re.match(rf"^{re.escape(key)}\s*:", ln)), None)
     if start is None:
@@ -253,11 +253,11 @@ def _edit_text(text: str, key: str, updates: dict, merged: dict) -> str:
         end -= 1
     head, comment = _split_comment(lines[start])
     value = head.split(":", 1)[1].strip()
-    if value:                                  # 흐름 형식 (한 줄 또는 여러 줄) -> 한 줄로 다시 씀
+    if value:                                  # flow style (one or more lines) -> rewritten as one line
         if end > start + 1:
-            comment = ""                       # 여러 줄 흐름 형식이면 줄 끝 주석 위치를 알기 어려움
+            comment = ""                       # with multi-line flow style the end-of-line comment position is unclear
         new_block = [f"{key}: {_dump_flow(merged)}{comment}"]
-    else:                                      # 블록 형식: 바뀐 키 줄만
+    else:                                      # block style: only changed key lines
         body = lines[start + 1:end]
         indent = next((re.match(r"^(\s+)", ln).group(1) for ln in body if ln.strip() and not ln.strip().startswith("#")), "  ")
         for k, v in updates.items():
@@ -268,7 +268,7 @@ def _edit_text(text: str, key: str, updates: dict, merged: dict) -> str:
                 continue
             ind = re.match(r"^(\s*)", body[idx]).group(1)
             h, c = _split_comment(body[idx])
-            j = idx + 1                        # 아래 '- 항목' 줄(블록 목록)은 흐름 목록으로 바꾸며 지움
+            j = idx + 1                        # the '- item' lines below (block list) are removed while converting to a flow list
             while j < len(body) and body[j].strip() and len(re.match(r"^(\s*)", body[j]).group(1)) >= len(ind) \
                     and body[j].strip().startswith("-") and not re.match(r"^\s+\w+\s*:", body[j]):
                 j += 1
@@ -279,17 +279,17 @@ def _edit_text(text: str, key: str, updates: dict, merged: dict) -> str:
 
 
 def save_post_settings(path: Path, body: dict) -> dict:
-    """project.yaml 의 walls·cleanup·extract·register.mode 항목 저장. 검사 실패면 SettingsError (파일 안 바뀜). 돌려줌 post_settings."""
+    """Save walls/cleanup/extract/register.mode items in project.yaml. SettingsError if checks fail (file unchanged). Returns post_settings."""
     updates = _check(body)
     text = path.read_text(encoding="utf-8")
     raw = yaml.safe_load(text) or {}
     if not isinstance(raw, dict):
-        raise SettingsError("project.yaml 최상위가 표가 아님")
+        raise SettingsError("project.yaml top level is not a mapping")
     want = dict(raw)
     for sec, vals in updates.items():
         cur = want.get(sec) or {}
         if not isinstance(cur, dict):
-            raise SettingsError(f"project.yaml {sec} 가 표가 아님")
+            raise SettingsError(f"project.yaml {sec} is not a mapping")
         want[sec] = {**cur, **vals}
     try:
         cfg = config_mod.parse(want)
@@ -302,7 +302,7 @@ def save_post_settings(path: Path, body: dict) -> dict:
         ok = yaml.safe_load(new) == want
     except yaml.YAMLError:
         ok = False
-    if not ok:                                 # 줄 편집이 예상과 다르면 그 블록을 통째로 흐름 형식으로
+    if not ok:                                 # if line edits do not go as expected, rewrite the whole block in flow style
         new = text
         for sec in updates:
             lines = new.splitlines()
@@ -316,7 +316,7 @@ def save_post_settings(path: Path, body: dict) -> dict:
             else:
                 new = _edit_text(new, sec, {}, want[sec])
         if yaml.safe_load(new) != want:
-            raise SettingsError("project.yaml 을 안전하게 고치지 못함 (직접 고쳐 주세요)")
+            raise SettingsError("could not safely edit project.yaml (please edit it by hand)")
     config_mod.parse(yaml.safe_load(new))
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(new, encoding="utf-8")

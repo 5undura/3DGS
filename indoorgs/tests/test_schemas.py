@@ -26,11 +26,11 @@ def test_box_rotation_and_ccw():
 
 @pytest.mark.parametrize("bad, msg", [
     ({"version": 2, "rooms": []}, "version"),
-    ({"version": 1, "rooms": []}, "비어"),
-    ({"version": 1, "rooms": [{"id": "r", "box": {"center": [0, 0], "size": [1, 1]}, "floor": [[0, 0]]}]}, "하나만"),
+    ({"version": 1, "rooms": []}, "empty"),
+    ({"version": 1, "rooms": [{"id": "r", "box": {"center": [0, 0], "size": [1, 1]}, "floor": [[0, 0]]}]}, "only one of"),
     ({"version": 1, "rooms": [{"id": "r", "box": {"center": [0, 0], "size": [1, 1]}, "floor_z": 1, "ceiling_z": 0.5}]}, "ceiling_z"),
     ({"version": 1, "rooms": [{"id": "r", "box": {"center": [0, 0], "size": [1, 1]}}],
-      "doors": [{"id": "d", "rooms": ["x"], "center": [0, 0], "width": 1}]}, "없는 방"),
+      "doors": [{"id": "d", "rooms": ["x"], "center": [0, 0], "width": 1}]}, "unknown room"),
 ])
 def test_bad_plans(bad, msg):
     with pytest.raises(schemas.SchemaError, match=msg):
@@ -38,5 +38,5 @@ def test_bad_plans(bad, msg):
 
 
 def test_path_needs_two_anchors():
-    with pytest.raises(schemas.SchemaError, match="최소 2개"):
+    with pytest.raises(schemas.SchemaError, match="at least 2"):
         schemas.parse_path({"version": 1, "anchors": [{"t": 0, "point": [0, 0]}]})

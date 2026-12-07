@@ -1,16 +1,19 @@
-"""1차 정합 자세로 COLMAP DB 의 짝 검증 + 최종 모델을 위치 제약(도면 좌표)에 직접 맞추기.
+"""Verify COLMAP DB pairs against pass-1 registration poses + fit the final model directly to position priors
+(floor-plan coordinates).
 
-근거: experiments/prior_matching/RESULTS.md (합성 복도 v4, 15번 모두 255장 등록·틀린 사진 0·순간이동 0).
-시험판 experiments/prior_matching/prior_verify.py, pm.align_to_priors 를 옮김. numpy + OpenCV + sqlite + colmap.model 만 씀.
+Basis: experiments/prior_matching/RESULTS.md (synthetic corridor v4, all 15 runs registered 255 images, 0 wrong images,
+0 teleports). Ported from the prototype experiments/prior_matching/prior_verify.py, pm.align_to_priors. Uses only numpy
++ OpenCV + sqlite + colmap.model.
 
-register 안에서 쓰는 순서:
-    ref = load_reference(colmap/sparse_pass1, priors)   # 1차 모델들(앞뒤 짝만 + 위치 제약) -> 사진별 자세 (수평 + 도면 좌표)
-    stats = verify_pairs(colmap/db_verified.db, ref)    # DB 사본의 two_view_geometries 에서 안 맞는 짝 삭제
-    new, st = align_model_to_priors(model, priors)      # 2차 결과를 수평 맞추고 제약에 다시 맞춤
+Order of use inside register:
+    ref = load_reference(colmap/sparse_pass1, priors)   # pass-1 models (sequential pairs + position
+    priors) -> per-image pose (leveled + floor-plan coords) stats = verify_pairs(colmap/db_verified.db, ref)    # delete
+    inconsistent pairs from two_view_geometries in a DB copy new, st = align_model_to_priors(model, priors)      # level
+    the pass-2 result and refit to priors
 
-주의: 짝을 지운 DB 에 *_matcher 를 다시 돌리면 지운 짝이 되살아난다 (COLMAP 4.2.1 controllers/feature_matching_utils.cc:
-matches 는 있고 two_view_geometries 가 없는 짝은 다시 검증함). 그래서 사본에서 지우고, 사본으로는 mapper 만 돌린다.
-수평 맞추기(level)는 짐벌(Osmo Pocket 3)처럼 화면 수평이 유지되는 영상에서만 맞다.
+Note: re-running *_matcher on a DB with deleted pairs revives them (COLMAP 4.2.1 controllers/feature_matching_utils.cc:
+pairs with matches but no two_view_geometries are re-verified). So delete in a copy and run only mapper on the copy.
+Leveling is valid only for video that keeps the horizon level, like a gimbal (Osmo Pocket 3).
 """
 from __future__ import annotations
 
@@ -30,11 +33,12 @@ MAX_ID = 2147483647          # COLMAP pair_id = id1 * MAX_ID + id2 (id1 < id2), 
 
 @dataclass
 class Reference:
-    poses: dict[str, tuple[np.ndarray, np.ndarray]]      # 사진 이름 -> (R_world_from_cam, 중심), 도면 좌표
+    poses: dict[str, tuple[np.ndarray, np.ndarray]]      # image name -> (R_world_from_cam, center), floor-plan coords
     K: np.ndarray
-    dist: np.ndarray                                     # OpenCV 왜곡 계수 (k1 k2 p1 p2)
+    dist: np.ndarray                                     # OpenCV distortion coefficients (k1 k2 p1 p2)
     info: dict = field(default_factory=dict)
-    group: dict[str, int] = field(default_factory=dict)  # 사진 이름 -> 1차 모델 번호 (큰 순 0, 1, ..). 보간한 자세도 그 모델
+    # image name -> pass-1 model index (largest first 0, 1, ..). Interpolated poses get that model too
+    group: dict[str, int] = field(default_factory=dict)
 
 
 def pair_id(i1: int, i2: int) -> int:
@@ -43,7 +47,7 @@ def pair_id(i1: int, i2: int) -> int:
 
 
 def camera_to_cv(cam: cmodel.Camera) -> tuple[np.ndarray, np.ndarray]:
-    """COLMAP 카메라 -> (K, dist). 모델 번호: 0 SIMPLE_PINHOLE, 1 PINHOLE, 2 SIMPLE_RADIAL, 3 RADIAL, 4 OPENCV."""
+    """COLMAP camera -> (K, dist). Model ids: 0 SIMPLE_PINHOLE, 1 PINHOLE, 2 SIMPLE_RADIAL, 3 RADIAL, 4 OPENCV."""
     p = np.asarray(cam.params, float)
     if cam.model in (0, 2, 3):
         K = np.array([[p[0], 0, p[1]], [0, p[0], p[2]], [0, 0, 1.0]])
@@ -54,12 +58,12 @@ def camera_to_cv(cam: cmodel.Camera) -> tuple[np.ndarray, np.ndarray]:
         d = np.zeros(4)
         d[:len(p[4:8])] = p[4:8]
         return K, d
-    raise ValueError(f"카메라 모델 {cmodel.CAM_NAMES.get(cam.model, cam.model)} 은 지원 안 함 "
+    raise ValueError(f"camera model {cmodel.CAM_NAMES.get(cam.model, cam.model)} not supported "
                      "(SIMPLE_PINHOLE/PINHOLE/SIMPLE_RADIAL/RADIAL/OPENCV)")
 
 
 def rot2qvec(R: np.ndarray) -> np.ndarray:
-    """회전 행렬 -> 사원수 (w x y z), w >= 0."""
+    """Rotation matrix -> quaternion (w x y z), w >= 0."""
     K = np.array([[R[0, 0] - R[1, 1] - R[2, 2], 0, 0, 0],
                   [R[1, 0] + R[0, 1], R[1, 1] - R[0, 0] - R[2, 2], 0, 0],
                   [R[2, 0] + R[0, 2], R[2, 1] + R[1, 2], R[2, 2] - R[0, 0] - R[1, 1], 0],
@@ -69,21 +73,24 @@ def rot2qvec(R: np.ndarray) -> np.ndarray:
     return -q if q[0] < 0 else q
 
 
-MIN_YAW_SPREAD = math.sin(math.radians(3.0)) ** 2    # 오른쪽 축들이 한 직선에서 이만큼(RMS 3°)도 안 벗어나면 요가 안 변한 것
+# if right axes stay within this (RMS 3°) of one line, yaw did not change
+MIN_YAW_SPREAD = math.sin(math.radians(3.0)) ** 2
 
 
 def up_direction(R_wc: np.ndarray, C: np.ndarray | None = None) -> tuple[np.ndarray, str]:
-    """짐벌 카메라(수평 유지) 가정으로 모델 좌표의 위 방향(단위 벡터)과 구한 방법을 돌려줌.
-    - "right_axes": 카메라 오른쪽 축들과 가장 수직인 방향. 카메라들이 여러 방향(요)을 봐야 정해진다.
-    - 요가 거의 안 변하면(한 방향으로만 걷거나 갔다가 180° 로만 돌아옴) 오른쪽 축이 한 직선에 모여 그 둘레 방향이
-      안 정해진다 (자세 잡음이 방향을 정해 버려 수십~100° 틀림). 이때는 오른쪽 축에 수직인 평면 안에서
-      "path_level": 카메라 중심들이 가장 덜 퍼진 방향 (동선은 수평) / "camera_up": 그것도 안 정해지면 카메라 위축 평균."""
+    """Up direction (unit vector) in model coordinates, assuming a gimbal camera (level horizon), and the method used.
+    - "right_axes": direction most perpendicular to the camera right axes. Needs cameras looking in several directions
+      (yaw).
+    - If yaw barely changes (walking one way, or only turning back 180°), right axes collapse onto one line and rotation
+      about it is undetermined (pose noise picks it, tens of degrees to 100° off). Then, within the plane perpendicular
+      to the right axis: "path_level": direction in which camera centers spread least (route is horizontal) /
+      "camera_up": else mean camera up axis."""
     rx = R_wc[:, :, 0]
-    up_mean = -R_wc[:, :, 1].mean(0)                # 카메라 아래축(y)의 반대쪽
+    up_mean = -R_wc[:, :, 1].mean(0)                # opposite of camera down axis (y)
     w, v = np.linalg.eigh(rx.T @ rx)
     g, how = v[:, 0], "right_axes"
     if w[1] < MIN_YAW_SPREAD * len(rx):
-        B = v[:, :2]                                # 오른쪽 축에 수직인 평면
+        B = v[:, :2]                                # plane perpendicular to the right axis
         g, how = B @ (B.T @ up_mean), "camera_up"
         if C is not None and len(C) >= 3:
             e, u = np.linalg.eigh(B.T @ np.cov(np.asarray(C, float).T) @ B)
@@ -97,7 +104,8 @@ def up_direction(R_wc: np.ndarray, C: np.ndarray | None = None) -> tuple[np.ndar
 
 
 def level_rotation(R_wc: np.ndarray, C: np.ndarray | None = None) -> np.ndarray:
-    """up_direction 이 구한 위 방향을 +z 로 돌리는 회전 Q. R_wc: (N,3,3) world_from_cam, C: (N,3) 카메라 중심(있으면)."""
+    """Rotation Q turning the up direction from up_direction to +z. R_wc: (N,3,3) world_from_cam, C: (N,3) camera
+    centers (optional)."""
     return _rotation_to_z(up_direction(R_wc, C)[0])
 
 
@@ -116,9 +124,10 @@ def _rot_deg(Q: np.ndarray) -> float:
 
 
 def fit_to_priors(C: np.ndarray, P: np.ndarray, iters: int = 5, scale_m: float = 1.0):
-    """(수평을 맞춘) 카메라 중심 C 를 제약 위치 P 에 맞춤: 수직축 회전 + 축척 + 이동, Cauchy 가중 최소제곱.
-    P 가 NaN 인 사진은 빼고 계산. 일직선 동선에서 위치 제약만으로는 복도 축 둘레 기울기가 안 정해지므로 수평 맞추기와 같이 쓴다.
-    돌려줌: (s, Rz, b, stats) — 새 좌표 = s * Rz @ x + b. 제약 있는 사진이 3장 미만이면 None."""
+    """Fit (leveled) camera centers C to prior positions P: vertical-axis rotation + scale + translation,
+    Cauchy-weighted least squares. Images with NaN P are skipped. On a straight route, position priors alone leave tilt
+    about the corridor axis undetermined, so use with leveling. Returns (s, Rz, b, stats) — new coords = s * Rz @ x + b.
+    None if fewer than 3 images have priors."""
     ok = ~np.isnan(P[:, 0])
     if ok.sum() < 3:
         return None
@@ -143,7 +152,8 @@ def _prior_map(priors: dict) -> dict[str, np.ndarray]:
 
 
 def similarity_to_priors(R_wc: np.ndarray, C: np.ndarray, P: np.ndarray, level: bool = True):
-    """수평 맞추기(level) 뒤 제약에 맞추는 닮음 변환. 돌려줌: (s, A, b, stats), 새 좌표 = s * A @ x + b. 못 맞추면 None."""
+    """Similarity transform fitting priors after leveling. Returns (s, A, b, stats), new coords = s * A @ x + b. None on
+    failure."""
     g, how = up_direction(R_wc, C) if level else (np.array([0, 0, 1.0]), "none")
     Q = _rotation_to_z(g)
     fit = fit_to_priors(C @ Q.T, P)
@@ -157,7 +167,8 @@ def similarity_to_priors(R_wc: np.ndarray, C: np.ndarray, P: np.ndarray, level: 
 
 def slerp_pose(Ra: np.ndarray, Ca: np.ndarray, Rb: np.ndarray, Cb: np.ndarray,
                t: float) -> tuple[np.ndarray, np.ndarray]:
-    """두 자세 사이 (R world_from_cam 은 측지선 보간 = slerp, 중심은 직선 보간). t=0 -> a, t=1 -> b."""
+    """Between two poses (R world_from_cam by geodesic interpolation = slerp, center by linear interpolation). t=0 -> a,
+    t=1 -> b."""
     rv, _ = cv2.Rodrigues(np.ascontiguousarray(Ra.T @ Rb))
     Rt, _ = cv2.Rodrigues(rv * float(t))
     return Ra @ Rt, (1.0 - t) * Ca + t * Cb
@@ -165,9 +176,9 @@ def slerp_pose(Ra: np.ndarray, Ca: np.ndarray, Rb: np.ndarray, Cb: np.ndarray,
 
 def interpolate_gaps(model_poses: dict[str, tuple[np.ndarray, np.ndarray]], order: list[str], max_gap: int,
                      skip: set[str] | dict | None = None) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """한 모델의 자세(model_poses)로, 사진 순서(order = 이름 순 = 시간 순)에서 그 모델에 없는 사진의 자세를 앞뒤 이웃으로 보간.
-    이웃 둘의 순서 간격이 max_gap 이하일 때만 (그보다 길게 빈 구간은 건너뜀). skip 에 있는 이름은 안 만듦.
-    돌려줌: {이름: (R_world_from_cam, 중심)} (새로 만든 것만)."""
+    """Using one model's poses (model_poses), interpolate poses of images missing from that model from neighbors in
+    image order (order = name = time). Only when the two neighbors are at most max_gap apart (longer gaps are skipped).
+    Names in skip are not created. Returns {name: (R_world_from_cam, center)} (new ones only)."""
     idx = {n: k for k, n in enumerate(order)}
     have = sorted(idx[n] for n in model_poses if n in idx)
     out = {}
@@ -186,11 +197,12 @@ def interpolate_gaps(model_poses: dict[str, tuple[np.ndarray, np.ndarray]], orde
 
 def load_reference(sparse_dir: Path, priors: dict, max_far_m: float = 1.5, min_model: int = 10,
                    level: bool = True, order: list[str] | None = None, interp_max_gap: int = 0) -> Reference:
-    """sparse_dir/<n> 의 모델(사진 min_model 장 이상) 모두에서 사진 자세를 모음. 모델마다 수평 맞추기 + 제약에 다시 맞추기.
-    제약에서 max_far_m 넘게 떨어진 사진은 뺌 (1차에서 잘못 놓인 사진). 겹치면 큰 모델 것.
-    order(전체 사진 이름, 시간 순)와 interp_max_gap >= 2 를 주면 (1차를 N장마다만 돌린 경우) 모델에 없는 사진을
-    같은 모델 안의 앞뒤 이웃으로 보간 (interpolate_gaps; 순서 간격 interp_max_gap 이하만, 모델끼리는 안 섞음).
-    보간한 자세도 제약에서 max_far_m 넘으면 뺌. 실제로 놓인 자세가 항상 우선 (보간은 빈 이름만 채움)."""
+    """Collect image poses from all models in sparse_dir/<n> (min_model images or more). Each model is leveled and refit
+    to priors. Images more than max_far_m from their prior are dropped (misplaced in pass 1). On overlap, the larger
+    model wins. Given order (all image names, time order) and interp_max_gap >= 2 (pass 1 run on every Nth image only),
+    images missing from a model are interpolated from neighbors in the same model (interpolate_gaps; gap
+    <= interp_max_gap only, models are not mixed). Interpolated poses are also dropped if more than max_far_m from the
+    prior. Actually placed poses always win (interpolation only fills empty names)."""
     pri = _prior_map(priors)
     models = []
     for d in sorted(p for p in Path(sparse_dir).iterdir() if p.is_dir()):
@@ -201,11 +213,11 @@ def load_reference(sparse_dir: Path, priors: dict, max_far_m: float = 1.5, min_m
         if len(m.images) >= min_model:
             models.append(m)
     if not models:
-        raise ValueError(f"{sparse_dir}: 사진 {min_model}장 이상인 모델 없음")
+        raise ValueError(f"{sparse_dir}: no model with {min_model}+ images")
     models.sort(key=lambda m: -len(m.images))
     poses, far, tilt, unfit = {}, 0, [], 0
     group: dict[str, int] = {}
-    per_model = []                                      # 모델별 (도면 좌표) 자세: 보간용
+    per_model = []                                      # per-model poses (floor-plan coords): for interpolation
     for gi, m in enumerate(models):
         ims = list(m.images.values())
         R = np.array([im.R.T for im in ims])            # world_from_cam
@@ -213,7 +225,7 @@ def load_reference(sparse_dir: Path, priors: dict, max_far_m: float = 1.5, min_m
         P = np.array([pri.get(im.name, np.full(3, np.nan)) for im in ims])
         sim = similarity_to_priors(R, C, P, level)
         if sim is None:
-            unfit += 1                                  # 제약에 못 맞춘 조각: 좌표를 못 믿으니 안 씀
+            unfit += 1                                  # piece that could not be fit to priors: coords untrusted, skip
             continue
         s, A, b, st = sim
         tilt.append(st["leveled_deg"])
@@ -231,7 +243,8 @@ def load_reference(sparse_dir: Path, priors: dict, max_far_m: float = 1.5, min_m
         per_model.append((gi, mine, {im.name for im in ims}))
     n_interp, far_interp = 0, 0
     if order and interp_max_gap >= 2:
-        for gi, mine, names_in_model in per_model:      # 큰 모델부터. 모델에 있는데 멀어서 뺀 사진은 보간 안 함
+        # largest model first. Images in the model but dropped as too far are not interpolated
+        for gi, mine, names_in_model in per_model:
             for nm, (r, c) in interpolate_gaps(mine, order, interp_max_gap,
                                                skip=set(poses) | names_in_model).items():
                 if nm in pri and np.linalg.norm(c - pri[nm]) > max_far_m:
@@ -248,7 +261,7 @@ def load_reference(sparse_dir: Path, priors: dict, max_far_m: float = 1.5, min_m
 
 
 def _relative_pose(p1, p2, K, dist):
-    """inlier 매칭 -> (R cam2_from_cam1, cam1 좌표의 cam2 중심 방향). 실패하면 None."""
+    """Inlier matches -> (R cam2_from_cam1, direction of cam2 center in cam1 coords). None on failure."""
     n1 = cv2.undistortPoints(p1.reshape(-1, 1, 2), K, dist).reshape(-1, 2)
     n2 = cv2.undistortPoints(p2.reshape(-1, 1, 2), K, dist).reshape(-1, 2)
     try:
@@ -270,17 +283,20 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
                  min_inliers: int = 15, keep_pairs: set | None = None, ref_loose: Reference | None = None,
                  prior_pos: dict | None = None, unknown_max_m: float = 0.0, route_yaw: dict | None = None,
                  unknown_yaw_tol_deg: float = 90.0) -> dict:
-    """db_path 의 two_view_geometries 에서 1차 자세와 안 맞는 짝을 지움 (DB 를 고침 -> 사본에만 쓸 것). 돌려줌: 통계.
-    - 이름 순(=시간 순)으로 앞뒤 seq_keep 장 안의 짝은 그대로 둠
-    - 두 사진 다 기준 자세가 있으면: inlier 로 구한 상대 회전이 기준과 rot_tol_deg 넘게 다르거나,
-      기준 기선이 min_baseline_m 이상인데 이동 방향이 dir_tol_deg 넘게 다르면 삭제. 상대 자세를 못 구하면 삭제
-    - 한쪽이라도 기준 자세가 없으면: ref_loose (더 긴 간격까지 보간한 기준) 에 둘 다 있으면 그것으로 같은 검사
-      (kept_loose / drop_loose), 거기도 없으면 prior_pos(동선 위치)가 둘 다 있고 수평 거리 unknown_max_m 이하면 남김
-      (kept_prior, 넘으면 drop_prior_far). route_yaw(동선 진행 방향)를 주면 일치점으로 구한 상대 회전 각과 두 사진의 진행 방향 차가
-      unknown_yaw_tol_deg 넘게 다르거나(갈 때·올 때처럼 반대로 걸은 두 방문을 닮은 것으로 이음) 진행 방향을 모르면(멈춤) 삭제 (drop_prior_yaw).
-      그것도 아니면 drop_unknown 일 때 삭제 (register 의 재방문 보정이 2차 모델로 다시 봄)
-    - inlier 가 min_inliers 미만인 짝은 mapper 도 안 쓰므로 건드리지 않음 (pairs 에도 안 셈)
-    - keep_pairs (pair_id 집합) 의 짝은 따로 검사했으므로 그대로 둠 (anchored 의 반대 방향 짝)"""
+    """Delete pairs inconsistent with pass-1 poses from two_view_geometries in db_path (modifies the DB -> use on a copy
+    only). Returns stats.
+    - pairs within seq_keep images in name order (= time order) are kept
+    - if both images have reference poses: delete if the inlier relative rotation differs from the reference by more
+      than rot_tol_deg, or the reference baseline is >= min_baseline_m and the translation direction differs by more
+      than dir_tol_deg. Delete if no relative pose
+    - if either lacks a reference pose: if both are in ref_loose (reference interpolated over longer gaps), same check
+      (kept_loose / drop_loose); else if both have prior_pos (route position) and horizontal distance <= unknown_max_m,
+      keep (kept_prior, else drop_prior_far). With route_yaw (route heading), delete if the match relative rotation
+      angle and the heading difference differ by more than unknown_yaw_tol_deg (links two visits walked in opposite
+      directions that look alike) or heading is unknown (stopped) (drop_prior_yaw). Otherwise delete if drop_unknown
+      (register's revisit correction re-checks with the pass-2 model)
+    - pairs with fewer than min_inliers inliers are unused by mapper, so left alone (not counted in pairs)
+    - pairs in keep_pairs (set of pair_id) were checked separately and are kept (anchored's opposite-direction pairs)"""
     with closing(sqlite3.connect(str(db_path))) as c:
         ims = dict(c.execute("SELECT image_id, name FROM images"))
         order = {i: k for k, (n, i) in enumerate(sorted((n, i) for i, n in ims.items()))}
@@ -353,8 +369,8 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
             why = "drop_no_pose"
         else:
             (R1, C1), (R2, C2) = a, b
-            Rp = R2.T @ R1                               # 기준 cam2_from_cam1
-            c2 = R1.T @ (C2 - C1)                        # cam1 좌표의 cam2 중심
+            Rp = R2.T @ R1                               # reference cam2_from_cam1
+            c2 = R1.T @ (C2 - C1)                        # cam2 center in cam1 coords
             base = float(np.linalg.norm(c2))
             if _angle((np.trace(Rp.T @ rel[0]) - 1) / 2) > rot_tol_deg:
                 why = "drop_rot"
@@ -372,8 +388,8 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
 
 
 def route_headings(priors: dict, half: int = 5, min_move_m: float = 0.3) -> dict[str, float]:
-    """동선 위치(priors, 이름 순 = 시간 순)로 사진마다 진행 방향 요(라디안). 앞뒤 half 장 사이 수평 이동이 min_move_m 미만(멈춤·제자리
-    돌기)이면 없음."""
+    """Route heading yaw (radians) per image from route positions (priors, name order = time order). None if horizontal
+    move over half images each side is below min_move_m (stopped / turning in place)."""
     fr = sorted(priors.get("frames", []), key=lambda f: f["image"])
     P = np.array([f["xyz"][:2] for f in fr], float)
     out = {}
@@ -386,9 +402,9 @@ def route_headings(priors: dict, half: int = 5, min_move_m: float = 0.3) -> dict
 
 
 def transform_model(model: cmodel.Model, s: float, A: np.ndarray, b: np.ndarray) -> cmodel.Model:
-    """닮음 변환 x' = s * A @ x + b 를 모델 전체(사진 자세, frames.bin 의 rig 자세, 3D 점)에 적용한 새 모델.
-    cam_from_world (R, t) -> (R A^T, s t - R A^T b). frames.bin 의 rig_from_world 도 같은 식
-    (COLMAP 4.x 는 frames.bin 이 있으면 그 자세를 씀. 우리 rig 는 카메라 1대짜리라 cam_from_rig = 단위)."""
+    """New model with similarity x' = s * A @ x + b applied to the whole model (image poses, frames.bin rig poses, 3D
+    points). cam_from_world (R, t) -> (R A^T, s t - R A^T b). Same for frames.bin rig_from_world
+    (COLMAP 4.x uses frames.bin poses if present. Our rig has one camera, so cam_from_rig = identity)."""
     images = {}
     for iid, im in model.images.items():
         R2 = im.R @ A.T
@@ -406,18 +422,19 @@ def transform_model(model: cmodel.Model, s: float, A: np.ndarray, b: np.ndarray)
 
 
 def align_model_to_priors(model: cmodel.Model, priors: dict, level: bool = True) -> tuple[cmodel.Model, dict]:
-    """최종 모델을 도면 좌표로: 수평 맞추기(level, 카메라 오른쪽 축들과 가장 수직인 방향 = 위) + 수직축 회전·축척·이동을
-    제약 위치에 강건 최소제곱으로. 점·카메라 모두 변환한 새 모델과 통계를 돌려줌. 제약 있는 사진이 3장 미만이면 ValueError."""
+    """Final model to floor-plan coords: leveling (up = direction most perpendicular to camera right axes)
+    + vertical-axis rotation, scale, translation fit to prior positions by robust least squares. Returns the new model
+    (points and cameras transformed) and stats. ValueError if fewer than 3 images have priors."""
     pri = _prior_map(priors)
     ims = list(model.images.values())
     if not ims:
-        raise ValueError("모델에 사진 없음")
+        raise ValueError("model has no images")
     R = np.array([im.R.T for im in ims])
     C = np.array([im.center for im in ims])
     P = np.array([pri.get(im.name, np.full(3, np.nan)) for im in ims])
     sim = similarity_to_priors(R, C, P, level)
     if sim is None:
-        raise ValueError(f"제약이 있는 사진이 3장 미만 ({int((~np.isnan(P[:, 0])).sum())}장)")
+        raise ValueError(f"fewer than 3 images with priors ({int((~np.isnan(P[:, 0])).sum())})")
     s, A, b, st = sim
     new = transform_model(model, s, A, b)
     C2 = s * C @ A.T + b

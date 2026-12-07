@@ -1,69 +1,81 @@
-"""면 텍스처: 도면 면(벽·바닥·천장) 위 (u, v) 직사각형에 사진을 투영해 만든 색 이미지 + 못 본 곳 메우기.
+"""Plane textures: color images made by projecting photos onto the (u, v) rectangle of plan planes (walls, floor,
+ceiling) + filling unseen areas.
 
-학습 뒤 면 메우기(repair)가 새 가우시안의 색을 정할 때 쓰는 '색 출처'. 지운 아이디어: 포토샵의 내용 인식 채우기처럼
-학습된 스플랫의 빈 곳·비치는 곳을 바로 메움 (Difix 식 가짜 학습 시점이 아님). 색 출처 우선순위:
-  1) 실제 사진을 면에 투영 (찍혔지만 복원이 나빴던 곳 - 정확)          source = 1
-  2) 예시 기반 패치 메우기 (PatchMatch 계열, 사진이 못 본 곳)          source = 2
-  3) 생성형 AI (나중, 지금은 없음)
-  사람이 PNG 를 고쳐 알파 > 0 으로 칠한 빈 곳                            source = 3
+The 'color source' post-training plane repair uses to color new Gaussians. Idea from the team: like Photoshop
+content-aware fill, directly fill empty/see-through areas of the trained splats (not Difix-style fake training views).
+Color source priority:
+  1) real photos projected onto the plane (captured but badly reconstructed - accurate)   source = 1
+  2) exemplar-based patch fill (PatchMatch family, where photos didn't see)               source = 2
+  3) generative AI (later, not yet)
+  Empty areas painted by hand in the PNG with alpha > 0                                    source = 3
 
-공개 API
+Public API
   FaceTexture                                        image (H,W,3) uint8 RGB, source (H,W) uint8, support (H,W) uint16,
-                                                     inside (H,W) bool, res (m/픽셀). .sample(uv) -> (rgb float, source)
-  texture_grid(plane, res)                           -> (H, W, 픽셀 중심 uv (H,W,2), inside)
+                                                     inside (H,W) bool, res (m/pixel). .sample(uv) -> (rgb float,
+                                                     source)
+  texture_grid(plane, res)                           -> (H, W, pixel center uv (H,W,2), inside)
   face_texture_from_photos(plane, model, image_dir, *, res=0.015, min_views=2, max_views=8, max_dist=8,
                            max_incidence_deg=75, max_cameras=300, occluders=None, ...) -> FaceTexture
   inpaint_texture(tex, mask_to_fill=None, *, method="patchmatch", patch=7, max_fill_m2=4.0, ...)
-                                                     -> (새 FaceTexture, 메운 곳 bool (H,W))
+                                                     -> (new FaceTexture, filled mask bool (H,W))
   build_face_textures(planes, model, image_dir, *, inpaint=True, **opts) -> dict[plane id, FaceTexture]
   save_textures(textures, out_dir) / load_textures(dir, planes=None)   PNG + JSON (walls/tex/<id>.png)
   save_texture(tex, out_dir) / load_texture(png_or_json, plane=None)
 
-픽셀 격자
-  W = ceil(size_u / res), H = ceil(size_v / res). 배열 행 i, 열 j 의 중심 = ((j + .5) res, (i + .5) res).
-  배열은 행 0 = v 0 (repair 격자와 같음). PNG 로 쓸 때만 위아래를 뒤집어 위 = 큰 v (벽은 천장 쪽이 위로 보임).
-  inside = plane.contains_uv(중심) (문 구멍·다각형 밖은 False). inside 가 아닌 픽셀은 늘 source 0, 검정.
+Pixel grid
+  W = ceil(size_u / res), H = ceil(size_v / res). Center of array row i, column j = ((j + .5) res, (i + .5) res).
+  Array row 0 = v 0 (same as the repair grid). Only when writing PNG is it flipped so top = large v (walls show
+  ceiling side up). inside = plane.contains_uv(center) (False in door holes/outside polygon). Pixels not inside are
+  always source 0, black.
 
-사진 투영 (face_texture_from_photos, build_face_textures 는 여러 면을 사진 한 번 읽어 같이)
-  보임 판정은 walls/seed.py 와 같음: 카메라 앞 (z > 0.1), 사진 안, 거리 < max_dist, 입사각 < max_incidence_deg,
-  카메라가 면 안쪽, 다른 면(occluders, 문 구멍은 열림)에 가리지 않음. 카메라가 max_cameras 보다 많으면 이름 순
-  k 번째마다. 사진 읽기는 cv2.imdecode(np.fromfile) (한글 경로), BGR -> RGB, 사진을 줄여 둔 경우 배율 보정.
-  - 앨리어싱: 텍셀 하나가 사진에서 차지하는 크기 fx·res/z (픽셀) 로 피라미드 단(cv2.pyrDown) L = floor(log2) 을 골라
-    그 단에서 쌍선형 보간 (4K 사진을 1.5 cm 텍셀로 줄일 때 점 샘플링 깜빡임 방지).
-  - 시점 고르기: 점수 = cos(입사각) / max(거리, 0.3) · 선명도^sharpness_exp. 선명도 = 사진(긴 변 960 으로 줄인 회색)
-    라플라시안 분산 (영상 프레임의 흔들림 블러를 덜 고름). 픽셀마다 점수 상위 max_views 개 보기를 남김.
-  - 노출 보정 (Osmo 자동 노출): 사진마다 채널별 이득 g_v 하나. 픽셀별 중앙값 m_p 에 대해
-    log g_v = median_p(log m_p - log c_vp) (보기 2개 이상, 어둡거나 포화된 값 제외), 이득 적용 후 중앙값 다시 - 2 번 반복.
-    log 이득의 평균은 0 으로 (전체 밝기는 사진들의 평균 노출). 이득은 [0.5, 2] 로 자름. 여러 면을 같이 만들 때는
-    모든 면의 샘플로 함께 추정 (노출은 사진마다라서). gain_comp=False 로 끔.
-  - 합성: 보정된 상위 보기 색의 채널별 중앙값 (blend="median", 기본; 사람·이음새에 강함) 또는 중앙값에서
-    3 MAD 안의 보기 중 점수 최고 하나 (blend="best", 더 선명하지만 시점 경계 이음새가 생길 수 있음).
-  - 보기가 min_views 미만인 픽셀은 source 0 (support 에는 개수 기록). 도면에 없는 가만있는 물체(소화기 등)는
-    벽 텍스처에 찍혀 들어감 (사진이 본 그대로).
+Photo projection (face_texture_from_photos; build_face_textures does several planes reading each photo once)
+  Visibility test same as walls/seed.py: in front of the camera (z > 0.1), inside the photo, distance < max_dist,
+  incidence < max_incidence_deg, camera on the inner side, not occluded by other planes (occluders, door holes open).
+  If cameras exceed max_cameras, every k-th in name order. Photos read with cv2.imdecode(np.fromfile) (non-ASCII
+  paths), BGR -> RGB, scale corrected for downscaled photos.
+  - Aliasing: from the texel footprint in the photo fx·res/z (pixels), pick pyramid level (cv2.pyrDown) L =
+    floor(log2) and interpolate bilinearly there (avoids point-sampling flicker when shrinking 4K photos to 1.5 cm
+    texels).
+  - View selection: score = cos(incidence) / max(distance, 0.3) · sharpness^sharpness_exp. Sharpness = Laplacian
+    variance of the photo (gray, long side 960) (avoids motion-blurred video frames). Each pixel keeps the top
+    max_views views by score.
+  - Exposure compensation (Osmo auto exposure): one per-channel gain g_v per photo. With per-pixel median m_p,
+    log g_v = median_p(log m_p - log c_vp) (>= 2 views, dark/saturated values excluded); recompute the median after
+    applying gains, 2 iterations. Mean log gain is set to 0 (overall brightness = mean exposure of the photos). Gains
+    clipped to [0.5, 2]. When building several planes, estimated jointly from all planes' samples (exposure is per
+    photo). Disable with gain_comp=False.
+  - Blend: per-channel median of the compensated top views (blend="median", default; robust to people and seams) or
+    the single best-scoring view within 3 MAD of the median (blend="best", sharper but may show seams at view
+    boundaries).
+  - Pixels with fewer than min_views views get source 0 (count recorded in support). Static objects not in the plan
+    (extinguishers etc.) get baked into the wall texture (as photographed).
 
-패치 메우기 (inpaint_texture, method="patchmatch")
-  Wexler-Shechtman-Irani (2007) 식 EM + PatchMatch (Barnes 2009) 최근접 패치 탐색, numpy 로 벡터화.
-  - 채울 곳 = mask_to_fill (없으면 inside & source == 0) & inside & source != 1 (사진 픽셀은 안 바꿈).
-    8-이웃 성분 하나의 넓이가 max_fill_m2 를 넘으면 그 성분은 안 메움 (None 이면 제한 없음).
-  - 원천 패치: 패치 전체가 '아는 픽셀'(inside & source in {1,2,3} & 채울 곳 아님) 안인 중심.
-  - 다중 해상도: 구멍 안 가장 먼 점까지 거리가 패치 반경 + 1 이하가 될 때까지 1/2 로 (최대 max_levels).
-    가장 거친 단은 Telea 로 시작, 위 단으로는 NNF 를 2 배로 올려 투표로 시작.
-  - 한 단: em_iters 번 [PatchMatch pm_iters 번 (전파: ±1, ±2, ±4, ±8 픽셀 이웃의 짝을 옮겨 시도 = 벡터화한 jump
-    flooding, 무작위 탐색: 반경 max(H,W) 부터 반씩 + 전역 무작위 2 개) -> 투표 (겹치는 패치 색의 가중 평균,
-    가중치 exp(-d / 2σ²) · 1.3^-(대상 중심에서 아는 픽셀까지 거리), σ² = 패치 거리 75 백분위; 거리 가중은 Wexler 의
-    경계 신뢰도로 아는 무늬의 위상을 안쪽으로 끌고 들어감 - 합성 측정에서 경계 근처 오차 5.7 -> 2.7)].
-    가장 고운 단은 반복을 줄임.
-  - 한계: 아는 곳과 좁게만 이어진 넓은 구멍(문 뒤 띠 등)은 주기는 잇지만 위상은 틀릴 수 있음 (테스트에 측정값).
-  - 패치 거리: 대상 패치의 inside 픽셀만 (문 구멍 쪽 값은 안 셈), 채널 합 SSD 평균.
-  method="telea": cv2.inpaint (INPAINT_TELEA). 모르는 픽셀 전체를 마스크로 주고 채울 곳만 가져옴 (문 구멍 검정이 번지지 않게).
+Patch fill (inpaint_texture, method="patchmatch")
+  Wexler-Shechtman-Irani (2007) EM + PatchMatch (Barnes 2009) nearest-patch search, vectorized in numpy.
+  - Fill area = mask_to_fill (else inside & source == 0) & inside & source != 1 (photo pixels never change).
+    An 8-connected component larger than max_fill_m2 is not filled (None = no limit).
+  - Source patches: centers whose whole patch lies in 'known pixels' (inside & source in {1,2,3} & not fill area).
+  - Multi-resolution: halve until the farthest point inside a hole is within patch radius + 1 (up to max_levels).
+    The coarsest level starts from Telea; finer levels start by voting with the NNF upscaled 2x.
+  - One level: em_iters x [PatchMatch pm_iters x (propagation: try shifted matches of ±1, ±2, ±4, ±8 pixel neighbours
+    = vectorized jump flooding; random search: radius halving from max(H,W) + 2 global random) -> vote (weighted mean
+    of overlapping patch colors, weight exp(-d / 2σ²) · 1.3^-(distance from target center to known pixels), σ² = 75th
+    percentile patch distance; distance weighting is Wexler's boundary confidence pulling the phase of known texture
+    inward - near-boundary error 5.7 -> 2.7 in synthetic tests)]. The finest level uses fewer iterations.
+  - Limitation: large holes connected to known areas only narrowly (strips behind doors etc.) continue the period but
+    may get the phase wrong (measured in tests).
+  - Patch distance: only inside pixels of the target patch (door-hole values ignored), mean SSD summed over channels.
+  method="telea": cv2.inpaint (INPAINT_TELEA). All unknown pixels are passed as the mask and only the fill area is
+  taken (so door-hole black doesn't bleed).
 
-저장 (save_texture / load_texture)
-  <out_dir>/<id>.png        RGB 텍스처 (위 = 큰 v). 포토샵에서 고쳐도 됨. 알파 채널을 넣으면 알파 0 = 지움(source 0),
-                            알파 > 0 인데 원래 source 0 이었던 inside 픽셀 = 손으로 칠함(source 3).
-  <out_dir>/<id>.src.png    source 0/1/2/3 (회색 0/255·1/3 단위로 보기 좋게: 0, 85, 170, 255)
-  <out_dir>/<id>.support.png 16 bit 보기 수
-  <out_dir>/<id>.json       plane_id, res, size, shape, 출처 통계, PNG 의 sha1 (불러올 때 다르면 meta["edited"] = True)
-  파일 이름의 ':' 는 '_' 로 (윈도우). 크기가 다른 PNG 는 원래 크기로 되돌림 (INTER_AREA/LINEAR).
+Storage (save_texture / load_texture)
+  <out_dir>/<id>.png        RGB texture (top = large v). Editable in Photoshop. With an alpha channel, alpha 0 =
+  erased (source 0),
+                            alpha > 0 on an inside pixel that was source 0 = hand-painted (source 3).
+  <out_dir>/<id>.src.png    source 0/1/2/3 (gray in 1/3 steps of 255 for viewing: 0, 85, 170, 255)
+  <out_dir>/<id>.support.png 16 bit view count
+  <out_dir>/<id>.json       plane_id, res, size, shape, source stats, PNG sha1 (meta["edited"] = True if it differs on
+  load) ':' in file names becomes '_' (Windows). PNGs of a different size are resized back (INTER_AREA/LINEAR).
 """
 from __future__ import annotations
 
@@ -90,15 +102,15 @@ _SRC_VIEW = 85
 CONF_GAMMA = 1.3
 
 
-# ---------------- 자료형 ----------------
+# ---------------- data types ----------------
 @dataclass
 class FaceTexture:
     plane_id: str
     res: float
-    image: np.ndarray            # (H, W, 3) uint8 RGB, 행 0 = v 0
-    source: np.ndarray           # (H, W) uint8  0 없음 / 1 사진 / 2 메움 / 3 손
-    support: np.ndarray          # (H, W) uint16 보인 사진 수
-    inside: np.ndarray           # (H, W) bool   면 안 (문 구멍 제외)
+    image: np.ndarray            # (H, W, 3) uint8 RGB, row 0 = v 0
+    source: np.ndarray           # (H, W) uint8  0 none / 1 photo / 2 filled / 3 hand
+    support: np.ndarray          # (H, W) uint16 number of photos seeing it
+    inside: np.ndarray           # (H, W) bool   inside plane (door holes excluded)
     size: tuple[float, float] = (0.0, 0.0)
     meta: dict = field(default_factory=dict)
 
@@ -111,8 +123,8 @@ class FaceTexture:
                            self.inside.copy(), self.size, json.loads(json.dumps(self.meta)))
 
     def sample(self, uv: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """면 좌표 (n,2) -> (RGB float (n,3) 쌍선형, source (n,) 가장 가까운 픽셀). 범위 밖은 source 0.
-        쌍선형은 색이 있는 (source > 0) 이웃만 가중 (빈 픽셀의 검정이 섞이지 않게)."""
+        """Plane coords (n,2) -> (RGB float (n,3) bilinear, source (n,) of nearest pixel). Out of range gives source 0.
+        Bilinear weights only colored (source > 0) neighbours (so black from empty pixels doesn't mix in)."""
         uv = np.atleast_2d(np.asarray(uv, float))
         H, W = self.shape
         x = uv[:, 0] / self.res - 0.5
@@ -153,9 +165,9 @@ class FaceTexture:
 
 
 def texture_grid(plane: Plane, res: float):
-    """(H, W, 픽셀 중심 uv (H,W,2), inside (H,W))."""
+    """(H, W, pixel center uv (H,W,2), inside (H,W))."""
     if res <= 0:
-        raise ValueError("res 는 0 보다 커야 함")
+        raise ValueError("res must be > 0")
     W = max(1, int(math.ceil(plane.size[0] / res - 1e-9)))
     H = max(1, int(math.ceil(plane.size[1] / res - 1e-9)))
     uu, vv = np.meshgrid((np.arange(W) + 0.5) * res, (np.arange(H) + 0.5) * res)
@@ -170,9 +182,9 @@ def _empty_texture(plane: Plane, res: float) -> FaceTexture:
                        np.zeros((H, W), np.uint16), inside, (float(plane.size[0]), float(plane.size[1])), {})
 
 
-# ---------------- 사진 투영 ----------------
+# ---------------- photo projection ----------------
 class _FaceAcc:
-    """면 하나의 픽셀별 상위 보기 모음."""
+    """Per-pixel top views of one plane."""
 
     def __init__(self, plane: Plane, j: int, occluders: list[Plane], res: float, K: int):
         self.plane, self.j = plane, j
@@ -216,7 +228,7 @@ def _bilinear_f(img: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 def _visible(acc: _FaceAcc, occluders: list[Plane], C, R, t, fx, fy, cx, cy, cam_w, cam_h, sdC, *,
              max_dist, cos_min):
-    """seed.seed_points 와 같은 판정. 돌려줌 (idx, cosi, dist, z, px, py)."""
+    """Same test as seed.seed_points. Returns (idx, cosi, dist, z, px, py)."""
     X = acc.X
     if sdC[acc.j] <= 0 or len(X) == 0:
         return None
@@ -293,8 +305,8 @@ def _accumulate(accs: list[_FaceAcc], occluders: list[Plane], model: cm.Model, i
             if len(idx) == 0:
                 continue
             if pyr is None:
-                pyr = [img]                                   # uint8 피라미드 (4K 를 float 로 바꾸지 않음)
-            foot = fx * sx * res / z                      # 텍셀 하나의 사진 픽셀 크기
+                pyr = [img]                                   # uint8 pyramid (4K not converted to float)
+            foot = fx * sx * res / z                      # photo pixel size of one texel
             lev = np.clip(np.floor(np.log2(np.maximum(foot, 1.0))), 0, max_level).astype(int)
             while len(pyr) <= lev.max():
                 pyr.append(cv2.pyrDown(pyr[-1]))
@@ -317,7 +329,7 @@ def _accumulate(accs: list[_FaceAcc], occluders: list[Plane], model: cm.Model, i
 
 
 def _estimate_gains(accs: list[_FaceAcc], n_views: int, iters: int = 2) -> np.ndarray:
-    """사진별 채널 이득 (n_views, 3). 모듈 설명의 노출 보정."""
+    """Per-photo channel gains (n_views, 3). Exposure compensation in the module docstring."""
     logg = np.zeros((max(n_views, 1), 3))
     if n_views == 0:
         return np.exp(logg)
@@ -360,7 +372,7 @@ def _estimate_gains(accs: list[_FaceAcc], n_views: int, iters: int = 2) -> np.nd
             new[u, ch] = med
             if ch == 0:
                 cnt[u] = counts
-        # 평균 0 (샘플 수 가중)
+        # mean 0 (weighted by sample count)
         w = cnt / max(cnt.sum(), 1)
         new -= (w[:, None] * new).sum(0)
         logg = np.clip(new, math.log(0.5), math.log(2.0))
@@ -395,7 +407,7 @@ def _composite(acc: _FaceAcc, gains: np.ndarray, *, min_views: int, blend: str) 
 
 def _check_blend(blend):
     if blend not in ("median", "best"):
-        raise ValueError("blend 는 median | best")
+        raise ValueError("blend must be median | best")
 
 
 def _photo_textures(planes: list[Plane], occluders: list[Plane], model, image_dir, *, res, min_views, max_views,
@@ -430,7 +442,8 @@ def face_texture_from_photos(plane: Plane, model: cm.Model, image_dir, *, res: f
                              max_views: int = 8, max_dist: float = 8.0, max_incidence_deg: float = 75.0,
                              max_cameras: int = 300, occluders: list[Plane] | None = None, gain_comp: bool = True,
                              blend: str = "median", sharpness_exp: float = 0.25) -> FaceTexture:
-    """면 하나의 사진 텍스처. occluders = 가림 판정에 쓸 다른 면들 (보통 모든 면; 없으면 가림 판정 없음)."""
+    """Photo texture of one plane. occluders = other planes for occlusion tests (usually all planes; none = no
+    occlusion test)."""
     texs, gi = _photo_textures([plane], list(occluders or []), model, image_dir, res=res, min_views=min_views,
                                max_views=max_views, max_dist=max_dist, max_incidence_deg=max_incidence_deg,
                                max_cameras=max_cameras, gain_comp=gain_comp, blend=blend,
@@ -441,7 +454,7 @@ def face_texture_from_photos(plane: Plane, model: cm.Model, image_dir, *, res: f
     return tex
 
 
-# ---------------- 패치 메우기 ----------------
+# ---------------- patch fill ----------------
 def _components_capped(mask: np.ndarray, max_px: float | None) -> np.ndarray:
     from scipy import ndimage
 
@@ -484,7 +497,7 @@ def _down(img, hole, known, valid):
 
 
 class _PM:
-    """한 단의 PatchMatch 상태 (패딩된 평면 배열)."""
+    """PatchMatch state of one level (padded flat arrays)."""
 
     def __init__(self, img, hole, known, valid, r, rng):
         self.r = r
@@ -494,7 +507,7 @@ class _PM:
         self.rng = rng
         pad = ((r, r), (r, r))
         self.I = np.pad(img, pad + ((0, 0),)).reshape(-1, 3).astype(np.float32)
-        self.ch = [np.ascontiguousarray(self.I[:, c]) for c in range(3)]   # 채널별 (빠른 모으기)
+        self.ch = [np.ascontiguousarray(self.I[:, c]) for c in range(3)]   # per channel (fast gather)
         self.hole_p = np.pad(hole, pad).ravel()
         self.valid_p = np.pad(valid, pad).ravel().astype(np.float32)
         kp = np.pad(known, pad)
@@ -515,9 +528,9 @@ class _PM:
         self.wsum = np.maximum(wsum, 1.0)
         self.nnf = np.full(len(self.t), -1, np.int64)
         self.D = np.full(len(self.t), np.inf, np.float32)
-        self.tpos = np.full(self.Hp * self.Wp, -1, np.int64)   # 패딩 평면 번호 -> 대상 번호
+        self.tpos = np.full(self.Hp * self.Wp, -1, np.int64)   # padded flat index -> target index
         self.tpos[self.t] = np.arange(len(self.t))
-        # 투표 신뢰도 (Wexler 2007): 구멍 안 픽셀은 아는 곳에서 멀수록 gamma^-거리 로 약하게
+        # voting confidence (Wexler 2007): pixels inside holes weaken by gamma^-distance from known areas
         dk = ndimage.distance_transform_edt(~known) if known.any() else np.zeros_like(hole, float)
         self.conf = (CONF_GAMMA ** -dk[ty, tx]).astype(np.float64)
 
@@ -572,7 +585,7 @@ class _PM:
             sg = 1 if it % 2 == 0 else -1
             for st in steps:
                 for dy, dx in ((0, sg * st), (sg * st, 0), (0, -sg * st), (-sg * st, 0)):
-                    ny, nx = self.ty + self.r - dy, self.tx + self.r - dx   # 이웃 (위치 p - δ) 의 짝 + δ
+                    ny, nx = self.ty + self.r - dy, self.tx + self.r - dx   # neighbour (position p - δ) match + δ
                     inb = (ny >= 0) & (ny < self.Hp) & (nx >= 0) & (nx < self.Wp)
                     k = np.where(inb, self.tpos[np.where(inb, ny * self.Wp + nx, 0)], -1)
                     has = k >= 0
@@ -618,7 +631,7 @@ class _PM:
         return self.I.reshape(self.Hp, self.Wp, 3)[r:r + self.H, r:r + self.W].copy()
 
     def nnf_yx(self):
-        """대상 (ty, tx) -> 원천 (sy, sx), 패딩 없는 좌표, (H, W) 배열 (-1 없음)."""
+        """Target (ty, tx) -> source (sy, sx), unpadded coords, (H, W) arrays (-1 none)."""
         sy = np.full((self.H, self.W), -1, np.int64)
         sx = np.full((self.H, self.W), -1, np.int64)
         ok = self.nnf >= 0
@@ -688,17 +701,18 @@ def _patchmatch(img: np.ndarray, hole: np.ndarray, known: np.ndarray, valid: np.
 def inpaint_texture(tex: FaceTexture, mask_to_fill: np.ndarray | None = None, *, method: str = "patchmatch",
                     patch: int = 7, max_fill_m2: float | None = 4.0, em_iters: int = 4, pm_iters: int = 3,
                     max_levels: int = 6, rng=0) -> tuple[FaceTexture, np.ndarray]:
-    """못 본 곳 메우기. 돌려줌 (새 FaceTexture (입력은 그대로), 메운 픽셀 bool (H, W)). 규칙은 모듈 설명."""
+    """Fill unseen areas. Returns (new FaceTexture (input unchanged), filled pixels bool (H, W)). Rules in module
+    docstring."""
     if method not in ("patchmatch", "telea"):
-        raise ValueError("method 는 patchmatch | telea")
+        raise ValueError("method must be patchmatch | telea")
     if patch < 3 or patch % 2 == 0:
-        raise ValueError("patch 는 3 이상 홀수")
+        raise ValueError("patch must be an odd number >= 3")
     t0 = time.time()
     out = tex.copy()
     H, W = tex.shape
     base = tex.inside & (tex.source == SRC_NONE) if mask_to_fill is None else np.asarray(mask_to_fill, bool)
     if base.shape != (H, W):
-        raise ValueError("mask_to_fill 크기가 텍스처와 다름")
+        raise ValueError("mask_to_fill size differs from texture")
     fill = base & tex.inside & (tex.source != SRC_PHOTO)
     max_px = None if max_fill_m2 is None else max_fill_m2 / (tex.res * tex.res)
     fill = _components_capped(fill, max_px)
@@ -727,15 +741,15 @@ def inpaint_texture(tex: FaceTexture, mask_to_fill: np.ndarray | None = None, *,
     return out, fill
 
 
-# ---------------- 여러 면 ----------------
+# ---------------- multiple planes ----------------
 def build_face_textures(planes: list[Plane], model: cm.Model, image_dir, *, res: float = 0.015, min_views: int = 2,
                         max_views: int = 8, max_dist: float = 8.0, max_incidence_deg: float = 75.0,
                         max_cameras: int = 300, gain_comp: bool = True, blend: str = "median",
                         sharpness_exp: float = 0.25, inpaint: bool = True, method: str = "patchmatch",
                         patch: int = 7, max_fill_m2: float | None = 4.0, faces: list[str] | None = None,
                         rng=0) -> dict[str, FaceTexture]:
-    """면마다 사진 텍스처 (+ inpaint=True 면 못 본 곳 메우기). 사진은 한 번씩만 읽음. 가림 판정은 planes 전체로.
-    faces 를 주면 그 id 의 면만 만듦."""
+    """Photo texture per plane (+ fill unseen areas if inpaint=True). Each photo is read once. Occlusion uses all
+    planes. If faces is given, only planes with those ids are built."""
     todo = [p for p in planes if faces is None or p.id in faces]
     texs, gi = _photo_textures(todo, list(planes), model, image_dir, res=res, min_views=min_views,
                                max_views=max_views, max_dist=max_dist, max_incidence_deg=max_incidence_deg,
@@ -752,7 +766,7 @@ def build_face_textures(planes: list[Plane], model: cm.Model, image_dir, *, res:
     return out
 
 
-# ---------------- 저장·불러오기 ----------------
+# ---------------- save/load ----------------
 def _safe(pid: str) -> str:
     return "".join(c if (c.isalnum() or c in "-_.") else "_" for c in pid)
 
@@ -760,7 +774,7 @@ def _safe(pid: str) -> str:
 def _imwrite(path: Path, img: np.ndarray) -> None:
     ok, buf = cv2.imencode(".png", img)
     if not ok:
-        raise IOError(f"PNG 인코딩 실패: {path}")
+        raise IOError(f"PNG encode failed: {path}")
     buf.tofile(str(path))
 
 
@@ -771,7 +785,8 @@ def _imread(path: Path, flags=cv2.IMREAD_UNCHANGED) -> np.ndarray | None:
 
 
 def save_texture(tex: FaceTexture, out_dir, plane: Plane | None = None) -> Path:
-    """<out_dir>/<id>.png (+ .src.png, .support.png, .json). 돌려줌 PNG 경로. plane 을 주면 JSON 에 면도 적음."""
+    """<out_dir>/<id>.png (+ .src.png, .support.png, .json). Returns the PNG path. If plane is given, the plane is
+    written to the JSON too."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = _safe(tex.plane_id)
@@ -792,8 +807,9 @@ def save_texture(tex: FaceTexture, out_dir, plane: Plane | None = None) -> Path:
 
 
 def load_texture(path, plane: Plane | None = None) -> FaceTexture:
-    """save_texture 결과 (PNG 또는 JSON 경로) 읽기. 고친 PNG 도 받음 (모듈 설명의 알파·크기 규칙).
-    plane 이 없으면 JSON 에 적힌 면으로 inside 를 다시 계산하고, 그것도 없으면 src.png 의 0 아닌 곳 + 사각형 전체."""
+    """Read save_texture output (PNG or JSON path). Edited PNGs accepted (alpha/size rules in module docstring).
+    Without plane, inside is recomputed from the plane in the JSON, else non-zero src.png pixels + the whole
+    rectangle."""
     path = Path(path)
     stem = path.name[:-5] if path.suffix == ".json" else path.stem
     d = path.parent
@@ -802,7 +818,7 @@ def load_texture(path, plane: Plane | None = None) -> FaceTexture:
     png = d / meta.get("png", f"{stem}.png")
     raw = _imread(png)
     if raw is None:
-        raise FileNotFoundError(f"텍스처 PNG 없음: {png}")
+        raise FileNotFoundError(f"texture PNG missing: {png}")
     if raw.ndim == 2:
         raw = cv2.cvtColor(raw, cv2.COLOR_GRAY2BGR)
     if raw.dtype == np.uint16:
@@ -856,7 +872,7 @@ def save_textures(textures: dict[str, FaceTexture], out_dir, planes: list[Plane]
 
 
 def load_textures(tex_dir, planes: list[Plane] | None = None) -> dict[str, FaceTexture]:
-    """폴더의 <id>.json 모두 (planes 를 주면 그 면들만, 면 정의는 planes 것)."""
+    """All <id>.json in the folder (only those planes if planes is given; plane definitions from planes)."""
     tex_dir = Path(tex_dir)
     out = {}
     if planes is not None:

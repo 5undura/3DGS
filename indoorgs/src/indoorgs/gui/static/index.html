@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IndoorGS</title>
 <link rel="stylesheet" href="/static/style.css">
-<!-- 3D 보기용 three.js (CDN). 인터넷이 없으면 3D 만 꺼지고 나머지는 동작 -->
+<!-- three.js for the 3D view (CDN). Offline, only 3D is disabled; the rest works -->
 <script type="importmap">
 {"imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -14,168 +14,168 @@
 </script>
 </head>
 <body>
-<!-- 위 막대: 이름 · 파일 메뉴 · 만들기 · 완성본 -->
+<!-- top bar: name, file menu, build, result -->
 <header id="top">
   <div class="brand">IndoorGS</div>
   <div class="menu" id="menu-file">
-    <button class="menubtn" aria-haspopup="true" title="메뉴">☰ 메뉴</button>
+    <button class="menubtn" aria-haspopup="true" title="Menu">☰ Menu</button>
     <div class="menulist">
-      <button data-act="import-plan">대피도 사진 불러오기… <kbd>Ctrl+O</kbd></button>
-      <button data-act="add-video">영상 추가…</button>
-      <button data-act="save">저장 <kbd>Ctrl+S</kbd></button>
-      <button data-act="undo">되돌리기 <kbd>Ctrl+Z</kbd></button>
+      <button data-act="import-plan">Import Floor Plan… <kbd>Ctrl+O</kbd></button>
+      <button data-act="add-video">Add Video…</button>
+      <button data-act="save">Save <kbd>Ctrl+S</kbd></button>
+      <button data-act="undo">Undo <kbd>Ctrl+Z</kbd></button>
       <hr>
-      <button data-act="open">다른 프로젝트 열기 / 새로 만들기…</button>
+      <button data-act="open">Open / New Project…</button>
       <hr>
-      <div class="msub">고급</div>
-      <button data-act="add-video-path">영상을 복사 없이 경로로 추가…</button>
-      <button data-act="settings">후처리 설정…</button>
-      <button data-act="run-detail">단계별 실행·기록…</button>
-      <button data-act="results">결과 자세히 (보고서·벽)…</button>
+      <div class="msub">Advanced</div>
+      <button data-act="add-video-path">Add Video by Path…</button>
+      <button data-act="settings">Post-Processing Settings…</button>
+      <button data-act="run-detail">Stages &amp; Logs…</button>
+      <button data-act="results">Results &amp; Report…</button>
     </div>
   </div>
   <span id="proj-name" class="projname"></span>
   <span id="save-state" class="savest"></span>
   <span class="grow"></span>
   <div id="run-box" class="runbox">
-    <div class="runtxt"><span id="run-msg">준비됨</span><div class="bar"><i id="run-bar"></i></div></div>
-    <button id="btn-make" class="make" title="영상으로 3D 를 만듭니다. 끝난 단계는 건너뜀">만들기 ▶</button>
-    <button id="btn-stop" class="hidden" title="멈추기 (다음에 이어서 함)">멈추기</button>
+    <div class="runtxt"><span id="run-msg">Ready</span><div class="bar"><i id="run-bar"></i></div></div>
+    <button id="btn-make" class="make" title="Build the 3D scene from video. Finished stages are skipped.">Build ▶</button>
+    <button id="btn-stop" class="hidden" title="Stop. Resumes from here next time.">Stop</button>
   </div>
-  <button id="btn-result" class="resultbtn hidden" title="만든 3D 를 화면 가운데에서 봄">완성본 보기</button>
+  <button id="btn-result" class="resultbtn hidden" title="Show the built 3D scene">View Result</button>
 </header>
 
 <div id="work">
-  <!-- 왼쪽 도구 막대 -->
-  <nav id="tools" aria-label="도구"></nav>
+  <!-- left toolbar -->
+  <nav id="tools" aria-label="Tools"></nav>
 
-  <!-- 가운데 큰 화면 -->
+  <!-- main viewport -->
   <main id="center">
     <div class="viewseg" id="viewseg">
-      <button data-v="plan" class="on" title="위에서 본 도면 (2D)">도면</button>
-      <button data-v="3d" title="방을 입체로 미리 보기">입체</button>
-      <button data-v="result" class="hidden" id="v-result" title="만든 3D (점으로 보기)">완성본</button>
+      <button data-v="plan" class="on" title="Top-down floor plan (2D)">Plan</button>
+      <button data-v="3d" title="3D preview of rooms">3D</button>
+      <button data-v="result" class="hidden" id="v-result" title="Built result (point view)">Result</button>
     </div>
     <canvas id="plan-canvas"></canvas>
     <div id="view3d" class="view3d hidden"><div id="view3d-msg" class="v3msg muted"></div>
-      <div id="view3d-bar" class="v3bar hidden"><select id="ply-pick" title="볼 결과"></select><span id="ply-info" class="muted small"></span></div></div>
+      <div id="view3d-bar" class="v3bar hidden"><select id="ply-pick" title="Result to view"></select><span id="ply-info" class="muted small"></span></div></div>
 
-    <!-- 다음에 할 일 안내 -->
+    <!-- next-step hint -->
     <div id="guide" class="guide"></div>
-    <!-- 사람이 고칠 곳 (접힌 사진 구간, 이음부) -->
+    <!-- manual fixes (folded frame ranges, seams) -->
     <div id="fix-bar" class="fixbar hidden"></div>
-    <!-- 불러온 도면 초안 확인 -->
+    <!-- imported floor plan draft review -->
     <div id="import-bar" class="importbar hidden"></div>
-    <!-- 사진 네 모서리 (더 정확하게) -->
+    <!-- photo corner picking -->
     <div id="corner-pick" class="cornerpick hidden">
-      <div class="cp-bar"><span id="cp-msg"></span><span class="grow"></span><button id="cp-reset">다시 찍기</button><button id="cp-go" class="primary" disabled>이 네 점으로</button><button id="cp-cancel">취소</button></div>
-      <div class="cp-box"><div class="cp-inner"><img id="cp-img" alt="도면 사진"><svg id="cp-svg"></svg></div></div>
+      <div class="cp-bar"><span id="cp-msg"></span><span class="grow"></span><button id="cp-reset">Reset</button><button id="cp-go" class="primary" disabled>Apply Corners</button><button id="cp-cancel">Cancel</button></div>
+      <div class="cp-box"><div class="cp-inner"><img id="cp-img" alt="Floor plan photo"><svg id="cp-svg"></svg></div></div>
     </div>
     <div id="hint" class="hint"></div>
-    <div id="drop" class="drop hidden"><div>여기에 놓으세요<br><span class="small">대피도 사진 → 도면 · 영상 → 새 구간</span></div></div>
-    <div id="busy" class="busy hidden"><div class="spin"></div><span id="busy-msg">잠시만요…</span></div>
+    <div id="drop" class="drop hidden"><div>Drop Here<br><span class="small">Image: floor plan · Video: new section</span></div></div>
+    <div id="busy" class="busy hidden"><div class="spin"></div><span id="busy-msg">Working…</span></div>
 
-    <!-- 알림 -->
+    <!-- notices -->
     <div id="notes" class="notes">
-      <button id="notes-btn" class="notesbtn" title="알림"><span>알림</span> <b id="notes-n">0</b></button>
+      <button id="notes-btn" class="notesbtn" title="Notices"><span>Notices</span> <b id="notes-n">0</b></button>
       <div id="notes-list" class="noteslist hidden"></div>
     </div>
     <div id="toast" class="toast"></div>
   </main>
 
-  <!-- 오른쪽: 레이어 · 속성 -->
+  <!-- right: layers, properties -->
   <aside id="right">
-    <div class="phead">레이어</div>
+    <div class="phead">Layers</div>
     <div id="layers" class="layers"></div>
-    <div class="layer-add"><button id="btn-add-video" title="영상 파일을 고르거나 창에 끌어다 놓으세요">＋ 영상 추가</button></div>
-    <div class="phead">속성</div>
+    <div class="layer-add"><button id="btn-add-video" title="Choose a video file or drop one on the window">＋ Add Video</button></div>
+    <div class="phead">Properties</div>
     <div id="props" class="props"></div>
   </aside>
 </div>
 
-<!-- 아래: 영상 시간 막대 -->
+<!-- bottom: video timeline -->
 <footer id="timeline">
   <div class="tl-video"><video id="video" preload="metadata" muted playsinline></video><div id="video-msg" class="vmsg small"></div></div>
   <div class="tl-main">
     <div class="tl-row">
-      <button id="tl-play" class="icon" title="재생 / 멈춤 (Space)">▶</button>
+      <button id="tl-play" class="icon" title="Play / Pause (Space)">▶</button>
       <span id="tl-sec" class="tl-sec"></span>
       <span id="tl-time" class="tl-time">0:00.0 / 0:00</span>
       <span class="grow"></span>
-      <button id="tl-mark" title="영상의 지금 장면에서 내가 있던 곳을 도면에서 클릭 (M)">체크포인트</button>
+      <button id="tl-mark" title="Click your position on the plan for the current frame (M)">Checkpoint</button>
     </div>
-    <div id="tl-track" class="tl-track"><div id="tl-fill" class="tl-fill"></div><div id="tl-range" class="tl-range hidden" title="고칠 사진 구간"></div><div id="tl-marks"></div><div id="tl-head" class="tl-head"></div></div>
+    <div id="tl-track" class="tl-track"><div id="tl-fill" class="tl-fill"></div><div id="tl-range" class="tl-range hidden" title="Frame range to fix"></div><div id="tl-marks"></div><div id="tl-head" class="tl-head"></div></div>
   </div>
 </footer>
 
 <input type="file" id="file-plan" accept=".png,.jpg,.jpeg,.bmp,.webp,.tif,.tiff,.dxf,.svg" hidden>
 <input type="file" id="file-video" accept="video/*,.mp4,.mov,.m4v,.avi,.mkv,.mts" multiple hidden>
 
-<!-- 창들 (고급) -->
+<!-- dialogs (advanced) -->
 <dialog id="dlg-open" class="dlg">
-  <h2>새 프로젝트 / 열기</h2>
-  <p class="small muted">지금 프로젝트: <span id="open-cur"></span></p>
-  <div class="form wide"><label>폴더 경로</label><input type="text" id="open-path" placeholder="예: D:\scan\student_hall"></div>
-  <p class="small muted">영문 경로를 권장해요. 새 프로젝트는 빈 폴더(없으면 만듦)에 만들어요.</p>
-  <div class="btnrow"><button id="open-new" class="primary">새로 만들기</button><button id="open-go">이 폴더 열기</button><span class="grow"></span><button data-close>닫기</button></div>
+  <h2>New / Open Project</h2>
+  <p class="small muted">Current project: <span id="open-cur"></span></p>
+  <div class="form wide"><label>Folder</label><input type="text" id="open-path" placeholder="e.g. D:\scan\student_hall"></div>
+  <p class="small muted">ASCII paths recommended. New projects need an empty or new folder.</p>
+  <div class="btnrow"><button id="open-new" class="primary">Create New</button><button id="open-go">Open Folder</button><span class="grow"></span><button data-close>Close</button></div>
 </dialog>
 
 <dialog id="dlg-vpath" class="dlg">
-  <h2>영상 경로로 추가</h2>
-  <p class="small muted">영상을 복사하지 않고 그 자리에 둔 채로 씁니다 (원본은 건드리지 않음).</p>
-  <div class="form wide"><label>영상 파일</label><input type="text" id="vpath" placeholder="예: F:\Sample\4차\up\1.MP4">
-    <label>구간 이름</label><input type="text" id="vpath-name" placeholder="비우면 파일 이름으로"></div>
-  <div class="btnrow"><button id="vpath-go" class="primary">추가</button><span class="grow"></span><button data-close>닫기</button></div>
+  <h2>Add Video by Path</h2>
+  <p class="small muted">The video is used in place, not copied.</p>
+  <div class="form wide"><label>Video File</label><input type="text" id="vpath" placeholder="e.g. D:\videos\1.MP4">
+    <label>Section Name</label><input type="text" id="vpath-name" placeholder="Default: file name"></div>
+  <div class="btnrow"><button id="vpath-go" class="primary">Add</button><span class="grow"></span><button data-close>Close</button></div>
 </dialog>
 
 <dialog id="dlg-settings" class="dlg big">
-  <h2>후처리 설정 <span class="muted small">(project.yaml · 다음 실행부터)</span></h2>
+  <h2>Post-Processing Settings <span class="muted small">project.yaml · applies next run</span></h2>
   <div id="post-settings" class="post-set"></div>
-  <div class="btnrow"><button id="ps-save" class="primary">설정 저장</button><button id="ps-reset">되돌리기</button>
-    <span id="ps-dirty" class="muted small"></span><span class="grow"></span><button data-close>닫기</button></div>
-  <h3>프로젝트 정보</h3>
+  <div class="btnrow"><button id="ps-save" class="primary">Save</button><button id="ps-reset">Revert</button>
+    <span id="ps-dirty" class="muted small"></span><span class="grow"></span><button data-close>Close</button></div>
+  <h3>Project Info</h3>
   <dl id="proj-summary" class="kv"></dl>
 </dialog>
 
 <dialog id="dlg-run" class="dlg big">
-  <h2>단계별 실행·기록</h2>
+  <h2>Stages &amp; Logs</h2>
   <div class="toolbar flat">
-    <button id="run-all" class="primary">전체 실행</button>
-    <label class="small muted">멈출 단계 <select id="run-until"><option value="">끝까지</option></select></label>
-    <span id="run-state" class="muted small"></span><span class="grow"></span><button data-close>닫기</button>
+    <button id="run-all" class="primary">Run All</button>
+    <label class="small muted">Stop After <select id="run-until"><option value="">End</option></select></label>
+    <span id="run-state" class="muted small"></span><span class="grow"></span><button data-close>Close</button>
   </div>
   <table class="grid status" id="run-grid"></table>
-  <p class="muted small">끝 · 대기 · 건너뜀 · 실패 · 진행 중. 끝난 단계는 다시 돌리지 않음. 칸을 누르면 그 기록.</p>
-  <div class="toolbar flat"><h3>기록</h3><select id="run-log"></select>
-    <label class="chk"><input type="checkbox" id="run-follow" checked> 자동 새로고침</label></div>
+  <p class="muted small">Done · Pending · Skipped · Failed · Running. Click a cell to view its log.</p>
+  <div class="toolbar flat"><h3>Log</h3><select id="run-log"></select>
+    <label class="chk"><input type="checkbox" id="run-follow" checked> Auto-refresh</label></div>
   <pre id="run-log-text" class="log"></pre>
 </dialog>
 
 <dialog id="dlg-results" class="dlg big col">
   <div class="toolbar">
     <div class="seg" id="result-views">
-      <button data-view="report" class="on">보고서</button>
-      <button data-view="walls">벽·정리</button>
-      <button data-view="tex">면 텍스처</button>
+      <button data-view="report" class="on">Report</button>
+      <button data-view="walls">Walls &amp; Cleanup</button>
+      <button data-view="tex">Face Textures</button>
     </div>
     <span class="sep"></span>
-    <span id="result-report-tools"><button id="report-rebuild">보고서 다시 만들기</button>
-      <a href="/api/report" target="_blank">새 창으로</a></span>
+    <span id="result-report-tools"><button id="report-rebuild">Rebuild Report</button>
+      <a href="/api/report" target="_blank">Open in New Window</a></span>
     <span id="result-sec-tools" class="hidden">
-      <select id="walls-section" title="구간"></select>
-      <select id="walls-run" title="학습 폴더"></select>
-      <button id="walls-reload">새로고침</button></span>
-    <span class="grow"></span><button data-close>닫기</button>
+      <select id="walls-section" title="Section"></select>
+      <select id="walls-run" title="Training run"></select>
+      <button id="walls-reload">Refresh</button></span>
+    <span class="grow"></span><button data-close>Close</button>
   </div>
-  <iframe id="report-frame" title="보고서"></iframe>
+  <iframe id="report-frame" title="Report"></iframe>
   <div id="walls-panel" class="rpanel hidden"></div>
   <div id="tex-panel" class="rpanel tex hidden">
     <aside id="tex-list" class="texlist"></aside>
     <div class="texview">
       <div class="toolbar flat">
-        <label class="chk"><input type="checkbox" id="tex-overlay" checked> 출처 표시</label>
-        <label class="small muted">진하기 <input type="range" id="tex-alpha" min="0.1" max="1" step="0.05" value="0.55" style="width:100px"></label>
-        <span class="legend small"><i style="background:#22c55e"></i>사진 <i style="background:#f59e0b"></i>메움(PatchMatch) <i style="background:#a855f7"></i>직접 칠함</span>
+        <label class="chk"><input type="checkbox" id="tex-overlay" checked> Show Source</label>
+        <label class="small muted">Opacity <input type="range" id="tex-alpha" min="0.1" max="1" step="0.05" value="0.55" style="width:100px"></label>
+        <span class="legend small"><i style="background:#22c55e"></i>Photo <i style="background:#f59e0b"></i>Filled (PatchMatch) <i style="background:#a855f7"></i>Painted</span>
         <span class="grow"></span><span id="tex-info" class="muted small"></span>
       </div>
       <div class="texbox"><canvas id="tex-canvas"></canvas></div>

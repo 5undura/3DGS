@@ -1,16 +1,21 @@
-"""앞뒤 프레임으로 다시 정합 (register.recover_neighbors). numpy + OpenCV + sqlite 만.
+"""Re-register using neighboring frames (register.recover_neighbors). numpy + OpenCV + sqlite only.
 
-복도 1 실제 (docs/RESULT_5070_CORRIDOR12.md, REPORT.md 11-2): 1,100장 중 정합 안 됨 83 + 진단이 뺀 75 + 평가 118
--> 학습 약 820장 -> 구멍·뜬 스플랫. 영상 프레임은 앞뒤가 수 cm 떨어져 있는데 COLMAP incremental mapper 는 이것을 안 씀.
-그래서 빠진 사진(정합 안 됨)과 자세가 틀린 사진(순간이동·회전 튐)을 버리지 않고:
+Corridor 1 real case (docs/RESULT_5070_CORRIDOR12.md, REPORT.md 11-2): of 1,100 images, 83 unregistered + 75 dropped by
+diagnose + 118 eval -> about 820 for training -> holes and floating splats. Neighboring video frames are a few cm apart,
+but COLMAP's incremental mapper ignores this. So instead of discarding missing images (unregistered) and wrong-pose
+images (teleport, rotation jump):
 
-  predict      앞뒤 정상 프레임 자세로 위치·회전 예측 (회전 slerp, 위치 직선, 시간 = 원본 프레임 번호).
-               양쪽 정상 이웃의 순번 간격이 max_gap 이하일 때만. 한쪽만 있으면 extrap 장 안에서만 그쪽 두 장으로 연장
-  restrict_db  모델 DB 사본에서 대상 사진의 짝을 "앞뒤 window 장 + 예측 위치 near_m 안의 정상 사진" 만 남김
-               (짝은 db.db 원본에서 가져옴 = 짝 검증이 지운 앞뒤 짝도 다시 씀). 예측이 없는 빠진 사진은 짝을 모두 지움
-               (COLMAP image_registrator 가 아무 데나 붙이지 않게)
-  judge        image_registrator 가 붙인 자세가 예측에서 pos_tol 안·rot_tol 안이고 관측·재투영 오차가 괜찮으면 받음
-register 가 image_registrator -> judge -> point_triangulator (rounds 번) -> bundle_adjuster -> 원래 좌표로 -> 다시 판정.
+  predict      predict position/rotation from good neighboring frame poses (rotation slerp, position linear, time
+               = source frame number). Only when the index gap between good neighbors on both sides is <= max_gap. With
+               one side only, extend from two images on that side within extrap
+  restrict_db  in the model DB copy, keep only target-image pairs with "window images either side + good images within
+  near_m of the predicted position"
+               (pairs come from the original db.db = sequential pairs deleted by pair verification are reused). Missing
+               images without prediction lose all pairs (so COLMAP image_registrator does not attach them anywhere)
+  judge        accept a pose attached by image_registrator if within pos_tol / rot_tol of the prediction and
+               observations / reprojection error are fine
+register runs image_registrator, judge, point_triangulator (rounds times), bundle_adjuster, back to original coords,
+judge again.
 """
 from __future__ import annotations
 
@@ -25,13 +30,14 @@ import numpy as np
 from . import model as cmodel
 from .pair_verify import pair_id, slerp_pose, MAX_ID
 
-REASONS = {"no_prediction": "앞뒤 정상 프레임이 멀어 예측 못 함", "not_registered": "COLMAP 이 못 붙임",
-           "far": "예측 위치와 멂", "rotation": "예측 회전과 다름", "reprojection": "재투영 오차 큼",
-           "few_points": "3D 점 관측 적음", "after_ba": "다듬기 뒤 순간이동·회전 튐"}
+REASONS = {"no_prediction": "no prediction (good neighbors too far)", "not_registered": "not registered by COLMAP",
+           "far": "far from predicted position", "rotation": "rotation differs from prediction",
+           "reprojection": "high reprojection error",
+           "few_points": "few 3D point observations", "after_ba": "teleport/rotation jump after refinement"}
 
 
 def frame_time(name: str) -> int | None:
-    """f_<순번>_<원본 프레임 번호>.jpg -> 원본 프레임 번호 (없으면 None)."""
+    """f_<index>_<source frame number>.jpg -> source frame number (None if absent)."""
     a = Path(name).stem.split("_")
     try:
         return int(a[2])
@@ -40,7 +46,7 @@ def frame_time(name: str) -> int | None:
 
 
 def poses_of(m: cmodel.Model, names=None) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """{이름: (R_world_from_cam, 중심)}."""
+    """{name: (R_world_from_cam, center)}."""
     return {im.name: (im.R.T, im.center) for im in m.images.values() if names is None or im.name in names}
 
 
@@ -51,11 +57,12 @@ def rot_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:
 
 def predict(order: list[str], good: dict[str, tuple[np.ndarray, np.ndarray]], targets, max_gap: int,
             extrap: int) -> dict[str, dict]:
-    """targets 사진의 예측 자세. order = 이름 순 (= 시간 순). good = 정상 사진 자세.
-    돌려줌 {이름: {"R": R_wc, "C": 중심, "how": "interp"|"extrap", "gap": 정상 이웃 순번 간격,
-    "turn": 예측에 쓴 두 정상 사진 사이 회전 (도, 연장이면 연장한 만큼)}} (예측 못 하면 없음).
-    turn 이 크면(빨리 도는 곳) slerp 회전 예측이 덜 맞음 -> judge 가 회전 허용을 turn 의 절반만큼 넓힘
-    (합성 재방문 장면 유턴: 정답과 0.1° 인 사진이 예측과 10~16° 달랐음)."""
+    """Predicted poses of targets. order = name order (= time order). good = poses of good images.
+    Returns {name: {"R": R_wc, "C": center, "how": "interp"|"extrap", "gap": index gap of good neighbors,
+    "turn": rotation between the two good images used (deg; for extrapolation, the extrapolated amount)}} (absent if no
+    prediction). With a large turn (fast turning), slerp rotation prediction is less accurate -> judge widens the
+    rotation tolerance by half of turn (synthetic revisit scene U-turn: images 0.1° from ground truth were 10~16° off
+    the prediction)."""
     idx = {n: k for k, n in enumerate(order)}
     gi = sorted(idx[n] for n in good if n in idx)
     tm = [frame_time(n) for n in order]
@@ -74,7 +81,7 @@ def predict(order: list[str], good: dict[str, tuple[np.ndarray, np.ndarray]], ta
         pos = bisect.bisect_left(gi, i)
         L = gi[pos - 1] if pos > 0 else None
         R = gi[pos] if pos < len(gi) else None
-        if R == i:                                  # 정상 사진 자체 (부르는 쪽 실수) -> 그 자세
+        if R == i:                                  # the good image itself (caller error) -> its pose
             Rw, C = good[order[i]]
             out[t] = {"R": Rw, "C": C, "how": "self", "gap": 0, "turn": 0.0}
             continue
@@ -85,7 +92,7 @@ def predict(order: list[str], good: dict[str, tuple[np.ndarray, np.ndarray]], ta
                 out[t] = {"R": Rw, "C": C, "how": "interp", "gap": R - L,
                           "turn": rot_deg(good[order[L]][0], good[order[R]][0])}
                 continue
-        # 한쪽 연장: 가까운 쪽 정상 두 장 (그 둘 간격도 max_gap 이하)
+        # one-sided extrapolation: two good images on the near side (their gap also <= max_gap)
         cands = []
         if L is not None and i - L <= extrap and pos - 2 >= 0 and L - gi[pos - 2] <= max_gap:
             cands.append((i - L, gi[pos - 2], L))
@@ -104,19 +111,19 @@ def predict(order: list[str], good: dict[str, tuple[np.ndarray, np.ndarray]], ta
 
 
 def rot_tol_for(pred: dict, rot_tol: float) -> float:
-    """회전 허용 (도) = rot_tol + 예측에 쓴 회전(turn)의 절반."""
+    """Rotation tolerance (deg) = rot_tol + half the rotation used for prediction (turn)."""
     return float(rot_tol) + 0.5 * float(pred.get("turn") or 0.0)
 
 
 def pose_error(Rw: np.ndarray, C: np.ndarray, pred: dict) -> tuple[float, float]:
-    """(위치 차이, 회전 차이 도)."""
+    """(position difference, rotation difference deg)."""
     return float(np.linalg.norm(np.asarray(C) - pred["C"])), rot_deg(Rw, pred["R"])
 
 
 def split_suspects(model: cmodel.Model, order: list[str], suspects, max_gap: int, extrap: int, pos_tol: float,
                    rot_tol: float) -> tuple[set[str], set[str], set[str]]:
-    """순간이동·회전 튐으로 걸린 사진(suspects)을 나눔. 예측은 걸리지 않은 정상 사진으로.
-    돌려줌 (bad = 예측과 달라 다시 붙일 것, ok = 예측과 맞아 그대로 둠, unknown = 예측 못 해 그대로 둠)."""
+    """Split images flagged by teleport / rotation jump (suspects). Predictions use unflagged good images.
+    Returns (bad = differs from prediction, re-attach; ok = matches prediction, keep; unknown = no prediction, keep)."""
     sus = {s for s in suspects if any(im.name == s for im in model.images.values())}
     good = poses_of(model)
     for s in sus:
@@ -135,10 +142,11 @@ def split_suspects(model: cmodel.Model, order: list[str], suspects, max_gap: int
 
 def restrict_db(dbr: Path, db_full: Path, order: list[str], good_C: dict[str, np.ndarray], preds: dict[str, dict],
                 window: int, near_m: float, keep=()) -> dict:
-    """dbr (모델 DB 사본) 을 고침: 정상 사진(good_C) 이 아닌 모든 사진의 짝을 지우고, 예측이 있는 대상(preds) 은
-    db_full(db.db) 에서 "순번 window 장 안" 또는 "예측 위치 near_m 안의 정상 사진·다른 대상" 짝만 다시 넣음.
-    keep: 정상 사진과의 짝을 그대로 두는 사진 (예측 없이 붙여도 되는 것, register 마지막 등록의 uncertain).
-    돌려줌 통계 {"deleted", "restored", "restored_temporal", "restored_spatial", "targets_without_pairs"}."""
+    """Modify dbr (model DB copy): delete pairs of all images that are not good (good_C), then for targets with
+    predictions (preds) re-insert from db_full (db.db) only pairs "within window in index" or "with good images / other
+    targets within near_m of the predicted position". keep: images whose pairs with good images are kept (may attach
+    without prediction; uncertain in register's final registration). Returns stats {"deleted", "restored",
+    "restored_temporal", "restored_spatial", "targets_without_pairs"}."""
     oi = {n: k for k, n in enumerate(order)}
     out = {"deleted": 0, "restored": 0, "restored_temporal": 0, "restored_spatial": 0, "targets_without_pairs": 0}
     with closing(sqlite3.connect(str(dbr))) as c:
@@ -157,7 +165,7 @@ def restrict_db(dbr: Path, db_full: Path, order: list[str], good_C: dict[str, np
         with c:
             c.executemany("DELETE FROM two_view_geometries WHERE pair_id=?", [(int(p),) for p in drop])
         out["deleted"] = len(drop)
-        # 대상 짝 후보 (db_full 에 있는 것만 실제로 들어감)
+        # target pair candidates (only those in db_full are actually inserted)
         tgt = [t for t in preds if t in ids]
         want: dict[int, str] = {}
         gnames = [n for n in good_C if n in ids]
@@ -176,7 +184,7 @@ def restrict_db(dbr: Path, db_full: Path, order: list[str], good_C: dict[str, np
             for t2 in tgt:
                 if t2 != t and np.linalg.norm(np.asarray(preds[t2]["C"], float) - ct) <= near_m:
                     want.setdefault(pair_id(ids[t], ids[t2]), "spatial")
-    # ATTACH 는 트랜잭션 밖에서
+    # ATTACH outside a transaction
     con = sqlite3.connect(str(dbr), isolation_level=None)
     try:
         con.execute("ATTACH DATABASE ? AS src", (str(Path(db_full).resolve()),))
@@ -202,7 +210,7 @@ def restrict_db(dbr: Path, db_full: Path, order: list[str], good_C: dict[str, np
 
 
 def drop_pairs_of(dbr: Path, names) -> int:
-    """dbr 에서 names 사진의 짝을 모두 지움 (판정에서 떨어진 사진이 다음 차례에 다시 붙지 않게)."""
+    """Delete all pairs of names images from dbr (so images rejected by judge do not re-attach next round)."""
     names = set(names)
     if not names:
         return 0
@@ -217,8 +225,8 @@ def drop_pairs_of(dbr: Path, names) -> int:
 
 def judge(m: cmodel.Model, names, preds: dict[str, dict], pos_tol: float, rot_tol: float,
           quality: dict | None = None) -> tuple[list[str], dict[str, str]]:
-    """새로 붙은 사진(names) 판정. quality = diagnose.quality_flags 결과 (low_obs, high_reproj).
-    돌려줌 (받은 이름, {떨어진 이름: 이유 키})."""
+    """Judge newly attached images (names). quality = diagnose.quality_flags result (low_obs, high_reproj).
+    Returns (accepted names, {rejected name: reason key})."""
     cur = poses_of(m, set(names))
     low = set((quality or {}).get("low_obs") or [])
     high = set((quality or {}).get("high_reproj") or [])
@@ -253,7 +261,7 @@ def reason_text(counts: dict[str, int]) -> str:
 
 
 def ranges(names, top: int = 6) -> str:
-    """사진 이름들 -> '#12~#15, #40' (순번 이어진 묶음)."""
+    """Image names -> '#12~#15, #40' (runs of consecutive indices)."""
     seq = sorted(int(Path(n).stem.split("_")[1]) for n in names if len(Path(n).stem.split("_")) > 1
                  and Path(n).stem.split("_")[1].isdigit())
     if not seq:
@@ -267,4 +275,4 @@ def ranges(names, top: int = 6) -> str:
             a = b = s
     groups.append((a, b))
     txt = [f"#{x}" if x == y else f"#{x}~#{y}" for x, y in groups]
-    return ", ".join(txt[:top]) + (f" 외 {len(txt) - top}곳" if len(txt) > top else "")
+    return ", ".join(txt[:top]) + (f" +{len(txt) - top} more" if len(txt) > top else "")

@@ -1,4 +1,5 @@
-"""colmap/pair_verify.py: 짝 검증(가짜 짝 삭제, 진짜·앞뒤 짝 유지), 1차 기준 자세, 제약에 직접 맞추기."""
+"""colmap/pair_verify.py: pair verification (delete false pairs, keep real and sequential pairs), pass-1 reference
+poses, direct fit to priors."""
 import math
 import shutil
 import sqlite3
@@ -12,7 +13,7 @@ from indoorgs.colmap import pair_verify as pv
 
 K = np.array([[500.0, 0, 480.0], [0, 500.0, 270.0], [0, 0, 1.0]])
 W, H = 960, 540
-# 카메라가 +y 를 봄 (카메라 x = 월드 x, 카메라 y = 월드 -z, 카메라 z = 월드 y)
+# camera looks +y (camera x = world x, camera y = world -z, camera z = world y)
 R_CW0 = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])
 
 
@@ -61,15 +62,15 @@ def _make_db(path, rng):
 
     true = {i: (R_CW0, _center(i)) for i in range(1, n + 1)}
     pairs = {
-        (1, 20): real_pair(1, true[1], 20, true[20]),                       # 진짜, 5.7 m
-        (3, 25): real_pair(3, true[3], 25, true[25]),                       # 진짜, 6.6 m
-        # 가짜: 실제로는 1번 왼쪽 3 m 에서 찍힌 것처럼 맞음 (기준은 오른쪽 6.3 m) -> 방향 틀림
+        (1, 20): real_pair(1, true[1], 20, true[20]),                       # real, 5.7 m
+        (3, 25): real_pair(3, true[3], 25, true[25]),                       # real, 6.6 m
+        # false: matches as if shot 3 m left of image 1 (reference says 6.3 m right) -> wrong direction
         (1, 22): real_pair(1, true[1], 22, (R_CW0, _center(1) + [-3.0, 0, 0])),
-        # 가짜: 50° 돌아간 카메라처럼 맞음 -> 회전 틀림
+        # false: matches like a camera rotated 50° -> wrong rotation
         (2, 24): real_pair(2, true[2], 24, (R_CW0 @ Rz(-50).T, _center(2) + [1.5, 0, 0])),
-        (5, 30): real_pair(5, true[5], 30, true[30]),                       # 30번은 기준 자세 없음
+        (5, 30): real_pair(5, true[5], 30, true[30]),                       # image 30 has no reference pose
     }
-    g = rng.uniform([0, 0], [W, H], (40, 2))                                # 앞뒤 짝: 엉터리여도 그대로 둠
+    g = rng.uniform([0, 0], [W, H], (40, 2))                                # sequential pair: kept even if bogus
     pairs[(4, 8)] = np.column_stack([add(4, g), add(8, g[::-1])])
     with closing(sqlite3.connect(str(path))) as c, c:
         c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY, name TEXT, camera_id INTEGER)")
@@ -113,13 +114,15 @@ def test_verify_pairs_keep_unknown_and_tolerance(tmp_path):
     shutil.copy2(db, db2)
     st = pv.verify_pairs(db, ref, drop_unknown=False)
     assert (5, 30) in _pairs_left(db) and st["drop_unknown"] == 0
-    # 회전 허용을 60° 로 넓히면 50° 가짜는 회전 검사를 통과 (방향 검사에는 걸릴 수 있음)
+    # widening rotation tolerance to 60° lets the 50° false pair pass the rotation check (may still fail the direction
+    # check)
     st2 = pv.verify_pairs(db2, ref, rot_tol_deg=60.0)
     assert st2["drop_rot"] == 0
 
 
 def test_verify_pairs_unknown_loose_reference_and_route_distance(tmp_path):
-    """12-01: 기준 자세 없는 짝 (30번) — 느슨한 기준이 있으면 같은 검사, 없으면 동선 거리로 (가까우면 남김, 멀면 삭제)."""
+    """12-01: pairs without reference pose (image 30) — same check if a loose reference exists, else route distance
+    (keep if near, delete if far)."""
     rng = np.random.default_rng(0)
     dbs = [tmp_path / f"{k}.db" for k in "abcd"]
     ref = _make_db(dbs[0], rng)
@@ -129,15 +132,15 @@ def test_verify_pairs_unknown_loose_reference_and_route_distance(tmp_path):
     st = pv.verify_pairs(dbs[0], ref, ref_loose=loose)
     assert (5, 30) in _pairs_left(dbs[0]) and st["kept_loose"] == 1 and st["drop_unknown"] == 0
     bad = pv.Reference({**ref.poses, name(30): (R_CW0.T @ Rz(-60).T, _center(30))}, K, np.zeros(4))
-    st = pv.verify_pairs(dbs[1], ref, ref_loose=bad)                   # 느슨한 기준과 회전이 안 맞음
+    st = pv.verify_pairs(dbs[1], ref, ref_loose=bad)                   # rotation disagrees with loose reference
     assert (5, 30) not in _pairs_left(dbs[1]) and st["drop_loose"] == 1
     near = {name(i): _center(i) for i in range(1, 31)}
-    near[name(30)] = _center(5) + [2.0, 0.5, 0]                         # 동선에서 2.1 m -> 남김
+    near[name(30)] = _center(5) + [2.0, 0.5, 0]                         # 2.1 m on the route -> kept
     st = pv.verify_pairs(dbs[2], ref, prior_pos=near, unknown_max_m=3.0)
     assert (5, 30) in _pairs_left(dbs[2]) and st["kept_prior"] == 1 and st["drop_unknown"] == 0
     st = pv.verify_pairs(dbs[3], ref, prior_pos={name(i): _center(i) for i in range(1, 31)}, unknown_max_m=3.0)
-    assert (5, 30) not in _pairs_left(dbs[3]) and st["drop_prior_far"] == 1          # 실제 동선 거리 7.5 m
-    # 진행 방향: 둘 다 +x 로 걸음 -> 남김, 30번이 반대(-x)로 걷는 중이면 (일치점은 같은 방향으로 봄) -> 삭제
+    assert (5, 30) not in _pairs_left(dbs[3]) and st["drop_prior_far"] == 1          # actual route distance 7.5 m
+    # heading: both walking +x -> kept; if 30 walks the opposite way (-x) (matches look the same way) -> deleted
     for k, (yaw30, keep) in enumerate(((0.0, True), (np.pi, False))):
         d = tmp_path / f"y{k}.db"
         _make_db(d, np.random.default_rng(0))
@@ -147,18 +150,18 @@ def test_verify_pairs_unknown_loose_reference_and_route_distance(tmp_path):
         assert ((5, 30) in _pairs_left(d)) == keep and st["drop_prior_yaw"] == (0 if keep else 1)
     hd = pv.route_headings({"frames": [{"image": name(i), "xyz": [0.1 * i, 0, 1.4]} for i in range(1, 21)]
                             + [{"image": name(i), "xyz": [2.0, 0, 1.4]} for i in range(21, 40)]})
-    assert abs(hd[name(5)]) < 1e-9 and name(35) not in hd                             # 멈춘 곳은 방향 없음
+    assert abs(hd[name(5)]) < 1e-9 and name(35) not in hd                             # stops have no heading
 
 
-# ---------------------------------------------------------------- 모델 만들기
+# ---------------------------------------------------------------- model building
 def _corridor(n=40, yaw_wiggle=20.0, rng=None, x0=0.0, back=True):
-    """x 축 복도를 걷는 카메라 (갔다 돌아옴), 요를 흔듦. 돌려줌: (names, R_cw 목록, 중심)."""
+    """Camera walking an x-axis corridor (out and back), yaw jittered. Returns (names, R_cw list, centers)."""
     rng = rng or np.random.default_rng(0)
     Rs, Cs = [], []
     for k in range(n):
         half = back and k >= n // 2
         x = x0 + (k if not half else n - 1 - k) * 0.25
-        yaw = (180.0 if half else 0.0) - 90.0 + rng.uniform(-yaw_wiggle, yaw_wiggle)   # 진행 방향(±x)을 봄
+        yaw = (180.0 if half else 0.0) - 90.0 + rng.uniform(-yaw_wiggle, yaw_wiggle)   # looks along heading (±x)
         R_wc = Rz(yaw) @ R_CW0.T
         Rs.append(R_wc.T)
         Cs.append(np.array([x, rng.uniform(-0.3, 0.3), 1.4 + rng.uniform(-0.05, 0.05)]))
@@ -188,12 +191,12 @@ def test_align_model_to_priors_recovers_similarity_with_roll(tmp_path):
     Rs, Cs = _corridor(rng=rng)
     names = [name(i + 1) for i in range(len(Cs))]
     truth = _model(Rs, Cs, names, rng)
-    # COLMAP 이 놓은 좌표처럼: 복도 축(x) 둘레 35° 기울기 + 요 70° + 축척 0.37 + 이동
+    # like COLMAP's placement: 35° tilt about the corridor axis (x) + yaw 70° + scale 0.37 + shift
     s0, A0, b0 = 0.37, Rz(70) @ Rx(35), np.array([4.0, -2.0, 7.0])
     dist = pv.transform_model(truth, s0, A0, b0)
     im = dist.images[5]
-    assert np.allclose(im.center, s0 * A0 @ Cs[4] + b0)                       # 변환 식 자체 확인
-    assert np.allclose(cm.qvec2rot(dist.frames[4].pose[:4]), im.R)            # frames.bin 자세도 같이
+    assert np.allclose(im.center, s0 * A0 @ Cs[4] + b0)                       # check the transform formula itself
+    assert np.allclose(cm.qvec2rot(dist.frames[4].pose[:4]), im.R)            # frames.bin pose too
 
     new, st = pv.align_model_to_priors(dist, _priors(names, Cs))
     for k, im in new.images.items():
@@ -206,20 +209,20 @@ def test_align_model_to_priors_recovers_similarity_with_roll(tmp_path):
     assert st["scale"] == pytest.approx(1 / s0, rel=1e-6)
     assert st["leveled_deg"] == pytest.approx(35.0, abs=1e-3)
     assert st["far_1m"] == 0 and st["resid_median_m"] < 1e-6
-    # 쓰고 다시 읽어도 같음 (undistort 입력)
+    # same after write and re-read (undistort input)
     cm.write_model(new, tmp_path / "a" / "0")
     back = cm.read_model(tmp_path / "a" / "0")
     assert np.allclose(back.images[3].center, Cs[2], atol=1e-6)
 
 
 def test_align_without_level_keeps_roll():
-    """수평 맞추기 없이는 위치 제약만으로 복도 축 둘레 기울기가 안 풀림 (RESULTS 7)."""
+    """Without leveling, position priors alone cannot resolve tilt about the corridor axis (RESULTS 7)."""
     rng = np.random.default_rng(4)
     Rs, Cs = _corridor(rng=rng)
     names = [name(i + 1) for i in range(len(Cs))]
     dist = pv.transform_model(_model(Rs, Cs, names, rng), 1.0, Rx(30), np.zeros(3))
     new, st = pv.align_model_to_priors(dist, _priors(names, Cs), level=False)
-    up = np.array([new.images[k].R.T @ [0, -1.0, 0] for k in new.images])   # 카메라 위축 (월드)
+    up = np.array([new.images[k].R.T @ [0, -1.0, 0] for k in new.images])   # camera up axis (world)
     assert np.degrees(np.arccos(np.clip(up[:, 2], -1, 1))).mean() > 20
 
 
@@ -238,9 +241,9 @@ def test_load_reference_levels_fragments_and_drops_far(tmp_path):
     names = [name(i + 1) for i in range(60)]
     pri = _priors(names, Cs)
     sp = tmp_path / "sparse_pass1"
-    # 조각 두 개 (서로 다른 기울기·축척·좌표, 하나는 뒤집힘) + 작은 조각
+    # two pieces (different tilt, scale, coords; one flipped) + a small piece
     Cbad = Cs.copy()
-    Cbad[10] += [0, 3.0, 0]                                           # 1차에서 잘못 놓인 사진
+    Cbad[10] += [0, 3.0, 0]                                           # image misplaced in pass 1
     m0 = pv.transform_model(_model(Rs[:35], Cbad[:35], names[:35], rng), 2.0, Rz(30) @ Rx(20), np.array([1, 2, 3.0]))
     m1 = pv.transform_model(_model(Rs[30:], Cs[30:], names[30:], rng), 0.5, Rx(170), np.array([-5, 0, 1.0]))
     m2 = _model(Rs[:5], Cs[:5], names[:5], rng)
@@ -248,7 +251,7 @@ def test_load_reference_levels_fragments_and_drops_far(tmp_path):
     cm.write_model(m1, sp / "1")
     cm.write_model(m2, sp / "2")
     ref = pv.load_reference(sp, pri)
-    assert ref.info["models"] == [35, 30]                            # 10장 미만 조각은 안 씀
+    assert ref.info["models"] == [35, 30]                            # pieces under 10 images are unused
     assert ref.info["far_dropped"] == 1 and names[10] not in ref.poses
     assert len(ref.poses) == 59
     for k, nm in enumerate(names):
@@ -259,9 +262,10 @@ def test_load_reference_levels_fragments_and_drops_far(tmp_path):
     assert ref.K[0, 0] == 500.0 and ref.dist[0] == pytest.approx(0.01)
 
 
-# ---------------------------------------------------------------- 요가 안 변하는 동선 (한 방향으로만 걷기)
+# ---------------------------------------------------------------- route with constant yaw (walking one way only)
 def _straight_walk(rng, n=200, roll_noise=1.0, pitch=-10.0):
-    """x 축으로 곧게 걷고 요가 ±1° 만 흔들림, 짐벌 수평 오차 roll_noise°. 돌려줌: (R_wc (N,3,3), 중심)."""
+    """Walk straight along x with yaw jitter of only ±1°, gimbal level error roll_noise°. Returns (R_wc (N,3,3),
+    centers)."""
     R = np.array([Rz(-90 + rng.uniform(-1, 1)) @ R_CW0.T @ Rx(rng.normal(pitch, 3)) @ Rz(rng.normal(0, roll_noise))
                   for _ in range(n)])
     C = np.column_stack([np.arange(n) * 0.1, rng.uniform(-0.3, 0.3, n), 1.4 + rng.uniform(-0.05, 0.05, n)])
@@ -269,7 +273,8 @@ def _straight_walk(rng, n=200, roll_noise=1.0, pitch=-10.0):
 
 
 def test_level_straight_walk_uses_path_not_noise():
-    """요가 거의 안 변하면 오른쪽 축만으로는 위가 안 정해짐 (자세 잡음이 방향을 정해 수십° 틀렸음) -> 동선이 수평인 방향."""
+    """With yaw nearly constant, right axes alone leave up undetermined (pose noise set it, tens of degrees
+    off) -> direction in which the route is level."""
     A = Rz(40) @ Rx(35)
     for seed in range(10):
         R, C = _straight_walk(np.random.default_rng(seed))
@@ -278,7 +283,7 @@ def test_level_straight_walk_uses_path_not_noise():
         assert how == "path_level"
         up = pv.level_rotation(Rm, Cm) @ A @ [0, 0, 1.0]
         assert math.degrees(math.acos(min(1.0, up[2]))) < 1.0, seed
-        # 중심을 안 주면 카메라 위축 평균: 카메라 숙임(10°)만큼만 틀림
+        # without centers: mean camera up axis, off only by the camera pitch (10°)
         g2, how2 = pv.up_direction(Rm)
         assert how2 == "camera_up" and math.degrees(math.acos(min(1.0, g2 @ A[:, 2]))) < 15.0
 
@@ -288,7 +293,7 @@ def test_align_straight_walk_model():
     R, C = _straight_walk(rng, n=60)
     names = [name(i + 1) for i in range(60)]
     truth = _model([r.T for r in R], C, names, rng)
-    dist = pv.transform_model(truth, 0.5, Rz(20) @ Rx(140), np.array([1.0, 2.0, 3.0]))    # 뒤집힌 채 놓임
+    dist = pv.transform_model(truth, 0.5, Rz(20) @ Rx(140), np.array([1.0, 2.0, 3.0]))    # placed flipped
     new, st = pv.align_model_to_priors(dist, _priors(names, C))
     assert st["level_method"] == "path_level"
     err = [np.linalg.norm(new.images[k + 1].center - C[k]) for k in range(60)]
@@ -301,7 +306,8 @@ def test_level_method_normal_walk_is_right_axes():
     assert pv.up_direction(np.array([r.T for r in Rs]), Cs)[1] == "right_axes"
 
 
-# ---------------------------------------------------------------- 1차를 N장마다 (pass1_stride): 보간
+# ---------------------------------------------------------------- pass 1 on every Nth image (pass1_stride):
+# interpolation
 def test_slerp_pose_midpoint_and_ends():
     Ra, Rb = Rz(10) @ R_CW0.T, Rz(50) @ R_CW0.T
     Ca, Cb = np.array([0.0, 0, 1.4]), np.array([2.0, 1.0, 1.4])
@@ -309,35 +315,36 @@ def test_slerp_pose_midpoint_and_ends():
     R1, C1 = pv.slerp_pose(Ra, Ca, Rb, Cb, 1.0)
     Rm, Cm = pv.slerp_pose(Ra, Ca, Rb, Cb, 0.25)
     assert np.allclose(R0, Ra) and np.allclose(R1, Rb, atol=1e-9) and np.allclose(C0, Ca) and np.allclose(C1, Cb)
-    assert np.allclose(Rm, Rz(20) @ R_CW0.T, atol=1e-9)           # 회전은 각도로 1/4 (= 측지선)
+    assert np.allclose(Rm, Rz(20) @ R_CW0.T, atol=1e-9)           # rotation 1/4 by angle (= geodesic)
     assert np.allclose(Cm, [0.5, 0.25, 1.4])
 
 
 def test_interpolate_gaps_limit_and_skip():
     order = [name(i) for i in range(1, 21)]
     pose = {n: (Rz(4.0 * k) @ R_CW0.T, np.array([0.25 * k, 0, 1.4])) for k, n in enumerate(order)}
-    # 4장마다 + 0,4,8 / 16 (12 가 빠짐 -> 8~16 간격 8) / 19
+    # every 4th + 0,4,8 / 16 (12 missing -> 8~16 gap 8) / 19
     have = {order[k]: pose[order[k]] for k in (0, 4, 8, 16, 19)}
     got = pv.interpolate_gaps(have, order, max_gap=8, skip={order[2]})
-    assert order[2] not in got                                        # skip 은 안 만듦
+    assert order[2] not in got                                        # skip is not created
     for k in (1, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 17, 18):
         R, C = got[order[k]]
         assert np.allclose(C, pose[order[k]][1], atol=1e-9), k
         assert np.allclose(R, pose[order[k]][0], atol=1e-9), k
     assert len(got) == 14
-    got7 = pv.interpolate_gaps(have, order, max_gap=7)                # 간격 8 은 안 채움
+    got7 = pv.interpolate_gaps(have, order, max_gap=7)                # gap 8 not filled
     assert all(order[k] not in got7 for k in range(9, 16)) and order[1] in got7 and order[17] in got7
 
 
 def test_load_reference_interpolates_within_model_only(tmp_path):
-    """1차를 3장마다 돌린 모델 두 조각: 같은 조각 안의 빈 사진은 보간, 조각 사이(다른 모델)는 안 이음, 간격 제한."""
+    """Two pieces of a pass-1 model run on every 3rd image: gaps within a piece are interpolated, not across pieces
+    (different models), gap limit."""
     rng = np.random.default_rng(11)
     Rs, Cs = _corridor(n=90, back=False, yaw_wiggle=5.0, rng=rng)
     names = [name(i + 1) for i in range(90)]
     pri = _priors(names, Cs)
     sp = tmp_path / "sparse_pass1"
     a = [k for k in range(0, 30, 3)]                                   # 0..27
-    b = [k for k in range(33, 90, 3) if k not in (60, 63)]             # 33..87, 60·63 빠짐 (57~66 간격 9 > 6)
+    b = [k for k in range(33, 90, 3) if k not in (60, 63)]             # 33..87, 60 and 63 missing (57~66 gap 9 > 6)
     cm.write_model(pv.transform_model(_model([Rs[k] for k in a], Cs[a], [names[k] for k in a], rng),
                                       1.7, Rz(40) @ Rx(25), np.array([3, -1, 2.0])), sp / "0")
     cm.write_model(pv.transform_model(_model([Rs[k] for k in b], Cs[b], [names[k] for k in b], rng),
@@ -345,14 +352,14 @@ def test_load_reference_interpolates_within_model_only(tmp_path):
     plain = pv.load_reference(sp, pri)
     assert len(plain.poses) == len(a) + len(b) and plain.info["interpolated"] == 0
     ref = pv.load_reference(sp, pri, order=names, interp_max_gap=6)
-    missing = set(range(28, 33)) | set(range(58, 66)) | {88, 89}       # 조각 사이, 간격 9, 끝 뒤
+    missing = set(range(28, 33)) | set(range(58, 66)) | {88, 89}       # between pieces, gap 9, past the end
     assert set(ref.poses) == {names[k] for k in range(90) if k not in missing}
     assert ref.info["interpolated"] == len(ref.poses) - len(a) - len(b)
     direct = {names[k] for k in a + b}
     for k in range(90):
         if names[k] in ref.poses:
             R, C = ref.poses[names[k]]
-            # 정답은 옆으로 ±0.3 m, 요 ±5° 흔들림 -> 보간한 것은 그만큼 다를 수 있음 (진행 방향 x 는 정확)
+            # truth sways ±0.3 m sideways and ±5° yaw -> interpolated ones may differ that much (heading x is exact)
             tol_c, tol_r = (0.15, 1.0) if names[k] in direct else (0.65, 10.5)
             assert abs(C[0] - Cs[k][0]) < 0.05 and np.linalg.norm(C - Cs[k]) < tol_c, k
             assert pv._rot_deg(R @ Rs[k]) < tol_r, k
@@ -363,9 +370,9 @@ def test_load_reference_interpolated_far_from_prior_dropped(tmp_path):
     Rs, Cs = _corridor(n=30, back=False, yaw_wiggle=2.0, rng=rng)
     names = [name(i + 1) for i in range(30)]
     P = Cs.copy()
-    P[4] += [0, 2.5, 0]                                               # 이 사진의 제약이 2.5 m 틀림
+    P[4] += [0, 2.5, 0]                                               # this image's prior is 2.5 m off
     keep = list(range(0, 30, 3))
     cm.write_model(_model([Rs[k] for k in keep], Cs[keep], [names[k] for k in keep], rng), tmp_path / "sp" / "0")
     ref = pv.load_reference(tmp_path / "sp", _priors(names, P), order=names, interp_max_gap=6)
     assert names[4] not in ref.poses and ref.info["interp_far_dropped"] == 1
-    assert ref.info["interpolated"] == 30 - len(keep) - 1 - 2          # 끝(28, 29)은 뒤 이웃 없음
+    assert ref.info["interpolated"] == 30 - len(keep) - 1 - 2          # ends (28, 29) have no later neighbor

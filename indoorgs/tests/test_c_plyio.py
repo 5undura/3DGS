@@ -1,4 +1,4 @@
-"""plyio: Brush·LichtFeld 속성 순서 왕복, SH 차수 맞추기, 변환, 통계."""
+"""plyio: Brush/LichtFeld attribute order round trip, SH degree fitting, transforms, stats."""
 import importlib.util
 import warnings
 from pathlib import Path
@@ -42,7 +42,7 @@ def test_roundtrip_by_name(tmp_path, names):
 
 
 def test_brush_and_lichtfeld_same_content(tmp_path):
-    """같은 스플랫을 두 순서로 쓰면 이름으로 읽은 값이 같음 (순서로 읽으면 다름)."""
+    """Same splats written in two orders read back equal by name (different if read by position)."""
     b = random_ply(plyio.brush_names(2))
     lf = plyio.make(b.n, plyio.lichtfeld_names(2))
     for k in b.names:
@@ -55,7 +55,7 @@ def test_brush_and_lichtfeld_same_content(tmp_path):
 
 
 def test_merge_ply_tool_compat(tmp_path):
-    """tools/fill/merge_ply.read 로도 같은 값이 읽힘."""
+    """tools/fill/merge_ply.read reads the same values."""
     p = random_ply(plyio.lichtfeld_names(1), 50)
     plyio.write(tmp_path / "a.ply", p)
     import sys
@@ -86,13 +86,13 @@ def test_ascii_rejected(tmp_path):
 
 
 def test_concat_sh_degree_and_order():
-    a = random_ply(plyio.brush_names(1), 4, 1)          # SH1: K=3 -> f_rest 9 개
-    b = random_ply(plyio.lichtfeld_names(2), 5, 2)      # SH2: K=8 -> 24 개, 법선 있음
+    a = random_ply(plyio.brush_names(1), 4, 1)          # SH1: K=3 -> 9 f_rest
+    b = random_ply(plyio.lichtfeld_names(2), 5, 2)      # SH2: K=8 -> 24, with normals
     m = plyio.concat([a, b])
     assert m.n == 9 and m.sh_degree == 2
-    assert "nx" not in m.names                          # 한쪽에만 있는 속성은 버림
-    assert m.names[:3] == ["f_dc_0", "f_dc_1", "f_dc_2"] and m.names[-3:] == ["x", "y", "z"]  # 첫 PLY(Brush) 순서
-    # 채널 c 의 계수 k: SH1 은 f_rest_{c*3+k}, SH2 는 f_rest_{c*8+k}. 없는 고차 계수는 0
+    assert "nx" not in m.names                          # attributes on one side only are dropped
+    assert m.names[:3] == ["f_dc_0", "f_dc_1", "f_dc_2"] and m.names[-3:] == ["x", "y", "z"]  # first PLY (Brush) order
+    # coefficient k of channel c: SH1 is f_rest_{c*3+k}, SH2 is f_rest_{c*8+k}. Missing higher coefficients are 0
     for c in range(3):
         for k in range(8):
             want = a.data[f"f_rest_{c * 3 + k}"] if k < 3 else 0
@@ -115,7 +115,7 @@ def test_transform_similarity():
     s = 1.7
     M = np.eye(4); M[:3, :3] = s * R; M[:3, 3] = [1, -2, 3]
     with warnings.catch_warnings():
-        warnings.simplefilter("error")               # SH 도 돌리므로 경고 없음
+        warnings.simplefilter("error")               # SH is rotated too, so no warning
         q = plyio.transform(p, M)
     np.testing.assert_allclose(q.xyz, p.xyz @ (s * R).T + M[:3, 3], atol=1e-4)
     Rq0 = plyio.quat_to_mat(np.stack([p.data[f"rot_{i}"] for i in range(4)], 1).astype(float))
@@ -125,7 +125,7 @@ def test_transform_similarity():
     N0 = np.stack([p.data["nx"], p.data["ny"], p.data["nz"]], 1)
     np.testing.assert_allclose(np.stack([q.data["nx"], q.data["ny"], q.data["nz"]], 1), N0 @ R.T, atol=1e-5)
     np.testing.assert_array_equal(q.data["f_dc_0"], p.data["f_dc_0"])
-    # 이동만이면 경고 없음
+    # translation only: no warning
     T = np.eye(4); T[:3, 3] = 1
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -133,7 +133,7 @@ def test_transform_similarity():
 
 
 def sh_coef(ply):
-    """PLY -> (N, 3, (d+1)^2) [채널, 계수] (f_rest 는 이름으로, 채널 우선)."""
+    """PLY -> (N, 3, (d+1)^2) [channel, coef] (f_rest by name, channel-major)."""
     K = (ply.sh_degree + 1) ** 2 - 1
     d = ply.data
     out = np.zeros((ply.n, 3, K + 1))
@@ -151,7 +151,7 @@ def unit(v):
 @pytest.mark.parametrize("deg", [1, 2, 3])
 @pytest.mark.parametrize("order", ["brush", "lichtfeld"])
 def test_sh_rotation_view_consistent(deg, order):
-    """eval(돌린 계수, R d) == eval(원래 계수, d). Brush·LichtFeld 순서 둘 다."""
+    """eval(rotated coefs, R d) == eval(original coefs, d). Both Brush and LichtFeld order."""
     names = plyio.brush_names(deg) if order == "brush" else plyio.lichtfeld_names(deg)
     p = random_ply(names, 300, seed=deg)
     rng = np.random.default_rng(10 + deg)
@@ -165,7 +165,7 @@ def test_sh_rotation_view_consistent(deg, order):
         before = plyio.eval_sh(sh_coef(p), d)
         after = plyio.eval_sh(sh_coef(q), d @ R.T)
         np.testing.assert_allclose(after, before, atol=1e-5)
-        # 차수마다 따로도 확인 (각 차수 회전이 직교행렬)
+        # also check each degree separately (each degree's rotation is orthogonal)
         for l in range(1, deg + 1):
             D = plyio.sh_rotation(R, l)
             np.testing.assert_allclose(D @ D.T, np.eye(2 * l + 1), atol=1e-10)
@@ -180,7 +180,7 @@ def test_sh_rotation_identity_and_basis():
             np.testing.assert_array_equal(q.data[k], p.data[k])
     for l in range(4):
         np.testing.assert_allclose(plyio.sh_rotation(np.eye(3), l), np.eye(2 * l + 1), atol=1e-10)
-    # 기저가 sh_utils 와 같은지 한 점 직접 계산: d = z 축이면 차수1 은 C1*sh[2] 만
+    # check the basis matches sh_utils at one point: with d = z axis, degree 1 is only C1*sh[2]
     c = np.zeros((1, 3, 4)); c[0, :, 2] = 1
     np.testing.assert_allclose(plyio.eval_sh(c, np.array([[0, 0, 1.0]])), [[plyio.SH_C1] * 3])
     c = np.zeros((1, 3, 4)); c[0, :, 1] = 1                        # -C1*y
@@ -204,7 +204,7 @@ def test_mat_quat_roundtrip():
 
 def test_stats_matches_ply_stats_tool(tmp_path):
     p = random_ply(plyio.brush_names(2), 2000)
-    p.data["scale_0"][:300] += 4                         # 바늘형 몇 개
+    p.data["scale_0"][:300] += 4                         # a few needles
     f = plyio.write(tmp_path / "s.ply", p)
     tool = load_tool("ply_stats").stats(load_tool("ply_stats").load(str(f)))
     mine = plyio.stats(plyio.read(f))

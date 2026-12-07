@@ -1,22 +1,25 @@
-"""plan.json -> 실내 면(벽·바닥·천장) 평면 목록. 벽 평탄화 기능(walls/)의 공통 자료형.
+"""plan.json -> list of indoor surface planes (walls, floor, ceiling). Shared data types for wall flattening (walls/).
 
-좌표는 도면 좌표 (CONTRACT 3절): x 오른쪽, y 위, z 위, 미터.
+Coordinates are plan coords (CONTRACT section 3): x right, y up, z up, meters.
 
 Plane
-- 무한 평면: n·x = d (n 은 단위 법선, **방 안쪽**을 향함). 점의 부호 거리 = n·x - d (방 안이면 +).
-- 면의 범위: 평면 위 2D 좌표 (u, v) = ((x - origin)·U, (x - origin)·V) 로 직사각형 [0, size_u] x [0, size_v].
-  벽: origin = 벽 시작 모서리의 바닥점, U = 벽 방향(수평), V = +z. 바닥·천장은 방 다각형 전체를 감싸는 사각형이고
-  실제 범위는 polygon(도면 xy) 으로 다시 거름.
-- holes: 벽 위 문 구멍 [(u0, u1, v0, v1)] (면 2D 좌표). 문 구멍 안의 점은 벽에 속하지 않음.
+- Infinite plane: n·x = d (n is the unit normal, pointing **into the room**). Signed distance of a point = n·x - d (+
+  inside the room).
+- Plane extent: 2D coords on the plane (u, v) = ((x - origin)·U, (x - origin)·V), rectangle [0, size_u] x [0, size_v].
+  Wall: origin = floor point at the wall's start corner, U = wall direction (horizontal), V = +z. Floor/ceiling use a
+  rectangle bounding the whole room polygon; the actual extent is filtered again by polygon (plan xy).
+- holes: door holes in the wall [(u0, u1, v0, v1)] (plane 2D coords). Points inside a door hole do not belong to the
+  wall.
 
-공개 API
+Public API
   planes_from_plan(plan, rooms=None)       -> list[Plane]
-  rooms_for_cameras(plan, centers)         카메라 위치가 들어 있는 방 id (구간이 찍은 방, 자동 촬영 범위 scope.py)
-  cameras_in_rooms(plan, centers, rooms)   카메라가 rooms 안에 든 비율
-  in_polygon(x, y, poly, margin)           다각형 안 (+ 변에서 margin)
+  rooms_for_cameras(plan, centers)         room ids containing camera positions (rooms a section captured, auto scope
+    scope.py)
+  cameras_in_rooms(plan, centers, rooms)   fraction of cameras inside rooms
+  in_polygon(x, y, poly, margin)           inside polygon (+ margin from edges)
   Plane.signed_dist(P) / .uv(P) / .contains_uv(uv, margin) / .point(u, v)
-  plane_to_json / plane_from_json          walls/planes.json 저장용
-  better_face(...)                         점 배정 규칙 (가까운 면, 등을 맞댄 공유 벽은 어느 쪽인지로)
+  plane_to_json / plane_from_json          for saving walls/planes.json
+  better_face(...)                         point assignment rule (nearest plane; back-to-back shared walls by side)
 """
 from __future__ import annotations
 
@@ -32,17 +35,17 @@ WALL, FLOOR, CEILING = "wall", "floor", "ceiling"
 
 @dataclass
 class Plane:
-    id: str                      # "<room>:w<변 번호>" / "<room>:floor" / "<room>:ceiling"
+    id: str                      # "<room>:w<edge index>" / "<room>:floor" / "<room>:ceiling"
     kind: str                    # wall | floor | ceiling
     room: str
-    n: np.ndarray                # (3,) 단위 법선, 방 안쪽
+    n: np.ndarray                # (3,) unit normal, pointing into the room
     d: float                     # n·x = d
-    origin: np.ndarray           # (3,) 면 2D 좌표의 원점 (평면 위)
-    U: np.ndarray                # (3,) 면 가로축 (단위)
-    V: np.ndarray                # (3,) 면 세로축 (단위)
+    origin: np.ndarray           # (3,) origin of plane 2D coords (on the plane)
+    U: np.ndarray                # (3,) plane horizontal axis (unit)
+    V: np.ndarray                # (3,) plane vertical axis (unit)
     size: tuple[float, float]    # (size_u, size_v) m
     holes: list[tuple[float, float, float, float]] = field(default_factory=list)  # (u0, u1, v0, v1)
-    polygon: list[tuple[float, float]] | None = None  # 바닥·천장: 방 다각형 (도면 xy)
+    polygon: list[tuple[float, float]] | None = None  # floor/ceiling: room polygon (plan xy)
 
     def signed_dist(self, P: np.ndarray) -> np.ndarray:
         return np.asarray(P, float) @ self.n - self.d
@@ -57,7 +60,7 @@ class Plane:
         return self.origin + u * self.U + v * self.V
 
     def contains_uv(self, uv: np.ndarray, margin: float = 0.0) -> np.ndarray:
-        """면 범위 안(문 구멍 제외)인지. margin > 0 이면 가장자리 바깥으로 margin 까지 허용."""
+        """Whether inside the plane extent (excluding door holes). margin > 0 allows up to margin outside the edges."""
         uv = np.atleast_2d(np.asarray(uv, float))
         u, v = uv[:, 0], uv[:, 1]
         ok = (u >= -margin) & (u <= self.size[0] + margin) & (v >= -margin) & (v <= self.size[1] + margin)
@@ -75,7 +78,8 @@ class Plane:
         return a - sum((u1 - u0) * (v1 - v0) for u0, u1, v0, v1 in self.holes)
 
     def shifted(self, delta: float, n: np.ndarray | None = None) -> "Plane":
-        """법선 방향으로 delta 만큼 옮긴(그리고 법선을 n 으로 바꾼) 사본. 면 2D 좌표계는 새 평면에 다시 투영."""
+        """Copy moved by delta along the normal (and with the normal replaced by n). Plane 2D coords are reprojected
+        onto the new plane."""
         nn = self.n if n is None else np.asarray(n, float) / np.linalg.norm(n)
         o = self.origin + delta * self.n
         d = float(nn @ o)
@@ -117,18 +121,21 @@ def _in_polygon(x: np.ndarray, y: np.ndarray, poly, margin: float = 0.0) -> np.n
     return inside
 
 
-DOOR_TOL = 0.15        # 문 중심이 벽선에서 이 거리(m) 안이면 그 벽의 문 (문의 rooms 가 비었을 때)
-DOOR_TOL_ROOM = 0.30   # 문의 rooms 에 이 방이 있으면 벽 두께로 그린 도면(문 중심이 벽 가운데)까지 허용
+# a door whose center is within this distance (m) of a wall line belongs to that wall (when door rooms is empty)
+DOOR_TOL = 0.15
+# if the door's rooms include this room, allow plans drawn with wall thickness (door center mid-wall)
+DOOR_TOL_ROOM = 0.30
 
 
 def _room_wall_holes(room: Room, poly, doors) -> list[list[tuple[float, float, float, float]]]:
-    """방 다각형 변마다 문 구멍 [(u0, u1, 0, 높이)].
+    """Door holes [(u0, u1, 0, height)] per room polygon edge.
 
-    - 구간 겹침: 문 [s - w/2, s + w/2] 가 변 [0, L] 과 겹치면 (s + w/2 > 0 and s - w/2 < L) 그 변에 잘라서 넣음.
-      그래서 한 직선 위에서 꺾임점(정점)으로 나뉜 두 변에 걸친 문은 두 변 모두에 뚫림.
-    - 수직 허용: 문 중심의 벽선까지 거리 < DOOR_TOL (문의 rooms 에 이 방이 있으면 DOOR_TOL_ROOM: 벽 두께 도면).
-    - 같은 방의 여러 변이 후보면 수직 거리가 가장 작은 변들(+2 cm, 같은 직선 위 조각)만. 모서리 옆 문이 옆
-      (수직) 벽에 구멍을 내지 않게."""
+    - Interval overlap: if door [s - w/2, s + w/2] overlaps edge [0, L] (s + w/2 > 0 and s - w/2 < L), clip it into
+      that edge. So a door spanning two edges split at a vertex on one straight line is cut into both edges.
+    - Perpendicular tolerance: distance from door center to wall line < DOOR_TOL (DOOR_TOL_ROOM if door rooms include
+      this room: thick-wall plans).
+    - If several edges of the same room are candidates, only those with the smallest perpendicular distance (+2 cm,
+      pieces on one line). Keeps a door next to a corner from cutting a hole in the adjacent (perpendicular) wall."""
     n = len(poly)
     out: list[list] = [[] for _ in range(n)]
     for dr in doors:
@@ -161,9 +168,11 @@ def _room_wall_holes(room: Room, poly, doors) -> list[list[tuple[float, float, f
 
 
 def planes_from_plan(plan: Plan, rooms: list[str] | None = None, default_ceiling: float | None = None) -> list[Plane]:
-    """방 다각형의 각 변 = 벽 하나, 바닥, 천장(ceiling_z 가 있을 때). rooms 를 주면 그 방만.
+    """Each room polygon edge = one wall, plus floor and ceiling (when ceiling_z is given). If rooms is given, only
+    those rooms.
 
-    방 다각형은 반시계(parse_plan 이 맞춤)라서 변 a->b 의 왼쪽 법선 (-dy, dx) 이 방 안쪽."""
+    Room polygons are counter-clockwise (parse_plan ensures this), so the left normal (-dy, dx) of edge a->b points
+    into the room."""
     out: list[Plane] = []
     for r in plan.rooms:
         if rooms is not None and r.id not in rooms:
@@ -203,7 +212,7 @@ def planes_from_plan(plan: Plan, rooms: list[str] | None = None, default_ceiling
 
 
 def rooms_for_cameras(plan: Plan, centers: np.ndarray, min_frac: float = 0.02) -> list[str]:
-    """카메라 위치(도면 좌표)가 min_frac 이상 들어 있는 방 id. 하나도 없으면 빈 목록."""
+    """Room ids containing at least min_frac of camera positions (plan coords). Empty list if none."""
     centers = np.asarray(centers, float).reshape(-1, 3)
     if len(centers) == 0:
         return []
@@ -216,7 +225,7 @@ def rooms_for_cameras(plan: Plan, centers: np.ndarray, min_frac: float = 0.02) -
 
 
 def cameras_in_rooms(plan: Plan, centers: np.ndarray, rooms) -> float:
-    """카메라 위치 중 rooms 방들 안에 든 비율 (0..1, 카메라 없으면 0)."""
+    """Fraction of camera positions inside the given rooms (0..1, 0 if no cameras)."""
     centers = np.asarray(centers, float).reshape(-1, 3)
     if len(centers) == 0:
         return 0.0
@@ -228,7 +237,7 @@ def cameras_in_rooms(plan: Plan, centers: np.ndarray, rooms) -> float:
 
 
 def in_polygon(x, y, poly, margin: float = 0.0) -> np.ndarray:
-    """도면 xy 점이 다각형 안(margin > 0 이면 변에서 margin 안까지)인지 (merge 자르기)."""
+    """Whether a plan-xy point is inside the polygon (within margin of edges if margin > 0) (merge cropping)."""
     return _in_polygon(x, y, poly, margin)
 
 
@@ -248,18 +257,20 @@ def plane_from_json(d: dict) -> Plane:
                  [tuple(q) for q in d["polygon"]] if d.get("polygon") else None)
 
 
-BACK_TO_BACK_COS = -0.9    # 법선이 거의 반대 (약 154도 넘게)
-BACK_TO_BACK_GAP = 0.02    # 두 면 부호 거리 합 <= 이 값이면 등을 맞댄 면 (공유 벽, 도면 벽 두께 0 포함)
+BACK_TO_BACK_COS = -0.9    # normals nearly opposite (more than ~154 deg)
+# if the sum of both signed distances <= this, planes are back-to-back (shared wall, incl. zero plan wall thickness)
+BACK_TO_BACK_GAP = 0.02
 
 
 def better_face(sd_new: np.ndarray, n_new: np.ndarray, sd_cur: np.ndarray, n_cur: np.ndarray,
                 has_cur: np.ndarray) -> np.ndarray:
-    """점 배정에서 새 면이 지금 면보다 나은지 (refine.assign_points, snap.assign 공통).
+    """Whether the new plane beats the current one for point assignment (shared by refine.assign_points, snap.assign).
 
-    기본은 |부호 거리| 가 작은 쪽. 단 두 면이 **등을 맞댄** 경우(법선 거의 반대이고 sd_new + sd_cur <= 작은 값:
-    두 방이 공유하는 벽, 도면 벽 두께 0 이면 두 면이 겹침)는 거리가 아니라 **어느 쪽에 있는지**로 나눔:
-    부호 거리가 큰 면 (= 두 면 가운데 평면을 기준으로 그 면의 방 쪽). 그래서 x = 4.0 에서 B 쪽으로 3.5 cm 인 점은
-    B 면 (A 면에서는 -3.5 cm). 같은 방의 마주 보는 벽(합이 +폭)은 그대로 가까운 쪽."""
+    Default: smaller |signed distance|. But if the two planes are **back-to-back** (normals nearly opposite and sd_new
+    + sd_cur <= small: a wall shared by two rooms; with zero plan wall thickness the planes overlap), split by **which
+    side** instead of distance: the plane with larger signed distance (= that plane's room side of the mid-plane). So
+    a point 3.5 cm toward B at x = 4.0 goes to plane B (-3.5 cm from plane A). Opposing walls of the same room (sum =
+    +width) still use the nearer one."""
     sd_new = np.asarray(sd_new, float)
     sd_cur = np.asarray(sd_cur, float)
     has_cur = np.asarray(has_cur, bool)

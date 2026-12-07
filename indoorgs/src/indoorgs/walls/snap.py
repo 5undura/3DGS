@@ -1,49 +1,63 @@
-"""학습이 끝난 스플랫을 도면 면(벽·바닥·천장)에 붙이기 (벽 평탄화 마지막 단계).
+"""Snap trained splats onto plan planes (walls, floor, ceiling) (last step of wall flattening).
 
-입력 면(planes)은 refine.py 가 실제 벽 위치로 맞춘 Plane 목록 (planes.py). 좌표는 도면 좌표 (m, z 위).
+Input planes are the Plane list refine.py fitted to real wall positions (planes.py). Coordinates are plan coords (m, z
+up).
 
-공개 API
-  assign(xyz, planes, band, uv_margin=0.05)          -> (면 번호 int32, -1 = 없음), 부호 거리
-  snap_to_planes(ply, planes, band=.., thickness=..) -> (새 GaussianPly, info)   중심을 면 위로 + 납작하게
-  remove_behind_walls(ply, planes, plan, margin=..)  -> (새 GaussianPly, info)   벽 뒤·바닥 아래·천장 위 떠다니는 것 지움
-  verify_planes(ply, planes)                         -> {면 id: ok, peak_m}       바닥·천장을 스플랫 밀도 봉우리로 확인
-  fraction_in_rooms(ply, plan)                       -> 0..1                     도면 방 안 불투명 스플랫 비율
-  splat_flatness(ply, planes, band=.., min_opacity=..) -> dict                   "벽 평탄도" 지표
-  snap_file(in_ply, out_ply, planes, plan, **opts)   -> info                     읽기 -> 지우기 -> 붙이기 -> 쓰기
+Public API
+  assign(xyz, planes, band, uv_margin=0.05)          -> (plane index int32, -1 = none), signed distance
+  snap_to_planes(ply, planes, band=.., thickness=..) -> (new GaussianPly, info)   centers onto plane + flatten
+  remove_behind_walls(ply, planes, plan, margin=..)  -> (new GaussianPly, info)   remove floaters behind walls/below
+    floor/above ceiling
+  verify_planes(ply, planes)                         -> {plane id: ok, peak_m}    check floor/ceiling against splat
+    density peak
+  fraction_in_rooms(ply, plan)                       -> 0..1                     fraction of opaque splats inside plan
+    rooms
+  splat_flatness(ply, planes, band=.., min_opacity=..) -> dict                   "wall flatness" metric
+  snap_file(in_ply, out_ply, planes, plan, **opts)   -> info                     read -> remove -> snap -> write
 
-정한 것 (왜 그렇게 했는지)
-- 배정: 가우시안 **중심**이 면에서 |부호 거리| < band 이고 면 범위 안(contains_uv, uv_margin 만큼 가장자리 허용,
-  문 구멍 제외)이면 그 면. 여러 면이면 |부호 거리|가 가장 작은 면 (모서리는 가까운 쪽 하나).
-  두 방이 공유하는 벽(등을 맞댄 두 면)은 어느 쪽에 있는지로 나눔 (planes.better_face).
-- 색 검사 (11-28, 지운 의견): 기본 band 3 cm, 그리고 색이 그 자리 벽 색(면을 1 m 칸으로 나눈 칸별 넓이 가중 중앙값,
-  면 텍스처가 있으면 그 칸 사진 픽셀 중앙값)과
-  채널 최대 0.12 넘게 다르면 안 붙임 -> 액자·게시판처럼 벽에 붙은 물체는 입체감 그대로.
-- 벽에 걸친(straddle) 가우시안: 중심이 band 안이면 법선 방향 두께와 상관없이 납작하게 만든다. 벽 앞의 뿌연 층
-  (법선 방향으로 길쭉한 가우시안)이 바로 없애려는 "라이다 메쉬 같은" 울퉁불퉁함이라서. 법선 방향 축이 길어도
-  그 축만 thickness 로 줄이고, 면 안쪽 두 축(색·무늬를 담당)은 그대로 둔다.
-- 큰 배경 덩어리: 면 안쪽 두 축 중 긴 축의 표준편차(exp(scale)) > max_inplane 이면 **아예 건드리지 않음**
-  (옮기지도 납작하게 하지도 않음). 이런 것은 벽 무늬가 아니라 여러 면에 걸친 배경 채움이라 옮기면 다른 곳이 깨짐.
-  "면 안쪽 축" = 법선과 가장 덜 정렬된 두 축 (납작하게 만든 뒤에도 같은 두 축이 남음).
-- 회전: 법선과 가장 정렬된 축 a 를 ±n (a 와 같은 쪽 부호) 으로 보내는 **최소 회전**(로드리게스) Q 를 세 축 모두에
-  곱함. 나머지 두 축은 자동으로 면 위에 놓이고 직교·오른손 좌표가 유지됨 ("면에 투영 후 다시 직교화"와 같은 결과를
-  가장 작은 회전으로). 쿼터니언은 정규화해서 씀 (w >= 0). 축 번호가 안 바뀌므로 scale_k 는 그 축 그대로.
-- 바늘 (11-28 검토): 법선과 가장 정렬된 축이 가장 긴 축(중간 축의 2배 넘게)이고 법선과 30도 넘게 기울면
-  (최대 약 55도까지 가능) 그 축을 4 mm 로 줄이면 길이 20 cm 바늘이 점이 됨. 그런 가우시안은 옮기기만 하고 납작하게
-  하지 않음 -> snap 뒤에 도는 바늘 쪼개기(walls/cleanup.py)가 처리.
-- 색(f_dc, f_rest)·불투명도·법선(nx..) 은 건드리지 않음 (SH 는 세계 좌표 기준이라 가우시안 자기 축 회전과 무관).
-  배정 안 된 가우시안은 비트 그대로. 속성 순서·형식도 입력 그대로.
-- 벽 뒤 지우기: 벽 면 범위 안(문 구멍 **제외**)으로 투영되고 부호 거리 < -margin 이면서, 도면의 **어느 방 안에도
-  없으면** 지움. 그래서 문 너머 다른 방(도면에 있는 방)의 내용은 남고, 문 구멍으로 보이는 도면 밖 공간도 남음
-  (문 구멍에 투영되면 벽 뒤로 안 침). "방 안"은 방을 margin 만큼 키워서 봄: 안 그러면 이 방 벽 바로 바깥 몇 cm 의
-  점(학습이 벽을 조금 뒤에 만든 것)이 **다른 방의 먼 벽** 뒤로 잡혀 지워짐. 대신 두께 2*margin 보다 얇은 벽 속의
-  점은 양쪽 방 어느 쪽 margin 안이라 남음 (벽 뒤 margin 넘는 것만 지운다는 약속과 같음). 바닥 아래·천장 위: 그 방 다각형 안에서 부호 거리 < -margin 이면 같은 규칙.
-  방 안 판정은 plan 을 주면 3D (다각형 + floor_z..ceiling_z). 다각형 목록만 주면 2D 이고, 이때 바닥 아래·천장 위
-  판정에는 방 예외를 쓰지 않음 (2D 로는 위층·아래층 방을 알 수 없어서 그 방 다각형 안이면 지움).
-- 지우기 안전장치 (11-28 검토: 도면 천장 2.6 m / 실제 2.8 m 면 실제 천장이 100% 지워짐):
-  ① 면 하나가 그 이웃(면에서 ±0.5 m, 면 범위 안) 불투명 스플랫의 20% 넘게 지우면 그 면은 지우기에 안 씀,
-  ② 전체로 불투명 스플랫의 2% 넘게 지우면 가장 많이 지우는 면부터 뺌. 뺀 면은 info["skipped_faces"] 와 경고.
-  ③ 바닥·천장은 snap_file 이 실제 스플랫의 법선 방향 밀도 봉우리가 면 ±5 cm 안인지 먼저 확인 (verify_planes),
-     아니면 지우기·붙이기 모두에 안 씀. 맞추지 못한 면(planes.json fit source "plan")은 stages/snap.py 가 아예 안 넘김.
+Decisions (and why)
+- Assignment: a Gaussian **center** belongs to a plane if |signed distance| < band and it is inside the plane extent
+  (contains_uv, edges widened by uv_margin, door holes excluded). With several planes, the smallest |signed distance|
+  wins (corners go to the nearer one). Walls shared by two rooms (back-to-back planes) are split by side
+  (planes.better_face).
+- Color check (11-28, team feedback): default band 3 cm, and no snapping if the color differs by more than 0.12 (max
+  channel) from the local wall color (area-weighted median per 1 m plane cell, or the median photo pixel of that cell
+  if a plane texture exists) -> objects on walls such as frames and boards keep their depth.
+- Gaussians straddling the wall: if the center is within band, flatten regardless of thickness along the normal. The
+  hazy layer in front of walls (Gaussians elongated along the normal) is exactly the "lidar mesh-like" bumpiness to
+  remove. Even if the normal axis is long, only that axis shrinks to thickness; the two in-plane axes (carrying
+  color/pattern) stay.
+- Large background blobs: if the longer in-plane std (exp(scale)) > max_inplane, **leave untouched**
+  (neither moved nor flattened). These are background fill spanning several planes, not wall texture; moving them
+  breaks other areas. "In-plane axes" = the two axes least aligned with the normal (the same two remain after
+  flattening).
+- Rotation: apply to all three axes the **minimal rotation** Q (Rodrigues) taking the axis a most aligned with the
+  normal to ±n (sign of a). The other two axes then lie in the plane, orthonormal and right-handed (same result as
+  "project onto plane, then re-orthogonalize", with the smallest rotation). Quaternions are normalized (w >= 0). Axis
+  indices don't change, so scale_k stays with its axis.
+- Needles (11-28 review): if the axis most aligned with the normal is the longest (over 2x the mid axis) and tilted
+  more than 30 deg from it (up to ~55 deg possible), shrinking it to 4 mm turns a 20 cm needle into a dot. Such
+  Gaussians are only moved, not flattened -> needle splitting after snap (walls/cleanup.py) handles them.
+- Color (f_dc, f_rest), opacity and normals (nx..) are untouched (SH is in world coords, independent of the Gaussian's
+  own axis rotation). Unassigned Gaussians stay bit-identical. Property order and format follow the input.
+- Behind-wall removal: removed if it projects inside a wall extent (door holes **excluded**), signed distance <
+  -margin, and it is **not inside any plan room**. So content of other rooms past doors (rooms in the plan) is kept,
+  and off-plan space seen through door holes too (projecting into a door hole doesn't count as behind the wall).
+  "Inside a room" uses rooms grown by margin: otherwise points a few cm outside this room's wall (training put the
+  wall slightly behind) get caught behind **another room's far wall** and removed. Points inside walls thinner than
+  2*margin stay since they are within margin of either room (same as the promise to remove only beyond margin behind
+  walls). Below floor/above ceiling: same rule inside that room polygon with signed distance < -margin. With plan, the
+  in-room test is 3D (polygon + floor_z..ceiling_z). With polygons only it is 2D, and the room exception is not used
+  for below-floor/above-ceiling (2D can't tell upper/lower floor rooms, so anything inside that room polygon is
+  removed).
+- Removal safeguards (11-28 review: plan ceiling 2.6 m / real 2.8 m deleted 100% of the real ceiling):
+  ① a plane that removes over 20% of opaque splats in its neighbourhood (±0.5 m, inside extent) is not used for removal,
+  ② if over 2% of all opaque splats are removed, drop planes starting with the one removing most. Dropped planes go to
+    info["skipped_faces"] with a warning.
+  ③ snap_file first checks floor/ceiling: the normal-direction density peak of actual splats must be within ±5 cm of
+    the plane (verify_planes),
+     else the plane is used for neither removal nor snapping. Unfitted planes (planes.json fit source "plan") are
+     never passed by stages/snap.py.
 """
 from __future__ import annotations
 
@@ -54,22 +68,27 @@ from .. import plyio
 from ..plyio import GaussianPly
 from .planes import CEILING, FLOOR, WALL, Plane, _in_polygon, better_face
 
-CHUNK = 1 << 20          # 한 번에 다루는 가우시안 수 (메모리 상한)
+CHUNK = 1 << 20          # Gaussians per chunk (memory cap)
 KINDS = (WALL, FLOOR, CEILING)
-NEEDLE_MIN_DEG = 30.0    # 법선 쪽 축 = 가장 긴 축이고 법선과 이 각도 넘게 기울면 납작하게 안 함 (바늘)
+# normal-side axis = longest axis and tilted more than this from the normal -> not flattened (needle)
+NEEDLE_MIN_DEG = 30.0
 NEEDLE_COS = float(np.cos(np.radians(NEEDLE_MIN_DEG)))
-NEEDLE_RATIO = 2.0       # 가장 긴 축 / 중간 축 이 이보다 커야 바늘로 봄 (거의 둥근 덩어리는 그대로 납작하게)
-MAX_REMOVE_FRAC = 0.02   # 벽 뒤 지우기가 불투명 스플랫의 이 비율 넘게 지우면 가장 많이 지우는 면부터 뺌
-MAX_FACE_FRAC = 0.20     # 한 면 이웃(면에서 ±NBHD_M) 불투명 스플랫 중 이 비율 넘게 지우면 그 면은 지우기에 안 씀
+# longest / mid axis must exceed this to count as a needle (near-round blobs are flattened as usual)
+NEEDLE_RATIO = 2.0
+# if behind-wall removal exceeds this fraction of opaque splats, drop planes starting with the one removing most
+MAX_REMOVE_FRAC = 0.02
+# a plane removing more than this fraction of opaque splats in its neighbourhood (±NBHD_M) is not used for removal
+MAX_FACE_FRAC = 0.20
 NBHD_M = 0.5
-MIN_IN_ROOMS = 0.5       # 불투명 스플랫 중 도면 방(0.3 m 키움) 안 비율이 이보다 작으면 도면 좌표가 아닌 것으로 보고 건너뜀
+# if fewer opaque splats than this are inside plan rooms (grown 0.3 m), treat as not plan coords and skip
+MIN_IN_ROOMS = 0.5
 
 
-# ---------------- 배정 ----------------
+# ---------------- assignment ----------------
 def assign(xyz: np.ndarray, planes: list[Plane], band: float, uv_margin: float = 0.05,
            chunk: int = CHUNK) -> tuple[np.ndarray, np.ndarray]:
-    """각 점의 가장 가까운 면 (|부호 거리| < band 이고 면 범위 안). 반환 (idx int32 (-1 없음), 부호 거리 float64
-    (배정 안 된 점은 nan))."""
+    """Nearest plane per point (|signed distance| < band and inside the extent). Returns (idx int32 (-1 none), signed
+    distance float64 (nan for unassigned points))."""
     xyz = np.asarray(xyz)
     N = len(xyz)
     idx = np.full(N, -1, np.int32)
@@ -100,7 +119,7 @@ def assign(xyz: np.ndarray, planes: list[Plane], band: float, uv_margin: float =
     return idx, sdist
 
 
-# ---------------- 회전 도움 ----------------
+# ---------------- rotation helpers ----------------
 def _quats(d: np.ndarray, sel: np.ndarray) -> np.ndarray:
     return np.stack([d[f"rot_{i}"][sel] for i in range(4)], 1).astype(np.float64)
 
@@ -110,14 +129,15 @@ def _scales(d: np.ndarray, sel: np.ndarray) -> np.ndarray:
 
 
 def _normal_axis(R: np.ndarray, n: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """R (M,3,3) 의 열(가우시안 축) 과 n (M,3) 의 내적 -> (가장 정렬된 축 번호, 그 내적 (부호 포함))."""
+    """Dot products of columns of R (M,3,3) (Gaussian axes) with n (M,3) -> (most aligned axis index, that dot product
+    (signed))."""
     dots = np.einsum("mik,mi->mk", R, n)
     k = np.argmax(np.abs(dots), 1)
     return k, dots[np.arange(len(k)), k]
 
 
 def _min_rotation(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """단위 벡터 a -> b 로 보내는 최소 회전 (M,3,3). a·b >= 0 가정 (여기서는 >= 1/sqrt(3))."""
+    """Minimal rotation (M,3,3) taking unit vector a to b. Assumes a·b >= 0 (here >= 1/sqrt(3))."""
     v = np.cross(a, b)
     c = np.einsum("mi,mi->m", a, b)
     K = np.zeros((len(a), 3, 3))
@@ -127,14 +147,14 @@ def _min_rotation(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.eye(3)[None] + K + (K @ K) / (1.0 + c)[:, None, None]
 
 
-# ---------------- 붙이기 ----------------
+# ---------------- snapping ----------------
 def _dc_rgb(d: np.ndarray, g: np.ndarray) -> np.ndarray:
-    """SH DC -> 0..1 색 (3DGS: rgb = 0.5 + C0 * f_dc)."""
+    """SH DC -> 0..1 color (3DGS: rgb = 0.5 + C0 * f_dc)."""
     return 0.5 + plyio.SH_C0 * np.stack([d[f"f_dc_{i}"][g] for i in range(3)], 1).astype(np.float64)
 
 
 def _footprint(d: np.ndarray, g: np.ndarray, pl: Plane) -> np.ndarray:
-    """g 번 가우시안들을 면에 정사영한 1σ 타원 넓이 π·sqrt(det Σ2) (m²). 회전이 깨진 것은 0."""
+    """Area of the 1σ ellipse of Gaussians g projected onto the plane, π·sqrt(det Σ2) (m²). 0 for broken rotations."""
     q = _quats(d, g)
     qn = np.linalg.norm(q, axis=1)
     good = np.isfinite(qn) & (qn > 1e-12)
@@ -152,7 +172,7 @@ def _footprint(d: np.ndarray, g: np.ndarray, pl: Plane) -> np.ndarray:
 
 
 def _wmedian(x: np.ndarray, w: np.ndarray) -> np.ndarray:
-    """채널별 가중 중앙값. x (n, 3), w (n,) >= 0. 가중 합이 0 이면 그냥 중앙값."""
+    """Per-channel weighted median. x (n, 3), w (n,) >= 0. Plain median if the weights sum to 0."""
     if w.sum() <= 0:
         return np.median(x, 0)
     out = np.empty(x.shape[1])
@@ -164,8 +184,9 @@ def _wmedian(x: np.ndarray, w: np.ndarray) -> np.ndarray:
 
 
 def _texture_grid(tex, pl: Plane, cell: float, nu: int, nv: int, min_frac: float = 0.25):
-    """면 텍스처(walls.facetex.FaceTexture) -> 칸별 사진 픽셀 색 중앙값 (nu, nv, 3) 0..1 과 쓸 수 있는 칸 (nu, nv).
-    텍스처 픽셀은 면 위 같은 넓이라 칸 중앙값 = 넓이 기준 중앙값. 색 있는 픽셀(source > 0)이 칸 안 픽셀의 min_frac 미만이면 안 씀."""
+    """Plane texture (walls.facetex.FaceTexture) -> per-cell median photo pixel color (nu, nv, 3) 0..1 and usable
+    cells (nu, nv). Texture pixels have equal area on the plane, so cell median = area median. Unused if colored
+    pixels (source > 0) are under min_frac of the cell."""
     H, W = tex.image.shape[:2]
     jj, ii = np.meshgrid(np.arange(W), np.arange(H))
     u = (jj + 0.5) * tex.res
@@ -189,17 +210,21 @@ def _texture_grid(tex, pl: Plane, cell: float, nu: int, nv: int, min_frac: float
 def wall_colors(ply: GaussianPly, planes: list[Plane], band: float, uv_margin: float = 0.05, cell: float = 1.0,
                 min_opacity: float = 0.5, chunk: int = CHUNK, texture: dict | None = None,
                 weighting: str = "area") -> dict:
-    """면별 "그 자리 벽 색": 면을 cell(m) 칸으로 나눠 칸마다 기준 색 (조명이 점점 변해도 따라감).
-    - weighting="area" (기본, 11-28 wall_ab 버그 1 수정): 불투명 가우시안 DC 색의 **넓이 가중** 중앙값.
-      가중치 = 면에 정사영한 1σ 타원 넓이(칸 넓이로 자름) × 불투명도. 무늬 있는 물체(포스터·액자)는 흰 벽보다 m² 당
-      가우시안이 훨씬 많아서 개수 중앙값이면 칸 넓이의 48% 인 포스터가 가우시안의 85% 를 차지해 '벽 색' 이 포스터 색이
-      되고 색 검사가 거꾸로 동작했음 (포스터 붙임, 흰 벽 건너뜀). 넓이로 세면 칸의 절반 넘게 덮는 쪽이 기준 색.
-    - weighting="count": 예전 방식 (가우시안 개수 중앙값, 비교용).
-    - texture ({면 id: walls.facetex.FaceTexture}, 선택): 있으면 그 면은 사진 투영 텍스처의 칸별 픽셀 중앙값
-      (넓이 기준과 같은 뜻, 사진 색 그대로) 을 우선 쓰고, 색 있는 픽셀이 모자란 칸만 가우시안 기준.
-    가우시안이 적은 칸(<8)은 면 전체 값. 반환 {면 번호: (칸 색 (nu, nv, 3), 면 전체 색 (3,))}"""
+    """Per-plane "local wall color": split the plane into cell (m) cells, one reference color per cell (follows
+    gradual lighting changes).
+    - weighting="area" (default, fix for 11-28 wall_ab bug 1): **area-weighted** median of opaque Gaussian DC colors.
+      Weight = 1σ ellipse area projected on the plane (clipped to cell area) × opacity. Textured objects (posters,
+      frames) have far more Gaussians per m² than white walls, so with a count median a poster covering 48% of a cell
+      held 85% of the Gaussians, the 'wall color' became the poster color and the color check worked backwards (poster
+      snapped, white wall skipped). By area, whatever covers over half the cell is the reference.
+    - weighting="count": old method (median by Gaussian count, for comparison).
+    - texture ({plane id: walls.facetex.FaceTexture}, optional): if given, that plane prefers the per-cell pixel
+      median of the photo projection texture (same meaning as area-based, raw photo color); only cells short of
+      colored pixels fall back to Gaussians.
+    Cells with few Gaussians (<8) use the whole-plane value. Returns {plane index: (cell colors (nu, nv, 3),
+    whole-plane color (3,))}"""
     if weighting not in ("area", "count"):
-        raise ValueError("weighting 은 area | count")
+        raise ValueError("weighting must be area | count")
     d = ply.data
     N = len(d)
     acc: dict[int, list] = {}
@@ -268,11 +293,12 @@ def snap_to_planes(ply: GaussianPly, planes: list[Plane], *, band: float = 0.03,
                    flatten: bool = True, move: bool = True, color_tol: float | None = 0.12, color_cell: float = 1.0,
                    color_texture: dict | None = None, color_weighting: str = "area",
                    chunk: int = CHUNK) -> tuple[GaussianPly, dict]:
-    """면 근처 가우시안을 면 위로 옮기고(move) 법선 방향으로 납작하게(flatten). 규칙은 모듈 주석.
-    max_inplane: 면 안쪽 긴 축 표준편차(m) 상한, 넘으면 안 건드림. min_opacity: 이보다 투명하면 안 건드림 (0..1).
-    color_tol (지운 의견, 11-28): 벽 앞 ±band(기본 3 cm) 안이라도 색이 그 자리 벽 색(wall_colors)과 채널 최대 차이
-    color_tol(0..1) 넘게 다르면 안 건드림 -> 액자·게시판·스위치 같은 벽에 붙은 물체의 입체감을 지킴. None 이면 색 검사 없음.
-    color_texture / color_weighting: wall_colors 의 texture / weighting (기본 넓이 가중)."""
+    """Move Gaussians near planes onto them (move) and flatten along the normal (flatten). Rules in the module
+    docstring. max_inplane: cap on the longer in-plane std (m); above it, untouched. min_opacity: more transparent
+    ones untouched (0..1). color_tol (team feedback, 11-28): even within ±band (default 3 cm) of a wall, untouched if
+    the color differs from the local wall color (wall_colors) by more than color_tol (0..1, max channel) -> keeps
+    depth of objects on walls (frames, boards, switches). None disables the color check. color_texture /
+    color_weighting: texture / weighting for wall_colors (default area-weighted)."""
     plyio.check_required(ply.names)
     d = ply.data.copy()
     wcol = (wall_colors(ply, planes, band, uv_margin, color_cell, chunk=chunk, texture=color_texture,
@@ -302,7 +328,7 @@ def snap_to_planes(ply: GaussianPly, planes: list[Plane], *, band: float = 0.03,
             cnt = int(np.sum(pi == j))
             info["n_assigned"][planes[j].kind] += cnt
             info["n_assigned_plane"][planes[j].id] = info["n_assigned_plane"].get(planes[j].id, 0) + cnt
-        g = s + sel                                        # 전체 배열 번호
+        g = s + sel                                        # index into the full array
         if min_opacity > 0:
             op = 1.0 / (1.0 + np.exp(-d["opacity"][g].astype(np.float64)))
             keep = op >= min_opacity
@@ -327,7 +353,7 @@ def snap_to_planes(ply: GaussianPly, planes: list[Plane], *, band: float = 0.03,
             sel, pi, g = sel[keep], pi[keep], g[keep]
         qq = _quats(d, g)
         qn = np.linalg.norm(qq, axis=1)
-        good = np.isfinite(qn) & (qn > 1e-12)              # 회전이 깨진 가우시안은 안 건드림
+        good = np.isfinite(qn) & (qn > 1e-12)              # leave Gaussians with broken rotations untouched
         sel, pi, g, qq = sel[good], pi[good], g[good], qq[good]
         n = normals[pi]
         R = plyio.quat_to_mat(qq)
@@ -351,8 +377,9 @@ def snap_to_planes(ply: GaussianPly, planes: list[Plane], *, band: float = 0.03,
             shift_sum += float(a.sum())
             info["max_abs_shift"] = max(info["max_abs_shift"], float(a.max()))
         if flatten:
-            # 바늘: 법선 쪽 축이 가장 긴 축이고 (중간 축의 NEEDLE_RATIO 배 넘게 김) 법선과 NEEDLE_MIN_DEG 넘게 기울면
-            # 그 축을 thickness 로 줄이면 점이 됨 -> 납작하게 하지 않고 (옮기기만) snap 뒤 바늘 쪼개기(cleanup)에 넘김
+            # needle: if the normal-side axis is the longest (over NEEDLE_RATIO x the mid axis) and tilted more than
+            # NEEDLE_MIN_DEG from the normal, shrinking it to thickness makes a dot -> don't flatten (move only),
+            # leave it to needle splitting (cleanup) after snap
             ss = np.sort(sc, 1)
             needle = ((k == np.argmax(sc, 1)) & (np.abs(dot) < NEEDLE_COS)
                       & (ss[:, 2] - ss[:, 1] > np.log(NEEDLE_RATIO)))
@@ -360,7 +387,7 @@ def snap_to_planes(ply: GaussianPly, planes: list[Plane], *, band: float = 0.03,
             fl = ~needle
             g, k, dot, n, R, sc = g[fl], k[fl], dot[fl], n[fl], R[fl], sc[fl]
             ar = np.arange(len(k))
-            axis = R[ar, :, k]                             # (M,3) 법선 쪽 축
+            axis = R[ar, :, k]                             # (M,3) normal-side axis
             target = np.where(dot[:, None] < 0, -n, n)
             Rn = _min_rotation(axis, target) @ R
             q = plyio.mat_to_quat(Rn)
@@ -377,9 +404,9 @@ def snap_to_planes(ply: GaussianPly, planes: list[Plane], *, band: float = 0.03,
     return GaussianPly(d, list(ply.comments)), info
 
 
-# ---------------- 벽 뒤 지우기 ----------------
+# ---------------- behind-wall removal ----------------
 def _rooms_3d(plan_or_polys) -> list[tuple[list, float, float]]:
-    """Plan / Room 목록 / 다각형 목록 -> [(다각형, z_min, z_max)]. 다각형만 주면 z 는 무한."""
+    """Plan / Room list / polygon list -> [(polygon, z_min, z_max)]. With polygons only, z is unbounded."""
     rooms = getattr(plan_or_polys, "rooms", plan_or_polys)
     out = []
     for r in rooms or []:
@@ -392,7 +419,7 @@ def _rooms_3d(plan_or_polys) -> list[tuple[list, float, float]]:
 
 
 def _inside_any_room(P: np.ndarray, rooms, margin: float = 0.0) -> np.ndarray:
-    """방(다각형 + 높이)을 margin 만큼 키워서 그 안인지."""
+    """Whether inside rooms (polygon + height) grown by margin."""
     ins = np.zeros(len(P), bool)
     for poly, z0, z1 in rooms:
         zc = (P[:, 2] >= z0 - margin) & (P[:, 2] <= z1 + margin) & ~ins
@@ -404,7 +431,8 @@ def _inside_any_room(P: np.ndarray, rooms, margin: float = 0.0) -> np.ndarray:
 
 def behind_faces(xyz: np.ndarray, planes: list[Plane], plan_or_polys, margin: float = 0.15,
                  chunk: int = CHUNK) -> np.ndarray:
-    """점마다 지우게 만든 면 번호 (-1 = 안 지움; 여러 면이면 벽 > 바닥 > 천장 순서의 앞 것)."""
+    """Per point, the plane index that removes it (-1 = kept; with several, the first in wall > floor > ceiling
+    order)."""
     rooms = _rooms_3d(plan_or_polys)
     rooms3 = [r for r in rooms if np.isfinite(r[1]) or np.isfinite(r[2])]
     N = len(xyz)
@@ -419,13 +447,14 @@ def behind_faces(xyz: np.ndarray, planes: list[Plane], plan_or_polys, margin: fl
             cand = np.nonzero((f < 0) & ((P @ pl.n - pl.d) < -margin))[0]
             if len(cand) == 0:
                 continue
-            ok = pl.contains_uv(pl.uv(P[cand]), 0.0)      # 문 구멍 안이면 False
+            ok = pl.contains_uv(pl.uv(P[cand]), 0.0)      # False inside door holes
             f[cand[ok]] = j
         kind = np.array([code[p.kind] for p in planes] + [0], np.int8)[f]   # f = -1 -> 0
         hit = np.nonzero(kind == 1)[0]
         if len(hit) and rooms:
             f[hit[_inside_any_room(P[hit], rooms, margin)]] = -1
-        hit = np.nonzero(kind > 1)[0]                     # 바닥·천장: 높이를 아는 방만 (2D 다각형은 판정 불가)
+        # floor/ceiling: only rooms with known height (2D polygons can't decide)
+        hit = np.nonzero(kind > 1)[0]
         if len(hit) and rooms3:
             f[hit[_inside_any_room(P[hit], rooms3, margin)]] = -1
         face[s:s + chunk] = f
@@ -434,7 +463,7 @@ def behind_faces(xyz: np.ndarray, planes: list[Plane], plan_or_polys, margin: fl
 
 def behind_mask(xyz: np.ndarray, planes: list[Plane], plan_or_polys, margin: float = 0.15,
                 chunk: int = CHUNK) -> tuple[np.ndarray, np.ndarray]:
-    """지울 점 표시와 이유 코드 (0 없음, 1 벽, 2 바닥, 3 천장; 여러 개면 앞의 것)."""
+    """Removal mask and reason code (0 none, 1 wall, 2 floor, 3 ceiling; first one if several)."""
     face = behind_faces(xyz, planes, plan_or_polys, margin, chunk)
     code = {WALL: 1, FLOOR: 2, CEILING: 3}
     reason = np.array([code[p.kind] for p in planes] + [0], np.int8)[face]
@@ -445,9 +474,9 @@ def remove_behind_walls(ply: GaussianPly, planes: list[Plane], plan_or_polys, *,
                         max_remove_frac: float | None = MAX_REMOVE_FRAC, max_face_frac: float | None = MAX_FACE_FRAC,
                         nbhd: float = NBHD_M, min_opacity: float = 0.5, min_nbhd: int = 20,
                         chunk: int = CHUNK) -> tuple[GaussianPly, dict]:
-    """벽 뒤(문 구멍 제외)·바닥 아래·천장 위에 있고 도면의 어느 방에도 없는 가우시안을 뺀 새 PLY.
-    안전장치(모듈 설명): 면 이웃의 max_face_frac 넘게, 또는 전체 불투명 스플랫의 max_remove_frac 넘게 지우는 면은
-    빼고 다시 계산. None 이면 그 검사 안 함."""
+    """New PLY without Gaussians behind walls (excluding door holes), below the floor or above the ceiling that are in
+    no plan room. Safeguards (module docstring): planes removing more than max_face_frac of their neighbourhood or
+    more than max_remove_frac of all opaque splats are dropped and the result recomputed. None disables that check."""
     xyz = _XYZ(ply)
     op = 1.0 / (1.0 + np.exp(-ply.data["opacity"].astype(np.float64)))
     opq = op >= min_opacity
@@ -478,16 +507,16 @@ def remove_behind_walls(ply: GaussianPly, planes: list[Plane], plan_or_polys, *,
                 nb += len(c)
                 nrm += int(mine[s:s + chunk][c].sum())
             if nb >= min_nbhd and nrm / nb > max_face_frac:
-                drop[j] = f"면 이웃 불투명 스플랫의 {nrm / nb * 100:.0f}% 를 지움 (> {max_face_frac * 100:.0f}%)"
+                drop[j] = f"removes {nrm / nb * 100:.0f}% of opaque splats near plane (> {max_face_frac * 100:.0f}%)"
         if not drop and max_remove_frac is not None and sum(rm_opq.values()) / n_opq > max_remove_frac:
             j = max(rm_opq, key=rm_opq.get)
-            drop[j] = (f"전체 불투명 스플랫의 {sum(rm_opq.values()) / n_opq * 100:.1f}% 를 지움 "
-                       f"(> {max_remove_frac * 100:.0f}%), 이 면이 {rm_opq[j]:,}개로 가장 많음")
+            drop[j] = (f"removes {sum(rm_opq.values()) / n_opq * 100:.1f}% of all opaque splats "
+                       f"(> {max_remove_frac * 100:.0f}%), most from this plane ({rm_opq[j]:,})")
         if not drop:
             break
         for j, why in drop.items():
             skipped[planes[j].id] = why
-            warnings.append(f"경고: {planes[j].id} 뒤 지우기 건너뜀 - {why} (도면 면이 실제와 다를 수 있음)")
+            warnings.append(f"warning: behind-wall removal skipped for {planes[j].id}: {why} (plan plane may be off)")
         active = [j for j in active if j not in drop]
     rm = face >= 0
     code = {WALL: 1, FLOOR: 2, CEILING: 3}
@@ -505,8 +534,9 @@ def remove_behind_walls(ply: GaussianPly, planes: list[Plane], plan_or_polys, *,
 def verify_planes(ply: GaussianPly, planes: list[Plane], kinds=(FLOOR, CEILING), *, search: float = 0.30,
                   tol: float = 0.05, bin_m: float = 0.02, min_count: int = 30, min_opacity: float = 0.5,
                   chunk: int = CHUNK) -> dict:
-    """kinds 면마다 실제 불투명 스플랫의 법선 방향 밀도 봉우리(면 범위 안, ±search, bin_m 칸)가 면에서 tol 안인지.
-    반환 {면 id: {"ok", "peak_m", "n"}} (kinds 아닌 면은 없음). 스플랫이 min_count 보다 적으면 ok=False (확인 불가)."""
+    """Whether the normal-direction density peak of actual opaque splats (inside extent, ±search, bin_m bins) is
+    within tol of each kinds plane. Returns {plane id: {"ok", "peak_m", "n"}} (non-kinds planes absent). ok=False if
+    fewer than min_count splats (cannot verify)."""
     out = {}
     js = [j for j, p in enumerate(planes) if p.kind in kinds]
     if not js:
@@ -529,21 +559,22 @@ def verify_planes(ply: GaussianPly, planes: list[Plane], kinds=(FLOOR, CEILING),
         h = hist[j]
         n = int(h.sum())
         if n < min_count:
-            out[planes[j].id] = {"ok": False, "peak_m": None, "n": n, "reason": f"스플랫 부족 ({n} < {min_count})"}
+            out[planes[j].id] = {"ok": False, "peak_m": None, "n": n, "reason": f"too few splats ({n} < {min_count})"}
             continue
-        hs = np.convolve(h, np.ones(3) / 3, mode="same")              # 칸 경계에 걸친 봉우리
+        hs = np.convolve(h, np.ones(3) / 3, mode="same")              # peaks straddling bin edges
         k = int(np.argmax(hs))
         peak = float(0.5 * (edges[k] + edges[k + 1]))
         r = {"ok": abs(peak) <= tol, "peak_m": peak, "n": n}
         if not r["ok"]:
-            r["reason"] = f"스플랫 밀도 봉우리가 면에서 {peak * 100:+.0f}cm (허용 ±{tol * 100:.0f}cm)"
+            r["reason"] = f"splat density peak {peak * 100:+.0f}cm from plane (tol ±{tol * 100:.0f}cm)"
         out[planes[j].id] = r
     return out
 
 
 def fraction_in_rooms(ply: GaussianPly, plan_or_polys, margin: float = 0.3, min_opacity: float = 0.5,
                       chunk: int = CHUNK) -> float:
-    """불투명 스플랫 중 도면 방(margin 만큼 키움, 높이 포함) 안 비율. 학습 PLY 가 도면 좌표인지 보는 데 씀."""
+    """Fraction of opaque splats inside plan rooms (grown by margin, incl. height). Used to check a training PLY is in
+    plan coords."""
     rooms = _rooms_3d(plan_or_polys)
     d = ply.data
     n_in = n = 0
@@ -557,7 +588,7 @@ def fraction_in_rooms(ply: GaussianPly, plan_or_polys, margin: float = 0.3, min_
 
 
 class _XYZ:
-    """큰 PLY 의 xyz 를 덩어리로 float64 로 꺼내 주는 얇은 보기 (3x8 바이트 x N 복사를 피함)."""
+    """Thin view yielding xyz of a large PLY in chunks as float64 (avoids a 3x8 byte x N copy)."""
 
     def __init__(self, ply: GaussianPly):
         self.d = ply.data
@@ -569,14 +600,15 @@ class _XYZ:
         return np.stack([self.d["x"][sl], self.d["y"][sl], self.d["z"][sl]], 1).astype(np.float64)
 
 
-# ---------------- 평탄도 ----------------
+# ---------------- flatness ----------------
 def splat_flatness(ply: GaussianPly, planes: list[Plane], band: float = 0.05, min_opacity: float = 0.5,
                    uv_margin: float = 0.05, chunk: int = CHUNK) -> dict:
-    """"벽 평탄도". 불투명(sigmoid(opacity) >= min_opacity)하고 면에서 band 안인 가우시안만.
-    - rms_dist: 불투명도 가중 RMS |부호 거리| (중심이 면에서 얼마나 흩어졌나), m
-    - rms_thick: 불투명도 가중 RMS sqrt(부호거리^2 + 법선 방향 표준편차^2) (중심은 면 위라도 두꺼우면 뿌옇다), m
-    - within_1cm: 그중 |부호 거리| <= 1 cm 비율
-    전체(all)와 종류별(wall/floor/ceiling). count = 해당 가우시안 수."""
+    """"Wall flatness". Only opaque (sigmoid(opacity) >= min_opacity) Gaussians within band of a plane.
+    - rms_dist: opacity-weighted RMS |signed distance| (how scattered centers are around the plane), m
+    - rms_thick: opacity-weighted RMS sqrt(signed dist^2 + normal std^2) (hazy if thick even with centers on the
+      plane), m
+    - within_1cm: fraction of those with |signed distance| <= 1 cm
+    Overall (all) and per kind (wall/floor/ceiling). count = number of such Gaussians."""
     d = ply.data
     acc = {k: np.zeros(5) for k in ("all",) + KINDS}       # sum w, sum w sd^2, sum w t^2, count, n<=1cm
     kinds = [p.kind for p in planes]
@@ -596,7 +628,7 @@ def splat_flatness(ply: GaussianPly, planes: list[Plane], band: float = 0.05, mi
         pi, sd, w = idx[m], sd[m], op[cand[m]]
         R = plyio.quat_to_mat(_quats(d, g))
         S = np.exp(_scales(d, g))
-        # 법선 방향 분산 = sum_k (a_k·n)^2 s_k^2
+        # normal-direction variance = sum_k (a_k·n)^2 s_k^2
         var_n = np.einsum("mk,mk->m", np.einsum("mik,mi->mk", R, normals[pi]) ** 2, S ** 2)
         for key in ("all",) + KINDS:
             mk = np.ones(len(pi), bool) if key == "all" else np.array([kinds[j] == key for j in pi], bool)
@@ -611,14 +643,14 @@ def splat_flatness(ply: GaussianPly, planes: list[Plane], band: float = 0.05, mi
                     "rms_dist": float(np.sqrt(s2 / sw)) if sw > 0 else None,
                     "rms_thick": float(np.sqrt(t2 / sw)) if sw > 0 else None,
                     "within_1cm": float(n1 / cnt) if cnt else None}
-    a = out["all"]                                          # 요약 (stages/snap.py 메시지용, 없으면 nan)
+    a = out["all"]                                          # summary (for stages/snap.py message, nan if missing)
     out["rms_m"] = a["rms_dist"] if a["rms_dist"] is not None else float("nan")
     out["thick_m"] = a["rms_thick"] if a["rms_thick"] is not None else float("nan")
     out["within_1cm"] = a["within_1cm"] if a["within_1cm"] is not None else float("nan")
     return out
 
 
-# ---------------- 파일 단위 ----------------
+# ---------------- file level ----------------
 _SNAP_KEYS = {"band", "thickness", "max_inplane", "min_opacity", "uv_margin", "flatten", "move", "color_tol",
               "color_cell", "color_texture", "color_weighting"}
 
@@ -627,34 +659,35 @@ def snap_file(in_ply, out_ply, planes: list[Plane], plan, *, remove_behind: bool
               flat_band: float = 0.05, verify: bool = True, min_in_rooms: float | None = MIN_IN_ROOMS,
               max_remove_frac: float | None = MAX_REMOVE_FRAC, max_face_frac: float | None = MAX_FACE_FRAC,
               **opts) -> dict:
-    """읽기 -> (검사) -> (remove_behind 면) remove_behind_walls -> snap_to_planes -> 새 파일에 쓰기. 입력 파일은 안 바꿈.
-    opts 는 snap_to_planes 인자. plan 은 Plan (또는 remove_behind_walls 가 받는 방 목록).
-    planes 는 믿을 수 있는 면(정합 점으로 맞춘 면)만 줄 것 (stages/snap.py). 여기서 더 거르는 것:
-    - min_in_rooms: 불투명 스플랫 중 도면 방(0.3 m 키움) 안이 이 비율 미만이면 도면 좌표가 아닌 PLY 로 보고 아무것도
-      안 씀 (info["skipped"] = 이유, 파일 안 만듦).
-    - verify: 바닥·천장은 스플랫 밀도 봉우리로 확인(verify_planes), 실패한 면은 지우기·붙이기에 안 씀.
-    반환 요약 키: n_removed, n_moved, n_flattened, flatness_before/after["rms_m"], planes_used, warnings."""
+    """Read -> (checks) -> remove_behind_walls (remove_behind planes) -> snap_to_planes -> write a new file. Input
+    file unchanged. opts are snap_to_planes arguments. plan is a Plan (or a room list accepted by remove_behind_walls).
+    Pass only trusted planes (fitted to registration points) (stages/snap.py). Further filtering here:
+    - min_in_rooms: if fewer opaque splats than this fraction are inside plan rooms (grown 0.3 m), the PLY is treated
+      as not in plan coords and nothing is written (info["skipped"] = reason, no file).
+    - verify: floor/ceiling are checked against the splat density peak (verify_planes); failed planes are used for
+      neither removal nor snapping.
+    Summary keys: n_removed, n_moved, n_flattened, flatness_before/after["rms_m"], planes_used, warnings."""
     bad = set(opts) - _SNAP_KEYS
     if bad:
-        raise TypeError(f"모르는 옵션 {sorted(bad)}")
+        raise TypeError(f"unknown options {sorted(bad)}")
     in_ply, out_ply = Path(in_ply), Path(out_ply)
     if in_ply.resolve() == out_ply.resolve():
-        raise ValueError("out_ply 가 in_ply 와 같음 - 원본을 덮어쓰지 않음")
+        raise ValueError("out_ply is the same as in_ply; refusing to overwrite the original")
     ply = plyio.read(in_ply)
     info: dict = {"in": str(in_ply), "out": str(out_ply), "warnings": []}
     if min_in_rooms is not None and plan is not None:
         frac = fraction_in_rooms(ply, plan)
         info["in_rooms_frac"] = frac
         if frac < min_in_rooms:
-            info["skipped"] = (f"불투명 스플랫 중 도면 방 안이 {frac * 100:.0f}% (< {min_in_rooms * 100:.0f}%): "
-                               "학습 PLY 가 도면 좌표가 아닌 것 같음 -> 벽 붙이기 건너뜀")
-            info["warnings"].append("경고: " + info["skipped"])
+            info["skipped"] = (f"{frac * 100:.0f}% of opaque splats inside plan rooms (< {min_in_rooms * 100:.0f}%): "
+                               "training PLY not in plan coords? wall snap skipped")
+            info["warnings"].append("warning: " + info["skipped"])
             return info
     if verify:
         info["verify"] = verify_planes(ply, planes)
         bad_ids = {k for k, v in info["verify"].items() if not v["ok"]}
         for k in sorted(bad_ids):
-            info["warnings"].append(f"경고: {k} 안 씀 - {info['verify'][k].get('reason')}")
+            info["warnings"].append(f"warning: {k} not used: {info['verify'][k].get('reason')}")
         planes = [p for p in planes if p.id not in bad_ids]
     info["planes_used"] = [p.id for p in planes]
     info["stats_before"] = plyio.stats(ply)

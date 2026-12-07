@@ -1,8 +1,8 @@
-"""도면 불러오기 (GUI 용): 업로드 파일 보관 -> space.import_* -> 초안 JSON. plan.json 은 안 씀 (미리보기).
+"""Floor plan import (for the GUI): keep the uploaded file -> space.import_* -> draft JSON. Does not write plan.json (preview).
 
-- 원본은 floorplan/source/<원래 이름> 에 보관. 같은 이름이 있으면 내용이 같으면 그 파일을 다시 쓰고,
-  다르면 이름_2.확장자 처럼 번호를 붙임 (덮어쓰기 없음).
-- 사진이면 원근 보정 결과를 floorplan/plan.png 로 저장할 수 있음 (기존 plan.png 는 plan_<시각>.png 로 옮김).
+- The original is kept in floorplan/source/<original name>. If that name exists with the same content, that file is reused;
+  if different, a number is added like name_2.ext (never overwrites).
+- For a photo, the perspective-corrected result can be saved as floorplan/plan.png (the old plan.png is moved to plan_<time>.png).
 """
 from __future__ import annotations
 
@@ -20,11 +20,11 @@ DXF_EXT = {".dxf"}
 SVG_EXT = {".svg"}
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
 MAX_SEGMENTS = 20000
-SVG_GUESS_PPM = 100.0     # SVG 축척을 모를 때 (CAD 내보내기 흔한 값, 대충)
+SVG_GUESS_PPM = 100.0     # when the SVG scale is unknown (common CAD export value, rough)
 
 
 class ImportError_(ValueError):
-    """사용자에게 보일 불러오기 오류 (400)."""
+    """Import error shown to the user (400)."""
 
 
 def kind_of(name: str) -> str:
@@ -35,7 +35,7 @@ def kind_of(name: str) -> str:
         return "svg"
     if ext in IMG_EXT:
         return "image"
-    raise ImportError_(f"모르는 파일 형식 {ext or '(확장자 없음)'}: .dxf .svg 또는 사진(.png .jpg) 만")
+    raise ImportError_(f"unknown file type {ext or '(no extension)'}: only .dxf, .svg or photos (.png .jpg)")
 
 
 def safe_name(name: str) -> str:
@@ -45,7 +45,7 @@ def safe_name(name: str) -> str:
 
 
 def keep_source(src_dir: Path, name: str, data: bytes) -> tuple[Path, bool]:
-    """원본 보관. (경로, 새로 만들었는지). 같은 내용 파일이 있으면 그걸 씀."""
+    """Keep the original. (path, whether newly created). Reuses a file with the same content."""
     src_dir.mkdir(parents=True, exist_ok=True)
     base = safe_name(name)
     stem, ext = Path(base).stem, Path(base).suffix
@@ -61,7 +61,7 @@ def keep_source(src_dir: Path, name: str, data: bytes) -> tuple[Path, bool]:
 
 
 def move_aside(png: Path) -> Path | None:
-    """기존 plan.png -> plan_<시각>.png (겹치면 번호)."""
+    """Existing plan.png -> plan_<time>.png (numbered on collision)."""
     if not png.exists():
         return None
     ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -82,16 +82,16 @@ def _pos(v: float | None, name: str) -> float | None:
     if v is None:
         return None
     if not (isinstance(v, (int, float)) and math.isfinite(v) and v > 0):
-        raise ImportError_(f"{name} 는 양수여야 함")
+        raise ImportError_(f"{name} must be positive")
     return float(v)
 
 
 def run_import(floorplan: Path, filename: str, data: bytes, opt: dict[str, Any]) -> dict:
-    """opt: px_per_m, scale_m(DXF m/단위), scale_points [[x1,y1],[x2,y2],m], corners [[x,y]x4], size_m [w,h],
-    save_png, recenter, min_area, snap_tol, auto_corners(사진: 네 점이 없으면 도면 테두리를 찾아 씀, out["auto_corners"]). 사진은 size_m·px_per_m 이 없으면 축척 자동 추정 (out["scale"]). 돌려줌: plan, warnings, segments, kind, source_file, ..."""
+    """opt: px_per_m, scale_m(DXF m/unit), scale_points [[x1,y1],[x2,y2],m], corners [[x,y]x4], size_m [w,h],
+    save_png, recenter, min_area, snap_tol, auto_corners(photo: without four points, find and use the floor plan border, out["auto_corners"]). For photos without size_m/px_per_m the scale is estimated automatically (out["scale"]). Returns: plan, warnings, segments, kind, source_file, ..."""
     kind = kind_of(filename)
     if not data:
-        raise ImportError_("빈 파일")
+        raise ImportError_("empty file")
     dopt = DraftOptions(recenter=bool(opt.get("recenter", kind != "image")))
     if opt.get("min_area") is not None:
         dopt.min_area = float(opt["min_area"])
@@ -103,12 +103,12 @@ def run_import(floorplan: Path, filename: str, data: bytes, opt: dict[str, Any])
         res = _import(kind, src, dopt, opt, out)
     except ImportError_:
         if created:
-            src.unlink(missing_ok=True)       # 방금 만든 것만 치움
+            src.unlink(missing_ok=True)       # remove only what was just created
         raise
-    except Exception as e:                   # 파서 오류 -> 사용자 메시지
+    except Exception as e:                   # parser error -> user message
         if created:
             src.unlink(missing_ok=True)
-        raise ImportError_(f"{kind.upper()} 를 못 읽음: {type(e).__name__}: {e}") from e
+        raise ImportError_(f"could not read {kind.upper()}: {type(e).__name__}: {e}") from e
     res.model.source["file"] = src.name
     plan = res.model.to_json()
     if "image_align" in out:
@@ -116,7 +116,7 @@ def run_import(floorplan: Path, filename: str, data: bytes, opt: dict[str, Any])
     out.update({"plan": plan, "warnings": list(res.warnings), "segments": _seg_json(res.segments),
                 "n_rooms": len(res.model.rooms), "bounds": list(res.model.bounds()) if res.model.rooms else None})
     if len(res.segments) > MAX_SEGMENTS:
-        out["warnings"].append(f"선분 {len(res.segments)}개 중 {MAX_SEGMENTS}개만 보냄 (밑그림)")
+        out["warnings"].append(f"sent only {MAX_SEGMENTS} of {len(res.segments)} line segments (underlay)")
     return out
 
 
@@ -131,7 +131,7 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
             pts = ((float(x1), float(y1)), (float(x2), float(y2)), float(m))
         guess = ppm is None and pts is None
         if guess:
-            ppm = SVG_GUESS_PPM            # 모름: 대충 잡고 영상으로 다시 맞춤 (source.scale = default)
+            ppm = SVG_GUESS_PPM            # unknown: rough guess, re-fit from video later (source.scale = default)
         try:
             res = space.import_svg(src, dopt, px_per_m=ppm, scale_points=pts)
         except ValueError as e:
@@ -139,7 +139,7 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
         if guess:
             from ..space import plan_scale
             res.model.source["scale"] = {"source": "default", "basis": "svg_guess", "rel_sigma": plan_scale.DEFAULT_SIGMA}
-            res.warnings.insert(0, "크기는 영상으로 자동으로 맞춥니다.")
+            res.warnings.insert(0, "Size will be fitted automatically from the video.")
         return res
     if kind == "dxf":
         scale = _pos(opt.get("scale_m"), "scale_m")
@@ -147,23 +147,23 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
             (x1, y1), (x2, y2), m = sp
             d = math.dist((float(x1), float(y1)), (float(x2), float(y2)))
             if d <= 0 or float(m) <= 0:
-                raise ImportError_("두 점 실측: 두 점이 같거나 거리가 0")
+                raise ImportError_("two-point measurement: the points are identical or the distance is 0")
             scale = float(m) / d
         return space.import_dxf(src, dopt, scale=scale)
-    # 사진. 실제 크기(size_m)·px_per_m 은 선택: 없으면 축척 자동 추정 (space/plan_scale.py)
+    # photo. Real size (size_m) and px_per_m are optional: scale estimated automatically if absent (space/plan_scale.py)
     import cv2
     ppm = _pos(opt.get("px_per_m"), "px_per_m")
     corners, size_m = opt.get("corners"), opt.get("size_m")
     if corners is not None and len(corners) != 4:
-        raise ImportError_("사진: 도면 네 모서리 점이 필요")
+        raise ImportError_("photo: the four corner points of the floor plan are required")
     if size_m is not None and corners is None:
-        size_m = None                         # 네 점 없이 크기만 = 쓸 데 없음 (예전 GUI 기본값 [10, 10])
+        size_m = None                         # size without four points = useless (old GUI default [10, 10])
     if size_m is not None:
         if len(size_m) != 2:
-            raise ImportError_("실제 크기는 (가로, 세로 m) 두 값")
-        size_m = (_pos(float(size_m[0]), "가로"), _pos(float(size_m[1]), "세로"))
+            raise ImportError_("real size takes two values (width, height in m)")
+        size_m = (_pos(float(size_m[0]), "width"), _pos(float(size_m[1]), "height"))
         if size_m[0] * (ppm or 50.0) * size_m[1] * (ppm or 50.0) > 40e6:
-            raise ImportError_("보정 이미지가 너무 큼 (px_per_m 를 줄일 것)")
+            raise ImportError_("corrected image is too large (reduce px_per_m)")
     auto = None
     if corners is None and opt.get("auto_corners"):
         auto = auto_corners(image_import_read(src))
@@ -172,10 +172,10 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
             out["auto_corners"] = auto
     method = opt.get("method", "segment")
     if method not in ("segment", "binary"):
-        raise ImportError_("method 는 segment 또는 binary")
+        raise ImportError_("method must be segment or binary")
     try:
         res = space.import_image(src, dopt, corners=corners, size_m=size_m, px_per_m=ppm, method=method)
-        if auto is not None and not res.model.rooms:       # 자동 네 점이 틀렸으면 사진 전체로
+        if auto is not None and not res.model.rooms:       # if the auto four points were wrong, use the whole photo
             corners = None
             out.pop("auto_corners", None)
             res = space.import_image(src, dopt, corners=None, size_m=None, px_per_m=ppm, method=method)
@@ -190,9 +190,9 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
     img = res.extra["rectified"]
     ok, buf = cv2.imencode(".png", img)
     if not ok:
-        raise ImportError_("보정 이미지를 PNG 로 못 만듦")
+        raise ImportError_("could not make the corrected image PNG")
     h = int(img.shape[0])
-    # 보정 이미지 픽셀 -> 도면: x = (px - ox)/ppm, y = (oy - py)/ppm. image_import 는 왼쪽 아래가 (0, 0)
+    # corrected image pixel -> floor plan: x = (px - ox)/ppm, y = (oy - py)/ppm. image_import has (0, 0) at bottom left
     out["image_align"] = {"px_per_m": ppm, "origin_px": [0.0, float(h)], "flip_y": True}
     out["image_size"] = [int(img.shape[1]), h]
     if opt.get("save_png"):
@@ -206,7 +206,7 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
     return res
 
 
-# ---------- 사진 속 도면 네 모서리 자동 찾기 ----------
+# ---------- auto-detect the four floor plan corners in a photo ----------
 def image_import_read(src: Path):
     from ..space import image_import
     return image_import.read_image(src)
@@ -223,9 +223,9 @@ def _adiff(a: float, b: float) -> float:
 
 
 def auto_corners(img, min_frac: float = 0.10, max_par_deg: float = 10.0):
-    """벽에 붙은 대피도를 비스듬히 찍은 사진 -> 도면 네 모서리 [[x, y]x4] (원본 픽셀) 또는 None.
-    윤곽선 중 볼록 껍질이 사각형으로 줄어들고, 마주 보는 변이 거의 나란한(max_par_deg) 것 가운데 가장 큰 것.
-    옆 게시물과 붙은 큰 윤곽은 변이 안 나란해서 빠짐. 실제 학생회관 대피도 사진에서 안쪽 도면 테두리를 찾음."""
+    """Photo of a wall-mounted evacuation map taken at an angle -> four floor plan corners [[x, y]x4] (source pixels) or None.
+    The largest contour whose convex hull reduces to a quadrilateral with nearly parallel opposite sides (max_par_deg).
+    Large contours merged with neighboring postings are dropped since their sides are not parallel. Finds the inner plan border on real student-union evacuation map photos."""
     import cv2
     import numpy as np
     h, w = img.shape[:2]
@@ -260,7 +260,7 @@ def auto_corners(img, min_frac: float = 0.10, max_par_deg: float = 10.0):
     return [[round(float(x) / k, 1), round(float(y) / k, 1)] for x, y in best[1]]
 
 
-# ---------- 마법봉: 보정 이미지·준비물 기억 (최근 4개) ----------
+# ---------- magic wand: cache of corrected images and prep data (last 4) ----------
 _CACHE: dict[tuple, tuple] = {}
 
 
@@ -278,22 +278,22 @@ def _remember(src, corners, size_m, ppm, img, prep):
 
 
 def run_wand(floorplan: Path, opt: dict[str, Any]) -> dict:
-    """opt: source_file(floorplan/source/이름), corners, size_m, px_per_m, point [x, y] m(보정 도면 좌표), tol.
-    돌려줌: {kind, conf, info, rooms:[{id 없음, box}], polygon(m)}. 방 id 는 GUI 가 붙임."""
+    """opt: source_file(floorplan/source/name), corners, size_m, px_per_m, point [x, y] m (corrected plan coordinates), tol.
+    Returns: {kind, conf, info, rooms:[{no id, box}], polygon(m)}. The GUI assigns room ids."""
     import cv2
     import numpy as np
     from ..space import image_import, plan_segment as ps
     name = safe_name(str(opt.get("source_file") or "").split("/")[-1])
     src = floorplan / "source" / name
     if not src.exists() or kind_of(name) != "image":
-        raise ImportError_(f"사진 원본 없음: {name} (먼저 초안을 만들 것)")
+        raise ImportError_(f"source photo not found: {name} (create a draft first)")
     ppm = _pos(opt.get("px_per_m"), "px_per_m") or 50.0
     corners, size_m = opt.get("corners"), opt.get("size_m")
     if corners is not None and (len(corners) != 4 or size_m is None or len(size_m) != 2):
-        raise ImportError_("사진: 네 모서리 점과 실제 크기(가로, 세로 m)가 필요")
+        raise ImportError_("photo: four corner points and real size (width, height in m) are required")
     pt = opt.get("point")
     if not (isinstance(pt, (list, tuple)) and len(pt) == 2):
-        raise ImportError_("point [x, y] (m) 가 필요")
+        raise ImportError_("point [x, y] (m) is required")
     tol = float(opt.get("tol", 18.0))
     k = _key(src, corners, size_m, ppm)
     if k in _CACHE:
@@ -322,7 +322,7 @@ def run_wand(floorplan: Path, opt: dict[str, Any]) -> dict:
 
 
 def validate_plan(data: dict) -> list[dict]:
-    """plan JSON -> SpaceModel.validate() 결과. 형식 오류면 그 하나만."""
+    """plan JSON -> SpaceModel.validate() result. Only that one if it is a format error."""
     if not data.get("rooms"):
         return []
     try:

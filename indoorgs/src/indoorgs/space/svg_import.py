@@ -1,9 +1,9 @@
-"""SVG 도면 -> 초안 공간.
+"""SVG floor plan -> draft space.
 
-읽는 요소: <line>, <polyline>, <polygon>, <rect>, <path>(M/L/H/V/Z, 대소문자). 곡선 명령(C/S/Q/T/A)은
-끝점으로 직선 처리하고 경고. transform(translate/scale/rotate/matrix)은 그룹까지 적용.
-축척: px_per_m 또는 scale_points=((x1, y1), (x2, y2), 실제 거리 m) (SVG 좌표). SVG 는 y 가 아래로 커지므로
-도면 좌표(y 위)로 뒤집는다: y_m = (H - y) / px_per_m, H = viewBox 높이(없으면 0 -> 그냥 부호만 바꿈).
+Elements read: <line>, <polyline>, <polygon>, <rect>, <path> (M/L/H/V/Z, either case). Curve commands (C/S/Q/T/A)
+become straight lines to their endpoints, with a warning. transform (translate/scale/rotate/matrix) applies through groups.
+Scale: px_per_m or scale_points=((x1, y1), (x2, y2), real distance m) (SVG coords). SVG y grows downward, so
+flip to plan coords (y up): y_m = (H - y) / px_per_m, H = viewBox height (if none, 0 -> sign flip only).
 """
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def _points(s: str) -> list[Pt]:
 
 
 def parse_path_d(d: str) -> tuple[list[tuple[list[Pt], bool]], int]:
-    """path d -> ([(점 목록, 닫힘)], 곡선 명령 수). 곡선은 끝점만 씀."""
+    """path d -> ([(points, closed)], curve command count). Curves use endpoints only."""
     toks = re.findall(r"[MmLlHhVvZzCcSsQqTtAa]|" + _NUM, d or "")
     subs: list[tuple[list[Pt], bool]] = []
     cur: list[Pt] = []
@@ -97,7 +97,7 @@ def parse_path_d(d: str) -> tuple[list[tuple[list[Pt], bool]], int]:
                 cur = []
                 cmd = None
                 continue
-        if cmd is None:      # Z 뒤 떠도는 숫자는 건너뜀
+        if cmd is None:      # skip stray numbers after Z
             i += 1
             continue
         n = nargs[cmd.upper()]
@@ -112,7 +112,7 @@ def parse_path_d(d: str) -> tuple[list[tuple[list[Pt], bool]], int]:
             x, y = (x + v[0], y + v[1]) if rel else (v[0], v[1])
             start = (x, y)
             cur = [(x, y)]
-            cmd = "l" if rel else "L"     # M 뒤 숫자는 L
+            cmd = "l" if rel else "L"     # numbers after M are L
             continue
         if C == "H":
             x = x + v[0] if rel else v[0]
@@ -132,7 +132,7 @@ def parse_path_d(d: str) -> tuple[list[tuple[list[Pt], bool]], int]:
 
 def import_svg(path_or_text: str | Path, opts: DraftOptions | None = None, *, px_per_m: float | None = None,
                scale_points: tuple[Pt, Pt, float] | None = None, flip_y: bool = True) -> DraftResult:
-    """SVG 파일 경로 또는 SVG 글자 -> DraftResult. px_per_m 나 scale_points 중 하나는 필요."""
+    """SVG file path or SVG text -> DraftResult. Needs px_per_m or scale_points."""
     opts = opts or DraftOptions()
     text = str(path_or_text)
     name = ""
@@ -144,14 +144,14 @@ def import_svg(path_or_text: str | Path, opts: DraftOptions | None = None, *, px
     if scale_points is not None:
         (x1, y1), (x2, y2), dist_m = scale_points
         if dist_m <= 0 or math.dist((x1, y1), (x2, y2)) <= 0:
-            raise ValueError("scale_points: 두 점이 같거나 거리가 0")
+            raise ValueError("scale_points: points identical or distance 0")
         px_per_m = math.dist((x1, y1), (x2, y2)) / dist_m
     if not px_per_m or px_per_m <= 0:
-        raise ValueError("축척 필요: px_per_m 또는 scale_points=((x1,y1),(x2,y2),거리m)")
+        raise ValueError("scale required: px_per_m or scale_points=((x1,y1),(x2,y2),distance_m)")
     vb = [float(v) for v in re.findall(_NUM, root.get("viewBox", ""))]
     H = (vb[1] + vb[3]) if len(vb) == 4 else _length(root.get("height"))
     if not H:
-        warnings.append("viewBox/height 없음: y 부호만 뒤집음")
+        warnings.append("no viewBox/height: flipping y sign only")
 
     raw_polys: list[list[Pt]] = []
     raw_segs: list[Seg] = []
@@ -198,7 +198,7 @@ def import_svg(path_or_text: str | Path, opts: DraftOptions | None = None, *, px
 
     walk(root, I)
     if curves:
-        warnings.append(f"path 곡선 명령 {curves}개를 직선으로 폄")
+        warnings.append(f"straightened {curves} path curve commands")
 
     def m(p: Pt) -> Pt:
         y = (H - p[1]) if (flip_y and H) else (-p[1] if flip_y else p[1])

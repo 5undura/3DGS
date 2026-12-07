@@ -1,4 +1,4 @@
-"""A 테스트 공용: 합성 COLMAP 모델, 가짜 실행기, 작은 프로젝트."""
+"""Shared A test helpers: synthetic COLMAP model, fake runner, small project."""
 from __future__ import annotations
 
 import struct
@@ -11,7 +11,7 @@ from indoorgs.colmap.runner import ToolResult
 
 
 def make_model(n=30, teleport_at=None, start=(0.0, 0.0, 1.4), step=0.1, frame_step=10) -> cm.Model:
-    """x 축으로 일정하게 걷는 카메라 n 대 (회전 없음). teleport_at 번째 사진은 멀리 튐."""
+    """n cameras walking steadily along x (no rotation). Image teleport_at jumps far away."""
     cams = {1: cm.Camera(1, 1, 64, 48, np.array([50.0, 50.0, 32.0, 24.0]))}
     images, points = {}, {}
     for i in range(n):
@@ -22,7 +22,7 @@ def make_model(n=30, teleport_at=None, start=(0.0, 0.0, 1.4), step=0.1, frame_st
         # R = I, t = -C
         images[i + 1] = cm.Image(i + 1, np.array([1.0, 0, 0, 0]), -c, 1, name,
                                  np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]), np.array([-1, -1, -1], np.int64))
-    # 점 하나당 연속한 사진 3장
+    # each point seen by 3 consecutive images
     pid = 1
     for i in range(1, n - 1):
         tr = np.array([[i, 0], [i + 1, 1], [i + 2, 2]], np.uint32)
@@ -37,7 +37,7 @@ def make_model(n=30, teleport_at=None, start=(0.0, 0.0, 1.4), step=0.1, frame_st
 
 
 def write_brush_ply(path: Path, n=100, opacity_logit=0.0, scales=(-3.0, -3.0, -3.0)):
-    """Brush 처럼 xyz 가 맨 뒤인 PLY."""
+    """PLY with xyz last, like Brush."""
     names = ["f_dc_0", "f_dc_1", "f_dc_2", "opacity", "rot_0", "rot_1", "rot_2", "rot_3",
              "scale_0", "scale_1", "scale_2", "x", "y", "z"]
     a = np.zeros((n, len(names)), np.float32)
@@ -50,7 +50,7 @@ def write_brush_ply(path: Path, n=100, opacity_logit=0.0, scales=(-3.0, -3.0, -3
 
 
 class FakeRunner:
-    """runner.run 대신. handlers[명령 이름](cmd) -> ToolResult|int|None. 부른 명령을 calls 에 모음."""
+    """Replaces runner.run. handlers[command name](cmd) -> ToolResult|int|None. Called commands collected in calls."""
 
     def __init__(self, handlers=None, default=0):
         self.calls: list[list[str]] = []
@@ -78,7 +78,7 @@ def arg(cmd, name):
 
 
 def make_project(root: Path, n_frames=30, colmap=True, trainer_exe=True, extra_yaml="") -> Path:
-    """구간 s1 하나, 프레임 n 장(빈 파일)과 done.json 이 있는 프로젝트."""
+    """Project with one section s1, n frames (empty files) and done.json."""
     import json
     root.mkdir(parents=True, exist_ok=True)
     tools = root / "tools"
@@ -100,7 +100,7 @@ def make_project(root: Path, n_frames=30, colmap=True, trainer_exe=True, extra_y
 
 
 def colmap_handlers(n_images=30, teleport_at=None, start=(0.0, 0.0, 1.4)):
-    """가짜 COLMAP: 각 명령이 실제처럼 파일을 만듦."""
+    """Fake COLMAP: each command creates files like the real one."""
     import shutil
     import sqlite3
 
@@ -117,7 +117,7 @@ def colmap_handlers(n_images=30, teleport_at=None, start=(0.0, 0.0, 1.4)):
         out = Path(arg(cmd, "--output_path"))
         assert out.is_dir()
         cm.write_model(make_model(n_images, teleport_at, start), out / "0")
-        cm.write_model(make_model(5), out / "1")          # 작은 조각 모델
+        cm.write_model(make_model(5), out / "1")          # small fragment model
 
     def undist(cmd):
         src, out = Path(arg(cmd, "--input_path")), Path(arg(cmd, "--output_path"))

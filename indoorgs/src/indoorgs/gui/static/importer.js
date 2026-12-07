@@ -1,5 +1,5 @@
-// 도면 불러오기: 대피도 사진 · DXF · SVG -> 초안(자동) -> 화면 위 확인 막대 -> 이대로 쓰기.
-// 크기(축척)는 자동, 사진 네 모서리는 선택("더 정확하게"). 백엔드 /api/plan/import · /api/plan/wand
+// Floor plan import: evacuation map photo / DXF / SVG -> auto draft -> on-screen review bar -> accept.
+// Scale is automatic; photo corners are optional (for accuracy). Backend /api/plan/import, /api/plan/wand
 import { toast, $, esc, T } from './util.js';
 import { fromJson, roomPoly, snap, r3, pointInPoly } from './model.js';
 
@@ -10,7 +10,7 @@ export const planKind = name => KIND[String(name).split('.').pop().toLowerCase()
 export function createImporter(app) {
   const E = app.editor, view = E.view, bar = $('#import-bar');
   let cur = null;      // {file, kind, opt, url}
-  let P = null;        // 초안
+  let P = null;        // draft
 
   async function post(opt) {
     const fd = new FormData();
@@ -24,10 +24,10 @@ export function createImporter(app) {
 
   async function importFile(file) {
     const kind = planKind(file.name);
-    if (!kind) { toast('대피도 사진(.jpg .png) 또는 .dxf .svg 만 돼요', true); return; }
+    if (!kind) { toast('Supported: .jpg .png .dxf .svg', true); return; }
     if (P) cancel();
     cur = { file, kind, opt: kind === 'image' ? { auto_corners: true } : { recenter: true } };
-    await make('대피도에서 방을 찾는 중…');
+    await make('Detecting rooms…');
   }
   async function make(msg) {
     app.busy(msg);
@@ -36,10 +36,10 @@ export function createImporter(app) {
     finally { app.busy(null); }
   }
 
-  // ---------- 초안 ----------
+  // ---------- draft ----------
   function start(j) {
     const m = fromJson(j.plan);
-    if (j.auto_corners) cur.opt.corners = j.auto_corners;          // 찾은 네 모서리를 그대로 씀 (적용·자동 방 찾기도 같은 그림)
+    if (j.auto_corners) cur.opt.corners = j.auto_corners;          // use the detected corners as is (apply and room wand use the same image)
     P = { j, rooms: m.rooms, doors: m.doors, source: m.source, segs: j.segments || [], off: [0, 0], items: {}, sel: null, bg: null };
     for (const it of j.items || []) for (const rid of it.rooms) P.items[rid] = { kind: it.kind, conf: it.conf };
     E.setOverlay({ draw, down, wand: wandAt });
@@ -67,7 +67,7 @@ export function createImporter(app) {
       g.lineWidth = sel ? 2.5 : 1.5; g.strokeStyle = sel ? T.sel : col; g.stroke();
       const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
       g.fillStyle = sel ? T.sel : col; g.font = '11px system-ui'; g.textAlign = 'center';
-      view.label((it?.kind === 'corridor' ? '복도' : '방') + (it ? ` ${Math.round(it.conf * 100)}%` : ''), view.sx(cx), view.sy(cy));
+      view.label((it?.kind === 'corridor' ? 'Corridor' : 'Room') + (it ? ` ${Math.round(it.conf * 100)}%` : ''), view.sx(cx), view.sy(cy));
     }
     g.setLineDash([]);
   }
@@ -76,7 +76,7 @@ export function createImporter(app) {
     if (!hit) { if (P.sel) { P.sel = null; view.redraw(); renderBar(); } return null; }
     if (P.sel !== hit.id) { P.sel = hit.id; view.redraw(); renderBar(); }
     let last = [0, 0];
-    return {                                         // 끌면 초안 전체를 옮김 (기존 도면에 맞추기)
+    return {                                         // dragging moves the whole draft (to fit the existing plan)
       move(p) {
         const d = [snap(p[0] - w[0]), snap(p[1] - w[1])], dx = d[0] - last[0], dy = d[1] - last[1];
         if (!dx && !dy) return;
@@ -94,8 +94,8 @@ export function createImporter(app) {
     setBg();
   }
   async function wandAt(w) {
-    if (cur.kind !== 'image' || !P.j.source_file) { toast('자동 방 찾기는 사진 도면에서만 돼요', true); return; }
-    app.busy('방을 찾는 중…');
+    if (cur.kind !== 'image' || !P.j.source_file) { toast('Room Wand works on image plans only', true); return; }
+    app.busy('Detecting room…');
     try {
       const s = P.j.plan.source;
       const res = await fetch('/api/plan/wand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
@@ -105,7 +105,7 @@ export function createImporter(app) {
       const made = E.wandRooms(j, P.rooms, P.doors, P.off);
       for (const r of made) P.items[r.id] = { kind: j.kind, conf: j.conf };
       P.sel = made[0]?.id; view.redraw(); renderBar();
-      toast(`${j.kind === 'corridor' ? '복도' : '방'} 하나 더 찾음`);
+      toast(`${j.kind === 'corridor' ? 'Corridor' : 'Room'} added`);
     } catch (e) { toast(e.message, true); }
     finally { app.busy(null); }
   }
@@ -115,28 +115,28 @@ export function createImporter(app) {
     const has = E.model.rooms.length > 0, it = r && P.items[r.id];
     const sc = P.j.plan.source.scale;
     const none = !P.rooms.length;
-    bar.innerHTML = `<div class="row1"><b>도면 초안</b><span class="small">${none ? '<span class="warn">방을 못 찾았어요.</span>' : `방 ${P.rooms.length}개 · 문 ${P.doors.length}개를 찾았어요.`}
-        ${P.j.auto_corners ? '<span class="muted">(사진 속 도면 테두리를 찾아 반듯하게 폄)</span>' : ''}</span>
+    bar.innerHTML = `<div class="row1"><b>Floor Plan Draft</b><span class="small">${none ? '<span class="warn">No rooms found.</span>' : `${P.rooms.length} rooms · ${P.doors.length} doors`}
+        ${P.j.auto_corners ? '<span class="muted">(perspective corrected)</span>' : ''}</span>
         <span class="grow"></span>
-        ${none ? (cur.kind === 'image' ? '<button class="primary" id="ib-corners2">네 모서리 찍기</button><button id="ib-bgonly" title="방은 직접 그리고 사진은 밑그림으로">밑그림으로만 쓰기</button>' : '')
-          : has ? '<button class="primary" id="ib-replace" title="지금 도면 대신 이 초안으로">이걸로 바꾸기</button><button id="ib-add" title="지금 도면에 더하기">더하기</button>'
-              : '<button class="primary" id="ib-replace">이대로 쓰기</button>'}
-        <button id="ib-cancel">취소</button></div>
-      <p class="small muted" style="margin:6px 0 0">틀린 방은 눌러서 지우고, 빠진 방은 왼쪽 <b>자동 방 찾기(W)</b>로 안쪽을 누르세요. 나중에 고쳐도 돼요.
+        ${none ? (cur.kind === 'image' ? '<button class="primary" id="ib-corners2">Pick Corners</button><button id="ib-bgonly" title="Use the image as underlay and draw rooms manually">Use as Underlay</button>' : '')
+          : has ? '<button class="primary" id="ib-replace" title="Replace the current plan with this draft">Replace</button><button id="ib-add" title="Add to the current plan">Add</button>'
+              : '<button class="primary" id="ib-replace">Accept</button>'}
+        <button id="ib-cancel">Cancel</button></div>
+      <p class="small muted" style="margin:6px 0 0">Click a room to select it. Add missing rooms with <b>Room Wand (W)</b>.
         ${P.j.warnings?.length ? `<br><span class="warn">${P.j.warnings.map(esc).join(' · ')}</span>` : ''}</p>
-      ${r ? `<div class="btnrow"><span class="small">고른 것: <b>${it?.kind === 'corridor' ? '복도' : '방'}</b>${it ? ` (믿음 ${Math.round(it.conf * 100)}%)` : ''}</span>
-        <button id="ib-del">지우기</button><button id="ib-kind">${it?.kind === 'corridor' ? '방으로' : '복도로'}</button></div>` : ''}
-      <div class="btnrow">${low ? `<button id="ib-low">믿음 낮은 것 지우기 (${low})</button>` : ''}
-        ${cur.kind === 'image' ? '<button id="ib-corners" title="사진이 비스듬히 찍혔으면 도면 네 모서리를 찍어 반듯하게">사진이 비뚤면: 네 모서리 찍기</button>' : ''}</div>
-      <details class="adv"><summary>고급: 실제 길이를 아시면</summary>
-        <p class="small muted">지금 크기: ${sc && sc.source !== 'measured' ? `자동 짐작 (±${Math.round((sc.rel_sigma || .2) * 100)}%), 영상으로 다시 맞춤` : '실제 크기'}</p>
-        <div class="form">${cur.kind === 'image' ? `<label>도면 가로 (m)</label><input type="number" step="0.1" id="ib-w" placeholder="모르면 비움">
-          <label>도면 세로 (m)</label><input type="number" step="0.1" id="ib-h" placeholder="네 모서리를 찍었을 때">
-          <label>px / m</label><input type="number" step="1" id="ib-ppm" placeholder="자동">
-          <label></label><label class="chk"><input type="checkbox" id="ib-old" ${cur.opt.method === 'binary' ? 'checked' : ''}> 예전 방식 (이진화)</label>`
-          : cur.kind === 'svg' ? '<label>px / m</label><input type="number" step="1" id="ib-ppm" placeholder="자동">'
-          : '<label>m / 도면단위</label><input type="number" step="0.001" id="ib-scale" placeholder="파일 단위로 자동">'}</div>
-        <div class="btnrow"><button id="ib-redo">이 값으로 다시 만들기</button></div></details>`;
+      ${r ? `<div class="btnrow"><span class="small">Selected: <b>${it?.kind === 'corridor' ? 'Corridor' : 'Room'}</b>${it ? ` (${Math.round(it.conf * 100)}%)` : ''}</span>
+        <button id="ib-del">Delete</button><button id="ib-kind">${it?.kind === 'corridor' ? 'Make Room' : 'Make Corridor'}</button></div>` : ''}
+      <div class="btnrow">${low ? `<button id="ib-low">Delete Low Confidence (${low})</button>` : ''}
+        ${cur.kind === 'image' ? '<button id="ib-corners" title="Pick the four plan corners to correct perspective">Pick Corners</button>' : ''}</div>
+      <details class="adv"><summary>Advanced: Known Dimensions</summary>
+        <p class="small muted">Scale: ${sc && sc.source !== 'measured' ? `estimated (±${Math.round((sc.rel_sigma || .2) * 100)}%), refined from video` : 'measured'}</p>
+        <div class="form">${cur.kind === 'image' ? `<label>Plan Width (m)</label><input type="number" step="0.1" id="ib-w" placeholder="optional">
+          <label>Plan Height (m)</label><input type="number" step="0.1" id="ib-h" placeholder="requires corners">
+          <label>px / m</label><input type="number" step="1" id="ib-ppm" placeholder="auto">
+          <label></label><label class="chk"><input type="checkbox" id="ib-old" ${cur.opt.method === 'binary' ? 'checked' : ''}> Legacy (binarize)</label>`
+          : cur.kind === 'svg' ? '<label>px / m</label><input type="number" step="1" id="ib-ppm" placeholder="auto">'
+          : '<label>m / unit</label><input type="number" step="0.001" id="ib-scale" placeholder="from file units">'}</div>
+        <div class="btnrow"><button id="ib-redo">Rebuild Draft</button></div></details>`;
     const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
     on('#ib-replace', () => apply(true));
     on('#ib-add', () => apply(false));
@@ -146,7 +146,7 @@ export function createImporter(app) {
     on('#ib-kind', () => {
       const rr = P.rooms.find(x => x.id === P.sel); if (!rr) return;
       const ii = P.items[rr.id] || (P.items[rr.id] = { kind: 'room', conf: 1 });
-      ii.kind = ii.kind === 'corridor' ? 'room' : 'corridor'; rr.name = ii.kind === 'corridor' ? '복도' : '';
+      ii.kind = ii.kind === 'corridor' ? 'room' : 'corridor'; rr.name = ii.kind === 'corridor' ? 'Corridor' : '';
       view.redraw(); renderBar();
     });
     on('#ib-corners', cornerMode);
@@ -156,12 +156,12 @@ export function createImporter(app) {
       const o = cur.opt, n = id => parseFloat($(id)?.value), pos = x => x > 0 ? x : undefined;
       if (cur.kind === 'image') {
         const w = pos(n('#ib-w')), h = pos(n('#ib-h')), p = pos(n('#ib-ppm'));
-        if (w && h && o.corners) o.size_m = [w, h]; else if (w || h) { toast('가로·세로는 네 모서리를 찍었을 때 둘 다 넣어요', true); return; } else delete o.size_m;
+        if (w && h && o.corners) o.size_m = [w, h]; else if (w || h) { toast('Width and height both require corners', true); return; } else delete o.size_m;
         if (p) o.px_per_m = p; else delete o.px_per_m;
         o.method = $('#ib-old').checked ? 'binary' : 'segment';
       } else if (cur.kind === 'svg') { const p = pos(n('#ib-ppm')); if (p) o.px_per_m = p; else delete o.px_per_m; }
       else { const v = n('#ib-scale'); if (v > 0) o.scale_m = v; else delete o.scale_m; }
-      endPreview(); make('다시 만드는 중…');
+      endPreview(); make('Rebuilding…');
     });
   }
   function delRooms(ids) {
@@ -172,7 +172,7 @@ export function createImporter(app) {
     view.redraw(); renderBar();
   }
 
-  // ---------- 사진 네 모서리 ----------
+  // ---------- photo corners ----------
   function cornerMode() {
     const box = $('#corner-pick'), img = $('#cp-img');
     const pts = (cur.opt.corners || []).map(p => [...p]);
@@ -185,7 +185,7 @@ export function createImporter(app) {
       s += pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${k * 1.8}" fill="${T.anchor}" stroke="${T.sel}" stroke-width="${k / 2}"/>
         <text x="${p[0] + k * 2.5}" y="${p[1] - k * 2}" font-size="${k * 5}" fill="${T.sel}" stroke="${T.bg}" stroke-width="${k / 3}" paint-order="stroke">${i + 1}</text>`).join('');
       $('#cp-svg').innerHTML = s;
-      $('#cp-msg').textContent = `사진 속 도면의 네 모서리를 누르세요 (순서 상관없음) · ${pts.length}/4`;
+      $('#cp-msg').textContent = `Click the four plan corners (any order) · ${pts.length}/4`;
       $('#cp-go').disabled = pts.length !== 4;
     };
     img.onload = () => { $('#cp-svg').setAttribute('viewBox', `0 0 ${img.naturalWidth} ${img.naturalHeight}`); paint(); };
@@ -199,23 +199,23 @@ export function createImporter(app) {
     $('#cp-go').onclick = () => {
       box.classList.add('hidden');
       cur.opt.corners = pts.map(p => p.map(Math.round)); delete cur.opt.size_m;
-      endPreview(); make('반듯하게 펴서 다시 찾는 중…');
+      endPreview(); make('Correcting perspective…');
     };
     box.classList.remove('hidden'); paint();
   }
 
-  // ---------- 적용 ----------
+  // ---------- apply ----------
   async function apply(replace) {
     const m = E.model;
     let align = null;
     if (cur.kind === 'image') {
-      app.busy('밑그림 저장 중…');
+      app.busy('Saving underlay…');
       try {
         const j = await post({ ...cur.opt, save_png: true });
         const a = j.plan.source.image_align;
         align = { ...a, origin_px: [r3(a.origin_px[0] - P.off[0] * a.px_per_m), r3(a.origin_px[1] + P.off[1] * a.px_per_m)] };
         app.project.has_plan_image = true;
-        if (j.image_size) {       // 방이 없어 plan.json 에 못 적을 때를 위해 이 브라우저에도 기억
+        if (j.image_size) {       // also remembered in this browser in case plan.json cannot be written (no rooms)
           Object.assign(app.bgCfg, { pxPerM: a.px_per_m, x: -align.origin_px[0] / a.px_per_m, y: (align.origin_px[1] - j.image_size[1]) / a.px_per_m });
           app.saveBgCfg();
         }
@@ -226,13 +226,13 @@ export function createImporter(app) {
     if (P.off[0] || P.off[1]) src.offset = [r3((src.offset?.[0] || 0) + P.off[0]), r3((src.offset?.[1] || 0) + P.off[1])];
     if (align) src.image_align = align; else if (m.source?.image_align) src.image_align = m.source.image_align;
     const rooms = P.rooms, doors = P.doors, n = rooms.length;
-    if (!m.rooms.length) replace = true;                 // 지금 방이 없으면 출처(사진·크기 정보)도 통째로
+    if (!m.rooms.length) replace = true;                 // with no current rooms, replace the source (image, scale info) too
     endPreview(); bar.classList.add('hidden');
     E.applyDraft(rooms, doors, align && !replace ? { image_align: align } : src, replace);
     if (align) app.loadBg();
     await E.saveNow();
-    toast(n ? `도면 ${replace ? '적용' : '추가'}: 방 ${n}개. 틀린 곳은 방을 눌러 고치세요`
-      : '사진을 밑그림으로 깔았어요. 왼쪽 "방 그리기"(R)나 "자동 방 찾기"(W)로 방을 만드세요');
+    toast(n ? `Floor plan ${replace ? 'applied' : 'added'}: ${n} rooms`
+      : 'Underlay set. Draw rooms with Room (R) or Room Wand (W).');
     app.refreshGuide();
   }
   function endPreview() { P = null; view.bg = null; E.setOverlay(null); app.applyBg(); }

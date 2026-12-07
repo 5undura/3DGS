@@ -1,7 +1,7 @@
-"""G: windows/*.bat 검사 (리눅스에서는 실행 못 하니 형식·경로만).
-- ASCII 만: 한글이 있으면 cmd 가 CP949 로 잘못 읽어 줄이 실행 안 됨 (3_train/PROGRESS.md 시행착오)
-- CRLF 줄바꿈: LF 만이면 cmd 가 goto 라벨·긴 줄을 잘못 읽을 수 있음
-- 참조 경로가 저장소 구조와 맞음
+"""G: windows/*.bat checks (cannot run on Linux, so format and paths only).
+- ASCII only: with Korean text cmd misreads it as CP949 and lines don't run (3_train/PROGRESS.md lessons)
+- CRLF line endings: with LF only, cmd may misread goto labels and long lines
+- Referenced paths match the repo layout
 """
 import re
 from pathlib import Path
@@ -28,11 +28,11 @@ def test_labels_exist(name):
     text = (WIN / name).read_text(encoding="ascii")
     labels = {m.lower() for m in re.findall(r"^:(\w+)", text, re.M)}
     for target in re.findall(r"goto :?(\w+)", text, re.I):
-        assert target.lower() == "eof" or target.lower() in labels, f"{name}: goto {target} 라벨 없음"
+        assert target.lower() == "eof" or target.lower() in labels, f"{name}: goto {target}: label not found"
 
 
 def _resolve(expr: str) -> Path:
-    """'%~dp0..\\..' 같은 식을 windows 폴더 기준 실제 경로로."""
+    """Resolve expressions like '%~dp0..\\..' to real paths relative to the windows folder."""
     rest = expr.replace("%~dp0", "").replace("\\", "/").strip("/")
     return (WIN / rest).resolve() if rest else WIN
 
@@ -61,7 +61,7 @@ def test_all_extra_has_gui_space_fill():
 
 
 def test_bat_commands_exist_in_cli():
-    """bat 이 부르는 명령·옵션이 cli 에 있음."""
+    """Commands and options called by the bat files exist in the cli."""
     import argparse
     calls = []
     orig = argparse.ArgumentParser.parse_args

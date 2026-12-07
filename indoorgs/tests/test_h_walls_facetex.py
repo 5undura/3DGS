@@ -1,4 +1,5 @@
-"""walls/facetex: 사진을 면에 투영한 텍스처 + 못 본 곳 패치 메우기 + repair 색 출처 (합성 실내)."""
+"""walls/facetex: photo-projected plane textures + patch fill of unseen areas + repair color source (synthetic indoor
+scene)."""
 import math
 
 import cv2
@@ -14,11 +15,11 @@ from indoorgs.walls import repair
 H_ROOM = 2.6
 RES = 0.015
 IMG_W, IMG_H, F = 320, 240, 250.0
-SS = 2                                   # 광선 초과 표본 (사진 한 픽셀 = SS x SS 광선 평균)
-DOOR = (4.4, 5.2, 0.0, 2.0)              # 벽 A:w0 의 문 구멍 (u0, u1, v0, v1)
-TILE = 0.30                              # 타일 한 변 (체크 무늬 주기 0.6 m)
+SS = 2                                   # ray supersampling (one photo pixel = mean of SS x SS rays)
+DOOR = (4.4, 5.2, 0.0, 2.0)              # door hole in wall A:w0 (u0, u1, v0, v1)
+TILE = 0.30                              # tile side (checker period 0.6 m)
 POSTER = (1.0, 2.0, 1.2, 2.0)
-GAINS = [0.85, 1 / 0.85, 1.1, 1 / 1.1, 1.0, 1.0]   # 사진별 노출 (기하 평균 1)
+GAINS = [0.85, 1 / 0.85, 1.1, 1 / 1.1, 1.0, 1.0]   # per-photo exposure (geometric mean 1)
 
 
 def make_planes():
@@ -31,7 +32,7 @@ def make_planes():
 
 
 def wall_rgb(u, v):
-    """벽 A:w0 의 참 색 (float RGB): 부드러운 줄눈의 체크 타일 + 부드러운 포스터."""
+    """True color of wall A:w0 (float RGB): checker tiles with soft grout + a soft poster."""
     u = np.asarray(u, float)
     v = np.asarray(v, float)
     iu, iv = np.floor(u / TILE), np.floor(v / TILE)
@@ -74,7 +75,8 @@ def rot2q(R):
 
 
 def render(planes, R, C, w=IMG_W, h=IMG_H, f=F):
-    """광선 쏘기 (SS x SS 초과 표본 평균). 벽 A:w0 은 wall_rgb, 다른 면은 단색, 문 너머는 검정."""
+    """Ray casting (mean of SS x SS supersamples). Wall A:w0 uses wall_rgb, other planes solid colors, black beyond
+    the door."""
     W2, H2 = w * SS, h * SS
     j, i = np.meshgrid(np.arange(W2), np.arange(H2))
     d = np.stack([((j + 0.5) / SS - w / 2) / f, ((i + 0.5) / SS - h / 2) / f, np.ones_like(j, float)],
@@ -102,7 +104,7 @@ def views():
 
 
 def make_scene(tmp_path, planes, gains=GAINS):
-    image_dir = tmp_path / "사진"
+    image_dir = tmp_path / "사진"                 # non-ASCII (Korean) folder name on purpose: tests cv2 path handling
     image_dir.mkdir(exist_ok=True)
     cams = {1: cm.Camera(1, 1, IMG_W, IMG_H, np.array([F, F, IMG_W / 2, IMG_H / 2]))}
     images = {}
@@ -143,7 +145,8 @@ def scene(tmp_path_factory):
 
 
 def edge_margin(tex, px=3):
-    """사진 텍스처 경계(못 본 곳·문·면 가장자리)에서 px 픽셀 안쪽만 (경계 픽셀은 시점 수가 적어 섞임)."""
+    """Only px pixels inside photo texture borders (unseen areas, door, plane edges) (border pixels mix due to few
+    views)."""
     from scipy import ndimage
     return ndimage.binary_erosion(tex.source == ft.SRC_PHOTO, np.ones((2 * px + 1, 2 * px + 1)))
 
@@ -154,17 +157,17 @@ def test_photo_texture_matches_truth(scene):
     assert (H, W) == (math.ceil(H_ROOM / RES - 1e-9), math.ceil(6.0 / RES - 1e-9))
     assert (tex.inside == inside).all()
     seen = tex.source == ft.SRC_PHOTO
-    assert seen.sum() * RES ** 2 > 8.0                       # 보인 곳 ~ 4.5 m x 2.6 m 중 대부분
-    # 문 구멍·못 본 쪽은 사진이 없음
+    assert seen.sum() * RES ** 2 > 8.0                       # most of the ~4.5 m x 2.6 m seen area
+    # no photos in the door hole or the unseen side
     _, _, uv, _ = ft.texture_grid(wall, RES)
     door = (uv[..., 0] > DOOR[0]) & (uv[..., 0] < DOOR[1]) & (uv[..., 1] < DOOR[3])
     assert not tex.inside[door].any() and (tex.source[door] == 0).all()
-    assert (tex.source[:, uv[0, :, 0] > 4.7] == 0).all()     # x 3.0 카메라 끝 (3.0 + 1.54 m) 너머
+    assert (tex.source[:, uv[0, :, 0] > 4.7] == 0).all()     # beyond the x 3.0 camera reach (3.0 + 1.54 m)
     assert (tex.support[seen] >= 2).all()
     m = edge_margin(tex)
     p = psnr(tex.image[m], truth[m])
     assert p > 30, p
-    # 노출 보정이 효과가 있음 (끄면 낮음)
+    # exposure compensation helps (lower when off)
     g = tex.meta["gains"]
     assert abs(g["f_001.png"][0] * 0.85 - 1) < 0.05 and abs(g["f_002.png"][1] * (1 / 0.85) - 1) < 0.05
     raw = ft.face_texture_from_photos(wall, model, image_dir, res=RES, occluders=planes, gain_comp=False)
@@ -178,15 +181,16 @@ def test_inpaint_patchmatch_beats_telea(scene):
     pm, filled = ft.inpaint_texture(tex, method="patchmatch", rng=0)
     te, filled_t = ft.inpaint_texture(tex, method="telea")
     assert (filled == filled_t).all()
-    assert (tex.source == pm.source)[~filled].all()                   # 나머지 안 바뀜
+    assert (tex.source == pm.source)[~filled].all()                   # the rest unchanged
     assert (pm.image[tex.source == 1] == tex.image[tex.source == 1]).all()
     assert (pm.source[filled] == ft.SRC_INPAINT).all()
     assert filled.sum() * RES ** 2 > 1.5
-    assert not (filled & ~inside).any()                              # 문 구멍 비어 있음
+    assert not (filled & ~inside).any()                              # door hole stays empty
     assert (pm.source[~inside] == 0).all() and (pm.image[~inside] == 0).all()
     assert pm.stats()["empty_m2"] == pytest.approx(0, abs=1e-6)
-    # (1) 사진 텍스처 가까이 메운 곳 (모서리, 문 왼쪽·위): 무늬 위상까지 맞음
-    # (2) 문 뒤 넓은 띠 (u > 5.25, 문 위 0.6 m 띠로만 이어짐): 위상은 못 맞혀도 타일 주기는 이어 감
+    # (1) fills near the photo texture (corner, left of/above the door): pattern phase matches too
+    # (2) wide strip behind the door (u > 5.25, connected only via a 0.6 m strip above the door): phase may be wrong
+    # but the tile period continues
     _, _, uv, _ = ft.texture_grid(wall, RES)
     band = filled & (uv[..., 0] > 5.25)
     near = filled & ~band
@@ -198,7 +202,8 @@ def test_inpaint_patchmatch_beats_telea(scene):
 
     def vcorr(im, lag):
         im = np.asarray(im, float)
-        sub = im[2:132, 352:398, 0] - im[2:132, 352:398, 2]          # 띠 안 (v 0.03..1.98), R-B = 체크 색
+        # inside the strip (v 0.03..1.98), R-B = checker color
+        sub = im[2:132, 352:398, 0] - im[2:132, 352:398, 2]
         sub = sub - sub.mean()
         return (sub[:-lag] * sub[lag:]).mean() / sub.var()
     per = int(round(2 * TILE / RES))
@@ -220,7 +225,7 @@ def test_inpaint_cap_and_mask(scene):
     assert out.meta["inpaint"]["skipped_m2"] > 1.5
     mask = np.zeros(tex.shape, bool)
     mask[10:20, 380:390] = True
-    mask[100:110, 150:160] = True                                     # 사진 픽셀 -> 안 바뀜
+    mask[100:110, 150:160] = True                                     # photo pixels -> unchanged
     out, filled = ft.inpaint_texture(tex, mask, method="patchmatch", rng=1)
     assert (tex.source[100:110, 150:160] == 1).all()
     assert filled[10:20, 380:390].all() and not filled[100:110, 150:160].any()
@@ -231,22 +236,23 @@ def test_inpaint_cap_and_mask(scene):
 def test_save_load_and_edit(scene, tmp_path):
     planes, wall, model, image_dir, tex, truth, inside = scene
     pm, _ = ft.inpaint_texture(tex, method="telea")
-    out = tmp_path / "tex 텍스처"
+    out = tmp_path / "tex 텍스처"                 # non-ASCII (Korean) folder name with a space on purpose
     paths = ft.save_textures({wall.id: pm}, out, planes)
     assert paths[0].name == "A_w0.png" and (out / "A_w0.json").is_file()
     back = ft.load_textures(out, planes)[wall.id]
     assert (back.image == pm.image).all() and (back.source == pm.source).all()
     assert (back.support == pm.support).all() and back.meta["edited"] is False
-    assert ft.load_textures(out)[wall.id].inside.sum() == inside.sum()     # JSON 의 면으로
-    # PNG 위 = 큰 v (천장 쪽)
+    assert ft.load_textures(out)[wall.id].inside.sum() == inside.sum()     # from the plane in the JSON
+    # PNG top = large v (ceiling side)
     png = cv2.imdecode(np.fromfile(str(paths[0]), np.uint8), cv2.IMREAD_COLOR)
     assert (png[0, 5, ::-1] == pm.image[-1, 5]).all()
-    # 포토샵처럼 고침: 반 크기로 줄이고 알파로 한 곳 지우기 + 빈 곳 칠하기
+    # edit like Photoshop: shrink to half size, erase one spot with alpha + paint an empty spot
     H, W = pm.shape
     small = cv2.resize(png, (W // 2, H // 2), interpolation=cv2.INTER_AREA)
     a = np.full(small.shape[:2], 255, np.uint8)
-    a[:10, :10] = 0                                                   # 위 왼쪽 (큰 v, 작은 u) 지움
-    small[-5:, 80:120] = (0, 0, 255)                                  # 문 아래쪽 (문 구멍 = inside 아님) 은 무시
+    a[:10, :10] = 0                                                   # erase top left (large v, small u)
+    # below the door (door hole = not inside) is ignored
+    small[-5:, 80:120] = (0, 0, 255)
     edited = np.dstack([small, a])
     ok, buf = cv2.imencode(".png", edited)
     buf.tofile(str(paths[0]))
@@ -254,11 +260,12 @@ def test_save_load_and_edit(scene, tmp_path):
     assert e.meta["edited"] and e.meta["resized"] and e.shape == (H, W)
     assert (e.source[-18:, :18] == 0).all()
     assert (e.source[~inside] == 0).all()
-    # 빈 곳에 알파 > 0 으로 칠한 곳 = 손 (source 3): 원래 비었던 곳을 비워 두고 저장한 뒤 칠함
+    # painted with alpha > 0 in an empty spot = hand (source 3): save with an originally empty spot left empty, then
+    # paint
     empty = tex.copy()
     ft.save_texture(empty, out / "b", wall)
     png = cv2.imdecode(np.fromfile(str(out / "b" / "A_w0.png"), np.uint8), cv2.IMREAD_COLOR)
-    png[60:80, 380:390] = (10, 200, 10)                               # u 5.7..5.85, v 1.4..1.7: 못 본 곳
+    png[60:80, 380:390] = (10, 200, 10)                               # u 5.7..5.85, v 1.4..1.7: unseen area
     rgba = np.dstack([png, np.full(png.shape[:2], 255, np.uint8)])
     ok, buf = cv2.imencode(".png", rgba)
     buf.tofile(str(out / "b" / "A_w0.png"))
@@ -268,7 +275,7 @@ def test_save_load_and_edit(scene, tmp_path):
 
 
 def _repair_ply(wall, names, seed=0, spacing=0.03):
-    """A:w0 위 납작한 가우시안 격자, 구멍 하나 (u 3.0, v 1.2, r 0.3)."""
+    """Grid of flat Gaussians on A:w0 with one hole (u 3.0, v 1.2, r 0.3)."""
     rng = np.random.default_rng(seed)
     uu, vv = np.meshgrid(np.arange(0.015, wall.size[0], spacing), np.arange(0.015, wall.size[1], spacing))
     U, V = uu.ravel() + rng.normal(0, 0.003, uu.size), vv.ravel() + rng.normal(0, 0.003, uu.size)
@@ -281,7 +288,7 @@ def _repair_ply(wall, names, seed=0, spacing=0.03):
     P = wall.point(U, V)
     for i, c in enumerate("xyz"):
         ply.data[c] = P[:, i]
-    q0 = np.array([np.cos(-np.pi / 4), np.sin(-np.pi / 4), 0, 0])      # 가우시안 z -> +y (벽 법선)
+    q0 = np.array([np.cos(-np.pi / 4), np.sin(-np.pi / 4), 0, 0])      # Gaussian z -> +y (wall normal)
     for i in range(4):
         ply.data[f"rot_{i}"] = q0[i]
     ply.data["scale_0"] = np.log(0.022)
@@ -312,11 +319,11 @@ def test_repair_with_texture(rest):
     want, src = tex.sample(uv)
     assert (src == 1).all()
     assert np.abs(rgb - want).max() < 0.05
-    assert np.abs(rgb - wall_rgb(uv[:, 0], uv[:, 1])).mean() < 4             # 참 무늬와도 맞음
+    assert np.abs(rgb - wall_rgb(uv[:, 0], uv[:, 1])).mean() < 4             # matches the true pattern too
     rest_names = [k for k in names if k.startswith("f_rest_")]
     rest_vals = np.stack([new[k] for k in rest_names], 1)
     assert (rest_vals == 0).all() if rest == "zero" else (np.abs(rest_vals).max() > 0)
-    # 텍스처 없는 면/곳은 예전 방식 그대로 (같은 rng -> 같은 결과)
+    # planes/spots without texture behave as before (same rng -> same result)
     a, _ = repair.repair_faces(ply, [wall], cell=0.05, min_cover=0.5, rng=1)
     b, _ = repair.repair_faces(ply, [wall], cell=0.05, min_cover=0.5, rng=1, texture={"X:w9": tex})
     np.testing.assert_array_equal(a.data, b.data)
@@ -326,6 +333,6 @@ def test_build_face_textures(scene):
     planes, wall, model, image_dir, tex, truth, inside = scene
     texs = ft.build_face_textures(planes, model, image_dir, res=0.03, faces=["A:w0", "A:w2"], method="telea")
     assert set(texs) == {"A:w0", "A:w2"}
-    assert (texs["A:w2"].source == 0).all()                         # 카메라 뒤 벽
+    assert (texs["A:w2"].source == 0).all()                         # wall behind the cameras
     t = texs["A:w0"]
     assert t.res == 0.03 and (t.source == ft.SRC_INPAINT).any() and (t.source == ft.SRC_PHOTO).any()

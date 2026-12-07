@@ -1,4 +1,5 @@
-"""cleanup 단계 (snap 뒤·repair 앞): 순서, 도면 좌표 아닌 구간, PLY 고르기(설정·시각·입력 이름), repair 입력, 설정·보고서."""
+"""cleanup stage (after snap, before repair): order, non-plan-coords sections, PLY choice (settings/mtime/input name),
+repair input, settings/report."""
 import json
 
 import numpy as np
@@ -13,7 +14,7 @@ S = snap_stage
 
 
 def _with_junk(ply, cam):
-    """벽 스플랫 + 카메라 자리 부유물 3개 + 불투명 바늘 10개 (벽 위, 긴 축 x)."""
+    """Wall splats + 3 floaters at camera spots + 10 opaque needles (on the wall, long axis x)."""
     n0 = ply.n
     out = plyio.make(n0 + 13, ply.names)
     out.data[:n0] = ply.data
@@ -25,7 +26,7 @@ def _with_junk(ply, cam):
     out.data["opacity"][n0:] = 3.0
     for k in range(3):
         out.data[f"scale_{k}"][n0:] = np.log(0.02)
-    out.data["scale_0"][n0 + 3:] = np.log(0.3)          # 바늘: 0.3 / 0.02 = 15
+    out.data["scale_0"][n0 + 3:] = np.log(0.3)          # needles: 0.3 / 0.02 = 15
     return out
 
 
@@ -58,18 +59,18 @@ def test_cleanup_runs_without_plan_coords(tmp_path):
     assert info["needles"]["n_needles"] == 10 and info["needles"]["n_pieces"] > 10
     assert info["quality_before"]["count"] == src.n and info["quality_after"]["count"] == plyio.read(run / S.CLEAN_PLY).n
     assert plyio.read(run / S.REMOVED_PLY).n == info["n_removed_total"] >= 3
-    assert plyio.read(run / "splat.ply").n == src.n                   # 원본 그대로
+    assert plyio.read(run / "splat.ply").n == src.n                   # original untouched
     assert st.is_done(ctx)
     assert fill.train_ply(ctx).name == S.CLEAN_PLY
     assert merge.section_ply(p, ctx.section, ctx.paths).name == S.CLEAN_PLY
-    assert any("도면 좌표가 아님" in m for m in logs)
-    # 입력이 새로워지면 다시
+    assert any("not plan coords" in m for m in logs)
+    # rerun when the input gets newer
     _touch(run / "splat.ply", (run / S.CLEAN_PLY).stat().st_mtime + 10)
     assert not st.is_done(ctx) and fill.train_ply(ctx).name == "splat.ply"
-    # 보고서
+    # report
     from indoorgs.stages import report
     html = report.build_html(p)
-    assert "학습 후 정리" in html and "camera 3" in html and "도면 좌표 아님" in html
+    assert "Post-training cleanup" in html and "camera 3" in html and "not plan coordinates" in html
 
 
 def test_cleanup_plan_coords_then_repair_uses_clean(tmp_path):
@@ -96,9 +97,9 @@ def test_cleanup_plan_coords_then_repair_uses_clean(tmp_path):
     assert info["floaters"]["removed_by"]["camera"] == 3
     out = plyio.read(run / S.CLEAN_PLY)
     on_wall = np.abs(out.data["y"] - TRUE_NORTH_Y) < 0.02
-    assert on_wall.sum() >= n_wall                                    # 면 근처 벽 스플랫은 하나도 안 지움
+    assert on_wall.sum() >= n_wall                                    # no wall splats near planes removed
     assert st.is_done(ctx)
-    # repair 는 정리한 것을 입력으로
+    # repair takes the cleaned PLY as input
     assert S.repair_input(ctx).name == S.CLEAN_PLY
     rp = S.Repair()
     assert not rp.is_done(ctx)
@@ -107,10 +108,10 @@ def test_cleanup_plan_coords_then_repair_uses_clean(tmp_path):
     assert schemas.read_json(run / S.REPAIR_JSON)["input"] == S.CLEAN_PLY
     assert rp.is_done(ctx)
     assert fill.train_ply(ctx).name == S.REPAIR_PLY
-    # 정리를 다시 돌리면 (clean 이 repaired 보다 새것) repair 는 낡음 -> clean 을 고르고 repair 다시 필요
+    # rerunning cleanup (clean newer than repaired) makes repair stale -> pick clean, repair needs rerun
     _touch(run / S.CLEAN_PLY, (run / S.REPAIR_PLY).stat().st_mtime + 10)
     assert not rp.is_done(ctx) and fill.train_ply(ctx).name == S.CLEAN_PLY
-    # snap 다시 -> clean·repaired 둘 다 낡음
+    # snap rerun -> clean and repaired both stale
     _touch(run / S.SNAP_PLY, (run / S.CLEAN_PLY).stat().st_mtime + 10)
     assert not st.is_done(ctx) and fill.train_ply(ctx).name == S.SNAP_PLY
     assert S.repair_input(ctx).name == S.SNAP_PLY
@@ -125,27 +126,29 @@ def test_chain_selection_mtime_config_and_input(tmp_path):
     pick = lambda: fill.train_ply(ctx).name                           # noqa: E731
     assert pick() == S.REPAIR_PLY
     assert merge.section_ply(p, ctx.section, ctx.paths).name == S.REPAIR_PLY
-    assert S.best_ply(run, True, False, True).name == S.CLEAN_PLY     # repair 꺼짐
-    assert S.best_ply(run, False, True, True).name == S.CLEAN_PLY     # snap 꺼짐, 입력 기록 없음 -> 시각만 봄
-    # clean.json 에 입력이 splat_walls.ply 로 적혀 있으면 snap 을 끈 지금은 안 씀
+    assert S.best_ply(run, True, False, True).name == S.CLEAN_PLY     # repair off
+    assert S.best_ply(run, False, True, True).name == S.CLEAN_PLY     # snap off, no input record -> mtime only
+    # if clean.json records splat_walls.ply as input, it is not used now that snap is off
     schemas.write_json(run / S.CLEAN_JSON, {"version": 1, "input": S.SNAP_PLY})
     assert S.best_ply(run, False, True, True).name == "splat.ply"
-    assert S.best_ply(run, True, True, False).name == S.REPAIR_PLY    # 정리 꺼짐, repaired 는 walls 보다 새것 (기록 없음)
+    # cleanup off, repaired newer than walls (no record)
+    assert S.best_ply(run, True, True, False).name == S.REPAIR_PLY
     schemas.write_json(run / S.REPAIR_JSON, {"version": 1, "input": S.CLEAN_PLY})
-    assert S.best_ply(run, True, True, False).name == S.SNAP_PLY      # repaired 는 clean 에서 만든 것 -> 정리 끄면 안 씀
+    # repaired was built from clean -> not used with cleanup off
+    assert S.best_ply(run, True, True, False).name == S.SNAP_PLY
     assert pick() == S.REPAIR_PLY
-    _touch(run / S.SNAP_PLY, t + 100)                                  # snap 다시 -> clean·repaired 낡음
+    _touch(run / S.SNAP_PLY, t + 100)                                  # snap rerun -> clean/repaired stale
     assert pick() == S.SNAP_PLY
     _touch(run / "splat.ply", t + 200)
     assert pick() == "splat.ply"
-    # 설정에서 정리를 끄면 예전 splat_clean.ply 안 씀
+    # cleanup off in settings -> old splat_clean.ply not used
     p2, ctx2, _ = setup(tmp_path / "b", extra="cleanup: {enabled: false}\n")
     run2 = ctx2.paths.train_run("brush", "default")
     for i, nm in enumerate(("splat.ply", S.SNAP_PLY, S.CLEAN_PLY)):
         _touch(run2 / nm, t + i)
     assert fill.train_ply(ctx2).name == S.SNAP_PLY
     assert not S.Cleanup().applies(ctx2)
-    assert S.repair_input(ctx2).name == S.SNAP_PLY                     # repair 는 cleanup 없이도 그대로
+    assert S.repair_input(ctx2).name == S.SNAP_PLY                     # repair works without cleanup too
 
 
 def test_prev_targets_and_snap_invalidates_clean(tmp_path):
@@ -162,7 +165,7 @@ def test_cleanup_moves_stale_outputs_aside(tmp_path):
     (ctx.paths.colmap / "register.json").write_text(json.dumps({"version": 1, "mapper": "mapper"}))
     run = ctx.paths.train_run("brush", "default")
     plyio.write(run / "splat.ply", _wall_ply())
-    _touch(run / S.CLEAN_PLY, 1_600_000_000)                           # 낡은 결과
+    _touch(run / S.CLEAN_PLY, 1_600_000_000)                           # stale result
     assert not S.Cleanup().is_done(ctx)
     assert S.Cleanup().run(ctx).ok
     assert any(q.name.startswith("splat_clean_prev_") for q in run.iterdir())
@@ -171,9 +174,11 @@ def test_cleanup_moves_stale_outputs_aside(tmp_path):
 def test_cleanup_config():
     base_d = {"sections": [{"name": "a", "video": "v.mp4"}]}
     c = config.parse(base_d)
-    assert c.cleanup.enabled == "auto" and config.cleanup_on(c) and c.cleanup.steps == ["floaters"]   # 11-28 RESULTS2 (Brush), 12-01 LichtFeld 는 auto 로 끔
+    # 11-28 RESULTS2 (Brush), 12-01 LichtFeld off via auto
+    assert c.cleanup.enabled == "auto" and config.cleanup_on(c) and c.cleanup.steps == ["floaters"]
     w = c.walls
-    # 11-29: snap·flatten 도 기본 끔 (예전 finetune+seed 자동 켬은 +0.24 dB 1회 근거뿐). remove_behind·repair 도 끔
+    # 11-29: snap/flatten also off by default (old auto-on finetune+seed rested on a single +0.24 dB result).
+    # remove_behind/repair off too
     assert (w.seed, w.snap, w.repair, w.remove_behind, w.flatten, w.trust_plan_dims) == (True, False, False, False, False,
                                                                                          False)
     w = config.parse({**base_d, "finetune": {"enabled": False}}).walls

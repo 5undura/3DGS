@@ -24,11 +24,11 @@ def test_register_plain(tmp_path, monkeypatch):
     res = Register().run(ctx)
     assert res.ok, res.message
     assert fake.names() == ["feature_extractor", "sequential_matcher", "mapper", "image_undistorter"]
-    # 4.2.1 기본 quadratic_overlap=1 은 2^k 장 떨어진 짝만 만듦 -> 항상 0
+    # 4.2.1 default quadratic_overlap=1 only makes pairs 2^k frames apart -> always 0
     assert arg(fake.calls[1], "--SequentialMatching.quadratic_overlap") == "0"
     fe = fake.calls[0]
     assert arg(fe, "--ImageReader.single_camera") == "1" and arg(fe, "--ImageReader.camera_model") == "OPENCV"
-    # 가장 큰 모델(0) 을 썼는지
+    # the largest model (0) was used
     assert arg(fake.calls[3], "--input_path").endswith("0")
     assert cm.count_images(ctx.paths.data_model) == 30
     assert json.loads((ctx.paths.colmap / "register.json").read_text())["mapper"] == "mapper"
@@ -47,7 +47,7 @@ def test_register_prior_fallback(tmp_path, monkeypatch):
 
     def ppm(cmd):
         seen["priors"] = database.count_pose_priors(arg(cmd, "--database_path"))
-        return 1                                          # pose_prior_mapper 실패
+        return 1                                          # pose_prior_mapper fails
     h["pose_prior_mapper"] = ppm
     fake = FakeRunner(h)
     monkeypatch.setattr(runner, "run", fake)
@@ -56,7 +56,7 @@ def test_register_prior_fallback(tmp_path, monkeypatch):
     assert fake.names() == ["feature_extractor", "exhaustive_matcher", "pose_prior_mapper", "mapper",
                             "image_undistorter"]
     assert seen["priors"] == 30
-    assert any("pose_prior_mapper 실패" in m for m in logs)
+    assert any("pose_prior_mapper failed" in m for m in logs)
     assert json.loads((ctx.paths.colmap / "register.json").read_text())["mapper"] == "mapper"
 
 
@@ -81,10 +81,10 @@ def test_register_failure_moves_aside_and_resumes(tmp_path, monkeypatch):
     fake = FakeRunner(h)
     monkeypatch.setattr(runner, "run", fake)
     res = Register().run(ctx)
-    assert not res.ok and "정합 실패" in res.message
+    assert not res.ok and "registration failed" in res.message
     assert any(p.name.startswith("sparse_failed_") for p in ctx.paths.colmap.iterdir())
     assert (ctx.paths.colmap / "matching.done").exists()
-    # 다시 돌리면 매칭은 건너뜀
+    # rerun skips matching
     fake2 = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake2)
     assert Register().run(ctx).ok
@@ -104,11 +104,11 @@ def test_register_feature_fail(tmp_path, monkeypatch):
 def test_register_no_colmap(tmp_path):
     root = make_project(tmp_path / "p", colmap=False)
     ctx, _ = ctx_of(root)
-    assert "COLMAP 없음" in Register().run(ctx).message
+    assert "COLMAP not found" in Register().run(ctx).message
 
 
 def test_register_loop_detection_offline_fallback(tmp_path, monkeypatch):
-    """어휘 트리를 못 받으면(오프라인) loop_detection 0 으로 한 번 더."""
+    """If the vocabulary tree can't be downloaded (offline), retry once with loop_detection 0."""
     root = make_project(tmp_path / "p")
     ctx, logs = ctx_of(root)
     h = colmap_handlers()
@@ -132,7 +132,7 @@ def test_register_vocab_tree_path(tmp_path, monkeypatch):
     assert arg(fake.calls[1], "--SequentialMatching.vocab_tree_path") == "C:/tools/vocab.bin"
 
 
-# ---------------------------------------------------------------- 두 번 정합 + 짝 검증 (pair_verify)
+# ------------------------------------------------------- two-pass registration + pair verification (pair_verify)
 import numpy as np  # noqa: E402
 
 from indoorgs.colmap import pair_verify  # noqa: E402
@@ -150,7 +150,7 @@ def _write_priors(ctx, n=30):
 
 
 def _patch_verify(monkeypatch, names, fake, n_ref=None):
-    """load_reference / verify_pairs / align 를 가짜로: 부른 시점(명령 몇 개 뒤)과 DB 경로를 기록."""
+    """Fake load_reference / verify_pairs / align: record when called (after how many commands) and the DB path."""
     seen = {}
 
     def load_ref(sparse_dir, priors, max_far_m=1.5, min_model=10, level=True, **kw):
@@ -193,30 +193,30 @@ def test_register_pair_verify_flow(tmp_path, monkeypatch):
     assert arg(seq, "--SequentialMatching.quadratic_overlap") == "0"
     assert arg(seq, "--SequentialMatching.loop_detection") == "0"
     assert arg(seq, "--SequentialMatching.overlap") == "20"
-    # 1차: db.db -> sparse_pass1
+    # pass 1: db.db -> sparse_pass1
     assert arg(p1, "--database_path").endswith("db.db") and arg(p1, "--output_path").endswith("sparse_pass1")
     assert arg(p1, "--overwrite_priors_covariance") == "0"
-    # 후보 짝: 같은 db.db 에 spatial 12 m, 이웃 300, ignore_z
+    # candidate pairs: same db.db, spatial 12 m, 300 neighbors, ignore_z
     assert arg(spa, "--database_path").endswith("db.db")
     assert float(arg(spa, "--SpatialMatching.max_distance")) == 12.0
     assert arg(spa, "--SpatialMatching.max_num_neighbors") == "300"
     assert arg(spa, "--SpatialMatching.ignore_z") == "1"
-    # 검증: 후보 추가 뒤, 사본에서. 사본 뒤로는 매처를 안 돌림
+    # verification: after adding candidates, on the copy. No matchers run on the copy afterwards
     assert seen["ref_dir"].endswith("sparse_pass1")
     assert seen["verify_db"].endswith("db_verified.db") and (col / "db_verified.db").exists()
     assert seen["verify_at"] == 4
     assert not any(fake.key(c) in MATCHERS for c in fake.calls[seen["verify_at"]:])
     kw = dict(seen["verify_kw"])
     loose = kw.pop("ref_loose")
-    assert len(kw.pop("prior_pos")) == 30 and kw.pop("unknown_max_m") == 0.0     # 동선 거리로 살리기는 기본 끔
-    assert len(kw.pop("route_yaw")) == 30                                          # + 진행 방향 검사
+    assert len(kw.pop("prior_pos")) == 30 and kw.pop("unknown_max_m") == 0.0     # route-distance keep is off by default
+    assert len(kw.pop("route_yaw")) == 30                                          # + heading check
     assert kw == {"seq_keep": 10, "rot_tol_deg": 30.0, "dir_tol_deg": 45.0, "drop_unknown": True}
-    assert loose is not None                                    # verify_unknown loose (기본)
-    # 2차: db_verified.db -> sparse, pose_prior_mapper (pass2_priors true 기본), 첫 시도는 seed 옵션 없음
+    assert loose is not None                                    # verify_unknown loose (default)
+    # pass 2: db_verified.db -> sparse, pose_prior_mapper (pass2_priors true by default), no seed on first attempt
     assert arg(p2, "--database_path").endswith("db_verified.db")
     assert arg(p2, "--output_path") == str(ctx.paths.sparse)
     assert arg(p2, "--overwrite_priors_covariance") == "0" and "--Mapper.random_seed" not in p2
-    # 직접 맞춘 모델을 undistort
+    # undistort the directly fitted model
     assert arg(und, "--input_path").replace("\\", "/").endswith("sparse_aligned/0")
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     assert info["mapper"] == "pose_prior_mapper" and info["aligned"] is True and info["mode"] == "pair_verify"
@@ -228,7 +228,7 @@ def test_register_pair_verify_flow(tmp_path, monkeypatch):
     for f in ("matching.done", "pass1.done", "candidates.done", "verify.done", "mapper.done"):
         assert (col / f).exists(), f
     assert paths_in_plan_coords(ctx.paths)
-    assert "짝 검증 10개 삭제" in res.message
+    assert "pair verification removed 10" in res.message
 
 
 def test_register_pair_verify_exhaustive_candidates(tmp_path, monkeypatch):
@@ -239,7 +239,7 @@ def test_register_pair_verify_exhaustive_candidates(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "run", fake)
     seen = _patch_verify(monkeypatch, names, fake)
     assert Register().run(ctx).ok
-    # 1차 매칭은 matcher 설정과 상관없이 sequential, 후보 추가가 exhaustive
+    # pass-1 matching is sequential regardless of matcher; candidates are added with exhaustive
     assert fake.names()[:4] == ["feature_extractor", "sequential_matcher", "pose_prior_mapper", "exhaustive_matcher"]
     assert seen["align_level"] is False
 
@@ -259,7 +259,7 @@ def test_register_pair_verify_pass2_falls_back_to_mapper(tmp_path, monkeypatch):
     assert arg(fake.calls[5], "--database_path").endswith("db_verified.db")
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
     assert info["mapper"] == "mapper" and info["aligned"] is True
-    assert paths_in_plan_coords(ctx.paths)          # mapper 라도 직접 맞췄으면 도면 좌표
+    assert paths_in_plan_coords(ctx.paths)          # floor plan coords even with mapper if fitted directly
     assert any(p.name.startswith("sparse_prior_failed_") for p in ctx.paths.colmap.iterdir())
 
 
@@ -269,14 +269,14 @@ def test_register_pair_verify_small_reference_uses_pass1(tmp_path, monkeypatch):
     names = _write_priors(ctx)
     fake = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake)
-    seen = _patch_verify(monkeypatch, names, fake, n_ref=10)          # 30장 중 10장 < 절반
+    seen = _patch_verify(monkeypatch, names, fake, n_ref=10)          # 10 of 30 images < half
     assert Register().run(ctx).ok
     assert fake.names() == ["feature_extractor", "sequential_matcher", "pose_prior_mapper", "spatial_matcher",
                             "image_undistorter"]
     assert "verify_db" not in seen and not (ctx.paths.colmap / "db_verified.db").exists()
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
     assert info["pair_verify"]["skipped"] and info["aligned"] is True
-    assert any("절반 미만" in m for m in logs)
+    assert any("under half" in m for m in logs)
 
 
 def test_register_pair_verify_resume_after_candidate_failure(tmp_path, monkeypatch):
@@ -289,10 +289,10 @@ def test_register_pair_verify_resume_after_candidate_failure(tmp_path, monkeypat
     monkeypatch.setattr(runner, "run", fake)
     _patch_verify(monkeypatch, names, fake)
     res = Register().run(ctx)
-    assert not res.ok and "후보 짝" in res.message
+    assert not res.ok and "candidate pair" in res.message
     col = ctx.paths.colmap
     assert (col / "pass1.done").exists() and (col / "sparse_pass1").is_dir() and ctx.paths.db.exists()
-    # 다시: 특징·1차는 건너뛰고 후보 추가부터
+    # rerun: features·pass 1 skipped, resumes from adding candidates
     fake2 = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake2)
     _patch_verify(monkeypatch, names, fake2)
@@ -318,14 +318,14 @@ def test_register_pair_verify_pass1_failure_plain_mapper(tmp_path, monkeypatch):
 
 
 def test_register_mode_change_rematches(tmp_path, monkeypatch):
-    """예전 방식(plain)으로 매칭만 끝난 DB 는 pair_verify 로 바뀌면 옆으로 치우고 다시 매칭."""
+    """A DB matched only with the old method (plain) is moved aside and rematched when switching to pair_verify."""
     root = make_project(tmp_path / "p")
     ctx, logs = ctx_of(root)
     h = colmap_handlers()
     h["mapper"] = lambda cmd: 1
     fake = FakeRunner(h)
     monkeypatch.setattr(runner, "run", fake)
-    assert not Register().run(ctx).ok                       # plain 매칭 끝, 정합 실패
+    assert not Register().run(ctx).ok                       # plain matching done, registration fails
     assert (ctx.paths.colmap / "matching.done").read_text() == "plain"
     names = _write_priors(ctx)
     fake2 = FakeRunner(colmap_handlers())
@@ -334,11 +334,12 @@ def test_register_mode_change_rematches(tmp_path, monkeypatch):
     assert Register().run(ctx).ok
     assert fake2.names()[:2] == ["feature_extractor", "sequential_matcher"]
     assert any(p.name.startswith("db_failed_") for p in ctx.paths.colmap.iterdir())
-    assert any("매칭 방식이 바뀜" in m for m in logs)
+    assert any("matching method changed" in m for m in logs)
 
 
 def test_register_pair_verify_priors_changed_restarts(tmp_path, monkeypatch):
-    """1차 정합 뒤 (후보 짝에서 실패) 동선을 고쳐 priors.json 이 바뀌면 낡은 1차 자세·DB 를 이어 쓰지 않음."""
+    """If the route is edited after pass 1 (failed at candidates) and priors.json changes, stale pass-1 poses·DB
+    are not reused."""
     root = make_project(tmp_path / "p")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
@@ -360,14 +361,14 @@ def test_register_pair_verify_priors_changed_restarts(tmp_path, monkeypatch):
     assert Register().run(ctx).ok
     assert fake2.names() == ["feature_extractor", "sequential_matcher", "pose_prior_mapper", "spatial_matcher",
                             "pose_prior_mapper", "image_undistorter"]
-    assert any("priors.json" in m and "바뀜" in m for m in logs)
-    # 낡은 중간 결과는 지우지 않고 옆으로
+    assert any("priors.json" in m and "changed" in m for m in logs)
+    # stale intermediates are moved aside, not deleted
     assert any(x.name.startswith("db_failed_") for x in col.iterdir())
     assert any(x.name.startswith("sparse_pass1_failed_") for x in col.iterdir())
 
 
 def test_register_rerun_does_not_resume_unfinished(tmp_path, monkeypatch):
-    """--rerun (예: extract 부터 다시)인데 register 가 끝나지 않은 상태였으면 낡은 DB·1차 결과를 이어 쓰지 않음."""
+    """--rerun (e.g. from extract) with an unfinished register: stale DB·pass-1 results are not reused."""
     root = make_project(tmp_path / "p")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
@@ -387,7 +388,7 @@ def test_register_rerun_does_not_resume_unfinished(tmp_path, monkeypatch):
 
 
 def test_register_pair_verify_mapper_fallback_without_level_not_aligned(tmp_path, monkeypatch):
-    """2차가 일반 mapper 로 바뀌었고 gimbal_level 이 꺼져 있으면 위 방향을 모르므로 도면 좌표라고 하지 않음."""
+    """Pass 2 switched to plain mapper with gimbal_level off: up direction unknown, so not floor plan coords."""
     root = make_project(tmp_path / "p", extra_yaml="register: {gimbal_level: false}\n")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
@@ -405,7 +406,7 @@ def test_register_pair_verify_mapper_fallback_without_level_not_aligned(tmp_path
 
 
 def test_register_pair_verify_settings_changed_reverifies(tmp_path, monkeypatch):
-    """2차 정합 전에 멈춘 뒤 짝 검증 설정을 바꾸면 옛 verify.done·db_verified.db 를 이어 쓰지 않음."""
+    """Pair verification settings changed after stopping before pass 2: old verify.done·db_verified.db not reused."""
     root = make_project(tmp_path / "p")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
@@ -431,13 +432,13 @@ def test_register_pair_verify_settings_changed_reverifies(tmp_path, monkeypatch)
     assert Register().run(ctx).ok
     assert seen["verify_kw"]["rot_tol_deg"] == 20.0
     assert fake2.names() == ["pose_prior_mapper", "image_undistorter"]
-    assert any("짝 검증 설정" in m for m in logs)
+    assert any("pair verification settings" in m for m in logs)
     assert any(x.name.startswith("db_verified_failed_") for x in col.iterdir())
     st = json.loads((col / "verify.done").read_text(encoding="utf-8"))
     assert st["settings"]["rot_tol_deg"] == 20.0
 
 
-# ---------------------------------------------------------------- 속도: pass1_stride, pass2_mapper (e2e_v4/SPEED.md)
+# ---------------------------------------------------------------- speed: pass1_stride, pass2_mapper (e2e_v4/SPEED.md)
 from indoorgs.stages import register as reg_mod  # noqa: E402
 
 
@@ -452,7 +453,7 @@ def test_pass1_image_list():
     names = [f"f_{i:05d}.jpg" for i in range(1, 11)]
     assert reg_mod.pass1_image_list(names, 1) == names
     assert reg_mod.pass1_image_list(list(reversed(names)), 3) == [names[i] for i in (0, 3, 6, 9)]
-    assert reg_mod.pass1_image_list(names, 4) == [names[i] for i in (0, 4, 8, 9)]     # 마지막 사진은 항상
+    assert reg_mod.pass1_image_list(names, 4) == [names[i] for i in (0, 4, 8, 9)]     # last image always included
     assert reg_mod.pass1_image_list([], 4) == []
 
 
@@ -471,7 +472,7 @@ def test_register_pass1_stride_image_list_and_interpolation(tmp_path, monkeypatc
     lst = arg(p1, "--Mapper.image_list_path")
     assert lst == str(col / "pass1_images.txt")
     assert (col / "pass1_images.txt").read_text(encoding="utf-8").split() == names[::3] + [names[-1]]
-    assert "--Mapper.image_list_path" not in p2                      # 2차는 전부
+    assert "--Mapper.image_list_path" not in p2                      # pass 2 uses all
     assert arg(p1, "--database_path").endswith("db.db")
     assert seen["ref_kw"] == {"order": names, "interp_max_gap": 6}
     assert (col / "pass1.done").read_text(encoding="utf-8").endswith("|stride=3")
@@ -481,7 +482,7 @@ def test_register_pass1_stride_image_list_and_interpolation(tmp_path, monkeypatc
 
 
 def test_register_pass1_stride_1_keeps_old_markers(tmp_path, monkeypatch):
-    """1 은 예전과 같음: 사진 목록 옵션 없음, 보간 없음, pass1.done·verify 설정 지문도 예전 그대로."""
+    """1 is the same as before: no image list option, no interpolation, pass1.done·verify fingerprints unchanged."""
     root = make_project(tmp_path / "p", extra_yaml="register: {pass1_stride: 1}\n")
     ctx, _ = ctx_of(root)
     names = _write_priors(ctx)
@@ -513,12 +514,12 @@ def test_register_pass1_stride_changed_before_candidates_redoes_pass1_only(tmp_p
     assert Register().run(ctx).ok
     assert fake2.names() == ["pose_prior_mapper", "spatial_matcher", "pose_prior_mapper", "image_undistorter"]
     assert "--Mapper.image_list_path" in fake2.calls[0]
-    assert any("1차부터 다시" in m for m in logs)
-    assert any(x.name.startswith("sparse_pass1_failed_") for x in ctx.paths.colmap.iterdir())   # 옛 1차는 옆으로
+    assert any("redo from pass 1" in m for m in logs)
+    assert any(x.name.startswith("sparse_pass1_failed_") for x in ctx.paths.colmap.iterdir())   # old pass 1 moved aside
 
 
 def test_register_pass1_stride_changed_after_candidates_rematches(tmp_path, monkeypatch):
-    """후보 짝이 이미 db.db 에 들어갔으면 1차를 다시 돌릴 수 없음 (가짜 짝이 1차에 섞임) -> 매칭부터."""
+    """If candidates are already in db.db, pass 1 can't be rerun (fake pairs would mix in) -> redo from matching."""
     root = make_project(tmp_path / "p", extra_yaml="register: {pass1_stride: 1}\n")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
@@ -537,8 +538,8 @@ def test_register_pass1_stride_changed_after_candidates_rematches(tmp_path, monk
     _patch_verify(monkeypatch, names, fake2)
     assert Register().run(ctx).ok
     assert fake2.names()[0] == "feature_extractor"
-    assert any("매칭부터 다시" in m for m in logs)
-    assert any(x.name.startswith("db_failed_") for x in ctx.paths.colmap.iterdir())             # 옛 db.db 는 옆으로
+    assert any("redo from matching" in m for m in logs)
+    assert any(x.name.startswith("db_failed_") for x in ctx.paths.colmap.iterdir())             # old db.db moved aside
 
 
 def test_register_pass2_global(tmp_path, monkeypatch):
@@ -553,7 +554,7 @@ def test_register_pass2_global(tmp_path, monkeypatch):
                             "view_graph_calibrator", "global_mapper", "image_undistorter"]
     col = ctx.paths.colmap
     vgc, glo = fake.calls[4], fake.calls[5]
-    # 검증한 사본의 사본(db_global.db)에서. db_verified.db 는 그대로 남음
+    # on a copy of the verified copy (db_global.db). db_verified.db is kept
     assert arg(vgc, "--database_path").endswith("db_global.db") and arg(glo, "--database_path").endswith("db_global.db")
     assert arg(glo, "--output_path") == str(ctx.paths.sparse) and arg(glo, "--image_path") == str(ctx.paths.frames)
     assert (col / "db_verified.db").exists() and (col / "db_global.db").exists()
@@ -575,7 +576,7 @@ def test_register_pass2_global_without_level_not_plan(tmp_path, monkeypatch):
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
     assert info["mapper"] == "global_mapper" and info["aligned"] is False and "align_level" not in seen
     assert not paths_in_plan_coords(ctx.paths)
-    assert any("global_mapper 결과인데 gimbal_level" in m for m in logs)
+    assert any("global_mapper result with gimbal_level" in m for m in logs)
 
 
 def test_register_pass2_global_failure_falls_back_to_prior_mapper(tmp_path, monkeypatch):
@@ -609,11 +610,11 @@ def test_register_pass2_mapper_change_reruns_pass2_only(tmp_path, monkeypatch):
     _patch_verify(monkeypatch, names, fake2)
     assert Register().run(ctx).ok
     assert fake2.names() == ["view_graph_calibrator", "global_mapper", "image_undistorter"]
-    assert any("2차 정합 방식이 바뀜" in m for m in logs)
+    assert any("pass-2 mapper changed" in m for m in logs)
     col = ctx.paths.colmap
-    assert any(x.name.startswith("sparse_failed_") for x in col.iterdir())          # 옛 2차 결과는 옆으로 (삭제 안 함)
+    assert any(x.name.startswith("sparse_failed_") for x in col.iterdir())          # old pass 2 moved aside
     assert json.loads((col / "register.json").read_text(encoding="utf-8"))["mapper"] == "global_mapper"
-    # 같은 설정으로 또 돌리면 정합은 건너뜀
+    # same settings again: registration skipped
     fake3 = FakeRunner(_global_handlers())
     monkeypatch.setattr(runner, "run", fake3)
     _patch_verify(monkeypatch, names, fake3)
@@ -630,16 +631,17 @@ def test_config_pass1_stride_and_pass2_mapper_checked(tmp_path):
             parse({**base, "register": bad})
 
 
-# ---------------------------------------------------------------- 2차 일반 mapper (pass2_priors) + 접힘 검사·다시 (SPEED.md 4절)
+# ------------------------------------- pass 2 plain mapper (pass2_priors) + fold check·retry (SPEED.md section 4)
 def _patch_align_seq(monkeypatch, stats_list):
-    """align_model_to_priors 를 부를 때마다 stats_list 의 다음 통계 (마지막 것은 반복)."""
+    """Each align_model_to_priors call returns the next stats from stats_list (the last one repeats)."""
     calls = {"n": 0}
 
     def align(model, priors, level=True):
         st = dict(stats_list[min(calls["n"], len(stats_list) - 1)])
         calls["n"] += 1
         n_mv, dist = st.pop("_move", (0, 0.0))
-        if n_mv:          # 접힘 검사는 사진마다 제약까지 거리를 직접 잼 -> 앞 n_mv 장을 y 로 dist 옮긴 모델
+        # fold check measures each image's distance to priors -> model with the first n_mv images moved by dist in y
+        if n_mv:
             ims = dict(model.images)
             for iid in sorted(ims)[:n_mv]:
                 im = ims[iid]
@@ -652,7 +654,7 @@ def _patch_align_seq(monkeypatch, stats_list):
 
 
 GOOD = {"resid_median_m": 0.2, "far_1m": 1}
-FOLD = {"resid_median_m": 0.5, "far_1m": 12, "_move": (12, 5.0)}   # 12/30 = 40% 가 5 m 떨어짐 > 20%
+FOLD = {"resid_median_m": 0.5, "far_1m": 12, "_move": (12, 5.0)}   # 12/30 = 40% are 5 m off > 20%
 
 
 def test_register_pass2_priors_change_reruns_pass2_only(tmp_path, monkeypatch):
@@ -664,7 +666,7 @@ def test_register_pass2_priors_change_reruns_pass2_only(tmp_path, monkeypatch):
     _patch_verify(monkeypatch, names, fake)
     assert Register().run(ctx).ok
     col = ctx.paths.colmap
-    # 예전 register.json (pass2_priors 없음 = pose_prior_mapper 로 끝난 것) 은 기본(true)과 같아 다시 안 함
+    # old register.json (no pass2_priors = finished with pose_prior_mapper) equals the default (true), not rerun
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     info.pop("pass2_priors")
     (col / "register.json").write_text(json.dumps(info), encoding="utf-8")
@@ -673,7 +675,7 @@ def test_register_pass2_priors_change_reruns_pass2_only(tmp_path, monkeypatch):
     _patch_verify(monkeypatch, names, fake1)
     assert Register().run(ctx).ok
     assert fake1.names() == ["image_undistorter"]
-    # false 로 바꾸면 2차만 다시, 일반 mapper 로
+    # switching to false reruns pass 2 only, with plain mapper
     ctx.project.cfg.register.pass2_priors = False
     fake2 = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake2)
@@ -682,10 +684,10 @@ def test_register_pass2_priors_change_reruns_pass2_only(tmp_path, monkeypatch):
     assert fake2.names() == ["mapper", "image_undistorter"]
     assert arg(fake2.calls[0], "--database_path").endswith("db_verified.db")
     assert "--overwrite_priors_covariance" not in fake2.calls[0]
-    assert any("pass2_priors" in m and "2차 정합부터 다시" in m for m in logs)
+    assert any("pass2_priors" in m and "redo from pass 2" in m for m in logs)
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     assert info["mapper"] == "mapper" and info["pass2_priors"] is False and info["aligned"] is True
-    # true 로 되돌리면 다시 2차만, pose_prior_mapper 로
+    # back to true reruns pass 2 only, with pose_prior_mapper
     ctx.project.cfg.register.pass2_priors = True
     fake3 = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake3)
@@ -695,8 +697,8 @@ def test_register_pass2_priors_change_reruns_pass2_only(tmp_path, monkeypatch):
     assert arg(fake3.calls[0], "--database_path").endswith("db_verified.db")
     info = json.loads((col / "register.json").read_text(encoding="utf-8"))
     assert info["mapper"] == "pose_prior_mapper" and info["pass2_priors"] is True and info["aligned"] is True
-    assert sum(x.name.startswith("sparse_failed_") for x in col.iterdir()) == 2       # 옛 2차 결과는 옆으로
-    # 같은 설정이면 건너뜀
+    assert sum(x.name.startswith("sparse_failed_") for x in col.iterdir()) == 2       # old pass 2 results moved aside
+    # same settings: skipped
     fake4 = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake4)
     _patch_verify(monkeypatch, names, fake4)
@@ -752,14 +754,14 @@ def test_register_fold_retry_with_new_seed(tmp_path, monkeypatch):
     att = info["pass2_attempts"]
     assert [a["seed"] for a in att] == [None, 1] and [a["folded"] for a in att] == [True, False]
     assert att[1]["chosen"] and not att[0].get("chosen") and info["folded"] is False
-    assert att[0]["fold"]["far_frac"] == 0.4 and "3 m" in att[0]["why"][0]     # 75%가 접힌 쪽 -> far_m 상한 3 m
-    assert att[0]["fold"]["segments"][0]["range"] == "#1~#12"                          # 어디가 문제인지
+    assert att[0]["fold"]["far_frac"] == 0.4 and "3 m" in att[0]["why"][0]     # 75% folded -> far_m capped at 3 m
+    assert att[0]["fold"]["segments"][0]["range"] == "#1~#12"                          # where the problem is
     assert info["align"]["far_1m"] == 1 and info["model"] == "sparse_aligned/0" and info["aligned"] is True
-    # 접힌 시도는 옆으로 (삭제 안 함), 이름이 register.json 에
+    # folded attempts moved aside (not deleted), names in register.json
     assert (col / att[0]["moved"]["sparse"]).is_dir() and att[0]["moved"]["sparse"].startswith("sparse_fold1_")
     assert (col / att[0]["moved"]["aligned"]).is_dir()
     assert (col / "sparse_aligned" / "0").is_dir()
-    assert any("접힌 것 같음" in m for m in logs)
+    assert any("looks folded" in m for m in logs)
 
 
 def test_register_fold_all_attempts_keeps_lowest_residual(tmp_path, monkeypatch):
@@ -769,7 +771,7 @@ def test_register_fold_all_attempts_keeps_lowest_residual(tmp_path, monkeypatch)
     fake = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake)
     _patch_verify(monkeypatch, names, fake)
-    # 16/30 장이 3·2·4 m 떨어짐 -> 잔차 중앙 3·2·4 m > 1.25 m (= 2.5 x sigma 0.5): 모두 접힘, 서로 다름
+    # 16/30 images 3·2·4 m off -> median residual 3·2·4 m > 1.25 m (= 2.5 x sigma 0.5): all folded, all different
     _patch_align_seq(monkeypatch, [{"resid_median_m": 0.6, "far_1m": 10, "_move": (16, 3.0)},
                                    {"resid_median_m": 0.4, "far_1m": 10, "_move": (16, 2.0)},
                                    {"resid_median_m": 0.9, "far_1m": 10, "_move": (16, 4.0)}])
@@ -787,7 +789,7 @@ def test_register_fold_all_attempts_keeps_lowest_residual(tmp_path, monkeypatch)
         assert (col / a["moved"]["sparse"]).is_dir() and (col / a["moved"]["aligned"]).is_dir()
     assert (col / "sparse").is_dir() and (col / "sparse_aligned" / "0").is_dir()
     assert sum(x.name.startswith("sparse_fold") for x in col.iterdir()) == 2
-    assert any("2번째 시도를 씀" in m and "모두 접힘" in m for m in logs)
+    assert any("using attempt 2" in m and "all folded" in m for m in logs)
 
 
 def test_register_fold_retry_mapper_failure_restores_first(tmp_path, monkeypatch):
@@ -839,7 +841,7 @@ def test_config_pass2_priors_and_fold_retries(tmp_path):
 
 
 def test_register_fold_retry_default_prior_mapper_gets_seed(tmp_path, monkeypatch):
-    root = make_project(tmp_path / "p", extra_yaml="register: {fold_retries: 1}\n")     # 기본 pass2_priors true
+    root = make_project(tmp_path / "p", extra_yaml="register: {fold_retries: 1}\n")     # default pass2_priors true
     ctx, _ = ctx_of(root)
     names = _write_priors(ctx)
     fake = FakeRunner(colmap_handlers())
@@ -855,7 +857,7 @@ def test_register_fold_retry_default_prior_mapper_gets_seed(tmp_path, monkeypatc
 
 
 def test_register_feature_args_passthrough(tmp_path, monkeypatch):
-    """register.extract_args·match_args 를 feature_extractor·모든 매처에 그대로 덧붙이고, 바뀌면 매칭부터 다시."""
+    """register.extract_args·match_args appended as-is to feature_extractor·all matchers; change -> redo matching."""
     root = make_project(tmp_path / "p")
     ctx, logs = ctx_of(root)
     names = _write_priors(ctx)
@@ -871,7 +873,7 @@ def test_register_feature_args_passthrough(tmp_path, monkeypatch):
     for m in ("sequential_matcher", "spatial_matcher"):
         assert arg(by[m], "--Y.type") == "B"
     assert "feat=" in (ctx.paths.colmap / "matching.done").read_text()
-    # 옵션을 바꾸면 이전 DB 는 옆으로 옮기고 특징점부터 다시
+    # changing options moves the old DB aside and redoes features
     rc.match_args = ["--Y.type", "C"]
     fake2 = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake2)
@@ -879,4 +881,4 @@ def test_register_feature_args_passthrough(tmp_path, monkeypatch):
     ctx2 = StageContext(ctx.project, ctx.section, ctx.paths, logs.append)
     Register().run(ctx2)
     assert fake2.names()[0] == "feature_extractor"
-    assert any("매칭 방식이 바뀜" in m for m in logs)
+    assert any("matching method changed" in m for m in logs)

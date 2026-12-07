@@ -14,10 +14,10 @@ def make_video(path, n=60, fps=10.0, size=(160, 120)):
     rng = np.random.default_rng(1)
     base = (rng.random((size[1] * 2, size[0] * 4)) * 255).astype(np.uint8)
     for i in range(n):
-        x = i * 4                                    # 옆으로 움직이는 무늬
+        x = i * 4                                    # pattern moving sideways
         fr = cv2.cvtColor(base[:size[1], x:x + size[0]].copy(), cv2.COLOR_GRAY2BGR)
         if i == 30:
-            fr = cv2.GaussianBlur(fr, (15, 15), 5)   # 흐린 프레임
+            fr = cv2.GaussianBlur(fr, (15, 15), 5)   # blurred frame
         w.write(fr)
     w.release()
 
@@ -25,14 +25,14 @@ def make_video(path, n=60, fps=10.0, size=(160, 120)):
 def test_pick_frames(tmp_path):
     v = tmp_path / "v.avi"
     make_video(v)
-    out = tmp_path / "한글" / "frames"
+    out = tmp_path / "한글" / "frames"  # non-ASCII (Korean) folder name on purpose
     done = pick_frames(str(v), out, PickArgs(min_diff=4))
     files = sorted(out.glob("*.jpg"))
     assert done["count"] == len(files) > 5
     assert done["total_frames"] == 60 and abs(done["fps"] - 10.0) < 0.01
     assert files[0].name == "f_00001_000000.jpg"
     assert "f_" in files[-1].name and len(files[-1].stem.split("_")[2]) == 6
-    assert not any(f.name.endswith("_000030.jpg") for f in files)    # 흐린 프레임은 안 남김
+    assert not any(f.name.endswith("_000030.jpg") for f in files)    # blurred frame not kept
     assert cv2.imdecode(np.fromfile(str(files[0]), np.uint8), cv2.IMREAD_COLOR) is not None
 
 
@@ -45,7 +45,7 @@ def test_extract_stage(tmp_path):
     p = Project(root)
     sec, paths = p.sections()[0]
     paths.frames.mkdir(parents=True)
-    (paths.frames / "f_00001_000000.jpg").write_bytes(b"old")       # 끊긴 실행의 흔적
+    (paths.frames / "f_00001_000000.jpg").write_bytes(b"old")       # leftover of an interrupted run
     ctx = StageContext(p, sec, paths, lambda m: None)
     res = Extract().run(ctx)
     assert res.ok, res.message

@@ -1,7 +1,7 @@
 [project]
 name = "indoorgs"
 version = "0.0.1"
-description = "실내 공간 원클릭 3DGS: 영상 -> 추출 -> 정합(도면·동선 보조) -> 학습 -> 보강 -> 한 건물 PLY"
+description = "One-click indoor 3DGS: video -> frames -> registration (floor plan / route aided) -> training -> fill -> one building PLY"
 requires-python = ">=3.10"
 dependencies = [
   "numpy>=1.24",

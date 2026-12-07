@@ -1,25 +1,32 @@
-"""2차 정합 결과가 접혔는지(모델 일부가 엉뚱한 곳·방향에 놓임) 제약 맞춤 통계로 판정 + 어디가 문제인지.
+"""Judge from prior-fit statistics whether pass-2 registration folded (part of the model placed in the wrong
+spot/direction) + where the problem is.
 
-register 의 2차 정합 뒤, 수평·제약 맞춤(pair_verify.align_model_to_priors)까지 한 모델로 판정한다:
-- far_frac: 제약 위치에서 far_m 넘게 떨어진 사진 비율
-- resid_median_m: 제약 맞춤 잔차 중앙
-- teleports: 촬영 순서로 이동 속도가 튄 곳 수 (diagnose.find_teleports 와 같은 판정)
-- rot_frac: 1차 기준 자세(pass1, 도면 좌표)와 카메라 회전이 rot_tol_deg 넘게 다른 사진 비율.
-  거울·좌우 뒤집힘·반대로 놓인 구간처럼 위치는 비슷해도 방향이 틀린 경우를 잡음
+After register's pass 2, judge on the model after leveling and prior fit (pair_verify.align_model_to_priors):
+- far_frac: fraction of images more than far_m from their prior position
+- resid_median_m: median prior-fit residual
+- teleports: number of speed jumps along capture order (same test as diagnose.find_teleports)
+- rot_frac: fraction of images whose camera rotation differs from the pass-1 reference pose (pass1, floor-plan coords)
+  by more than rot_tol_deg. Catches mirrored, left-right flipped, or reversed sections where position is close but
+  orientation is wrong
 
-문턱을 동선 불확실성에 맞춤 (12-01, 실제 영상 복도 1·2 헛경고: docs/RESULT_5070_CORRIDOR12.md 3-2·3-3):
-대충 그린 동선(오차 0.5~1 m)에서는 맞은 모델도 제약과 1 m 넘게 떨어진 사진이 30%, 잔차 중앙 0.80 m (복도 2: 0.62 m) 라
-예전 고정 문턱(1 m, 20%)이 접힘으로 판정, 다시 해도 수치가 같았음 (회당 2~3시간).
-- 동선 오차 s = max(path.json sigma_xy, 잔차 중앙 / 1.177, 잔차 75% / 1.665) (2차원 정규 오차 크기 = Rayleigh 분포의
-  중앙값·75 백분위). 대충 그린 동선은 오차가 몰린 구간이 있어(멈춘 곳·고정점 시간) 꼬리가 길어 75 백분위도 봄.
-  측정값 쪽은 SIGMA_CAP_M 까지만 (모델이 크게 접혀 잔차가 커져도 far_m 이 3 m 를 넘지 않게)
-- far_m = max(1 m, far_sigma x s): sigma 0.5·잔차 0.28 (합성 v4 맞음) -> 1.5 m, 잔차 0.80 (복도 1) -> 2.04 m
-- 잔차 중앙 문턱 = max(fold_resid_m, 2.5 x sigma_xy) (path.json 값만, 측정값 안 씀)
-- 회전: 1차 조각(모델)마다 요 차이 중앙값을 먼저 뺌. 1차가 여러 조각이면 짧은 조각은 대충 그린 동선에 맞출 때 요가
-  수십 도 틀릴 수 있음 (그러면 그 조각 사진이 모두 "회전 다름"). 조각 안에서 따로 돈 구간(접힘)만 셈. 조각별 요 차이는 기록만
-순간이동은 동선과 상관없으므로 그대로.
-어디가 문제인지: 촬영 순서로 "먼 사진" 또는 "회전 다른 사진"이 이어진 구간 (사진 번호 범위, 잔차 중앙) = segments,
-50장 단위 잔차 중앙 = blocks. register.json pass2_attempts[].fold 와 로그에 씀.
+Thresholds scaled to route uncertainty (12-01, false alarms on real corridors 1, 2: docs/RESULT_5070_CORRIDOR12.md 3-2,
+3-3): With a roughly drawn route (0.5~1 m error), even a correct model has 30% of images > 1 m from priors and median
+residual 0.80 m (corridor 2: 0.62 m), so the old fixed thresholds (1 m, 20%) flagged a fold, and retries gave the same
+numbers (2~3 hours each).
+- route error s = max(path.json sigma_xy, median residual / 1.177, 75th pct residual / 1.665) (2-D normal error
+  magnitude = Rayleigh median / 75th percentile). Rough routes have sections with concentrated error (stops, knot
+  times), so the tail is long; the 75th pct is used too. Measured values are capped at SIGMA_CAP_M (so far_m stays
+  <= 3 m even if a badly folded model inflates residuals)
+- far_m = max(1 m, far_sigma x s): sigma 0.5, residual 0.28 (synthetic v4 correct) -> 1.5 m, residual 0.80 (corridor
+  1) -> 2.04 m
+- median residual threshold = max(fold_resid_m, 2.5 x sigma_xy) (path.json value only, not measured)
+- rotation: subtract the median yaw difference per pass-1 piece (model) first. If pass 1 has several pieces, short
+  pieces can be tens of degrees off in yaw when fit to a rough route (then all their images count as "rotation
+  differs"). Only sections rotated within a piece (folds) count. Per-piece yaw diff is logged only
+Teleports do not depend on the route, so unchanged.
+Where the problem is: runs of "far images" or "rotation-differs images" along capture order (image number range, median
+residual) = segments, median residual per 50 images = blocks. Written to register.json pass2_attempts[].fold and the
+log.
 """
 from __future__ import annotations
 
@@ -30,13 +37,13 @@ import numpy as np
 from . import model as cmodel
 
 ROT_TOL_DEG = 30.0
-RAYLEIGH_MEDIAN = 1.1774     # 2차원 정규 오차 크기의 중앙값 / sigma
-RAYLEIGH_Q75 = 1.6651        # 75 백분위 / sigma
-SIGMA_CAP_M = 1.0            # 측정한 동선 오차 추정의 상한 (m)
+RAYLEIGH_MEDIAN = 1.1774     # median of 2-D normal error magnitude / sigma
+RAYLEIGH_Q75 = 1.6651        # 75th percentile / sigma
+SIGMA_CAP_M = 1.0            # upper bound of the measured route error estimate (m)
 FAR_MIN_M = 1.0
-RESID_SIGMA = 2.5            # 잔차 중앙 문턱 = max(fold_resid_m, RESID_SIGMA x sigma_xy)
-SEG_GAP = 5                  # 문제 사진 사이 이 장수 이하로 끊겨도 한 구간
-SEG_MIN = 5                  # 이 장수 미만 구간은 안 적음
+RESID_SIGMA = 2.5            # median residual threshold = max(fold_resid_m, RESID_SIGMA x sigma_xy)
+SEG_GAP = 5                  # gaps of at most this many images between bad images stay one section
+SEG_MIN = 5                  # sections shorter than this are not reported
 BLOCK = 50
 
 
@@ -46,7 +53,7 @@ def rot_diff_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:
 
 
 def route_sigma(priors: dict | None, default: float = 0.5) -> float:
-    """priors.json 의 수평 sigma 중앙값 (= path.json sigma_xy). 없으면 default."""
+    """Median horizontal sigma in priors.json (= path.json sigma_xy). default if missing."""
     s = [float(f["sigma"][0]) for f in (priors or {}).get("frames", []) if f.get("sigma")]
     return float(np.median(s)) if s else default
 
@@ -65,7 +72,8 @@ def _seq(name: str) -> int | None:
 
 
 def _segments(names: list[str], bad: np.ndarray, d: np.ndarray, rot: np.ndarray, top: int = 8) -> list[dict]:
-    """촬영 순서(이름 순)로 bad 가 이어진 구간. SEG_GAP 장 이하로 끊긴 것은 이음, SEG_MIN 장 미만은 뺌. 큰 순."""
+    """Runs of bad along capture order (name order). Gaps <= SEG_GAP images are joined, runs < SEG_MIN images dropped.
+    Largest first."""
     o = np.argsort(names)
     nm = [names[i] for i in o]
     b, dd, rr = bad[o], d[o], rot[o]
@@ -95,7 +103,7 @@ def _segments(names: list[str], bad: np.ndarray, d: np.ndarray, rot: np.ndarray,
 
 
 def _blocks(names: list[str], d: np.ndarray, bad: np.ndarray) -> list[list]:
-    """사진 번호 BLOCK 장 단위 [시작 #, 끝 #, 잔차 중앙 m, 문제 비율]."""
+    """Per BLOCK images [start #, end #, median residual m, bad fraction]."""
     g: dict[int, list] = {}
     for n, x, b in zip(names, d, bad):
         q = _seq(n)
@@ -114,10 +122,11 @@ def _blocks(names: list[str], d: np.ndarray, bad: np.ndarray) -> list[list]:
 def fold_metrics(model: cmodel.Model, align: dict, ref_poses: dict | None = None,
                  rot_tol_deg: float = ROT_TOL_DEG, priors: dict | None = None, sigma_xy: float | None = None,
                  far_sigma: float = 3.0, ref_group: dict | None = None) -> dict:
-    """model: 제약에 맞춘(도면 좌표) 모델. align: align_model_to_priors 통계. ref_poses: {이름: (R_world_from_cam, 중심)}.
-    priors 를 주면 사진마다 제약까지 거리를 직접 재어 동선 오차에 맞춘 문턱(far_m)·구간을 씀 (없으면 예전: align far_1m).
-    ref_group: {이름: 1차 모델 번호} 면 조각마다 요 차이를 빼고 회전 비교."""
-    from ..stages.diagnose import find_teleports          # 순간이동 판정은 diagnose 와 같은 것 하나만
+    """model: model fit to priors (floor-plan coords). align: align_model_to_priors stats. ref_poses: {name:
+    (R_world_from_cam, center)}. If priors is given, measure each image's distance to its prior and use
+    route-error-scaled thresholds (far_m) and sections (else old: align far_1m). ref_group: {name: pass-1 model index}
+    subtracts per-piece yaw difference before comparing rotation."""
+    from ..stages.diagnose import find_teleports          # single teleport test shared with diagnose
     ims = list(model.images.values())
     names = [im.name for im in ims]
     n_pri = int(align.get("n_priors") or 0)
@@ -154,7 +163,7 @@ def fold_metrics(model: cmodel.Model, align: dict, ref_poses: dict | None = None
         raw = np.array([rot_diff_deg(ref_poses[names[k]][0], ims[k].R.T) for k in sel])
         rot[sel] = raw
         if ref_group:
-            # 조각마다 요 차이(새 R ≈ Rz(a) 기준 R) 중앙값을 빼고 다시 잼
+            # subtract the per-piece median yaw difference (new R ≈ Rz(a) ref R) and re-measure
             yaw: dict[int, list] = {}
             for k in sel:
                 M = ims[k].R.T @ ref_poses[names[k]][0].T
@@ -179,40 +188,42 @@ def fold_metrics(model: cmodel.Model, align: dict, ref_poses: dict | None = None
 
 
 def judge(m: dict, far_frac: float, resid_m: float, teleports: int, rot_frac: float) -> list[str]:
-    """접힘 이유 목록 (비면 접히지 않음). resid_m 은 fold_metrics 의 sigma_xy 가 있으면 max(resid_m, 2.5 sigma_xy)."""
+    """List of fold reasons (empty = not folded). resid_m becomes max(resid_m, 2.5 sigma_xy) if fold_metrics has
+    sigma_xy."""
     why = []
     fm = m.get("far_m", 1.0)
     if m.get("far_frac") is not None and m["far_frac"] > far_frac:
-        why.append(f"제약에서 {fm:.2g} m 넘는 사진 {m['far_frac']:.0%} > {far_frac:.0%}")
+        why.append(f"{m['far_frac']:.0%} of images > {fm:.2g} m from prior (limit {far_frac:.0%})")
     r = m.get("resid_median_m")
     lim = max(resid_m, RESID_SIGMA * m["sigma_xy"]) if m.get("sigma_xy") else resid_m
     if r is not None and not math.isnan(r) and r > lim:
-        why.append(f"제약 맞춤 잔차 중앙 {r:.2f} m > {lim:g} m")
+        why.append(f"median prior-fit residual {r:.2f} m > {lim:g} m")
     if teleports > 0 and m.get("teleports", 0) >= teleports:
-        why.append(f"순간이동 {m['teleports']}곳 >= {teleports}")
+        why.append(f"{m['teleports']} teleports >= {teleports}")
     if m.get("rot_frac") is not None and m["rot_frac"] > rot_frac:
-        why.append(f"1차 기준 자세와 회전이 {ROT_TOL_DEG:g}° 넘게 다른 사진 {m['rot_frac']:.0%} > {rot_frac:.0%}")
+        why.append(f"{m['rot_frac']:.0%} of images rotated > {ROT_TOL_DEG:g}° from pass-1 ref (limit {rot_frac:.0%})")
     return why
 
 
 def where(m: dict, top: int = 3) -> str:
-    """문제 구간 한 줄 (로그용). 없으면 빈 글."""
+    """One-line problem-section summary (for the log). Empty string if none."""
     segs = (m or {}).get("segments") or []
     parts = []
     for s in segs[:top]:
-        t = f"{s['range']} ({s['bad']}/{s['images']}장"
+        t = f"{s['range']} ({s['bad']}/{s['images']} images"
         if s.get("resid_median_m") is not None:
-            t += f", 제약까지 {s['resid_median_m']:.2f} m"
+            t += f", {s['resid_median_m']:.2f} m to prior"
         if s.get("rot_median_deg") is not None:
-            t += f", 회전 차 {s['rot_median_deg']:.0f}°"
+            t += f", rot diff {s['rot_median_deg']:.0f}°"
         parts.append(t + ")")
     if (m or {}).get("teleport_at"):
-        parts.append("순간이동 " + ", ".join(m["teleport_at"][:3]))
+        parts.append("teleport " + ", ".join(m["teleport_at"][:3]))
     return "; ".join(parts)
 
 
 def score(att: dict) -> tuple:
-    """시도 고르기: 접히지 않은 것 > 맞춤 잔차 작은 것 > 등록 사진 많은 것. 맞춤 못 한 시도는 맨 뒤."""
+    """Pick an attempt: not folded > smaller fit residual > more registered images. Attempts that failed to fit go
+    last."""
     m = att.get("fold") or {}
     r = m.get("resid_median_m")
     r = float("inf") if r is None or (isinstance(r, float) and math.isnan(r)) else r
@@ -220,8 +231,8 @@ def score(att: dict) -> tuple:
 
 
 def same_result(a: dict | None, b: dict | None) -> bool:
-    """두 시도의 접힘 수치가 사실상 같은지 (복도 2: 다시 해도 같음 -> 더 다시 하지 않음).
-    잔차 중앙 차 10% 안, 먼 사진 비율 차 3%p 안, 순간이동 수 차 2 안."""
+    """Whether two attempts' fold numbers are effectively the same (corridor 2: retries are identical -> stop retrying).
+    Median residual within 10%, far-image fraction within 3 pp, teleport count within 2."""
     if not a or not b:
         return False
     try:

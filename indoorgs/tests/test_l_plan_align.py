@@ -1,4 +1,4 @@
-"""5번: 도면 벽을 축척·수평 기준으로 (walls/plan_align.py) + walls 기록 + merge 적용."""
+"""Item 5: plan walls as scale/level reference (walls/plan_align.py) + walls record + merge application."""
 import json
 import math
 
@@ -35,7 +35,8 @@ def sim(s, R, t):
 
 
 def scene(s=0.952, tilt=1.0, t=(0.1, -0.05, 0.03), ids=None):
-    """도면 면 -> 모델 좌표 면 (모델 = 도면을 Minv 로 옮긴 것: 동선 축척 오차 4.8%, 복도 축 둘레 tilt 도)."""
+    """Plan planes -> model-coord planes (model = plan moved by Minv: 4.8% path scale error, tilt around the corridor
+    axis too)."""
     planes = planes_from_plan(parse_plan(PLAN))
     Minv = sim(s, rot([1, 0.2, 0], tilt), np.asarray(t, float))
     fitted = [pa.apply_to_plane(Minv, p) for p in planes]
@@ -49,21 +50,22 @@ def test_recovers_scale_and_tilt():
     r = pa.fit_plan_align(planes, fitted, infos, centers=cams)
     assert r["apply"], r["message"]
     M = np.array(r["matrix_4x4"])
-    E = M @ Minv                                         # 단위 행렬이어야 함
+    E = M @ Minv                                         # should be identity
     np.testing.assert_allclose(E, np.eye(4), atol=2e-3)
     assert r["scale"] == pytest.approx(1 / 0.952, abs=1e-3)
     assert r["rot_deg"] == pytest.approx(1.0, abs=0.02)
     assert r["tilt_before_deg"] > 0.5 and r["tilt_after_deg"] < 0.02
     assert r["rms_before_m"] > 0.03 and r["rms_after_m"] < 0.002
-    assert len(r["pairs"]) == 3                          # 옆벽, 끝벽, 바닥-천장
-    # 변환한 면은 도면 면과 겹침
+    assert len(r["pairs"]) == 3                          # side walls, end walls, floor-ceiling
+    # transformed planes coincide with plan planes
     for p, q in zip(planes, fitted):
         q2 = pa.apply_to_plane(M, q)
         assert abs(p.signed_dist(pa._center(q2))) < 3e-3 and float(p.n @ q2.n) > 0.99999
 
 
 def test_offset_only_faces_do_not_set_rotation():
-    """기울기를 안 맞춘 면(offset_only: 법선 = 도면 법선)은 회전에 안 씀 -> 회전은 나머지 면으로"""
+    """Planes without fitted tilt (offset_only: normal = plan normal) are not used for rotation -> rotation from the
+    other planes"""
     planes, fitted, infos, cams, Minv = scene(tilt=1.0)
     for i, q in zip(infos, fitted):
         if i["id"] in ("A:w0", "A:w2"):
@@ -75,19 +77,19 @@ def test_offset_only_faces_do_not_set_rotation():
 def test_wrong_face_dropped():
     planes, fitted, infos, cams, Minv = scene()
     k = next(i for i, p in enumerate(fitted) if p.id == "A:w1")
-    fitted[k] = fitted[k].shifted(0.4)                   # 유리문 등 잘못 잡은 면 (40 cm 앞)
+    fitted[k] = fitted[k].shifted(0.4)                   # misdetected plane, e.g. glass door (40 cm in front)
     r = pa.fit_plan_align(planes, fitted, infos, centers=cams)
     assert [d["id"] for d in r["dropped"]] == ["A:w1"]
     assert r["apply"] and r["scale"] == pytest.approx(1 / 0.952, abs=2e-3)
 
 
 def test_needs_opposite_pair_and_sane_scale():
-    planes, fitted, infos, cams, _ = scene(ids={"A:w0", "A:w1", "A:floor"})     # 쌍 없음
+    planes, fitted, infos, cams, _ = scene(ids={"A:w0", "A:w1", "A:floor"})     # no pairs
     r = pa.fit_plan_align(planes, fitted, infos, centers=cams)
-    assert not r["apply"] and "쌍 없음" in r["message"]
+    assert not r["apply"] and "plane pair" in r["message"]
     planes, fitted, infos, cams, _ = scene(s=0.7)
     r = pa.fit_plan_align(planes, fitted, infos, centers=cams)
-    assert not r["apply"] and "축척" in r["message"]
+    assert not r["apply"] and "scale" in r["message"]
     planes, fitted, infos, cams, _ = scene(ids=set())
     r = pa.fit_plan_align(planes, fitted, infos, centers=cams)
     assert not r["apply"] and r["matrix_4x4"] == np.eye(4).tolist()
@@ -96,10 +98,10 @@ def test_needs_opposite_pair_and_sane_scale():
 def test_big_rotation_not_applied():
     planes, fitted, infos, cams, _ = scene(tilt=8.0)
     r = pa.fit_plan_align(planes, fitted, infos, centers=cams)
-    assert r["rot_deg"] == 0.0 and "회전 안 함" in r["message"]
+    assert r["rot_deg"] == 0.0 and "rotation skipped" in r["message"]
 
 
-# ---------------- walls 단계 기록 ----------------
+# ---------------- walls stage record ----------------
 def test_walls_stage_records_plan_align(tmp_path, monkeypatch):
     from test_h_walls_stages import setup
     from indoorgs.stages import walls as walls_stage
@@ -110,12 +112,12 @@ def test_walls_stage_records_plan_align(tmp_path, monkeypatch):
     d = schemas.read_json(ctx.paths.planes_json)
     pal = d["plan_align"]
     assert pal["enabled"] is True and "matrix_4x4" in pal and "rms_before_m" in pal
-    assert any("도면 기준 변환" in m for m in logs)
-    # 북쪽 벽만 5 cm 바깥 (폭 3.05 / 도면 3.0) -> 축척 1 근처, 회전 거의 0
+    assert any("plan-based transform" in m for m in logs)
+    # only the north wall 5 cm outward (width 3.05 / plan 3.0) -> scale near 1, rotation near 0
     assert abs(pal["scale"] - 1) < 0.03 and pal["rot_deg"] < 0.5
 
 
-# ---------------- merge 적용 ----------------
+# ---------------- merge application ----------------
 def merge_project(tmp_path, extra=""):
     root = tmp_path / "p"
     root.mkdir(parents=True)
@@ -143,46 +145,48 @@ def merge_project(tmp_path, extra=""):
 
 
 def test_merge_applies_plan_align(tmp_path):
-    pr, Minv = merge_project(tmp_path, extra="merge: {far_crop: false}\n")  # 가짜 카메라가 x=10 점과 8 m 넘게 떨어짐
+    # fake camera is more than 8 m from the x=10 point
+    pr, Minv = merge_project(tmp_path, extra="merge: {far_crop: false}\n")
     res = Merge().run(StageContext(pr, None, None, lambda m: None))
     assert res.ok, res.message
     lay = schemas.read_json(pr.layout_json)["sections"]["a"]
-    assert lay["source"] == "floorplan+walls" and "축척" in lay["plan_align"]
+    assert lay["source"] == "floorplan+walls" and "scale" in lay["plan_align"]
     out = plyio.read(pr.building_ply)
     np.testing.assert_allclose(out.xyz, [[1.0, 1.0, 1.0], [5.0, 2.0, 0.5], [10.0, 0.5, 2.0]], atol=5e-3)
-    # 가우시안 크기도 축척만큼 (log 에 더함)
+    # Gaussian sizes scale too (added in log)
     assert float(np.exp(out.data["scale_0"][0])) == pytest.approx(0.01 / 0.952, rel=1e-3)
 
 
 def test_merge_skips_plan_align_when_scale_far(tmp_path):
-    # 도면이 거칠어 축척이 1 에서 많이 벗어나면 안 씀 (12-03 5차 복도 2: x1.119 -> 이음부 2 m 어긋남)
+    # not used when a rough plan puts scale far from 1 (12-03 5th scan corridor 2: x1.119 -> seam off by 2 m)
     pr, _ = merge_project(tmp_path, extra="merge: {plan_align_max_scale: 0.03}\n")
     res = Merge().run(StageContext(pr, None, None, lambda m: None))
     assert res.ok, res.message
     lay = schemas.read_json(pr.layout_json)
-    assert lay["sections"]["a"]["source"] == "floorplan" and "안 씀" in lay["sections"]["a"]["plan_align"]
+    assert lay["sections"]["a"]["source"] == "floorplan" and "not used" in lay["sections"]["a"]["plan_align"]
 
 
 def test_merge_skips_plan_align_when_off_or_stale(tmp_path):
     pr, _ = merge_project(tmp_path, extra="walls: {plan_align: false}\n")
     M, why = plan_align_matrix(pr, pr.section("a"))
-    assert M is None and "꺼짐" in why
+    assert M is None and "off" in why
     res = Merge().run(StageContext(pr, None, None, lambda m: None))
     assert res.ok
     assert schemas.read_json(pr.layout_json)["sections"]["a"]["source"] == "floorplan"
     pr2, _ = merge_project(tmp_path / "x")
-    cm.write_model(make_model(9), pr2.section("a").data_clean / "sparse" / "0")    # diagnose 를 다시 돌림
+    cm.write_model(make_model(9), pr2.section("a").data_clean / "sparse" / "0")    # diagnose rerun
     M, why = plan_align_matrix(pr2, pr2.section("a"))
-    assert M is None and "다름" in why
+    assert M is None and "differs" in why
 
 
 def test_seethrough_stats_in_train_stats(tmp_path):
-    """도면 좌표 구간이면 학습 PLY 의 벽 비침 % (맞춘 면만). planes.json 이 낡았으면 None."""
+    """For plan-coords sections, wall see-through % of the training PLY (fitted planes only). None if planes.json is
+    stale."""
     from test_h_walls_stages import setup
     from indoorgs.stages import walls as walls_stage
     p, ctx, logs = setup(tmp_path, extra="walls: {seed: false}")
     assert walls_stage.Walls().run(ctx).ok
-    ply = plyio.make(10, plyio.brush_names(0))          # 거의 빈 PLY -> 보이는 벽은 거의 다 비침
+    ply = plyio.make(10, plyio.brush_names(0))          # nearly empty PLY -> almost all visible walls see-through
     ply.data["rot_0"] = 1
     ply.data["opacity"] = 4.0
     ply.data["scale_0"] = ply.data["scale_1"] = ply.data["scale_2"] = np.log(0.01)
@@ -190,9 +194,9 @@ def test_seethrough_stats_in_train_stats(tmp_path):
     plyio.write(f, ply)
     see = walls_stage.seethrough_stats(ctx, f)
     assert see is not None and see["walls_pct"] > 95 and see["faces"]
-    nv = see["novel"]                                   # 12-04: 새 시점 비침 (면 종류별)
+    nv = see["novel"]                                   # 12-04: novel-view see-through (per plane kind)
     assert nv["walls_pct"] > 95 and nv["views"] > 0 and nv["strict_cover"] == 0.9
     assert {"walls_pct", "floor_pct", "ceiling_pct", "all_pct", "walls_pct_strict", "faces"} <= set(nv)
     assert "per_view" not in nv
-    cm.write_model(make_model(9), ctx.paths.data_clean / "sparse" / "0")     # diagnose 다시 -> planes.json 낡음
+    cm.write_model(make_model(9), ctx.paths.data_clean / "sparse" / "0")     # diagnose rerun -> planes.json stale
     assert walls_stage.seethrough_stats(ctx, f) is None

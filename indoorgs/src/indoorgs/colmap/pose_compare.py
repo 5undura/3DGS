@@ -1,16 +1,22 @@
-"""두 자세 출처(COLMAP 모델, 바깥 자세, 동선 위치 제약) 비교. numpy (+ revisit 의 OpenCV·sqlite). 실험 도구
-experiments/lingbot/compare_poses.py 와 register.mode external 이 같이 씀.
+"""Compare two pose sources (COLMAP model, external poses, route position priors). numpy (+ OpenCV, sqlite for revisit).
+Shared by the experiment tool experiments/lingbot/compare_poses.py and register.mode external.
 
-자세는 모두 {이름: (R_world_from_cam (3,3), 중심 C (3,))} 꼴 (PoseMap).
+Poses are all {name: (R_world_from_cam (3,3), center C (3,))} (PoseMap).
 
-- align_sim3: 출처 -> 기준 닮음 변환. 회전은 카메라 방향들의 강건 평균(먼 것 빼며 반복), 축척·이동은 그 회전으로 중심끼리
-  강건 최소제곱 (Umeyama 와 같은 식, 회전만 방향에서). 일직선 복도에서 위치만으로는 복도 축 둘레 회전이 안 정해지므로 방향을 씀
-- align_to_priors: 동선 위치(priors.json)에 맞춤 = pair_verify.similarity_to_priors (짐벌 수평 + 요·축척·이동), register 와 같은 식
-- pose_errors: 맞춘 뒤 사진마다 위치(기준 단위)·회전(도) 차
-- teleports: 순서 이웃끼리 이동이 중앙 걸음의 k 배 넘는 곳 (번호 간격으로 나눔) + 회전 튐
-- revisit_pairs / revisit_relative: 시간은 멀고(번호 차 min_gap 넘게) 자리는 가까운 사진 짝에서 두 출처의 상대 자세 차
-- revisit_epipolar: COLMAP DB 의 먼 짝 일치점으로 각 출처 자세의 에피폴라 오차 (px) = 출처와 무관한 재방문 일관성
-- chunk_scale: 구간(사진 chunk 장)마다 동선 거리 / 출처 거리 = 축척 흐름(드리프트)
+- align_sim3: source -> reference similarity. Rotation = robust mean of camera orientations (iteratively dropping
+  outliers); scale and translation by robust least squares on centers with that rotation (Umeyama-like, rotation from
+  orientations only). On a straight corridor positions alone leave rotation about the corridor axis undetermined, so
+  orientations are used
+- align_to_priors: fit to route positions (priors.json) = pair_verify.similarity_to_priors (gimbal level + yaw, scale,
+  translation), same as register
+- pose_errors: per-image position (reference units) and rotation (deg) difference after alignment
+- teleports: places where a move between sequence neighbors exceeds k x the median step (divided by index gap)
+  + rotation jumps
+- revisit_pairs / revisit_relative: relative pose difference between sources for image pairs far apart in time
+  (index gap > min_gap) but close in place
+- revisit_epipolar: epipolar error (px) of each source's poses on distant COLMAP DB pair matches = source-independent
+  revisit consistency
+- chunk_scale: per section (chunk images) route distance / source distance = scale drift
 """
 from __future__ import annotations
 
@@ -22,10 +28,10 @@ from . import model as cmodel
 from .pair_verify import rot2qvec, similarity_to_priors
 from .revisit import epipolar_px, seq_no
 
-PoseMap = dict  # 이름 -> (R_wc, C)
+PoseMap = dict  # name -> (R_wc, C)
 
 
-# ---------------------------------------------------------------- 변환
+# ---------------------------------------------------------------- conversion
 def from_model(m: cmodel.Model) -> PoseMap:
     return {im.name: (im.R.T, im.center) for im in m.images.values()}
 
@@ -40,7 +46,7 @@ def apply_sim(p: PoseMap, s: float, A: np.ndarray, b: np.ndarray) -> PoseMap:
 
 
 def order_names(names) -> list[str]:
-    """f_<순번>_... 순번 순 (없으면 이름 순)."""
+    """Sorted by index in f_<index>_... (name order if absent)."""
     return sorted(names, key=lambda n: (seq_no(n) if seq_no(n) is not None else 10 ** 9, n))
 
 
@@ -51,7 +57,7 @@ def _arr(p: PoseMap, names: list[str]):
 
 
 def _angle_deg(R: np.ndarray) -> np.ndarray:
-    """(n,3,3) 회전들의 각 (도)."""
+    """Angles (deg) of rotations (n,3,3)."""
     tr = np.trace(R, axis1=1, axis2=2)
     return np.degrees(np.arccos(np.clip((tr - 1.0) / 2.0, -1.0, 1.0)))
 
@@ -62,15 +68,16 @@ def _polar(M: np.ndarray) -> np.ndarray:
     return U @ D @ Vt
 
 
-# ---------------------------------------------------------------- 맞춤
+# ---------------------------------------------------------------- alignment
 def align_sim3(src: PoseMap, dst: PoseMap, iters: int = 8, min_rot_deg: float = 2.0, min_pos: float | None = None,
                use_rotation: bool = True) -> tuple[float, np.ndarray, np.ndarray, dict]:
-    """src 를 dst 에 맞추는 닮음 변환 (s, A, b): dst ~= s A src + b. 공통 사진 3장 이상 필요 (ValueError).
-    use_rotation: 회전을 카메라 방향 평균으로 (기본). False 면 중심만으로 Umeyama (강건 반복).
-    강건: 매번 잔차가 max(3 x 중앙, 문턱) 넘는 사진을 빼고 다시. min_pos 없으면 dst 중앙 걸음 x 2."""
+    """Similarity (s, A, b) aligning src to dst: dst ~= s A src + b. Needs 3+ shared images (ValueError).
+    use_rotation: rotation from mean camera orientation (default). False: Umeyama on centers only (robust iterations).
+    Robust: each round drop images with residual > max(3 x median, threshold). If min_pos is None, dst median step
+    x 2."""
     names = [n for n in order_names(src) if n in dst]
     if len(names) < 3:
-        raise ValueError(f"두 출처에 같이 있는 사진이 {len(names)}장 (3장 이상 필요)")
+        raise ValueError(f"only {len(names)} images shared by both sources (need 3+)")
     Rs, Cs = _arr(src, names)
     Rd, Cd = _arr(dst, names)
     if min_pos is None:
@@ -81,7 +88,7 @@ def align_sim3(src: PoseMap, dst: PoseMap, iters: int = 8, min_rot_deg: float = 
     for _ in range(iters):
         if use_rotation:
             A = _polar(np.einsum("nij,nkj->ik", Rd[w], Rs[w]))           # sum R_d R_s^T
-            ra = _angle_deg(np.einsum("ij,njk,nlk->nil", A, Rs, Rd))      # A R_s R_d^T 의 각
+            ra = _angle_deg(np.einsum("ij,njk,nlk->nil", A, Rs, Rd))      # angle of A R_s R_d^T
         else:
             ra = np.zeros(len(names))
         Xs = Cs @ A.T
@@ -106,14 +113,15 @@ def align_sim3(src: PoseMap, dst: PoseMap, iters: int = 8, min_rot_deg: float = 
 
 
 def align_to_priors(p: PoseMap, priors: dict, level: bool = True) -> tuple[float, np.ndarray, np.ndarray, dict]:
-    """동선 위치에 맞춤 (짐벌 수평 + 요·축척·이동, register 의 맞춤과 같은 식). 제약 있는 사진 3장 미만이면 ValueError."""
+    """Fit to route positions (gimbal level + yaw, scale, translation; same as register's fit). ValueError if fewer than
+    3 images have priors."""
     pri = {f["image"]: np.asarray(f["xyz"], float) for f in priors.get("frames", [])}
     names = [n for n in order_names(p)]
     R, C = _arr(p, names)
     P = np.array([pri.get(n, np.full(3, np.nan)) for n in names], float).reshape(-1, 3)
     sim = similarity_to_priors(R, C, P, level)
     if sim is None:
-        raise ValueError(f"동선 위치가 있는 사진이 3장 미만 ({int((~np.isnan(P[:, 0])).sum())}장)")
+        raise ValueError(f"fewer than 3 images with route positions ({int((~np.isnan(P[:, 0])).sum())})")
     s, A, b, st = sim
     d = np.linalg.norm(s * C @ A.T + b - P, axis=1)
     ok = ~np.isnan(d)
@@ -122,7 +130,7 @@ def align_to_priors(p: PoseMap, priors: dict, level: bool = True) -> tuple[float
     return float(s), A, b, st
 
 
-# ---------------------------------------------------------------- 오차
+# ---------------------------------------------------------------- errors
 def _stats(v: np.ndarray, nd: int = 4) -> dict:
     v = np.asarray(v, float)
     v = v[np.isfinite(v)]
@@ -133,7 +141,8 @@ def _stats(v: np.ndarray, nd: int = 4) -> dict:
 
 
 def pose_errors(a: PoseMap, b: PoseMap, worst: int = 10) -> dict:
-    """같은 좌표의 두 출처 사진별 위치·회전 차. 돌려줌 {"pos": 통계, "rot_deg": 통계, "worst": [...], "per_frame": {이름: [m, 도]}}."""
+    """Per-image position/rotation difference between two sources in the same coords. Returns {"pos": stats, "rot_deg":
+    stats, "worst": [...], "per_frame": {name: [m, deg]}}."""
     names = [n for n in order_names(a) if n in b]
     if not names:
         return {"pos": {"n": 0}, "rot_deg": {"n": 0}, "worst": [], "per_frame": {}}
@@ -148,7 +157,8 @@ def pose_errors(a: PoseMap, b: PoseMap, worst: int = 10) -> dict:
 
 
 def teleports(p: PoseMap, k: float = 6.0, rot_jump_deg: float = 25.0, top: int = 20) -> dict:
-    """순번 이웃 사이 이동이 중앙 걸음(번호 1칸당) x k x 번호 간격 을 넘으면 순간이동, 회전이 번호 1칸당 rot_jump_deg 넘으면 회전 튐."""
+    """Teleport if a move between index neighbors exceeds median step (per index) x k x index gap; rotation jump if
+    rotation exceeds rot_jump_deg per index."""
     names = order_names(p)
     if len(names) < 3:
         return {"frames": len(names), "median_step": None, "teleports": 0, "rot_jumps": 0, "list": [], "rot_list": []}
@@ -169,10 +179,11 @@ def teleports(p: PoseMap, k: float = 6.0, rot_jump_deg: float = 25.0, top: int =
             "list": lst[:top], "rot_list": rl[:top], "k": k}
 
 
-# ---------------------------------------------------------------- 재방문
+# ---------------------------------------------------------------- revisit
 def revisit_pairs(p: PoseMap, min_gap: int = 30, radius: float = 1.0, max_angle_deg: float = 60.0,
                   max_pairs: int = 5000) -> list[tuple[str, str]]:
-    """시간은 멀고(순번 차 > min_gap) 자리는 가까운(중심 거리 < radius) 짝 중 보는 방향 차 max_angle_deg 안인 것 (가까운 순)."""
+    """Pairs far apart in time (index gap > min_gap) but close in place (center distance < radius) with view direction
+    difference within max_angle_deg (nearest first)."""
     names = order_names(p)
     if len(names) < 2:
         return []
@@ -196,7 +207,8 @@ def _rel(p: PoseMap, a: str, b: str):
 
 
 def revisit_relative(a: PoseMap, b: PoseMap, pairs: list[tuple[str, str]]) -> dict:
-    """같은 좌표·축척에 맞춘 두 출처에서 재방문 짝 상대 자세 차 (이동 차: 기준 단위, 회전 차: 도)."""
+    """Relative pose difference of revisit pairs between two sources aligned to the same coords and scale (translation
+    diff: reference units, rotation diff: deg)."""
     dt, dr, used = [], [], []
     for x, y in pairs:
         if x in a and y in a and x in b and y in b:
@@ -214,9 +226,10 @@ def _image(n: str, R_wc: np.ndarray, C: np.ndarray, iid: int) -> cmodel.Image:
 
 
 def revisit_epipolar(p: PoseMap, pd, focal: float, ok_px: float = 2.0, min_baseline: float = 0.03) -> dict:
-    """revisit.read_pairs 로 읽은 DB 먼 짝마다 이 출처 자세의 에피폴라 오차 (px). 두 사진 다 자세가 있는 짝만.
-    돌려줌 {"pairs", "median_px", "p90_px", "ok_frac" (ok_px 이하 비율), "per_pair": {pair_id: px}}.
-    기선이 min_baseline(이 출처 단위) 보다 짧은 짝은 nan (뺌). 같은 짝 목록으로 두 출처를 비교할 것."""
+    """Epipolar error (px) of this source's poses for each distant DB pair read by revisit.read_pairs. Only pairs where
+    both images have poses. Returns {"pairs", "median_px", "p90_px", "ok_frac" (fraction <= ok_px), "per_pair":
+    {pair_id: px}}. Pairs with baseline shorter than min_baseline (this source's units) are nan (excluded). Compare two
+    sources on the same pair list."""
     out = {}
     for pid, (ia, ib, m) in pd.pairs.items():
         na, nb = pd.names.get(ia), pd.names.get(ib)
@@ -235,7 +248,7 @@ def revisit_epipolar(p: PoseMap, pd, focal: float, ok_px: float = 2.0, min_basel
 
 
 def common_epipolar(results: dict[str, dict], ok_px: float = 2.0) -> dict:
-    """출처별 revisit_epipolar 결과를 모든 출처에 있는 짝으로만 다시 요약 (공정 비교)."""
+    """Re-summarize per-source revisit_epipolar results over only pairs present in all sources (fair comparison)."""
     keys = None
     for r in results.values():
         k = set(r.get("per_pair", {}))
@@ -249,10 +262,11 @@ def common_epipolar(results: dict[str, dict], ok_px: float = 2.0) -> dict:
     return out
 
 
-# ---------------------------------------------------------------- 축척
+# ---------------------------------------------------------------- scale
 def chunk_scale(p: PoseMap, ref: dict, chunk: int = 100, min_ref_m: float = 1.0) -> dict:
-    """사진 chunk 장마다 기준 거리 / 출처 거리 (구간 처음·끝 중심 사이 직선 거리). ref: {이름: xyz} (동선·COLMAP).
-    돌려줌 {"ratios": [{"a","b","ref_m","k"}], "median", "spread" (최대/최소 - 1)}. 축척이 일정하면 spread 가 작음."""
+    """Per chunk images, reference distance / source distance (straight line between section start and end centers).
+    ref: {name: xyz} (route, COLMAP). Returns {"ratios": [{"a","b","ref_m","k"}], "median", "spread" (max/min - 1)}.
+    Constant scale gives a small spread."""
     names = [n for n in order_names(p) if n in ref]
     rows = []
     for s0 in range(0, max(0, len(names) - 1), chunk):
