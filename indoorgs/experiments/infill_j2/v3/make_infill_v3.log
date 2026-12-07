@@ -1,0 +1,7 @@
+points 1,524,037, inside 1,497,993, floor z -0.054, ceiling z 1.958
+vent at 14.03,13.59
+cleared 63,266 voxels within 0.3 of visible splats in splat.ply
+LichtFeld estimate: cell 0.1709, noise cells 57,426, enclosed free 0.44 m3, noise outside the slab 0 cells
+solid 1,068,327 voxels, carved 5,375 by 94,681 rays -> 371,544 triangles -> C:\3DGS\infill\c12_infill_v3.obj
+check: small opaque splats inside noise 563 of 3,228,451 (0.017%)
+EXIT 0

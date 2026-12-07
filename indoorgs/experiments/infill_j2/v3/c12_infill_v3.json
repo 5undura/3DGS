@@ -1,0 +1,33 @@
+{
+ "rooms": [
+  "corr1_1",
+  "corr1_2"
+ ],
+ "margin": 0.8,
+ "margin_z": 0.15,
+ "thick": 1.5,
+ "voxel": 0.1,
+ "floor_z": -0.0541,
+ "ceiling_z": 1.9581,
+ "solid_voxels": 1068327,
+ "carved_voxels": 5375,
+ "cleared_near_splats": 63266,
+ "clear_ply": "C:\\3DGS\\joint_c12_fill\\sections\\corridor12\\train\\lichtfeld_default\\splat.ply",
+ "rays": 94681,
+ "triangles": 371544,
+ "vertices": 185747,
+ "vent": "auto",
+ "lichtfeld_estimate": {
+  "cell": 0.1709,
+  "noise_cells": 57426,
+  "inside_cells": 151916,
+  "enclosed_free_m3": 0.44,
+  "noise_outside_solid_cells": 0
+ },
+ "check": {
+  "ply": "C:\\3DGS\\joint_c12_fill\\sections\\corridor12\\train\\lichtfeld_default\\splat.ply",
+  "small_opaque": 3228451,
+  "small_opaque_inside_noise": 563,
+  "share_pct": 0.017
+ }
+}

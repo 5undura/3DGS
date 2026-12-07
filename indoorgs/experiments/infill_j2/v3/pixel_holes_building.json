@@ -1,0 +1,101 @@
+{
+ "all": {
+  "pink_pct": 0.01,
+  "see_pct": 0.13,
+  "near_occ_pct": 32.24,
+  "worst_pink_pct": 1.76,
+  "views": 360
+ },
+ "by_pitch": {
+  "-60.0": {
+   "pink_pct": 0.0,
+   "see_pct": 0.04,
+   "near_occ_pct": 35.79,
+   "worst_pink_pct": 0.05,
+   "views": 120
+  },
+  "-20.0": {
+   "pink_pct": 0.01,
+   "see_pct": 0.1,
+   "near_occ_pct": 29.95,
+   "worst_pink_pct": 0.55,
+   "views": 120
+  },
+  "20.0": {
+   "pink_pct": 0.03,
+   "see_pct": 0.25,
+   "near_occ_pct": 30.96,
+   "worst_pink_pct": 1.76,
+   "views": 120
+  }
+ },
+ "worst": [
+  {
+   "eye": 0,
+   "yaw": 120.0,
+   "pitch": 20.0,
+   "pink": 0.0175625,
+   "see": 0.08159736558416963,
+   "near_occ": 0.4043125
+  },
+  {
+   "eye": 0,
+   "yaw": 60.0,
+   "pitch": -20.0,
+   "pink": 0.0055,
+   "see": 0.02817197228397228,
+   "near_occ": 0.0
+  },
+  {
+   "eye": 0,
+   "yaw": 180.0,
+   "pitch": 20.0,
+   "pink": 0.005,
+   "see": 0.01974258094722714,
+   "near_occ": 0.431125
+  },
+  {
+   "eye": 0,
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "pink": 0.0041875,
+   "see": 0.053485228650828276,
+   "near_occ": 0.187375
+  },
+  {
+   "eye": 2,
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "pink": 0.0036875,
+   "see": 0.003757630955740776,
+   "near_occ": 0.1534375
+  },
+  {
+   "eye": 2,
+   "yaw": 0.0,
+   "pitch": -20.0,
+   "pink": 0.0033125,
+   "see": 0.0034213804025784444,
+   "near_occ": 0.1258125
+  },
+  {
+   "eye": 12,
+   "yaw": 180.0,
+   "pitch": -20.0,
+   "pink": 0.001875,
+   "see": 0.001800355894135075,
+   "near_occ": 0.293875
+  },
+  {
+   "eye": 12,
+   "yaw": 180.0,
+   "pitch": 20.0,
+   "pink": 0.0018125,
+   "see": 0.001898101567836652,
+   "near_occ": 0.3353125
+  }
+ ],
+ "ply": "C:/3DGS/joint_c12_infill/merged/building.ply",
+ "eyes": 20,
+ "ply_section": null
+}
