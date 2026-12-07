@@ -1,0 +1,25 @@
+{
+ "rooms": [
+  "corr1_1",
+  "corr1_2"
+ ],
+ "margin": 0.8,
+ "margin_z": 0.15,
+ "thick": 0.4,
+ "voxel": 0.1,
+ "floor_z": -0.0541,
+ "ceiling_z": 1.9581,
+ "solid_voxels": 212752,
+ "carved_voxels": 1975,
+ "cleared_near_splats": 47466,
+ "clear_ply": "C:\\3DGS\\joint_c12_fill\\sections\\corridor12\\train\\lichtfeld_default\\splat.ply",
+ "rays": 94681,
+ "triangles": 238752,
+ "vertices": 118885,
+ "check": {
+  "ply": "C:\\3DGS\\joint_c12_fill\\sections\\corridor12\\train\\lichtfeld_default\\splat.ply",
+  "small_opaque": 3228451,
+  "small_opaque_inside_noise": 240,
+  "share_pct": 0.007
+ }
+}

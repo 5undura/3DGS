@@ -1,0 +1,5 @@
+[22:56:28] train: start
+[22:56:31] training on data_seed (with wall plane seed points)
+[22:56:41] pinned eval images (auto): 268 + 1 outside list, 0 dropped (no slot), images hardlink -> data_eval
+[22:56:41] train.extra_args: --max-cap=6000000 --iter=160000 --noise-infill-mesh=C:/3DGS/infill/c12_infill_v2.obj --eval-green-infill
+[22:56:41] lichtfeld 0.5.4.3 preset default: corridor 1 best L7: 26.79 / semi-transparent 49.4%, 91 min
