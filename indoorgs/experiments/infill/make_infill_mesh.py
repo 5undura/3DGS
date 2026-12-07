@@ -83,6 +83,67 @@ def carve(solid, lo, vox, C, P, stop=0.15, step=None, chunk=20000, min_hits=2):
     return int(gone.sum())
 
 
+def small_opaque(path, op_min=0.5, size_max=0.05):
+    """xyz of small opaque splats (visible surface) of a trained PLY."""
+    d = plyio.read(path).data
+    X = np.stack([d["x"], d["y"], d["z"]], 1).astype(float)
+    op = 1 / (1 + np.exp(-np.asarray(d["opacity"], float)))
+    ms = np.exp(np.max(np.stack([d["scale_0"], d["scale_1"], d["scale_2"]], 1), 1))
+    return X[(op > op_min) & (ms < size_max)]
+
+
+def clear_near(solid, lo, vox, X, radius, min_count=3):
+    """Clear solid voxels within `radius` of voxels holding >= min_count visible splats (a surface the noise must
+    not cover: openings the carving missed, real walls further out than the plan)."""
+    n = np.array(solid.shape)
+    ijk = np.floor((X - lo) / vox).astype(int)
+    ijk = ijk[np.all((ijk >= 0) & (ijk < n), axis=1)]
+    cnt = np.zeros(solid.shape, np.int32)
+    np.add.at(cnt, (ijk[:, 0], ijk[:, 1], ijk[:, 2]), 1)
+    seed = cnt >= min_count
+    r = int(np.ceil(radius / vox))
+    near = np.zeros_like(solid)
+    for dx in range(-r, r + 1):
+        for dy in range(-r, r + 1):
+            for dz in range(-r, r + 1):
+                if dx * dx + dy * dy + dz * dz > r * r:
+                    continue
+                src = seed[max(0, -dx):n[0] - max(0, dx), max(0, -dy):n[1] - max(0, dy), max(0, -dz):n[2] - max(0, dz)]
+                near[max(0, dx):n[0] - max(0, -dx), max(0, dy):n[1] - max(0, -dy), max(0, dz):n[2] - max(0, -dz)] |= src
+    gone = solid & near
+    solid &= ~near
+    return int(gone.sum())
+
+
+def draw_top(path, solid, lo, vox, zf, zc, Xv, inside, polys, px=4):
+    """Top view (PIL): pink = noise in the wall-height band, black = small opaque splats, magenta = those inside
+    the noise, blue = plan rooms. px pixels per voxel."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return
+    n = solid.shape
+    zs = (np.arange(n[2]) + 0.5) * vox + lo[2]
+    band = (zs > zf + 0.3) & (zs < zc - 0.3)
+    top = solid[:, :, band].any(2)
+    img = np.full((n[1], n[0], 3), 255, np.uint8)
+    img[top.T] = (255, 175, 175)
+    sel = (Xv[:, 2] > zf + 0.3) & (Xv[:, 2] < zc - 0.3)
+    for X, col in ((Xv[sel & ~inside], (0, 0, 0)), (Xv[sel & inside], (255, 0, 255))):
+        ij = np.floor((X[:, :2] - lo[:2]) / vox).astype(int)
+        ok = (ij[:, 0] >= 0) & (ij[:, 0] < n[0]) & (ij[:, 1] >= 0) & (ij[:, 1] < n[1])
+        cnt = np.zeros(n[:2], np.int32)
+        np.add.at(cnt, (ij[ok, 0], ij[ok, 1]), 1)
+        img[(cnt >= 3).T] = col
+    im = Image.fromarray(img[::-1]).resize((n[0] * px, n[1] * px), Image.NEAREST)
+    dr = ImageDraw.Draw(im)
+    for p in polys:
+        q = [((x - lo[0]) / vox * px, (n[1] - (y - lo[1]) / vox) * px) for x, y in list(p) + [p[0]]]
+        dr.line(q, fill=(0, 0, 255), width=2)
+    dr.text((5, 5), "pink noise / black visible splats / magenta visible inside noise / blue plan", fill=(0, 0, 0))
+    im.save(path)
+
+
 def faces(solid, lo, vox):
     """Exposed voxel faces -> (verts, quads) with outward winding."""
     V, F = [], []
@@ -142,6 +203,9 @@ def main(argv=None) -> int:
     ap.add_argument("--min-hits", type=int, default=2, help="rays needed to carve a voxel")
     ap.add_argument("--per-point", type=int, default=4, help="cameras per SfM point used for carving")
     ap.add_argument("--rays", type=int, default=300000, help="max SfM points (outside the free space) used for carving")
+    ap.add_argument("--clear-ply", type=Path, default=None,
+                    help="trained splats: clear noise near their small opaque splats (keeps visible surfaces uncovered)")
+    ap.add_argument("--clear-radius", type=float, default=0.3)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--check-ply", type=Path, default=None)
     a = ap.parse_args(argv)
@@ -173,12 +237,17 @@ def main(argv=None) -> int:
                 Q.append(pts[k].xyz)
     cleared = carve(solid, lo, a.voxel, np.array(C).reshape(-1, 3), np.array(Q).reshape(-1, 3),
                     min_hits=a.min_hits) if C else 0
+    cleared_near = 0
+    if a.clear_ply:
+        cleared_near = clear_near(solid, lo, a.voxel, small_opaque(a.clear_ply), a.clear_radius)
+        print(f"cleared {cleared_near:,} voxels within {a.clear_radius} of visible splats in {a.clear_ply.name}")
     V, Fq = faces(solid, lo, a.voxel)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     nt = write_ply(a.out, V, Fq)
     rec = {"rooms": ids, "margin": a.margin, "margin_z": a.margin_z, "thick": a.thick, "voxel": a.voxel,
            "floor_z": round(float(zf), 4), "ceiling_z": round(float(zc), 4), "solid_voxels": n0,
-           "carved_voxels": cleared, "rays": len(C), "triangles": nt, "vertices": len(V)}
+           "carved_voxels": cleared, "cleared_near_splats": cleared_near,
+           "clear_ply": str(a.clear_ply) if a.clear_ply else None, "rays": len(C), "triangles": nt, "vertices": len(V)}
     print(f"solid {n0:,} voxels, carved {cleared:,} by {len(C):,} rays -> {nt:,} triangles -> {a.out}")
     if a.check_ply:
         ply = plyio.read(a.check_ply)
@@ -196,27 +265,7 @@ def main(argv=None) -> int:
                         "share_pct": round(100 * float((vis & inn).sum()) / max(1, int(vis.sum())), 3)}
         print(f"check: small opaque splats inside noise {rec['check']['small_opaque_inside_noise']:,} "
               f"of {rec['check']['small_opaque']:,} ({rec['check']['share_pct']}%)")
-        try:
-            import matplotlib
-            matplotlib.use("Agg")
-            import matplotlib.pyplot as plt
-            zmid = (zs := (np.arange(n[2]) + 0.5) * a.voxel + lo[2]) > zf + 0.3
-            zmid &= zs < zc - 0.3
-            top = solid[:, :, zmid].any(2)
-            fig, ax = plt.subplots(figsize=(14, 6))
-            sel = vis & (X[:, 2] > zf + 0.3) & (X[:, 2] < zc - 0.3)
-            s = rng.choice(np.flatnonzero(sel), min(300000, int(sel.sum())), replace=False)
-            ax.scatter(X[s, 0], X[s, 1], s=0.05, c="k", alpha=0.3)
-            ax.imshow(top.T, origin="lower", extent=[lo[0], lo[0] + n[0] * a.voxel, lo[1], lo[1] + n[1] * a.voxel],
-                      cmap="Reds", alpha=0.35)
-            for p in polys:
-                q = np.asarray(p + [p[0]])
-                ax.plot(q[:, 0], q[:, 1], "b-", lw=0.8)
-            ax.set_aspect("equal")
-            ax.set_title("noise (red) vs small opaque splats (black), wall height band; blue = plan rooms")
-            fig.savefig(a.out.with_suffix(".png"), dpi=130, bbox_inches="tight")
-        except ImportError:
-            pass
+        draw_top(a.out.with_suffix(".png"), solid, lo, a.voxel, zf, zc, X[vis], inn[vis], polys)
     a.out.with_suffix(".json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
     return 0
 

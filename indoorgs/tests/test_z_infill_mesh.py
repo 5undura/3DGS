@@ -71,3 +71,15 @@ def test_main_end_to_end(tmp_path):
     rec = json.loads(out.with_suffix(".json").read_text())
     assert rec["triangles"] > 0 and rec["carved_voxels"] > 0
     assert rec["check"]["small_opaque"] == 3 and rec["check"]["small_opaque_inside_noise"] == 0  # 2.6: doorway carved
+
+
+def test_clear_near_visible_splats():
+    poly = [(0, 0), (6, 0), (6, 2), (0, 2)]
+    lo, n, solid, free = mim.build_grid([poly], 0.0, 2.5, 0.3, 0.1, 0.4, 0.1)
+    # a dense visible surface inside the west slab (opening the rays missed)
+    X = np.array([[-0.45, y, z] for y in np.linspace(0.5, 1.5, 30) for z in np.linspace(0.5, 2.0, 30)])
+    probe = np.floor((np.array([-0.45, 1.0, 1.2]) - lo) / 0.1).astype(int)
+    far = np.floor((np.array([3.0, 2.5, 1.2]) - lo) / 0.1).astype(int)
+    assert solid[tuple(probe)] and solid[tuple(far)]
+    assert mim.clear_near(solid, lo, 0.1, X, 0.3) > 0
+    assert not solid[tuple(probe)] and solid[tuple(far)]
