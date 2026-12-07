@@ -144,6 +144,45 @@ def draw_top(path, solid, lo, vox, zf, zc, Xv, inside, polys, px=4):
     im.save(path)
 
 
+def _grow6(m):
+    g = m.copy()
+    g[1:] |= m[:-1]; g[:-1] |= m[1:]
+    g[:, 1:] |= m[:, :-1]; g[:, :-1] |= m[:, 1:]
+    g[:, :, 1:] |= m[:, :, :-1]; g[:, :, :-1] |= m[:, :, 1:]
+    return g
+
+
+def predict_lichtfeld(solid, vox, target=200000, erosion=2):
+    """What LichtFeld's noise infill (src/training/noise_infill.cpp) would fill, approximately: cell edge set so
+    about `target` cells are inside; cells the surface passes through are surface; free cells joined to the grid
+    border are outside; the rest is inside; noise = inside cells more than `erosion` cells from the surface.
+    enclosed_free = inside cells not in our solid (small pockets, e.g. dead-end carved tunnels, get eroded away);
+    noise_outside_solid = noise there, i.e. trained space the noise would really fill (must be 0)."""
+    cell = float((solid.sum() * vox ** 3 / target) ** (1 / 3))
+    n = solid.shape
+    idx = [np.minimum(((np.arange(int(np.ceil(n[k] * vox / cell))) + 0.5) * cell / vox).astype(int), n[k] - 1)
+           for k in range(3)]
+    S = np.pad(solid[np.ix_(*idx)], 1)
+    surf = (S & _grow6(~S)) | (~S & _grow6(S))
+    free = ~surf
+    out = np.zeros_like(S)
+    out[0], out[-1], out[:, 0], out[:, -1], out[:, :, 0], out[:, :, -1] = True, True, True, True, True, True
+    out &= free
+    while True:
+        nxt = _grow6(out) & free
+        if nxt.sum() == out.sum():
+            break
+        out = nxt
+    inside = free & ~out
+    near = surf.copy()
+    for _ in range(erosion):
+        near = _grow6(near)
+    noise = inside & ~near
+    return {"cell": round(cell, 4), "noise_cells": int(noise.sum()), "inside_cells": int(inside.sum()),
+            "enclosed_free_m3": round(float((inside & ~S).sum()) * cell ** 3, 2),
+            "noise_outside_solid_cells": int((noise & ~S).sum())}
+
+
 def faces(solid, lo, vox):
     """Exposed voxel faces -> (verts, quads) with outward winding."""
     V, F = [], []
@@ -198,7 +237,11 @@ def main(argv=None) -> int:
     ap.add_argument("--rooms", required=True, help="plan room ids of the trained space, comma separated")
     ap.add_argument("--margin", type=float, default=0.8, help="xy gap between plan walls and the noise")
     ap.add_argument("--margin-z", type=float, default=0.15, help="gap below floor / above ceiling")
-    ap.add_argument("--thick", type=float, default=0.4)
+    ap.add_argument("--thick", type=float, default=1.5,
+                    help="slab thickness; LichtFeld keeps only cells 2+ cells clear of the surface, so 0.4 gave no noise")
+    ap.add_argument("--vent", default="auto",
+                    help="x,y of a 1 m hole through the ceiling slab so the trained space stays joined to the outside "
+                         "(LichtFeld fills every enclosed space); auto = centre of the first room, none = no hole")
     ap.add_argument("--voxel", type=float, default=0.1)
     ap.add_argument("--min-hits", type=int, default=2, help="rays needed to carve a voxel")
     ap.add_argument("--per-point", type=int, default=4, help="cameras per SfM point used for carving")
@@ -237,17 +280,30 @@ def main(argv=None) -> int:
                 Q.append(pts[k].xyz)
     cleared = carve(solid, lo, a.voxel, np.array(C).reshape(-1, 3), np.array(Q).reshape(-1, 3),
                     min_hits=a.min_hits) if C else 0
+    if a.vent != "none":
+        vx, vy = (np.mean(np.asarray(polys[0], float), 0) if a.vent == "auto" else [float(v) for v in a.vent.split(",")])
+        xs = lo[0] + (np.arange(n[0]) + 0.5) * a.voxel
+        ys = lo[1] + (np.arange(n[1]) + 0.5) * a.voxel
+        zs = lo[2] + (np.arange(n[2]) + 0.5) * a.voxel
+        hole = ((np.abs(xs - vx) < 0.5)[:, None, None] & (np.abs(ys - vy) < 0.5)[None, :, None]
+                & (zs > zc)[None, None, :])
+        solid &= ~hole
+        print(f"vent at {vx:.2f},{vy:.2f}")
     cleared_near = 0
     if a.clear_ply:
         cleared_near = clear_near(solid, lo, a.voxel, small_opaque(a.clear_ply), a.clear_radius)
         print(f"cleared {cleared_near:,} voxels within {a.clear_radius} of visible splats in {a.clear_ply.name}")
+    pred = predict_lichtfeld(solid, a.voxel)
+    print(f"LichtFeld estimate: cell {pred['cell']}, noise cells {pred['noise_cells']:,}, "
+          f"enclosed free {pred['enclosed_free_m3']} m3, noise outside the slab {pred['noise_outside_solid_cells']} cells")
     V, Fq = faces(solid, lo, a.voxel)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     nt = write_ply(a.out, V, Fq)
     rec = {"rooms": ids, "margin": a.margin, "margin_z": a.margin_z, "thick": a.thick, "voxel": a.voxel,
            "floor_z": round(float(zf), 4), "ceiling_z": round(float(zc), 4), "solid_voxels": n0,
            "carved_voxels": cleared, "cleared_near_splats": cleared_near,
-           "clear_ply": str(a.clear_ply) if a.clear_ply else None, "rays": len(C), "triangles": nt, "vertices": len(V)}
+           "clear_ply": str(a.clear_ply) if a.clear_ply else None, "rays": len(C), "triangles": nt, "vertices": len(V),
+           "vent": a.vent, "lichtfeld_estimate": pred}
     print(f"solid {n0:,} voxels, carved {cleared:,} by {len(C):,} rays -> {nt:,} triangles -> {a.out}")
     if a.check_ply:
         ply = plyio.read(a.check_ply)
@@ -267,6 +323,12 @@ def main(argv=None) -> int:
               f"of {rec['check']['small_opaque']:,} ({rec['check']['share_pct']}%)")
         draw_top(a.out.with_suffix(".png"), solid, lo, a.voxel, zf, zc, X[vis], inn[vis], polys)
     a.out.with_suffix(".json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
+    if pred["noise_outside_solid_cells"] > 0:
+        print("ERROR: the mesh encloses trained space; LichtFeld would fill it with noise. Use --vent.")
+        return 2
+    if pred["noise_cells"] < 1000:
+        print("ERROR: almost no noise would be made (slab too thin for 2-cell erosion). Raise --thick.")
+        return 3
     return 0
 
 

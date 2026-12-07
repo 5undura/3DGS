@@ -83,3 +83,22 @@ def test_clear_near_visible_splats():
     assert solid[tuple(probe)] and solid[tuple(far)]
     assert mim.clear_near(solid, lo, 0.1, X, 0.3) > 0
     assert not solid[tuple(probe)] and solid[tuple(far)]
+
+
+def test_predict_lichtfeld_thin_slab_and_enclosed_space():
+    poly = [(0, 0), (40, 0), (40, 3), (0, 3)]   # J2-sized: ~200 m3 of 0.4 m slab
+
+    def vent(lo, n, solid):
+        xs, ys, zs = (lo[k] + (np.arange(n[k]) + 0.5) * 0.1 for k in range(3))
+        solid &= ~((np.abs(xs - 20) < 0.5)[:, None, None] & (np.abs(ys - 1.5) < 0.5)[None, :, None]
+                   & (zs > 2.5)[None, None, :])
+        return solid
+
+    lo, n, thin, _ = mim.build_grid([poly], 0.0, 2.5, 0.3, 0.1, 0.4, 0.1)
+    p = mim.predict_lichtfeld(vent(lo, n, thin), 0.1)
+    assert p["noise_cells"] < 1000 and p["noise_outside_solid_cells"] == 0  # the 3-Gaussian failure
+    lo, n, thick, _ = mim.build_grid([poly], 0.0, 2.5, 0.3, 0.1, 1.5, 0.1)
+    p = mim.predict_lichtfeld(thick, 0.1)
+    assert p["noise_outside_solid_cells"] > 1000                           # closed shell: corridor would fill
+    p = mim.predict_lichtfeld(vent(lo, n, thick), 0.1)
+    assert p["noise_cells"] > 1000 and p["noise_outside_solid_cells"] == 0  # vent opens it
