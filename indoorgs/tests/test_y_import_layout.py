@@ -246,6 +246,34 @@ def test_room_hint_with_clutter_and_door_tiebreak():
     assert M0 is None and not r0["applied"]
 
 
+def test_room_hint_corridor_ends_break_180():
+    """방 문이 도면에 없을 때 (12-07 final_v2): 영상 처음·끝이 복도에 들어가는 방향을 고름 (180° 반대와 벽 점수 같음)."""
+    plan = schemas.parse_plan({"version": 1, "units": "m", "doors": [], "rooms": [
+        {"id": "corrA", "name": "복도", "box": {"center": [5.0, 1.0], "size": [10.0, 2.0], "yaw_deg": 0}},
+        {"id": "rm", "box": {"center": [5.0, 3.5], "size": [4.0, 3.0], "yaw_deg": 0}}]})
+    rng = np.random.default_rng(0)
+    # 방 벽 점 (높이 0.5~1.8), 카메라: 복도(5, 1.2) -> 방 안 돌기 -> 복도
+    xs = np.r_[np.linspace(3, 7, 200), np.linspace(3, 7, 200), np.full(150, 3.0), np.full(150, 7.0)]
+    ys = np.r_[np.full(200, 2.0), np.full(200, 5.0), np.linspace(2, 5, 150), np.linspace(2, 5, 150)]
+    X = np.c_[xs, ys, rng.uniform(0.5, 1.8, len(xs))]
+    X = np.r_[X, np.c_[rng.uniform(3, 7, 400), rng.uniform(2, 5, 400), np.zeros(400)]]   # 바닥
+    t = np.linspace(0, 1, 120)
+    path = np.c_[5 + 1.2 * np.sin(2 * np.pi * t), 1.2 + 2.6 * np.sin(np.pi * t), np.full(120, 1.4)]
+    C = path
+    R0 = np.array([[0.0, 0, 1], [-1, 0, 0], [0, -1, 0]])      # 카메라 x=오른쪽, y=아래, z=앞 (+x 를 봄, 위 = +z)
+    R = np.repeat(R0[None], len(C), 0)
+    th = np.radians(37.0)
+    Rz = np.array([[np.cos(th), -np.sin(th), 0], [np.sin(th), np.cos(th), 0], [0, 0, 1]])
+    Cm, Xm = (C - [4, 2, 0]) @ Rz.T * 0.5, (X - [4, 2, 0]) @ Rz.T * 0.5
+    Rm = np.einsum("ij,njk->nik", Rz, R)
+    M, rec = placement.room_hint(Cm, Rm, Xm, plan, ["rm"], h_cam=1.4, scale=2.0)
+    assert rec["applied"], rec
+    P = Cm @ M[:3, :3].T + M[:3, 3]
+    assert np.median(np.linalg.norm(P[:, :2] - C[:, :2], axis=1)) < 0.3, rec["candidates"]
+    best = rec["candidates"][0]
+    assert best["corridor_ends"] == [True, True] and best["corridor_bonus"] > 0
+
+
 def test_gui_project_reports_route_free(built):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient

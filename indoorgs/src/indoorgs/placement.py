@@ -263,9 +263,13 @@ def room_segments(plan, ids) -> np.ndarray:
 
 def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[str], *, h_cam: float = 1.4,
               track_len: np.ndarray | None = None, level: bool = True, scale: float | None = None,
-              band=(0.4, 1.9), tol: float = 0.15, door_bonus: float = 0.15) -> tuple[np.ndarray | None, dict]:
+              band=(0.4, 1.9), tol: float = 0.15, door_bonus: float = 0.15,
+              corridor_bonus: float = 0.3, corridor_ids: list[str] | None = None) -> tuple[np.ndarray | None, dict]:
     """모델 좌표 카메라 중심 C (N,3, 촬영 순), R_wc (N,3,3), 점 X (M,3) -> 도면 좌표 4x4 (닮음) 와 기록.
-    scale 을 주면 카메라 높이로 안 잼 (예: LingBot 축척을 이미 앎)."""
+    scale 을 주면 카메라 높이로 안 잼 (예: LingBot 축척을 이미 앎).
+    방 문이 도면에 없으면 (12-07 final_v2: 4방 모두 180° 후보와 점수가 같았음) 영상 처음·끝 5% 카메라가 복도
+    (corridor_ids, 없으면 이름 '복도'·id 'corr' 로 시작하는 방) 에 들어가는 후보에 corridor_bonus x (들어간 끝 비율) 를 더함
+    (방 영상은 복도에서 들어가 복도로 나옴)."""
     from .colmap import pair_verify, scale_cue
     rc = rooms_centroid(plan, ids)
     segs = room_segments(plan, ids)
@@ -305,6 +309,10 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
     doors = [np.asarray(d.center[:2], float) for d in plan.doors if set(d.rooms) & set(ids)]
     from .walls.planes import in_polygon
     rooms = [r for r in plan.rooms if r.id in set(ids)]
+    if corridor_ids is None:
+        corridor_ids = [r.id for r in plan.rooms if r.id not in set(ids)
+                        and ("복도" in (r.name or "") or r.id.lower().startswith("corr"))]
+    corrs = [r for r in plan.rooms if r.id in set(corridor_ids) and r.id not in set(ids)]
     cands = []
     for q in range(4):
         yaw = (phi - th) + 90.0 * q
@@ -335,8 +343,15 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
             ends = np.array([Cp[: max(1, len(Cp) // 20)].mean(0), Cp[-max(1, len(Cp) // 20):].mean(0)])
             dd = min(float(np.linalg.norm(e - dc)) for e in ends for dc in doors)
             bonus = door_bonus * math.exp(-dd / 1.0)
+        cbonus, ends_in = 0.0, []
+        if not doors and corrs:
+            k5 = max(1, len(Cp) // 20)
+            for e in (Cp[:k5].mean(0), Cp[-k5:].mean(0)):
+                ends_in.append(any(in_polygon(np.array([e[0]]), np.array([e[1]]), r.floor, 0.3)[0] for r in corrs))
+            cbonus = corridor_bonus * float(np.mean(ends_in))
         cands.append({"yaw_deg": round(yaw % 360.0, 2), "fit": round(fit, 4), "cameras_outside": round(out_frac, 4),
-                      "door_bonus": round(bonus, 4), "score": round(fit - out_frac + bonus, 4),
+                      "door_bonus": round(bonus, 4), "corridor_ends": ends_in, "corridor_bonus": round(cbonus, 4),
+                      "score": round(fit - out_frac + bonus + cbonus, 4),
                       "shift": [round(float(v), 4) for v in t], "_R2": R2, "_t": t})
     cands.sort(key=lambda x: -x["score"])
     b = cands[0]

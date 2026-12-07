@@ -115,14 +115,16 @@ def gt_cams():
     return A, B
 
 
-def write_model(folder: Path, cams, M):
+def write_model(folder: Path, cams, M, two_cams: bool = False):
     images = {}
     for k, (n, Rw, C) in enumerate(cams, 1):
         Rm, Cm = apply_pose(M, Rw, C)
         Rcw = Rm.T
-        images[k] = cm.Image(k, plyio.mat_to_quat(Rcw[None])[0], -Rcw @ Cm, 1, n)
-    cm.write_model(cm.Model({1: cm.Camera(1, 1, 64, 48, np.array([50.0, 50.0, 32.0, 24.0]))}, images, {}),
-                   folder / "sparse" / "0")
+        images[k] = cm.Image(k, plyio.mat_to_quat(Rcw[None])[0], -Rcw @ Cm, 1 + (two_cams and k % 2 == 0), n)
+    cams_d = {1: cm.Camera(1, 1, 64, 48, np.array([50.0, 50.0, 32.0, 24.0]))}
+    if two_cams:
+        cams_d[2] = cm.Camera(2, 1, 64, 48, np.array([52.0, 52.0, 32.0, 24.0]))
+    cm.write_model(cm.Model(cams_d, images, {}), folder / "sparse" / "0")
     img = folder / "images"
     img.mkdir(parents=True, exist_ok=True)
     for n, *_ in cams:
@@ -214,6 +216,25 @@ def test_align_pair_fake_colmap(tmp_path, monkeypatch):
     S2, rec2 = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts(), extract_args=["--X", "1"])
     assert len(fake.calls) == n0 and rec2.get("cached") and np.allclose(S, S2)
     assert sorted(p.name for p in (tmp_path / "B" / "images").iterdir())[0] == "b_0000.jpg"
+
+
+def test_align_pair_two_camera_model(tmp_path, monkeypatch):
+    """같이 학습 묶음 (c1_·c2_ 카메라 둘) 이 A: 사진을 빼지 않고 카메라마다 DB 카메라 하나 (12-07 final_v2: 주 카메라만 써 A 19장 빠짐)."""
+    A, B = gt_cams()
+    write_model(tmp_path / "A", A, np.eye(4), two_cams=True)
+    write_model(tmp_path / "B", B, E_B)
+    a = sr.Source("A", tmp_path / "A" / "sparse" / "0", tmp_path / "A" / "images")
+    b = sr.Source("B", tmp_path / "B" / "sparse" / "0", tmp_path / "B" / "images")
+    _, _, _, MB0 = pair_setup(tmp_path / "x")
+    fake = FakeColmap(B, noise=0.004)
+    monkeypatch.setattr(runner, "run", fake)
+    S, rec = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts())
+    assert S is not None and rec["applied"], rec
+    assert rec["cameras"] == [2, 1]
+    assert [c for c, _ in fake.calls][:3] == ["feature_extractor"] * 3
+    init = cm.read_model(tmp_path / "w" / "init")
+    assert len(init.cameras) == 2 and len(init.images) == rec["images_a"]
+    assert {im.camera_id for im in init.images.values()} == set(init.cameras)
 
 
 def test_align_pair_refusals(tmp_path, monkeypatch):

@@ -8,7 +8,7 @@ x1.12), 촬영 위치 나누기가 바로 이음부에서 잘라 그 계단이 �
 1 고르기   시작 배치(도면·layout.json·손 위치)로 놓은 카메라 중심이 수평 dist 안에서 다른 구간 카메라와 가까운 사진
            (모자라면 두 구간 카메라가 모두 dist 안에 있는 도면 문 근처). 25 cm x 8방향 칸마다 하나, 구간당 max_images 장까지.
 2 특징점   seam_work/.../img_a, img_b 로 복사(하드 링크 먼저) 후 feature_extractor 를 구간마다 한 번씩
-           (--ImageReader.single_camera 1 이라 구간마다 카메라 하나). 카메라 값은 각 구간 모델 값으로 sqlite 에서 바꾸고
+           (--ImageReader.single_camera 1 이라 모델 카메라마다 폴더를 따로 뽑아 DB 카메라 하나씩). 카메라 값은 각 구간 모델 값으로 sqlite 에서 바꾸고
            prior_focal_length 1 (image_registrator 가 초점거리를 다시 추정하지 않게).
            구간 db.db 특징점은 안 씀: 왜곡 보정 전 프레임 좌표라 학습 좌표 모델(data/ 의 PINHOLE)과 안 맞음. 사진 수십 장이라 새로 뽑아도 짧음.
 3 짝       A x B (B 사진마다 수평 dist + 1 m 안·앞 방향 차이 ~107도 안 A 사진 가까운 15장) + A x A·B x B (2 m 안·60도 안 8장)
@@ -59,7 +59,7 @@ MAX_SCALE_RATIO = 1.4      # 시작 배치와 축척 비 한도
 BA_ROUNDS = 2              # bundle_adjuster 횟수 (사이에 point_triangulator 로 점 다시)
 REG_ROUNDS = 3             # image_registrator 횟수 (사이에 point_triangulator 로 붙은 B 까지 점 만듦)
 TIMEOUT = 3600             # COLMAP 명령마다 (초)
-VERSION = 3
+VERSION = 4   # 4: 모델 카메라마다 DB 카메라 (12-07)
 
 
 @dataclass
@@ -285,11 +285,6 @@ def _sha(p: Path) -> str:
     return h.hexdigest()
 
 
-def _main_camera(m: cmodel.Model, cids: list[int]) -> cmodel.Camera:
-    vals, cnt = np.unique(np.asarray(cids), return_counts=True)
-    return m.cameras[int(vals[np.argmax(cnt)])]
-
-
 # ---------------------------------------------------------------- 한 쌍
 def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.ndarray, work: Path, opts: Opts,
                log=lambda m: None, extract_args=(), match_args=(), doors: list | None = None,
@@ -318,11 +313,14 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     miss = [n for n, src in [(na[i], a) for i in ia] + [(nb[j], b) for j in ib] if not (src.image_dir / n).is_file()]
     if miss:
         return None, {**rec, "reason": f"사진 없음 {len(miss)}장 (예: {miss[0]})"}
-    camA, camB = _main_camera(ma, [cidA[i] for i in ia]), _main_camera(mb, [cidB[j] for j in ib])
+    # 구간 모델 카메라마다 DB 카메라 하나 (같이 학습 묶음 corridor12 는 c1_·c2_ 카메라 둘, 12-07 final_v2)
+    grpA = {int(c): [i for i in ia if cidA[i] == c] for c in sorted({cidA[i] for i in ia})}
+    grpB = {int(c): [j for j in ib if cidB[j] == c] for c in sorted({cidB[j] for j in ib})}
+    rec["cameras"] = [len(grpA), len(grpB)]
     key = hashlib.sha1(json.dumps({"v": VERSION, "exe": str(exe), "a": _sha(a.model_dir / "images.bin") if (a.model_dir / "images.bin").exists() else str(a.model_dir),
                                    "b": _sha(b.model_dir / "images.bin") if (b.model_dir / "images.bin").exists() else str(b.model_dir),
                                    "ia": [na[i] for i in ia], "ib": [nb[j] for j in ib],
-                                   "cam": [camA.params.tolist(), camB.params.tolist()],
+                                   "cam": [[ma.cameras[c].params.tolist() for c in grpA], [mb.cameras[c].params.tolist() for c in grpB]],
                                    "o": [opts.min_images, opts.max_resid], "x": [list(map(str, extract_args)),
                                                                                   list(map(str, match_args))]},
                                   sort_keys=True).encode()).hexdigest()
@@ -365,27 +363,34 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
             _link(src.image_dir / names[i], dirs[tag] / f"{tag}__{flat(names[i])}")
             _link(src.image_dir / names[i], dirs["all"] / f"{tag}__{flat(names[i])}")
     db = work / "db.db"
-    for tag, cam in (("a", camA), ("b", camB)):
-        r = colmap("feature_extractor", "--database_path", db, "--image_path", dirs[tag],
-                   "--ImageReader.single_camera", "1", "--ImageReader.camera_model", cmodel.CAM_NAMES[cam.model],
-                   *map(str, extract_args))
-        if not r.ok:
-            return fail(f"feature_extractor 실패 ({tag}, 코드 {r.code})", cache=False)
+    dbcam: dict[tuple[str, int], int] = {}
+    for tag, m, src, names, grp in (("a", ma, a, na, grpA), ("b", mb, b, nb, grpB)):
+        for c, idx in grp.items():
+            cam = m.cameras[c]
+            gdir = work / f"img_{tag}_cam{c}"
+            gdir.mkdir()
+            for i in idx:
+                _link(src.image_dir / names[i], gdir / f"{tag}__{flat(names[i])}")
+            r = colmap("feature_extractor", "--database_path", db, "--image_path", gdir,
+                       "--ImageReader.single_camera", "1", "--ImageReader.camera_model", cmodel.CAM_NAMES[cam.model],
+                       *map(str, extract_args))
+            if not r.ok:
+                return fail(f"feature_extractor 실패 ({tag} 카메라 {c}, 코드 {r.code})", cache=False)
+            ids = database.read_images(db)
+            got = {ids.get(f"{tag}__{flat(names[i])}") for i in idx}
+            if None in got:
+                return fail(f"DB 에 없는 사진 (특징점 뽑기 실패, {tag} 카메라 {c})")
+            dc = {v[1] for v in got}
+            if len(dc) != 1 or dc & set(dbcam.values()):
+                return fail(f"DB 카메라가 모델 카메라마다 하나가 아님 ({tag} 카메라 {c}: {sorted(dc)})")
+            cid = dc.pop()
+            if db_camera_size(db, cid) != (cam.width, cam.height):
+                return fail(f"{tag} 카메라 {c} 사진 크기 {db_camera_size(db, cid)} 가 모델 카메라 {cam.width}x{cam.height} 와 다름")
+            set_camera(db, cid, cam)
+            dbcam[(tag, c)] = cid
     ids = database.read_images(db)
     a_ids = {na[i]: ids.get(f"a__{flat(na[i])}") for i in ia}
     b_ids = {nb[j]: ids.get(f"b__{flat(nb[j])}") for j in ib}
-    if any(v is None for v in list(a_ids.values()) + list(b_ids.values())):
-        return fail("DB 에 없는 사진 (특징점 뽑기 실패)")
-    ca = {v[1] for v in a_ids.values()}
-    cb = {v[1] for v in b_ids.values()}
-    if len(ca) != 1 or len(cb) != 1 or ca == cb:
-        return fail(f"DB 카메라가 구간마다 하나가 아님 (A {sorted(ca)}, B {sorted(cb)})")
-    for cid, cam, tag in ((ca.pop(), camA, "A"), (cb.pop(), camB, "B")):
-        if db_camera_size(db, cid) != (cam.width, cam.height):
-            return fail(f"{tag} 사진 크기 {db_camera_size(db, cid)} 가 모델 카메라 {cam.width}x{cam.height} 와 다름")
-        set_camera(db, cid, cam)
-        if tag == "A":
-            dbcamA = cid
     pa, pb = PA[ia], PB[ib]
     pairs = make_pairs(pa, FA[ia], pb, FB[ib], opts.dist)
     lines = []
@@ -399,12 +404,17 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
                *map(str, match_args))
     if not r.ok:
         return fail(f"matches_importer 실패 (코드 {r.code})", cache=False)
-    cams = {dbcamA: cmodel.Camera(dbcamA, camA.model, camA.width, camA.height, np.asarray(camA.params, float))}
+    cams = {}
+    for c in grpA:
+        cam, d = ma.cameras[c], dbcam[("a", c)]
+        cams[d] = cmodel.Camera(d, cam.model, cam.width, cam.height, np.asarray(cam.params, float))
+    by_name = {im.name: im for im in ma.images.values()}
     images = {}
     for i in ia:
         iid = a_ids[na[i]][0]
-        src = ma.images[next(k for k, im in ma.images.items() if im.name == na[i])]
-        images[iid] = cmodel.Image(iid, np.asarray(src.q, float), np.asarray(src.t, float), dbcamA, f"a__{flat(na[i])}")
+        src = by_name[na[i]]
+        images[iid] = cmodel.Image(iid, np.asarray(src.q, float), np.asarray(src.t, float), dbcam[("a", int(cidA[i]))],
+                                   f"a__{flat(na[i])}")
     cmodel.write_model(cmodel.Model(cams, images, {}), work / "init")
     (work / "tri").mkdir()
     r = colmap("point_triangulator", "--database_path", db, "--image_path", dirs["a"], "--input_path", work / "init",
