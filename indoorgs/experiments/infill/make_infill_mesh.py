@@ -1,0 +1,225 @@
+"""Closed noise-infill mesh for LichtFeld --noise-infill-mesh (noise guided splatting).
+
+LichtFeld fills the inside of this mesh with opaque noise during training, so see-through walls show noise and
+get pushed to opaque. The mesh here is a slab shell around the trained space (corridor), not the rooms:
+
+  free  = selected plan rooms grown by --margin (xy) and floor/ceiling from SfM point heights +- --margin-z
+  solid = free grown by --thick, minus free, minus space carved by camera->point rays (anything a camera saw
+          through is not wall: real walls further out than the plan, doors into rooms)
+  mesh  = exposed faces of solid voxels (closed by construction), written as OBJ (LichtFeld reads obj/fbx/gltf/glb/stl).
+
+All lengths in model units (the joint model is in floor-plan coordinates).
+
+  python make_infill_mesh.py --plan plan.json --model <data_eval>/sparse/0 --rooms corr1_1,corr1_2,corr1_3 \
+      --out infill.obj [--check-ply building_or_train.ply]
+--check-ply: top-view PNG and the share of small opaque splats that would sit inside the noise (should be ~0:
+those are visible surfaces the noise would cover).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from indoorgs import plyio, schemas  # noqa: E402
+from indoorgs.colmap import model as cm  # noqa: E402
+from indoorgs.walls.planes import in_polygon  # noqa: E402
+
+
+def build_grid(polys, zf, zc, margin, margin_z, thick, vox):
+    allp = np.concatenate([np.asarray(p, float) for p in polys])
+    pad = margin + thick + 2 * vox
+    lo = np.r_[allp.min(0) - pad, zf - margin_z - thick - 2 * vox]
+    hi = np.r_[allp.max(0) + pad, zc + margin_z + thick + 2 * vox]
+    n = np.ceil((hi - lo) / vox).astype(int)
+    xs = lo[0] + (np.arange(n[0]) + 0.5) * vox
+    ys = lo[1] + (np.arange(n[1]) + 0.5) * vox
+    zs = lo[2] + (np.arange(n[2]) + 0.5) * vox
+    X, Y = np.meshgrid(xs, ys, indexing="ij")
+    fin = np.zeros(X.shape, bool)
+    out = np.zeros(X.shape, bool)
+    for p in polys:
+        fin |= in_polygon(X.ravel(), Y.ravel(), p, margin).reshape(X.shape)
+        out |= in_polygon(X.ravel(), Y.ravel(), p, margin + thick).reshape(X.shape)
+    zin = (zs > zf - margin_z) & (zs < zc + margin_z)
+    zout = (zs > zf - margin_z - thick) & (zs < zc + margin_z + thick)
+    free = fin[:, :, None] & zin[None, None, :]
+    outer = out[:, :, None] & zout[None, None, :]
+    return lo, n, outer & ~free, free
+
+
+def carve(solid, lo, vox, C, P, stop=0.15, step=None, chunk=20000, min_hits=2):
+    """Clear solid voxels crossed by >= min_hits segments camera C[i] -> point P[i] (stopping `stop` before
+    the point; one stray SfM point must not punch a hole)."""
+    step = step or vox   # ~one sample per voxel per ray, so a hit count ~ number of rays
+    n = np.array(solid.shape)
+    hits = np.zeros(solid.shape, np.uint16)
+    for s in range(0, len(C), chunk):
+        c, p = C[s:s + chunk], P[s:s + chunk]
+        d = p - c
+        L = np.linalg.norm(d, axis=1)
+        keep = L > stop + step
+        c, d, L = c[keep], d[keep] / L[keep, None], L[keep] - stop
+        m = int(np.ceil(L.max() / step)) if len(L) else 0
+        for k in range(m):
+            t = k * step
+            on = t < L
+            if not on.any():
+                break
+            q = c[on] + d[on] * t
+            ijk = np.floor((q - lo) / vox).astype(int)
+            ok = np.all((ijk >= 0) & (ijk < n), axis=1)
+            ijk = ijk[ok]
+            hit = solid[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
+            if hit.any():
+                h = ijk[hit]
+                np.add.at(hits, (h[:, 0], h[:, 1], h[:, 2]), 1)
+    gone = solid & (hits >= min_hits)
+    solid &= ~gone
+    return int(gone.sum())
+
+
+def faces(solid, lo, vox):
+    """Exposed voxel faces -> (verts, quads) with outward winding."""
+    V, F = [], []
+    S = np.pad(solid, 1)
+    off = lo - vox
+    corner = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]])
+    # face corner index sets (outward CCW) for -x,+x,-y,+y,-z,+z
+    quads = {(-1, 0, 0): [0, 4, 7, 3], (1, 0, 0): [1, 2, 6, 5], (0, -1, 0): [0, 1, 5, 4],
+             (0, 1, 0): [3, 7, 6, 2], (0, 0, -1): [0, 3, 2, 1], (0, 0, 1): [4, 5, 6, 7]}
+    nv = 0
+    for (dx, dy, dz), q in quads.items():
+        nb = np.roll(S, (-dx, -dy, -dz), axis=(0, 1, 2))
+        idx = np.argwhere(S & ~nb)
+        if not len(idx):
+            continue
+        pts = (idx[:, None, :] + corner[q][None]) * vox + off
+        V.append(pts.reshape(-1, 3))
+        F.append(nv + np.arange(len(idx) * 4).reshape(-1, 4))
+        nv += len(idx) * 4
+    V = np.concatenate(V)
+    F = np.concatenate(F)
+    # weld duplicate vertices so the surface is connected
+    key = np.round((V - off) / vox).astype(np.int64)
+    uniq, inv = np.unique(key, axis=0, return_inverse=True)
+    return uniq * vox + off, inv.reshape(-1)[F]
+
+
+def write_ply(path, V, Q):
+    """Binary PLY, or Wavefront OBJ when path ends in .obj (in case the trainer only reads one of them)."""
+    T = np.concatenate([Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]])
+    if str(path).lower().endswith(".obj"):
+        with open(path, "w", encoding="ascii") as f:
+            np.savetxt(f, V, fmt="v %.5f %.5f %.5f")
+            np.savetxt(f, T + 1, fmt="f %d %d %d")
+        return len(T)
+    with open(path, "wb") as f:
+        f.write((f"ply\nformat binary_little_endian 1.0\nelement vertex {len(V)}\nproperty float x\n"
+                 f"property float y\nproperty float z\nelement face {len(T)}\nproperty list uchar int vertex_indices\n"
+                 "end_header\n").encode())
+        f.write(V.astype("<f4").tobytes())
+        rec = np.zeros(len(T), dtype=[("n", "u1"), ("i", "<i4", 3)])
+        rec["n"] = 3
+        rec["i"] = T
+        f.write(rec.tobytes())
+    return len(T)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--plan", required=True, type=Path)
+    ap.add_argument("--model", required=True, type=Path, help="COLMAP model the trainer uses (plan coordinates)")
+    ap.add_argument("--rooms", required=True, help="plan room ids of the trained space, comma separated")
+    ap.add_argument("--margin", type=float, default=0.8, help="xy gap between plan walls and the noise")
+    ap.add_argument("--margin-z", type=float, default=0.15, help="gap below floor / above ceiling")
+    ap.add_argument("--thick", type=float, default=0.4)
+    ap.add_argument("--voxel", type=float, default=0.1)
+    ap.add_argument("--min-hits", type=int, default=2, help="rays needed to carve a voxel")
+    ap.add_argument("--per-point", type=int, default=4, help="cameras per SfM point used for carving")
+    ap.add_argument("--rays", type=int, default=300000, help="max SfM points (outside the free space) used for carving")
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--check-ply", type=Path, default=None)
+    a = ap.parse_args(argv)
+    plan = schemas.load_plan(a.plan)
+    ids = a.rooms.split(",")
+    polys = [r.floor for r in plan.rooms if r.id in ids]
+    if len(polys) != len(ids):
+        raise SystemExit(f"rooms not in plan: {sorted(set(ids) - {r.id for r in plan.rooms})}")
+    mdir, _ = cm.find_model(a.model)
+    m = cm.read_model(mdir)
+    cams = {i: im.center for i, im in m.images.items()}
+    pts = list(m.points.values())
+    P = np.array([p.xyz for p in pts])
+    inside = np.zeros(len(P), bool)
+    for p in polys:
+        inside |= in_polygon(P[:, 0], P[:, 1], p, a.margin)
+    zf, zc = np.percentile(P[inside, 2], [1, 99])
+    print(f"points {len(P):,}, inside {inside.sum():,}, floor z {zf:.3f}, ceiling z {zc:.3f}")
+    lo, n, solid, free = build_grid(polys, zf, zc, a.margin, a.margin_z, a.thick, a.voxel)
+    n0 = int(solid.sum())
+    # rays: camera -> each point outside the free space (those are the only ones whose ray can cross the slab)
+    rng = np.random.default_rng(0)
+    C, Q = [], []
+    for k in rng.permutation(np.flatnonzero(~inside))[: a.rays]:
+        tr = pts[k].track
+        if len(tr):
+            for iid in tr[rng.choice(len(tr), min(a.per_point, len(tr)), replace=False), 0]:
+                C.append(cams[int(iid)])
+                Q.append(pts[k].xyz)
+    cleared = carve(solid, lo, a.voxel, np.array(C).reshape(-1, 3), np.array(Q).reshape(-1, 3),
+                    min_hits=a.min_hits) if C else 0
+    V, Fq = faces(solid, lo, a.voxel)
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    nt = write_ply(a.out, V, Fq)
+    rec = {"rooms": ids, "margin": a.margin, "margin_z": a.margin_z, "thick": a.thick, "voxel": a.voxel,
+           "floor_z": round(float(zf), 4), "ceiling_z": round(float(zc), 4), "solid_voxels": n0,
+           "carved_voxels": cleared, "rays": len(C), "triangles": nt, "vertices": len(V)}
+    print(f"solid {n0:,} voxels, carved {cleared:,} by {len(C):,} rays -> {nt:,} triangles -> {a.out}")
+    if a.check_ply:
+        ply = plyio.read(a.check_ply)
+        d = ply.data
+        X = np.stack([d["x"], d["y"], d["z"]], 1)
+        op = 1 / (1 + np.exp(-np.asarray(d["opacity"], float)))
+        ms = np.exp(np.max(np.stack([d["scale_0"], d["scale_1"], d["scale_2"]], 1), 1))
+        vis = (op > 0.5) & (ms < 0.05)
+        ijk = np.floor((X - lo) / a.voxel).astype(int)
+        ok = np.all((ijk >= 0) & (ijk < n), axis=1)
+        inn = np.zeros(len(X), bool)
+        inn[ok] = solid[ijk[ok, 0], ijk[ok, 1], ijk[ok, 2]]
+        rec["check"] = {"ply": str(a.check_ply), "small_opaque": int(vis.sum()),
+                        "small_opaque_inside_noise": int((vis & inn).sum()),
+                        "share_pct": round(100 * float((vis & inn).sum()) / max(1, int(vis.sum())), 3)}
+        print(f"check: small opaque splats inside noise {rec['check']['small_opaque_inside_noise']:,} "
+              f"of {rec['check']['small_opaque']:,} ({rec['check']['share_pct']}%)")
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            zmid = (zs := (np.arange(n[2]) + 0.5) * a.voxel + lo[2]) > zf + 0.3
+            zmid &= zs < zc - 0.3
+            top = solid[:, :, zmid].any(2)
+            fig, ax = plt.subplots(figsize=(14, 6))
+            sel = vis & (X[:, 2] > zf + 0.3) & (X[:, 2] < zc - 0.3)
+            s = rng.choice(np.flatnonzero(sel), min(300000, int(sel.sum())), replace=False)
+            ax.scatter(X[s, 0], X[s, 1], s=0.05, c="k", alpha=0.3)
+            ax.imshow(top.T, origin="lower", extent=[lo[0], lo[0] + n[0] * a.voxel, lo[1], lo[1] + n[1] * a.voxel],
+                      cmap="Reds", alpha=0.35)
+            for p in polys:
+                q = np.asarray(p + [p[0]])
+                ax.plot(q[:, 0], q[:, 1], "b-", lw=0.8)
+            ax.set_aspect("equal")
+            ax.set_title("noise (red) vs small opaque splats (black), wall height band; blue = plan rooms")
+            fig.savefig(a.out.with_suffix(".png"), dpi=130, bbox_inches="tight")
+        except ImportError:
+            pass
+    a.out.with_suffix(".json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
