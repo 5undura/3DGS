@@ -1,0 +1,129 @@
+{
+ "version": 1,
+ "source": "C:\\3DGS\\joint_c12_refit\\sections\\corridor12\\train\\lichtfeld_default\\splat.ply",
+ "model": "C:\\3DGS\\joint_c12_refit\\sections\\corridor12\\data_clean\\sparse\\0",
+ "mode": "plan",
+ "camera_height": 1.0028752112771953,
+ "rooms": {
+  "corr1_1": [
+   0.0,
+   2.7
+  ],
+  "corr1_2": [
+   0.0,
+   2.7
+  ]
+ },
+ "samples": 268788,
+ "added": 81712,
+ "train": 6000000,
+ "holes_only": true,
+ "walls": "fitted",
+ "wall_backdrop": {
+  "mode": "fitted",
+  "behind_m": 0.015,
+  "spacing_m": 0.025,
+  "cell_m": 0.05,
+  "min_cover": 0.5,
+  "dilate": 1,
+  "judge": "novel",
+  "planes_used": [
+   "corr1_1:w3",
+   "corr1_1:floor",
+   "corr1_2:floor"
+  ],
+  "faces": {
+   "corr1_1:w3": {
+    "kind": "wall",
+    "seen_m2": 8.64,
+    "seethrough_m2": 0.0,
+    "seethrough_train_m2": 0.0,
+    "backdrop_m2": 0.0,
+    "samples": 0
+   },
+   "corr1_1:floor": {
+    "kind": "floor",
+    "seen_m2": 60.8,
+    "seethrough_m2": 0.0,
+    "seethrough_train_m2": 0.0,
+    "backdrop_m2": 0.0,
+    "samples": 0
+   },
+   "corr1_2:floor": {
+    "kind": "floor",
+    "seen_m2": 32.175,
+    "seethrough_m2": 0.0,
+    "seethrough_train_m2": 0.0,
+    "backdrop_m2": 0.0,
+    "samples": 0
+   }
+  },
+  "novel_frac": 0.33,
+  "judge_cell_m": 0.1,
+  "novel_edge_m": 0.15,
+  "novel_views": 130,
+  "added": 0,
+  "seethrough_m2": 0.0,
+  "seethrough_train_m2": 0.0,
+  "seen_m2": 101.615
+ },
+ "wall_refit_splats": [
+  {
+   "id": "corr1_1:w0",
+   "splats": 539786,
+   "offset_m": -0.4824,
+   "peak_frac": 0.121,
+   "cover": 0.406,
+   "applied": false,
+   "reason": "봉우리 12% / 덮은 칸 41% 모자람"
+  },
+  {
+   "id": "corr1_1:w1",
+   "splats": 21335,
+   "offset_m": 0.1312,
+   "peak_frac": 0.163,
+   "cover": 0.224,
+   "applied": false,
+   "reason": "봉우리 16% / 덮은 칸 22% 모자람"
+  },
+  {
+   "id": "corr1_1:w2",
+   "splats": 198285,
+   "offset_m": -0.4708,
+   "peak_frac": 0.174,
+   "cover": 0.128,
+   "applied": false,
+   "reason": "봉우리 17% / 덮은 칸 13% 모자람"
+  },
+  {
+   "id": "corr1_2:w0",
+   "splats": 46359,
+   "offset_m": -0.4834,
+   "peak_frac": 0.289,
+   "cover": 0.289,
+   "applied": false,
+   "reason": "봉우리 29% / 덮은 칸 29% 모자람"
+  },
+  {
+   "id": "corr1_2:w1",
+   "splats": 53,
+   "applied": false,
+   "reason": "스플랫 53개"
+  },
+  {
+   "id": "corr1_2:w2",
+   "splats": 2110,
+   "offset_m": 0.0083,
+   "peak_frac": 0.256,
+   "cover": 0.139,
+   "applied": false,
+   "reason": "봉우리 26% / 덮은 칸 14% 모자람"
+  },
+  {
+   "id": "corr1_2:w3",
+   "splats": 27,
+   "applied": false,
+   "reason": "스플랫 27개"
+  }
+ ]
+}
