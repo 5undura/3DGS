@@ -1,0 +1,41 @@
+{
+ "model": "C:\\3DGS\\final_v2\\sections\\room4\\data_eval\\sparse\\0",
+ "ply": "C:\\3DGS\\final_v2\\sections\\room4\\train\\lichtfeld_default\\splat.ply",
+ "cam_height": 3.65437,
+ "voxel": 0.25581,
+ "grid": [
+  116,
+  122,
+  70
+ ],
+ "cameras_used": 400,
+ "cam_radius": 0.3,
+ "free_cells": 209122,
+ "solid_cells": 687221,
+ "cleared_near_splats": 50661,
+ "pocket_cells_dropped": 2303,
+ "cameras_inside_solid": 0,
+ "visible_splats": 411633,
+ "visible_inside_solid": 811,
+ "triangles": 675420,
+ "lichtfeld_estimate": {
+  "cell": 0.386,
+  "noise_cells": 38962,
+  "inside_cells": 130855,
+  "enclosed_free_m3": 44.23,
+  "noise_outside_solid_cells": 0
+ },
+ "params": {
+  "model": "C:\\3DGS\\final_v2\\sections\\room4\\data_eval\\sparse\\0",
+  "ply": "C:\\3DGS\\final_v2\\sections\\room4\\train\\lichtfeld_default\\splat.ply",
+  "out": "C:\\3DGS\\infill\\rooms2\\room4_infill.obj",
+  "voxel": 0.07,
+  "thick": 1.0,
+  "clear": 0.2,
+  "stop": 0.12,
+  "min_free": 2,
+  "cams": 400,
+  "cam_radius": 0.3,
+  "vent": 0.7
+ }
+}

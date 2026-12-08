@@ -1,0 +1,7 @@
+﻿cameras 1346, camera height 1.8967 model units, voxel 0.1328, grid [144, 94, 62], visible splats 654,885
+camera path free cells added 195 (radius 0.3 h)
+free cells 159,997 (54.9 h^3)
+dropped 1,278 solid cells in pockets not joined to the outer shell
+solid 618,007 cells (cleared near splats 49,888), cameras inside solid 0, visible splats inside solid 241 (0.037%)
+LichtFeld estimate: cell 0.1934, noise cells 37,508, noise outside the slab 0 cells
+-> 560,548 triangles -> C:\3DGS\infill\rooms2\room6_infill.obj
