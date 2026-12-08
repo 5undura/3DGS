@@ -1,0 +1,124 @@
+{
+ "room": "room3",
+ "ref": "corridor12",
+ "cam_h": 1.2091,
+ "near_frac": 0.59,
+ "runs": {
+  "start": {
+   "frames": [
+    0,
+    101
+   ],
+   "n_frames": 102,
+   "wall_pts": 23723,
+   "ref_pts": 79068,
+   "pivot": [
+    17.12,
+    14.278
+   ],
+   "yaw_deg": -1.8,
+   "scale": 1.0,
+   "shift": [
+    3.24,
+    0.48
+   ],
+   "shift_m": 3.275,
+   "score": 0.3804,
+   "score_start": 0.0649,
+   "second_ratio": null,
+   "second": null,
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": -0.0,
+   "at_edge": []
+  },
+  "end": {
+   "frames": [
+    1133,
+    1325
+   ],
+   "n_frames": 193,
+   "wall_pts": 30818,
+   "ref_pts": 104910,
+   "pivot": [
+    20.032,
+    14.763
+   ],
+   "yaw_deg": -3.5,
+   "scale": 1.0,
+   "shift": [
+    3.4,
+    0.36
+   ],
+   "shift_m": 3.419,
+   "score": 0.2638,
+   "score_start": 0.106,
+   "second_ratio": null,
+   "second": null,
+   "cams_in_wall": 0.047,
+   "crossings": 1,
+   "floor_dz": 0.053,
+   "at_edge": [
+    "yaw"
+   ]
+  },
+  "both": {
+   "frames": [
+    0,
+    1325
+   ],
+   "n_frames": 295,
+   "wall_pts": 35192,
+   "ref_pts": 114100,
+   "pivot": [
+    19.025,
+    14.595
+   ],
+   "yaw_deg": -1.9,
+   "scale": 1.0,
+   "shift": [
+    3.28,
+    0.4
+   ],
+   "shift_m": 3.304,
+   "score": 0.2838,
+   "score_start": 0.1001,
+   "second_ratio": null,
+   "second": null,
+   "cams_in_wall": 0.085,
+   "crossings": 3,
+   "floor_dz": -0.021,
+   "at_edge": []
+  }
+ },
+ "start_end_agree": {
+  "cam_diff": 0.149,
+  "pivots_apart": 2.952
+ },
+ "candidates": {
+  "run": "start",
+  "list": [
+   {
+    "k": 1,
+    "yaw": -1.8,
+    "t": [
+     3.24,
+     0.48
+    ],
+    "score": 0.3804
+   }
+  ]
+ },
+ "pick": "start",
+ "how": "single clear peak",
+ "ok": true,
+ "manual_offset": {
+  "dx": 3.24,
+  "dy": 0.48,
+  "yaw_deg": -1.8,
+  "pivot": [
+   17.1196,
+   14.278
+  ]
+ }
+}

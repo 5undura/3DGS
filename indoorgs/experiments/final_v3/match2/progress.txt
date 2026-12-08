@@ -1,0 +1,13 @@
+02:48:49 plan.json same: True (F0D061A9DFF13C35AC972379CF208EAECA9EC9ED273B0206505C2496B0366805 / F0D061A9DFF13C35AC972379CF208EAECA9EC9ED273B0206505C2496B0366805)
+02:48:49 sections linked: corridor12 = joint_c12_back, rooms = final_v2_infill
+02:52:31 merge1 exit 0
+02:53:36 room3 corridor_match exit 1 (0 = ok, manual_offset written)
+02:54:55 room4 corridor_match exit 1 (0 = ok, manual_offset written)
+02:56:04 room5 corridor_match exit 1 (0 = ok, manual_offset written)
+02:56:22 room6 corridor_match exit 1 (0 = ok, manual_offset written)
+02:56:26 pushed
+03:11:28 match2 room3 exit 0
+03:11:43 match2 room4 exit 1
+03:11:56 match2 room5 exit 1
+03:12:03 match2 room6 exit 0
+03:16:24 merge2 exit 0 (2 rooms moved)
