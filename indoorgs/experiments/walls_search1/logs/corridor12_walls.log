@@ -1,0 +1,22 @@
+[02:23:48] walls: 시작
+[02:24:06] 방 ['corr1_1', 'corr1_2']: 면 12개 중 4개를 정합 점으로 다시 맞춤
+[02:24:06]   corr1_1:w3: 도면보다 -14cm, 기울기 0.0도
+[02:24:06]   corr1_2:w2: 도면보다 -42cm, 기울기 3.0도 (축척으로 옮겨 넓힌 탐색)
+[02:24:06] 도면 기준 변환: 축척 0.9804, 회전 0.00도, 이동 34.9 cm, 면 잔차 RMS 22.1 -> 1.4 cm / 적용 안 함: 마주 보는 맞춘 면 쌍 없음 (축척을 잴 수 없음)
+[02:24:27] walls: 끝 면 12개 (맞춤 4), 초기 점 15,069개 추가 (기존 1,508,968)
+[22:56:28] walls: already done (skipped)
+[01:50:16] walls: already done (skipped)
+[04:12:57] walls: already done (skipped)
+[16:35:42] walls: rerun (--rerun)
+[16:35:42] walls: previous result walls -> walls_prev_20261208_163542
+[16:35:42] walls: previous result data_seed -> data_seed_prev_20261208_163542
+[16:35:42] walls: start
+[16:36:10] rooms ['corr1_1', 'corr1_2']: refit 7 of 12 planes from registration points
+[16:36:10]   corr1_1:w0: -58cm from plan, tilt 3.0 deg
+[16:36:10]   corr1_1:w3: -37cm from plan, tilt 1.0 deg
+[16:36:10]   corr1_1:ceiling: +87cm from plan, tilt 3.0 deg
+[16:36:10]   corr1_2:w0: -55cm from plan, tilt 0.9 deg
+[16:36:10]   corr1_2:w2: -43cm from plan, tilt 3.0 deg
+[16:36:10] warning: model scale differs from plan: fitted/plan width 1.295 (y 1.295, tol ±2%). Check path (priors) scale or plan dimensions; affects plan/Unity placement only, not training
+[16:36:10] plan-based transform: scale 0.7723, rot 0.23 deg, shift 68.9 cm, plane residual RMS 34.7 -> 1.5 cm / not applied: scale 0.772 deviates from 1 by more than 15% (misfitted plane?)
+[16:36:54] walls: done 12 planes (7 fitted), scale warning 1.295, 38,021 seed points added (existing 1,508,968)

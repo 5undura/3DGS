@@ -1,0 +1,22 @@
+stages to run (0): none
+[0/0 +00:00:00] [16:35:42] register: already done (skipped)
+[0/0 +00:00:00] [16:35:42] diagnose: already done (skipped)
+[0/0 +00:00:00] [16:35:42] walls: rerun (--rerun)
+[0/0 +00:00:00] [16:35:42] walls: previous result walls -> walls_prev_20261208_163542
+[0/0 +00:00:00] [16:35:42] walls: previous result data_seed -> data_seed_prev_20261208_163542
+[1/0 +00:00:00] [16:35:42] walls: start
+[1/0 +00:00:27] [16:36:10] rooms ['corr1_1', 'corr1_2']: refit 7 of 12 planes from registration points
+[1/0 +00:00:27] [16:36:10]   corr1_1:w0: -58cm from plan, tilt 3.0 deg
+[1/0 +00:00:27] [16:36:10]   corr1_1:w3: -37cm from plan, tilt 1.0 deg
+[1/0 +00:00:27] [16:36:10]   corr1_1:ceiling: +87cm from plan, tilt 3.0 deg
+[1/0 +00:00:27] [16:36:10]   corr1_2:w0: -55cm from plan, tilt 0.9 deg
+[1/0 +00:00:27] [16:36:10]   corr1_2:w2: -43cm from plan, tilt 3.0 deg
+[1/0 +00:00:27] [16:36:10] warning: model scale differs from plan: fitted/plan width 1.295 (y 1.295, tol ±2%). Check path (priors) scale or plan dimensions; affects plan/Unity placement only, not training
+[1/0 +00:00:27] [16:36:10] plan-based transform: scale 0.7723, rot 0.23 deg, shift 68.9 cm, plane residual RMS 34.7 -> 1.5 cm / not applied: scale 0.772 deviates from 1 by more than 15% (misfitted plane?)
+[1/0 +00:01:12] [16:36:54] walls: done 12 planes (7 fitted), scale warning 1.295, 38,021 seed points added (existing 1,508,968)
+
+section       extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     report    
+corridor12    skipped   skipped   skipped   done      done      done      done      skipped   skipped   skipped   done      skipped                       
+*                                                                                                                                     done      -         
+result: ok
+exit 0
