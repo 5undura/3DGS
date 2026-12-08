@@ -167,6 +167,17 @@ def plan_scale_info(source: dict | None) -> dict:
     return {"source": s, "rel_sigma": float(rs), "basis": sc.get("basis")}
 
 
+# wall search (m) around plan walls by plan trust (walls.search None)
+SEARCH_EXACT = 0.30
+SEARCH_WEAK = 1.0
+
+
+def plan_trust(source: dict | None) -> str:
+    """'exact' only for a 1:1 CAD drawing (dxf import). Everything else (plan photo, clicked boxes, svg) is drawn
+    by hand or not to scale: 'weak' = rough position and room adjacency only; walls and sizes come from the data."""
+    return "exact" if (source or {}).get("kind") == "dxf" else "weak"
+
+
 def is_estimated(source: dict | None) -> bool:
     return plan_scale_info(source)["source"] != "measured"
 

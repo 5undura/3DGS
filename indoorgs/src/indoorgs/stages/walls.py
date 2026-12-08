@@ -197,8 +197,16 @@ class Walls(Stage):
         from ..space import plan_scale
         est = plan_scale.is_estimated(plan.source)
         skip_axes, skip_kinds = (("z",), ("ceiling",)) if est else ((), ())
-        fitted, info = refine.refine_planes(planes, xyz, weights=w, search=wc.search,
-                                            trust_plan_dims=wc.trust_plan_dims, scale_search=wc.scale_search,
+        trust = plan_scale.plan_trust(plan.source)
+        search = wc.search if wc.search is not None else (
+            plan_scale.SEARCH_EXACT if trust == "exact" else plan_scale.SEARCH_WEAK)
+        trust_dims = bool(wc.trust_plan_dims) and trust == "exact"
+        ctx.log(f"plan {trust} ({(plan.source or {}).get('kind', 'boxes')}): wall search +-{search:g} m"
+                + (" (walls.search set)" if wc.search is not None else "")
+                + (", walls.trust_plan_dims ignored (plan not exact CAD)" if wc.trust_plan_dims and not trust_dims
+                   else ""))
+        fitted, info = refine.refine_planes(planes, xyz, weights=w, search=search,
+                                            trust_plan_dims=trust_dims, scale_search=wc.scale_search,
                                             centers=centers, report=rep, scale_skip_axes=skip_axes)
         # seeds on fitted planes only
         trusted = [q for q, i in zip(fitted, info) if i.get("source") in seed_sources(wc)]
@@ -228,6 +236,7 @@ class Walls(Stage):
                "plan_planes": [wp.plane_to_json(q) for q in planes],
                "fit": info, "room_widths": refine.room_widths(planes, fitted), "scale_check": sc,
                "scale_search": rep.get("scale_search"),
+               "plan_trust": trust, "search_m": search,
                "plan_align": pal,
                "points_flatness_before": before, "points_flatness_after": after}
 
