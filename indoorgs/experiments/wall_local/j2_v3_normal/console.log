@@ -1,0 +1,30 @@
+== C:\3DGS\joint_c12_fill\sections\corridor12\train\lichtfeld_default\splat.ply  (small opaque splats 3,228,451, z 0.20..1.67)
+wall           patches   offset  thick90    in2    in5  front behind
+corr1_1:w0          19    59.7c     8.4c   0.69   0.78   0.01   0.02
+corr1_1:w1           2    51.8c    12.8c   0.15   0.27   0.65   0.08
+corr1_1:w2           7    46.1c    10.1c   0.47   0.70   0.22   0.08
+corr1_1:w3           3    40.0c    12.3c   0.12   0.22   0.67   0.15
+corr1_2:w0           8    56.1c     6.8c   0.56   0.63   0.30   0.02
+corr1_2:w1           0  (splats in band 19)
+corr1_2:w2           1   -26.6c    13.7c   0.22   0.32   0.65   0.03
+corr1_2:w3           2    -2.3c     8.7c   0.25   0.34   0.53   0.12
+== C:\3DGS\joint_c12_infill\sections\corridor12\train\lichtfeld_default\splat.ply  (small opaque splats 3,365,541, z 0.20..1.68)
+wall           patches   offset  thick90    in2    in5  front behind
+corr1_1:w0          18    60.5c     8.1c   0.73   0.81   0.01   0.02
+corr1_1:w1           2    58.2c    12.7c   0.15   0.28   0.64   0.09
+corr1_1:w2           7    46.0c     9.4c   0.42   0.61   0.26   0.10
+corr1_1:w3           3    39.9c    11.6c   0.12   0.22   0.66   0.15
+corr1_2:w0           8    56.1c     7.2c   0.54   0.62   0.29   0.03
+corr1_2:w1           0  (splats in band 5)
+corr1_2:w2           1   -22.4c    13.0c   0.19   0.26   0.70   0.04
+corr1_2:w3           2    -3.2c     7.1c   0.31   0.39   0.48   0.13
+== C:\3DGS\joint_c12_normal\sections\corridor12\train\lichtfeld_default\splat.ply  (small opaque splats 3,395,910, z 0.20..1.68)
+wall           patches   offset  thick90    in2    in5  front behind
+corr1_1:w0          18    60.5c     8.8c   0.67   0.77   0.01   0.03
+corr1_1:w1           2    52.0c    13.0c   0.15   0.26   0.62   0.12
+corr1_1:w2           6    47.5c     9.1c   0.52   0.79   0.08   0.08
+corr1_1:w3           3    41.5c    17.2c   0.11   0.23   0.65   0.16
+corr1_2:w0           8    56.1c     7.8c   0.53   0.60   0.32   0.04
+corr1_2:w1           0  (splats in band 32)
+corr1_2:w2           1   -27.0c    15.3c   0.24   0.30   0.68   0.03
+corr1_2:w3           2    -1.1c     9.6c   0.20   0.29   0.57   0.14
