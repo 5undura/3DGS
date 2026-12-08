@@ -1,0 +1,124 @@
+{
+ "room": "room6",
+ "ref": "corridor12",
+ "layout": "experiments\\final_v3\\layout_merge1.json",
+ "pairs": 224,
+ "matched": 224,
+ "settings": {
+  "min_conf": 0.5,
+  "px": 2.0,
+  "pos_tol": 0.3,
+  "rot_tol": 3.0,
+  "min_ratio": 1.5,
+  "min_matches": 100,
+  "min_inliers": 60,
+  "min_frames": 5
+ },
+ "scores": {
+  "1": {
+   "pairs": 224,
+   "mean_frac": 0.0049,
+   "pooled_frac": 0.0051,
+   "fake": false
+  },
+  "2": {
+   "pairs": 224,
+   "mean_frac": 0.0046,
+   "pooled_frac": 0.0049,
+   "fake": false
+  },
+  "fake+": {
+   "pairs": 224,
+   "mean_frac": 0.0063,
+   "pooled_frac": 0.0068,
+   "fake": true
+  },
+  "fake-": {
+   "pairs": 224,
+   "mean_frac": 0.0066,
+   "pooled_frac": 0.0073,
+   "fake": true
+  }
+ },
+ "best": "fake-",
+ "ratio": 1.048,
+ "relocalized": {
+  "f_00031_000101.jpg": {
+   "C": [
+    26.2505,
+    14.8155,
+    0.9706
+   ],
+   "rms": 0.1928,
+   "angle": 89.5,
+   "pairs": 17
+  },
+  "f_00041_000131.jpg": {
+   "C": [
+    26.2729,
+    14.7757,
+    0.8564
+   ],
+   "rms": 0.0071,
+   "angle": 89.5,
+   "pairs": 12
+  },
+  "f_00056_000177.jpg": {
+   "C": [
+    26.1325,
+    15.1819,
+    0.3388
+   ],
+   "rms": 0.6317,
+   "angle": 88.8,
+   "pairs": 9
+  },
+  "f_00126_000541.jpg": {
+   "C": [
+    26.2678,
+    15.3586,
+    0.8885
+   ],
+   "rms": 0.0107,
+   "angle": 20.7,
+   "pairs": 5
+  },
+  "f_00016_000046.jpg": {
+   "C": [
+    23.5706,
+    14.7242,
+    1.0619
+   ],
+   "rms": 0.0037,
+   "angle": 88.8,
+   "pairs": 2
+  },
+  "f_00001_000000.jpg": {
+   "C": [
+    23.5588,
+    14.6792,
+    1.1243
+   ],
+   "rms": 0.0043,
+   "angle": 11.9,
+   "pairs": 2
+  }
+ },
+ "direct": {
+  "all": {
+   "reason": "4 images with consistent rotation"
+  },
+  "start": {
+   "reason": "4 images with consistent rotation"
+  },
+  "end": {
+   "reason": "0 relocalized frames (min 5)"
+  }
+ },
+ "problems": [
+  "no direct relocalization",
+  "a fake (shifted) candidate fake- scores best: the score cannot tell doors apart here",
+  "best/second epipolar share 1.05 < 1.5"
+ ],
+ "ok": false
+}
