@@ -105,10 +105,10 @@ def wall_crossings(path2, strong, lo, cell, step_frac=0.5, min_run=2):
 
 
 def match(ref2, room2, pivot, cams2, *, cell=0.04, search=4.0, yaw_range=20.0, yaw_step=1.0,
-          scale_range=0.15, scale_step=0.025, cam_clear=0.15, radius=2.5):
+          scale_range=0.0, scale_step=0.025, cam_clear=0.15, radius=2.5):
     """ref2, room2: 2D wall points (building coords). Room moves: p' = s R (p - pivot) + pivot + t.
     Returns best dict and a list of top candidates."""
-    pad = search + 1.0
+    pad = search + radius + 1.0            # the window moved by the largest shift must not wrap around
     lo = np.minimum(room2.min(0), cams2.min(0)) - pad
     hi = np.maximum(room2.max(0), cams2.max(0)) + pad
     shape = tuple(int(v) for v in np.ceil((hi - lo) / cell).astype(int))
@@ -180,7 +180,7 @@ def match(ref2, room2, pivot, cams2, *, cell=0.04, search=4.0, yaw_range=20.0, y
         return (-min(c["crossings"], 3), c["score"])
 
     yaws = np.arange(-yaw_range, yaw_range + 1e-9, yaw_step)
-    scales = np.arange(1 - scale_range, 1 + scale_range + 1e-9, scale_step)
+    scales = np.arange(1 - scale_range, 1 + scale_range + 1e-9, scale_step) if scale_range > 0 else np.array([1.0])
     for y in yaws:
         for s in scales:
             cands += score(float(y), float(s))
@@ -188,15 +188,19 @@ def match(ref2, room2, pivot, cams2, *, cell=0.04, search=4.0, yaw_range=20.0, y
     best = max(good, key=rank)
     # refine yaw/scale around the best
     for y in np.arange(best["yaw"] - yaw_step, best["yaw"] + yaw_step + 1e-9, yaw_step / 5):
-        for s in np.arange(best["scale"] - scale_step, best["scale"] + scale_step + 1e-9, scale_step / 2.5):
+        for s in (np.arange(best["scale"] - scale_step, best["scale"] + scale_step + 1e-9, scale_step / 2.5)
+                  if scale_range > 0 else [1.0]):
             cands += score(float(y), float(s))
     good = [c for c in cands if c["cams_in_wall"] <= 0.1] or cands
     good.sort(key=rank, reverse=True)
     best = good[0]
-    # second-best clearly different solution (shift > 0.6 or yaw > 4 deg)
-    other = next((c for c in good[1:] if c["crossings"] <= best["crossings"] and (np.linalg.norm(c["t"] - best["t"]) > 0.6
-                  or abs(c["yaw"] - best["yaw"]) > 4)), None)
+    # second-best clearly different place (shift > 0.6). Same place with a slightly different yaw/scale is the same
+    # answer, not a rival (it made every real room look ambiguous, 12-09 diagnosis)
+    other = next((c for c in good[1:] if c["crossings"] <= best["crossings"]
+                  and np.linalg.norm(c["t"] - best["t"]) > 0.6), None)
+    pool = good[:400]
     best = dict(best)
+    best["pool"] = pool
     best["second_ratio"] = round(other["score"] / best["score"], 3) if other and best["score"] > 0 else None
     best["second"] = None if other is None else {"yaw": other["yaw"], "scale": round(other["scale"], 3),
                                                  "crossings": other["crossings"],
@@ -212,7 +216,7 @@ def match(ref2, room2, pivot, cams2, *, cell=0.04, search=4.0, yaw_range=20.0, y
         edge.append("shift")
     if abs(best["yaw"]) >= yaw_range - yaw_step / 2:
         edge.append("yaw")
-    if abs(best["scale"] - 1) >= scale_range - scale_step / 2:
+    if scale_range > 0 and abs(best["scale"] - 1) >= scale_range - scale_step / 2:
         edge.append("scale")
     best["at_edge"] = edge
     return best, lo, shape
@@ -273,10 +277,14 @@ def main(argv=None) -> int:
     ap.add_argument("--near", type=float, default=2.5, help="room camera within this of a corridor camera = corridor")
     ap.add_argument("--radius", type=float, default=2.5, help="wall slice radius around the run's cameras")
     ap.add_argument("--search", type=float, default=4.0)
-    ap.add_argument("--yaw-range", type=float, default=20.0)
-    ap.add_argument("--yaw-step", type=float, default=1.0)
-    ap.add_argument("--scale-range", type=float, default=0.15)
+    ap.add_argument("--yaw-range", type=float, default=3.0,
+                    help="room_hint already lines walls up with the axes: true yaw corrections are within a few deg")
+    ap.add_argument("--yaw-step", type=float, default=0.5)
+    ap.add_argument("--scale-range", type=float, default=0.0,
+                    help="0 = keep the room scale (camera-height scale); wide ranges made false fits")
     ap.add_argument("--cell", type=float, default=0.04)
+    ap.add_argument("--n-cands", type=int, default=3, help="distinct candidates drawn (<out>_cand<k>.png)")
+    ap.add_argument("--take", type=int, default=0, help="use candidate K (after looking at the pictures)")
     ap.add_argument("--max-run", type=float, default=0.2, help="longest start/end run, share of the frames")
     ap.add_argument("--use-layout-ply", action="store_true", help="use merged/layout.json ply (fill output)")
     ap.add_argument("--out", required=True, type=Path)
@@ -328,7 +336,7 @@ def main(argv=None) -> int:
     sets = [(n, r) for n, r in runs]
     if len(runs) == 2:
         sets.append(("both", np.concatenate([r for _, r in runs])))
-    best_all = {}
+    best_all, slices = {}, {}
     for name, idx in sets:
         Cr = Croom[idx]
         W, f_room = wall_slice(Proom, Cr, cam_h, a.radius)
@@ -354,6 +362,7 @@ def main(argv=None) -> int:
              "at_edge": b["at_edge"]}
         rec["runs"][name] = r
         best_all[name] = (b, piv)
+        slices[name] = (Wref, W, Cr, lo, shape)
         print(f"  {name:5s} frames {idx[0]}-{idx[-1]} ({len(idx)}): yaw {b['yaw']:+.2f} deg, scale {b['scale']:.3f}, "
               f"shift ({b['t'][0]:+.2f}, {b['t'][1]:+.2f}) = {r['shift_m']:.2f}, score {b['score']:.3f} "
               f"(start {b['score_start']:.3f}), 2nd/1st {b['second_ratio']}, cams in wall {b['cams_in_wall']:.0%}, "
@@ -361,26 +370,106 @@ def main(argv=None) -> int:
               + (f", AT SEARCH EDGE {b['at_edge']}" if b["at_edge"] else ""))
         hi = lo + np.array(shape) * a.cell
         draw(a.out.parent / f"{a.out.name}_{name}.png", Wref[:, :2], W[:, :2], moved, Cr[:, :2], camsa, lo, hi)
-    pick = "both" if "both" in best_all else (max(best_all, key=lambda n: best_all[n][0]["score"]) if best_all else None)
-    if pick is None:
+    if not best_all:
         print("ERROR: no run with enough wall points")
         a.out.with_suffix(".json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
         return 2
-    if "start" in best_all and "end" in best_all:
-        bs, be = best_all["start"][0], best_all["end"][0]
-        rec["start_end_agree"] = {"dyaw": round(bs["yaw"] - be["yaw"], 2), "dscale": round(bs["scale"] - be["scale"], 3)}
-    rec["pick"] = pick
-    b, piv = best_all[pick]
-    ok = b["score"] >= a.min_score and (b["second_ratio"] is None or b["second_ratio"] < a.max_second) \
-        and b["cams_in_wall"] <= 0.1 and b["crossings"] == 0 and not b["at_edge"]
+
+    def moved_cams(c, piv, C2):
+        th = math.radians(c["yaw"])
+        Rm = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]]) * c["scale"]
+        return (C2 - piv) @ Rm.T + piv + c["t"]
+
+    def clean(c):
+        return c["crossings"] == 0 and c["cams_in_wall"] <= 0.1 and not c.get("at_edge")
+
+    # 1) seam image alignment pose (COLMAP, rejected by merge for too few images / small spread) as a cross-check:
+    #    the best candidate that puts the run's cameras within 0.3 of where that pose puts them
+    seam = S[a.room].get("seam_image_align") or {}
+    D = None
+    if seam.get("b_to_a_4x4") and seam.get("ref") == a.ref:
+        D = Mref @ np.array(seam["b_to_a_4x4"]) @ np.linalg.inv(Mroom)
+        rec["seam_pose"] = {"images": seam.get("inliers") or seam.get("registered_b"), "reason": seam.get("reason")}
+    seam_hits = {}
+    if D is not None:
+        for name, (b, piv) in best_all.items():
+            idx = dict(sets)[name]
+            C2 = Croom[idx][:, :2]
+            target = apply(D, Croom[idx])[:, :2]
+            errs = [(float(np.linalg.norm(moved_cams(c, piv, C2) - target, axis=1).mean()), c) for c in b["pool"]
+                    if c["crossings"] == 0]
+            e_best = float(np.linalg.norm(moved_cams(b, piv, C2) - target, axis=1).mean())
+            hit = next(((e, c) for e, c in errs if e < 0.3), None)
+            rec["runs"][name]["seam_err_best"] = round(e_best, 3)
+            if hit:
+                seam_hits[name] = hit
+                rec["runs"][name]["seam_pick"] = {"err": round(hit[0], 3), "yaw": hit[1]["yaw"],
+                                                  "t": [round(float(v), 3) for v in hit[1]["t"]],
+                                                  "score": round(hit[1]["score"], 4)}
+            print(f"  {name:5s} vs seam pose: best off by {e_best:.2f}"
+                  + (f", candidate within 0.3 (off {hit[0]:.2f}, score {hit[1]['score']:.3f})" if hit else ", none within 0.3"))
+    how, pick, choice = None, None, None
+    if seam_hits:
+        pick = "both" if "both" in seam_hits else max(seam_hits, key=lambda n: seam_hits[n][1]["score"])
+        choice = (seam_hits[pick][1], best_all[pick][1])
+        how = "seam pose agrees"
+    else:
+        sure = {n: v for n, v in best_all.items() if clean(v[0]) and v[0]["score"] >= a.min_score
+                and (v[0]["second_ratio"] is None or v[0]["second_ratio"] < a.max_second)}
+        if "start" in best_all and "end" in best_all:
+            (bs, ps), (be, pe) = best_all["start"], best_all["end"]
+            Cu = np.concatenate([Croom[dict(sets)["start"]][:, :2], Croom[dict(sets)["end"]][:, :2]])
+            d = float(np.linalg.norm(moved_cams(bs, ps, Cu) - moved_cams(be, pe, Cu), axis=1).mean())
+            apart = float(np.linalg.norm(ps - pe))
+            rec["start_end_agree"] = {"cam_diff": round(d, 3), "pivots_apart": round(apart, 3)}
+            if d < 0.3 and apart > 1.0 and clean(bs) and clean(be):      # two different spots, same answer
+                pick, how = ("both" if "both" in best_all and clean(best_all["both"][0]) else "start"), \
+                    "start and end agree"
+            elif d >= 0.3:
+                how = None                       # they disagree: do not trust either alone
+                sure = {}
+        if pick is None and len(sure) == 1 or (pick is None and sure and "start" not in sure and "end" not in sure):
+            pick = max(sure, key=lambda n: sure[n][0]["score"])
+            how = "single clear peak"
+        if pick is not None:
+            choice = best_all[pick]
+    # distinct candidates of the best-scoring run, drawn so a person can pick one (--take K)
+    crun = pick if pick is not None else max(best_all, key=lambda n: best_all[n][0]["score"])
+    cands = []
+    for c in best_all[crun][0]["pool"]:
+        if clean(c) and all(np.linalg.norm(c["t"] - o["t"]) > 0.6 for o in cands):
+            cands.append(c)
+        if len(cands) >= a.n_cands:
+            break
+    Wref, W, Cr, lo, shape = slices[crun]
+    pv = best_all[crun][1]
+    rec["candidates"] = {"run": crun, "list": []}
+    for k, c in enumerate(cands, 1):
+        draw(a.out.parent / f"{a.out.name}_cand{k}.png", Wref[:, :2], W[:, :2], moved_cams(c, pv, W[:, :2]),
+             Cr[:, :2], moved_cams(c, pv, Cr[:, :2]), lo, lo + np.array(shape) * a.cell)
+        rec["candidates"]["list"].append({"k": k, "yaw": round(c["yaw"], 2), "t": [round(float(v), 3) for v in c["t"]],
+                                          "score": round(c["score"], 4)})
+        print(f"  candidate {k}: yaw {c['yaw']:+.2f}, shift ({c['t'][0]:+.2f}, {c['t'][1]:+.2f}), score {c['score']:.3f}"
+              f" -> {a.out.name}_cand{k}.png")
+    if a.take:
+        if not 1 <= a.take <= len(cands):
+            print(f"ERROR: --take {a.take}: only {len(cands)} candidates")
+            return 2
+        choice, pick, how = (cands[a.take - 1], pv), crun, f"picked by hand: candidate {a.take}"
+    rec["pick"], rec["how"] = pick, how
+    ok = choice is not None
     rec["ok"] = bool(ok)
+    if not ok:
+        pick = max(best_all, key=lambda n: best_all[n][0]["score"])
+        choice = best_all[pick]
+    b, piv = choice
     rec["manual_offset"] = {"dx": round(float(b["t"][0]), 4), "dy": round(float(b["t"][1]), 4),
                             "yaw_deg": round(float(b["yaw"]), 3), "pivot": [round(float(v), 4) for v in piv]}
     if abs(b["scale"] - 1) > 0.05:
         rec["scale_note"] = f"scale {b['scale']:.3f}: room scale looks off by {100 * (b['scale'] - 1):+.0f}% " \
                             "(manual_offset has no scale)"
         print("  note:", rec["scale_note"])
-    print(f"-> pick {pick}: ok={ok}  manual_offset {rec['manual_offset']}")
+    print(f"-> pick {pick}: ok={ok} ({how})  manual_offset {rec['manual_offset']}")
     if a.write_manual and ok:
         f = a.project / "sections" / a.room / "manual_offset.json"
         if f.exists():

@@ -84,7 +84,11 @@ def _walls(segs, z1=2.5, floor=None):
     return np.concatenate(pts)
 
 
-def test_corridor_match_end_to_end(tmp_path):
+import pytest
+
+
+@pytest.mark.parametrize("with_seam", [False, True])
+def test_corridor_match_end_to_end(tmp_path, with_seam):
     """Two sections on disk (layout identity), the room placed 1.5 m / 5 deg off: the script finds it and writes
     manual_offset.json that puts the room's corridor cameras back."""
     import json
@@ -104,14 +108,21 @@ def test_corridor_match_end_to_end(tmp_path):
     _write_section(tmp_path, "room3", (room_w - piv) @ G.T + piv + off, (rc - piv) @ G.T + piv + off)
     (tmp_path / "merged").mkdir()
     eye = np.eye(4).tolist()
+    room = {"matrix_4x4": eye, "ply": "x", "room_hint": {"cam_height_used": 1.2}}
+    if with_seam:                         # COLMAP seam pose (room model -> corridor model), rejected by merge
+        T = np.eye(4)
+        T[:3, :3] = G
+        T[:3, 3] = piv + off - G @ piv
+        room["seam_image_align"] = {"ref": "corridor12", "b_to_a_4x4": np.linalg.inv(T).tolist(), "inliers": 5}
     (tmp_path / "merged" / "layout.json").write_text(json.dumps({"sections": {
-        "corridor12": {"matrix_4x4": eye, "ply": "x"}, "room3": {"matrix_4x4": eye, "ply": "x",
-                                                                 "room_hint": {"cam_height_used": 1.2}}}}))
+        "corridor12": {"matrix_4x4": eye, "ply": "x"}, "room3": room}}))
     rc_ = cmatch.main(["--project", str(tmp_path), "--room", "room3", "--out", str(tmp_path / "o" / "room3"),
-                       "--search", "3", "--yaw-range", "8", "--scale-range", "0.05", "--max-run", "0.45",
+                       "--search", "3", "--yaw-range", "6", "--max-run", "0.45",
                        "--write-manual"])
     rec = json.loads((tmp_path / "o" / "room3.json").read_text())
     assert rc_ == 0 and rec["ok"], rec
+    if with_seam:
+        assert rec["how"] == "seam pose agrees", rec["how"]
     mo = json.loads((tmp_path / "sections" / "room3" / "manual_offset.json").read_text())
     from indoorgs import seams
     M = seams.rot_z(mo["yaw_deg"], mo["pivot"])
