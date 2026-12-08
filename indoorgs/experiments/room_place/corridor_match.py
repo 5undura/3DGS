@@ -1,0 +1,356 @@
+"""Place a room section by the corridor it filmed: match the room video's corridor walls to the corridor section.
+
+Why: seam image alignment attaches 0-5 room images to the corridor (white walls, look-alike doors) and room_hint
+only puts the room roughly into its plan box (the plan is weak information). But every room video starts (and
+often ends) in the corridor in front of its door, so the room model holds a piece of corridor wall with the door
+gap in it. That piece, as a 2D wall slice, is matched to the corridor section's wall slice around it.
+
+  1. both sections in building coordinates (merged/layout.json matrix_4x4, opaque splat centers)
+  2. room cameras near the corridor (ref cameras within --near, or inside a plan corridor box) -> start run and
+     end run of the video
+  3. wall slice (camera height -0.85..+0.35 x cam_h around those cameras) -> 2D occupancy (--cell), blurred
+  4. search yaw (+-yaw_range) x scale (+-scale_range) about the run's camera centroid; per pair the shift by FFT
+     cross-correlation within +-search. Score = normalized cross-correlation inside the window the room saw
+     (so a corridor wall where the room saw its door gap counts against).
+     Candidates whose room cameras land on corridor walls are rejected.
+  5. start and end runs separately, then both together; they should agree.
+
+Output: <out>.json (per run: yaw, scale, shift, score, second-peak ratio, cameras-in-wall), <out>.png (before/
+after). --write-manual writes sections/<room>/manual_offset.json (dx, dy, yaw, pivot; merge applies it before its
+own alignment). Scale is reported only (manual_offset has no scale).
+
+  python corridor_match.py --project C:/3DGS/final_v2_infill --room room3 --out room3_match
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "src"))
+
+from indoorgs import seams  # noqa: E402
+from indoorgs.colmap import model as cm  # noqa: E402
+
+
+def apply(M, P):
+    M = np.asarray(M, float)
+    return P @ M[:3, :3].T + M[:3, 3]
+
+
+def cameras(model_dir: Path) -> np.ndarray:
+    m = cm.read_model(model_dir)
+    ims = sorted(m.images.values(), key=lambda im: im.name)
+    return np.array([im.center for im in ims])
+
+
+def runs_near(Cr, near_mask, min_len=5, max_gap=8):
+    """Start run (from frame 0) and end run (to the last frame) of frames flagged near the corridor."""
+    idx = np.flatnonzero(near_mask)
+    if not len(idx):
+        return []
+    out = []
+    if idx[0] <= max_gap:
+        k = 0
+        while k + 1 < len(idx) and idx[k + 1] - idx[k] <= max_gap:
+            k += 1
+        out.append(("start", idx[:k + 1]))
+    if idx[-1] >= len(Cr) - 1 - max_gap:
+        k = len(idx) - 1
+        while k - 1 >= 0 and idx[k] - idx[k - 1] <= max_gap:
+            k -= 1
+        if not out or idx[k] > out[0][1][-1]:
+            out.append(("end", idx[k:]))
+    return [(n, r) for n, r in out if len(r) >= min_len]
+
+
+def raster(P2, lo, cell, shape, blur=1):
+    ij = np.floor((P2 - lo) / cell).astype(int)
+    ok = (ij[:, 0] >= 0) & (ij[:, 0] < shape[0]) & (ij[:, 1] >= 0) & (ij[:, 1] < shape[1])
+    g = np.zeros(shape)
+    np.add.at(g, (ij[ok, 0], ij[ok, 1]), 1.0)
+    g = np.minimum(g, 3.0) / 3.0
+    for _ in range(blur):                       # 3x3 box blur, keeps walls a few pixels wide
+        g = (g + np.roll(g, 1, 0) + np.roll(g, -1, 0)) / 3
+        g = (g + np.roll(g, 1, 1) + np.roll(g, -1, 1)) / 3
+    return g
+
+
+def wall_crossings(path2, strong, lo, cell, step_frac=0.5, min_run=2):
+    """Times the camera path (consecutive frames joined) runs through solid wall cells (>= min_run samples in a row)."""
+    if len(path2) < 2:
+        return 0
+    seg = np.diff(path2, axis=0)
+    L = np.linalg.norm(seg, axis=1)
+    pts = [path2[:1]]
+    for a, d, l in zip(path2[:-1], seg, L):
+        if l > 1.0:                        # a jump (dropped frames): do not draw a line through the wall
+            pts.append(a[None] + d[None])
+            continue
+        k = max(1, int(np.ceil(l / (step_frac * cell))))
+        pts.append(a + d * (np.arange(1, k + 1)[:, None] / k))
+    P = np.concatenate(pts)
+    ij = np.floor((P - lo) / cell).astype(int)
+    ok = np.all((ij >= 0) & (ij < np.array(strong.shape)), axis=1)
+    inw = np.zeros(len(P), bool)
+    inw[ok] = strong[ij[ok, 0], ij[ok, 1]]
+    edges = np.diff(np.r_[0, inw.astype(int), 0])
+    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+    return int(((ends - starts) >= min_run).sum())
+
+
+def match(ref2, room2, pivot, cams2, *, cell=0.04, search=4.0, yaw_range=20.0, yaw_step=1.0,
+          scale_range=0.15, scale_step=0.025, cam_clear=0.15, radius=2.5):
+    """ref2, room2: 2D wall points (building coords). Room moves: p' = s R (p - pivot) + pivot + t.
+    Returns best dict and a list of top candidates."""
+    pad = search + 1.0
+    lo = np.minimum(room2.min(0), cams2.min(0)) - pad
+    hi = np.maximum(room2.max(0), cams2.max(0)) + pad
+    shape = tuple(int(v) for v in np.ceil((hi - lo) / cell).astype(int))
+    rsel = np.all((ref2 >= lo) & (ref2 < hi), axis=1)
+    R = raster(ref2[rsel], lo, cell, shape)
+    FR = np.fft.rfft2(R)
+    FR2 = np.fft.rfft2(R * R)
+    # disc kernel (radius of the room's wall slice): the window the room saw, moved with the room
+    rr = int(round(radius / cell))
+    yy, xx = np.mgrid[-rr:rr + 1, -rr:rr + 1]
+    K = np.zeros(shape)
+    disc = (xx ** 2 + yy ** 2) <= rr * rr
+    K[yy[disc] % shape[0], xx[disc] % shape[1]] = 1.0
+    FK = np.fft.rfft2(K)
+    wall = R > 0.2
+    # walls grown by cam_clear: room cameras must not land there
+    k = max(1, int(round(cam_clear / cell)))
+    grown = wall.copy()
+    for _ in range(k):
+        grown = grown | np.roll(grown, 1, 0) | np.roll(grown, -1, 0) | np.roll(grown, 1, 1) | np.roll(grown, -1, 1)
+    # solid corridor wall (cells with >= 2 points, closed by one cell): the camera path must not cross it
+    strong = raster(ref2[rsel], lo, cell, shape, blur=0) >= 0.6
+    strong = strong | np.roll(strong, 1, 0) | np.roll(strong, -1, 0) | np.roll(strong, 1, 1) | np.roll(strong, -1, 1)
+    ms = int(round(search / cell))
+    cands = []
+
+    def score(yaw, s):
+        th = math.radians(yaw)
+        Rm = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]]) * s
+        Q = (room2 - pivot) @ Rm.T + pivot
+        A = raster(Q, lo, cell, shape)
+        tot = A.sum()
+        if tot <= 0:
+            return []
+        FA = np.fft.rfft2(A)
+        C = np.fft.irfft2(FR * np.conj(FA), s=shape)                    # C[d] = sum R[x + d] A[x]
+        # normalized cross-correlation inside the window the room saw (cells within radius of its cameras):
+        # a wall the corridor has where the room saw a gap (door) lowers the score, so sliding along a straight
+        # corridor does not tie with the right place
+        cr = np.zeros(shape)
+        Pc0 = (cams2 - pivot) @ Rm.T + pivot
+        ijc = np.floor((Pc0 - lo) / cell).astype(int)
+        okc0 = np.all((ijc >= 0) & (ijc < np.array(shape)), axis=1)
+        cr[ijc[okc0, 0], ijc[okc0, 1]] = 1.0
+        Mw = np.fft.irfft2(np.fft.rfft2(cr) * FK, s=shape) > 0.5
+        E = np.fft.irfft2(FR2 * np.conj(np.fft.rfft2(Mw.astype(float))), s=shape)
+        C = C / np.sqrt(np.maximum(E, 1e-9) * float((A * A).sum()))
+        C = np.roll(np.roll(C, ms, 0), ms, 1)[:2 * ms + 1, :2 * ms + 1]
+        out = []
+        Cw = C.copy()
+        for _ in range(3):                                              # 3 best separated peaks
+            i, j = np.unravel_index(np.argmax(Cw), Cw.shape)
+            t = np.array([(i - ms) * cell, (j - ms) * cell])
+            Pc = (cams2 - pivot) @ Rm.T + pivot + t
+            ij = np.floor((Pc - lo) / cell).astype(int)
+            okc = np.all((ij >= 0) & (ij < np.array(shape)), axis=1)
+            in_wall = float(grown[ij[okc, 0], ij[okc, 1]].mean()) if okc.any() else 1.0
+            out.append({"yaw": yaw, "scale": s, "t": t, "score": float(Cw[i, j]), "cams_in_wall": in_wall,
+                        "crossings": wall_crossings(Pc, strong, lo, cell)})
+            r = int(round(0.6 / cell))
+            Cw[max(0, i - r):i + r + 1, max(0, j - r):j + r + 1] = -1
+        return out
+
+    def rank(c):                           # a path through a solid wall loses to any path through open space
+        return (-min(c["crossings"], 3), c["score"])
+
+    yaws = np.arange(-yaw_range, yaw_range + 1e-9, yaw_step)
+    scales = np.arange(1 - scale_range, 1 + scale_range + 1e-9, scale_step)
+    for y in yaws:
+        for s in scales:
+            cands += score(float(y), float(s))
+    good = [c for c in cands if c["cams_in_wall"] <= 0.1] or cands
+    best = max(good, key=rank)
+    # refine yaw/scale around the best
+    for y in np.arange(best["yaw"] - yaw_step, best["yaw"] + yaw_step + 1e-9, yaw_step / 5):
+        for s in np.arange(best["scale"] - scale_step, best["scale"] + scale_step + 1e-9, scale_step / 2.5):
+            cands += score(float(y), float(s))
+    good = [c for c in cands if c["cams_in_wall"] <= 0.1] or cands
+    good.sort(key=rank, reverse=True)
+    best = good[0]
+    # second-best clearly different solution (shift > 0.6 or yaw > 4 deg)
+    other = next((c for c in good[1:] if c["crossings"] <= best["crossings"] and (np.linalg.norm(c["t"] - best["t"]) > 0.6
+                  or abs(c["yaw"] - best["yaw"]) > 4)), None)
+    best = dict(best)
+    best["second_ratio"] = round(other["score"] / best["score"], 3) if other and best["score"] > 0 else None
+    best["second"] = None if other is None else {"yaw": other["yaw"], "scale": round(other["scale"], 3),
+                                                 "crossings": other["crossings"],
+                                                 "t": [round(float(v), 3) for v in other["t"]],
+                                                 "score": round(other["score"], 4)}
+    # score of the starting placement (no move) for reference
+    best["score_start"] = round(max((c["score"] for c in score(0.0, 1.0)
+                                     if np.linalg.norm(c["t"]) < 2 * cell), default=0.0), 4)
+    return best, lo, shape
+
+
+def wall_slice(P, C_run, cam_h, radius):
+    """Points within radius (horizontal) of the run's cameras, in the wall band around their height."""
+    z0 = float(np.median(C_run[:, 2]))
+    band = (P[:, 2] > z0 - 0.85 * cam_h) & (P[:, 2] < z0 + 0.35 * cam_h)
+    Q = P[band]
+    if not len(Q):
+        return Q
+    d = np.full(len(Q), np.inf)
+    for c in C_run[:: max(1, len(C_run) // 60)]:
+        d = np.minimum(d, np.hypot(Q[:, 0] - c[0], Q[:, 1] - c[1]))
+    return Q[d < radius]
+
+
+def draw(path, ref2, before2, after2, camsb, camsa, lo, hi, px=0.03):
+    from PIL import Image, ImageDraw
+    W, H = (np.ceil((hi - lo) / px).astype(int) + 1).tolist()
+    img = Image.new("RGB", (W, H), (255, 255, 255))
+    a = np.asarray(img).copy()
+
+    def put(P, col):
+        ij = np.floor((P - lo) / px).astype(int)
+        ok = (ij[:, 0] >= 0) & (ij[:, 0] < W) & (ij[:, 1] >= 0) & (ij[:, 1] < H)
+        a[H - 1 - ij[ok, 1], ij[ok, 0]] = col
+    put(ref2, (150, 150, 150))
+    put(before2, (230, 80, 80))
+    put(after2, (20, 160, 40))
+    img = Image.fromarray(a)
+    d = ImageDraw.Draw(img)
+    for P, col in ((camsb, (230, 80, 80)), (camsa, (0, 90, 200))):
+        for x, y in P[:: max(1, len(P) // 80)]:
+            u, v = (x - lo[0]) / px, H - 1 - (y - lo[1]) / px
+            d.ellipse([u - 2, v - 2, u + 2, v + 2], outline=col)
+    d.text((5, 5), "gray corridor, red room before, green room after, blue = room cameras after", fill=(0, 0, 0))
+    img.save(path)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--project", required=True, type=Path)
+    ap.add_argument("--room", required=True)
+    ap.add_argument("--ref", default="corridor12")
+    ap.add_argument("--layout", type=Path, default=None, help="default <project>/merged/layout.json")
+    ap.add_argument("--cam-h", type=float, default=None, help="camera height, building units (default: from layout "
+                    "room_hint cam_height_used, else 1.2)")
+    ap.add_argument("--near", type=float, default=2.5, help="room camera within this of a corridor camera = corridor")
+    ap.add_argument("--radius", type=float, default=2.5, help="wall slice radius around the run's cameras")
+    ap.add_argument("--search", type=float, default=4.0)
+    ap.add_argument("--yaw-range", type=float, default=20.0)
+    ap.add_argument("--scale-range", type=float, default=0.15)
+    ap.add_argument("--cell", type=float, default=0.04)
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--write-manual", action="store_true", help="write sections/<room>/manual_offset.json")
+    ap.add_argument("--min-score", type=float, default=0.25, help="--write-manual only above this score")
+    ap.add_argument("--max-second", type=float, default=0.9, help="--write-manual only if 2nd peak below this ratio")
+    a = ap.parse_args(argv)
+
+    lay = json.loads((a.layout or a.project / "merged" / "layout.json").read_text(encoding="utf-8-sig"))
+    S = lay["sections"]
+    Mref, Mroom = np.array(S[a.ref]["matrix_4x4"]), np.array(S[a.room]["matrix_4x4"])
+    cam_h = a.cam_h or float((S[a.room].get("room_hint") or {}).get("cam_height_used") or 1.2)
+
+    def sec_model(n):
+        for d in ("data_clean", "data"):
+            p = a.project / "sections" / n / d / "sparse" / "0"
+            if p.exists():
+                return p
+        raise FileNotFoundError(f"{n}: no data_clean/data sparse/0")
+    Cref = apply(Mref, cameras(sec_model(a.ref)))
+    Croom = apply(Mroom, cameras(sec_model(a.room)))
+    Pref = apply(Mref, seams.read_cloud(S[a.ref]["ply"]))
+    Proom = apply(Mroom, seams.read_cloud(S[a.room]["ply"]))
+    print(f"{a.room}: {len(Croom)} cameras, {len(Proom):,} pts; {a.ref}: {len(Cref)} cameras, {len(Pref):,} pts; "
+          f"cam_h {cam_h:.3f}")
+
+    sub = Cref[:: max(1, len(Cref) // 3000)]
+    dmin = np.full(len(Croom), np.inf)
+    for c in sub:
+        dmin = np.minimum(dmin, np.hypot(Croom[:, 0] - c[0], Croom[:, 1] - c[1]))
+    runs = runs_near(Croom, dmin < a.near)
+    if not runs:
+        print("ERROR: no room cameras near the corridor at the start or end of the video")
+        return 2
+    rec = {"room": a.room, "ref": a.ref, "cam_h": cam_h, "near_frac": round(float((dmin < a.near).mean()), 3),
+           "runs": {}}
+    sets = [(n, r) for n, r in runs]
+    if len(runs) == 2:
+        sets.append(("both", np.concatenate([r for _, r in runs])))
+    best_all = {}
+    for name, idx in sets:
+        Cr = Croom[idx]
+        W = wall_slice(Proom, Cr, cam_h, a.radius)
+        if len(W) < 200:
+            rec["runs"][name] = {"frames": [int(idx[0]), int(idx[-1])], "error": f"only {len(W)} wall points"}
+            continue
+        Wref = wall_slice(Pref, Cr, cam_h, a.radius + a.search)
+        piv = Cr[:, :2].mean(0)
+        b, lo, shape = match(Wref[:, :2], W[:, :2], piv, Cr[:, :2], cell=a.cell, search=a.search,
+                             yaw_range=a.yaw_range, scale_range=a.scale_range, radius=a.radius)
+        th = math.radians(b["yaw"])
+        Rm = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]]) * b["scale"]
+        moved = (W[:, :2] - piv) @ Rm.T + piv + b["t"]
+        camsa = (Cr[:, :2] - piv) @ Rm.T + piv + b["t"]
+        floor_dz = None
+        r = {"frames": [int(idx[0]), int(idx[-1])], "n_frames": len(idx), "wall_pts": len(W), "ref_pts": len(Wref),
+             "pivot": [round(float(v), 3) for v in piv], "yaw_deg": round(b["yaw"], 2),
+             "scale": round(b["scale"], 3), "shift": [round(float(v), 3) for v in b["t"]],
+             "shift_m": round(float(np.linalg.norm(b["t"])), 3), "score": round(b["score"], 4),
+             "score_start": b["score_start"], "second_ratio": b["second_ratio"], "second": b["second"],
+             "cams_in_wall": round(b["cams_in_wall"], 3), "crossings": b["crossings"], "floor_dz": floor_dz}
+        rec["runs"][name] = r
+        best_all[name] = (b, piv)
+        print(f"  {name:5s} frames {idx[0]}-{idx[-1]} ({len(idx)}): yaw {b['yaw']:+.2f} deg, scale {b['scale']:.3f}, "
+              f"shift ({b['t'][0]:+.2f}, {b['t'][1]:+.2f}) = {r['shift_m']:.2f}, score {b['score']:.3f} "
+              f"(start {b['score_start']:.3f}), 2nd/1st {b['second_ratio']}, cams in wall {b['cams_in_wall']:.0%}, "
+              f"path through walls {b['crossings']}")
+        hi = lo + np.array(shape) * a.cell
+        draw(a.out.parent / f"{a.out.name}_{name}.png", Wref[:, :2], W[:, :2], moved, Cr[:, :2], camsa, lo, hi)
+    pick = "both" if "both" in best_all else (max(best_all, key=lambda n: best_all[n][0]["score"]) if best_all else None)
+    if pick is None:
+        print("ERROR: no run with enough wall points")
+        a.out.with_suffix(".json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
+        return 2
+    if "start" in best_all and "end" in best_all:
+        bs, be = best_all["start"][0], best_all["end"][0]
+        rec["start_end_agree"] = {"dyaw": round(bs["yaw"] - be["yaw"], 2), "dscale": round(bs["scale"] - be["scale"], 3)}
+    rec["pick"] = pick
+    b, piv = best_all[pick]
+    ok = b["score"] >= a.min_score and (b["second_ratio"] is None or b["second_ratio"] < a.max_second) \
+        and b["cams_in_wall"] <= 0.1 and b["crossings"] == 0
+    rec["ok"] = bool(ok)
+    rec["manual_offset"] = {"dx": round(float(b["t"][0]), 4), "dy": round(float(b["t"][1]), 4),
+                            "yaw_deg": round(float(b["yaw"]), 3), "pivot": [round(float(v), 4) for v in piv]}
+    if abs(b["scale"] - 1) > 0.05:
+        rec["scale_note"] = f"scale {b['scale']:.3f}: room scale looks off by {100 * (b['scale'] - 1):+.0f}% " \
+                            "(manual_offset has no scale)"
+        print("  note:", rec["scale_note"])
+    print(f"-> pick {pick}: ok={ok}  manual_offset {rec['manual_offset']}")
+    if a.write_manual and ok:
+        f = a.project / "sections" / a.room / "manual_offset.json"
+        if f.exists():
+            f.rename(f.with_name(f.stem + "_prev.json"))
+        f.write_text(json.dumps(rec["manual_offset"] | {"source": "corridor_match.py"}, indent=1), encoding="utf-8")
+        print(f"   wrote {f}")
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    a.out.with_suffix(".json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
