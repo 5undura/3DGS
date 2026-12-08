@@ -1,0 +1,130 @@
+{
+ "version": 1,
+ "count": 6013347,
+ "notes": [
+  "corridor12: dropped 67,111 far floating splats outside captured area (plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2']) + horizontal 8.0 m from cameras (no height crop))",
+  "per-section PLY: merged/parts/<section>.ply (1)"
+ ],
+ "scale": {
+  "plan_scale": {
+   "source": "estimated",
+   "rel_sigma": 0.4,
+   "basis": "corridors+doors"
+  },
+  "sections": {
+   "corridor12": {
+    "used": false,
+    "reason": "no camera height record (re-run register)"
+   }
+  },
+  "k": 1.0,
+  "rel_sigma": 0.4,
+  "factor": 1.0,
+  "prior_dropped": false,
+  "used": 0,
+  "message": "no scale cue found in video; keeping floor-plan estimated scale",
+  "applied": false,
+  "reason": "no scale cue found in video; keeping floor-plan estimated scale",
+  "consistency": {
+   "ceiling_height": {
+    "corridor12": 1.8232
+   },
+   "corridor_width": {},
+   "spread_pct": {},
+   "tol_pct": 2.0,
+   "warn": null
+  }
+ },
+ "sections": {
+  "corridor12": {
+   "matrix_4x4": [
+    [
+     0.99998288,
+     -0.00583677,
+     -0.00040902,
+     0.07973465
+    ],
+    [
+     0.00583583,
+     0.99998039,
+     -0.0022722,
+     -0.10309491
+    ],
+    [
+     0.00042228,
+     0.00226978,
+     0.99999733,
+     -0.03104418
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "source": "floorplan+seam",
+   "ply": "C:\\3DGS\\joint_c12_search1_drop\\sections\\corridor12\\fill\\holes_backdrop.ply",
+   "count": 6013347,
+   "plan_align": "not applied: plan-based transform: scale 0.7723, rot 0.23 deg, shift 68.9 cm, plane residual RMS 34.7 -> 1.5 cm / not applied: scale 0.772 deviates from 1 by more than 15% (misfitted plane?)",
+   "level": {
+    "cells": 395,
+    "tilt_deg": 0.132,
+    "dz_m": 0.0094,
+    "inliers": 339,
+    "rms_m": 0.0075,
+    "one_line": false,
+    "applied": true
+   },
+   "seam": {
+    "yaw": {
+     "wall_deg": 179.666,
+     "plan_deg": [
+      0.0,
+      90.0
+     ],
+     "yaw_deg": 0.334,
+     "linear_cells": 141,
+     "share": 0.41,
+     "applied": true,
+     "pivot": [
+      17.708,
+      13.609
+     ]
+    }
+   },
+   "seam_correction_4x4": [
+    [
+     0.99998288,
+     -0.00583677,
+     -0.00040902,
+     0.07973465
+    ],
+    [
+     0.00583583,
+     0.99998039,
+     -0.0022722,
+     -0.10309491
+    ],
+    [
+     0.00042228,
+     0.00226978,
+     0.99999733,
+     -0.03104418
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "far_crop": {
+    "applied": true,
+    "action": "drop",
+    "basis": "plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2']) + horizontal 8.0 m from cameras (no height crop)",
+    "dropped": 67111
+   }
+  }
+ }
+}

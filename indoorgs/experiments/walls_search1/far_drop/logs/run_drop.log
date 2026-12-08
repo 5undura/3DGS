@@ -1,0 +1,18 @@
+﻿stages to run (1): */merge
+[0/1 +00:00:00] [22:35:41] register: already done (skipped)
+[0/1 +00:00:00] [22:35:41] diagnose: already done (skipped)
+[0/1 +00:00:00] [22:35:41] walls: already done (skipped)
+[0/1 +00:00:00] [22:35:41] train: already done (skipped)
+[0/1 +00:00:00] [22:35:41] fill: already done (skipped)
+[0/1 +00:00:00] [22:35:41] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [22:35:41] merge: rerun (--rerun)
+[0/1 +00:00:02] [22:35:44] corridor12: floor level (tilt 0.132 deg, dz +0.009 m, 395 floor cells)
+[0/1 +00:00:04] [22:35:45] corridor12: yaw +0.33 deg (wall 179.666 deg -> plan [0.0, 90.0], pivot [17.708, 13.609])
+[0/1 +00:00:10] [22:35:51] corridor12: dropped 67,111 far floating splats outside captured area (plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2']) + horizontal 8.0 m from cameras (no height crop))
+[0/1 +00:00:11] [22:35:52] warning: no scale cue found in video; keeping floor-plan estimated scale
+[0/1 +00:00:29] [22:36:10] merge: done 1 sections, 6,013,347 splats
+
+section       extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     report    
+corridor12    skipped   skipped   skipped   done      done      done      done      skipped   skipped   skipped   done      skipped                       
+*                                                                                                                                     done      -         
+result: ok
