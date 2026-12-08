@@ -78,6 +78,29 @@ def depth_free(solid_shape, lo, vox, cams, X, stop, res=(96, 54), step=None, chu
     return free
 
 
+def cam_path_free(free, lo, vox, C, radius, max_gap):
+    """Mark cells within radius of every camera, and of the straight path between consecutive frames (gap below
+    max_gap), as free. Cameras seen by few depth maps (door, corridor end) would otherwise end up in the slab."""
+    n = np.array(free.shape)
+    pts = [C]
+    for a, b in zip(C[:-1], C[1:]):
+        d = float(np.linalg.norm(b - a))
+        if 0 < d < max_gap:
+            k = int(np.ceil(d / (0.5 * vox)))
+            pts.append(a + (b - a) * (np.arange(1, k)[:, None] / k))
+    P = np.concatenate(pts)
+    r = int(np.ceil(radius / vox))
+    off = np.argwhere(np.ones((2 * r + 1,) * 3, bool)) - r
+    off = off[np.linalg.norm(off, axis=1) * vox <= radius + 1e-9]
+    base = np.unique(np.floor((P - lo) / vox).astype(int), axis=0)
+    before = int(free.sum())
+    for s in range(0, len(base), 2000):
+        ijk = (base[s:s + 2000, None, :] + off[None]).reshape(-1, 3)
+        ijk = ijk[np.all((ijk >= 0) & (ijk < n), axis=1)]
+        free[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = True
+    return int(free.sum()) - before
+
+
 def outer_only(solid):
     """Keep the solid connected to its outermost cells (the shell); drop pockets inside the room that no camera
     happened to see (they would put noise in trained space)."""
@@ -110,6 +133,8 @@ def main(argv=None) -> int:
     ap.add_argument("--stop", type=float, default=0.12, help="free space ends this far before a surface, x h")
     ap.add_argument("--min-free", type=int, default=2, help="rays needed to call a cell free")
     ap.add_argument("--cams", type=int, default=400, help="max cameras used for depth maps")
+    ap.add_argument("--cam-radius", type=float, default=0.3,
+                    help="space around every camera and along the camera path is free, x h (0 = off)")
     ap.add_argument("--vent", type=float, default=0.7, help="vent column width above the cameras, x h (0 = none)")
     a = ap.parse_args(argv)
 
@@ -149,6 +174,9 @@ def main(argv=None) -> int:
                      m.cameras[im.camera_id].height))
     cnt = depth_free(tuple(n), lo, vox, cams, Xs, a.stop * h)
     free = cnt >= a.min_free
+    if a.cam_radius > 0:                                      # where a camera was is free, also between frames
+        added = cam_path_free(free, lo, vox, C, a.cam_radius * h, max_gap=0.5 * h)
+        print(f"camera path free cells added {added:,} (radius {a.cam_radius:g} h)")
     print(f"free cells {int(free.sum()):,} ({float(free.sum()) * vox ** 3 / h ** 3:.1f} h^3)")
     near = free.copy()
     for _ in range(int(round(a.thick * h / vox))):
@@ -181,7 +209,7 @@ def main(argv=None) -> int:
     a.out.parent.mkdir(parents=True, exist_ok=True)
     nt = mim.write_ply(a.out, V, F)
     rec = {"model": str(a.model), "ply": str(a.ply), "cam_height": round(h, 5), "voxel": round(vox, 5),
-           "grid": n.tolist(), "cameras_used": len(cams), "free_cells": int(free.sum()),
+           "grid": n.tolist(), "cameras_used": len(cams), "cam_radius": a.cam_radius, "free_cells": int(free.sum()),
            "solid_cells": int(solid.sum()), "cleared_near_splats": cleared, "pocket_cells_dropped": pockets,
            "cameras_inside_solid": cams_in_solid,
            "visible_splats": int(len(X)), "visible_inside_solid": vis_in, "triangles": nt,

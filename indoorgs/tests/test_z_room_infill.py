@@ -89,3 +89,12 @@ def test_room_infill_depth_stops_at_see_through_walls(tmp_path):
     rec = json.loads(out.with_suffix(".json").read_text())
     assert rc == 0, rec
     assert rec["cameras_inside_solid"] == 0 and rec["lichtfeld_estimate"]["noise_cells"] > 1000
+
+
+def test_cam_path_free_marks_cameras_and_gaps():
+    free = np.zeros((40, 10, 10), bool)
+    C = np.array([[0.5, 0.5, 0.5], [1.5, 0.5, 0.5], [3.5, 0.5, 0.5]])   # second gap 2.0 > max_gap
+    added = mrim.cam_path_free(free, np.zeros(3), 0.1, C, 0.1, max_gap=1.5)
+    assert added > 0
+    assert free[10, 5, 5] and free[35, 5, 5]                       # between frames 0-1 and at camera 2
+    assert not free[25, 5, 5]                                      # big gap stays as it was
