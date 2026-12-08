@@ -131,3 +131,38 @@ def test_corridor_match_end_to_end(tmp_path, with_seam):
     placed = ((rc - piv) @ G.T + piv + off) @ M[:3, :3].T + M[:3, 3]
     err = np.linalg.norm((placed - rc)[:, :2], axis=1)
     assert err.max() < 0.15, err.max()
+
+
+@pytest.mark.parametrize("box_x, ok", [(9.5, True), (17.5, False)])
+def test_corridor_match_scope(tmp_path, box_x, ok):
+    """scope.json + plan box: the true place is kept when the box is around it, rejected when the box is elsewhere
+    (12-09: look-alike corridor walls moved rooms 2~3 m out of their captured plan room)."""
+    import json
+    corr = _walls([((0, 0), (20, 0)), ((0, 2), (9, 2)), ((10, 2), (20, 2))], floor=((0, 20), (0, 2)))
+    cc = np.c_[np.arange(0.5, 19.5, 0.05), np.full(380, 1.0), np.full(380, 1.2)]
+    room_w = _walls([((5, 0), (14, 0)), ((5, 2), (9, 2)), ((10, 2), (14, 2)), ((8, 2), (8, 5)), ((11, 2), (11, 5)),
+                     ((8, 5), (11, 5))], floor=((5, 14), (0, 2)))
+    path = np.concatenate([_line((6.5, 1), (9.5, 1), 0.05), _line((9.5, 1), (9.5, 4.5), 0.05),
+                           _line((9.5, 4.5), (9.5, 1), 0.05), _line((9.5, 1), (12.5, 1), 0.05)])
+    rc = np.c_[path, np.full(len(path), 1.2)]
+    off = np.array([0.6, 0.0, 0.0])
+    _write_section(tmp_path, "corridor12", corr, cc)
+    _write_section(tmp_path, "room3", room_w + off, rc + off)
+    (tmp_path / "merged").mkdir()
+    eye = np.eye(4).tolist()
+    (tmp_path / "merged" / "layout.json").write_text(json.dumps({"sections": {
+        "corridor12": {"matrix_4x4": eye, "ply": "x"},
+        "room3": {"matrix_4x4": eye, "ply": "x", "room_hint": {"cam_height_used": 1.2}}}}))
+    (tmp_path / "floorplan").mkdir()
+    (tmp_path / "floorplan" / "plan.json").write_text(json.dumps({"rooms": [
+        {"id": "r1", "box": {"center": [box_x, 3.5], "size": [3, 3], "yaw_deg": 0}}]}))
+    (tmp_path / "sections" / "room3" / "scope.json").write_text(json.dumps({"version": 1, "rooms": ["r1"]}))
+    cmatch.main(["--project", str(tmp_path), "--room", "room3", "--out", str(tmp_path / "o" / "room3"),
+                 "--search", "3", "--yaw-range", "3", "--max-run", "0.45", "--scope-margin", "0.5"])
+    rec = json.loads((tmp_path / "o" / "room3.json").read_text())
+    assert rec["scope"]["rooms"] == ["r1"]
+    if ok:
+        assert rec["ok"], rec
+        assert abs(rec["manual_offset"]["dx"] + 0.6) < 0.15 and abs(rec["manual_offset"]["dy"]) < 0.15, rec
+    else:
+        assert not rec["ok"] and all(r.get("out_of_scope") for r in rec["runs"].values() if "score" in r), rec

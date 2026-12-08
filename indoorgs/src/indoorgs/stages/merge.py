@@ -451,6 +451,91 @@ def plan_camera_height(models_paths, log=lambda m: None) -> tuple[float | None, 
     return (float(np.median(hs)) if hs else None), rec
 
 
+def splat_cam_height(ply, M: np.ndarray, C: np.ndarray, radius: float = 0.6) -> dict:
+    """Camera height above the floor on trained splats (building units after M). C: camera centers (section coords).
+    Floor = strongest 2 cm peak of the absolute z of opaque splats within radius (horizontal) of a camera, 0.3~4
+    units below the median camera z (strongest, not lowest: floor reflections make a weaker copy below the floor).
+    Absolute z, not z relative to the nearest camera: a handheld camera goes up and down 0.7~1.3 along the path and
+    that smeared the relative peak (corridor12 gave 1.20 instead of 1.01).
+    Camera height = median camera z - floor z."""
+    from ..colmap import scale_cue
+    P = align.apply(M, seams.read_cloud(ply))
+    Cw = align.apply(M, np.asarray(C, float))
+    _, d = scale_cue._nearest_cam(P[:, :2], Cw[:, :2])
+    cz = float(np.median(Cw[:, 2]))
+    z = P[d < radius, 2]
+    sel = z[(z >= cz - 4.0) & (z <= cz - 0.3)]
+    if len(sel) < 200:
+        return {"ok": False, "reason": f"only {len(sel)} splats below the cameras"}
+    e = np.arange(cz - 4.0, cz - 0.3 + 0.02, 0.02)
+    h, e = np.histogram(sel, e)
+    hs = np.convolve(h, np.array([1, 2, 3, 2, 1.0]) / 9, mode="same")
+    f0 = e[int(np.argmax(hs))] + 0.01
+    f = float(np.median(sel[np.abs(sel - f0) <= 0.06]))
+    return {"ok": True, "cam_height": round(cz - f, 4), "floor_z": round(f, 4), "n": int(len(sel))}
+
+
+def _section_cams(paths) -> np.ndarray | None:
+    from ..colmap import model as cmodel
+    for src in (paths.data_clean, paths.data):
+        try:
+            m = cmodel.read_model(src / "sparse" / "0")
+        except FileNotFoundError:
+            continue
+        if m.images:
+            return np.array([im.center for im in sorted(m.images.values(), key=lambda im: im.name)])
+    return None
+
+
+def rescale_rooms(names, on_plan, layout, plys, secmap, log=lambda m: None, k_lim=(0.6, 1.6)) -> dict:
+    """merge.room_scale_splats: scale each room_hint section about its floor point under its camera centroid so its
+    splat camera height equals the median of the plan sections'. Returns a record (also put in layout[n])."""
+    refs = {}
+    for n in on_plan:
+        C = _section_cams(secmap[n][1])
+        if C is None:
+            continue
+        r = splat_cam_height(plys[n], layout[n]["matrix"], C)
+        if r["ok"]:
+            refs[n] = r["cam_height"]
+    rec = {"ref": refs}
+    if not refs:
+        log("room scale (splats): no plan-section camera height measured, rooms unchanged")
+        return rec
+    h_ref = float(np.median(list(refs.values())))
+    rec["h_ref"] = round(h_ref, 4)
+    for n in names:
+        if n in on_plan or not layout.get(n, {}).get("source", "").startswith("room_hint"):
+            continue
+        C = _section_cams(secmap[n][1])
+        if C is None:
+            continue
+        M = layout[n]["matrix"]
+        r = splat_cam_height(plys[n], M, C)
+        if not r["ok"]:
+            log(f"{n}: room scale (splats) not measured ({r['reason']}), unchanged")
+            continue
+        k = h_ref / r["cam_height"]
+        r["k"] = round(k, 4)
+        if not k_lim[0] <= k <= k_lim[1]:
+            r["applied"] = False
+            log(f"{n}: room scale (splats) x{k:.3f} outside {k_lim}, unchanged (camera height {r['cam_height']} vs "
+                f"plan sections {h_ref:.3f})")
+        else:
+            Cw = align.apply(M, C)
+            piv = np.array([*np.median(Cw[:, :2], 0), r["floor_z"]])
+            S = np.eye(4)
+            S[:3, :3] *= k
+            S[:3, 3] = piv - k * piv
+            layout[n]["matrix"] = S @ M
+            r["applied"], r["pivot"] = True, [round(float(v), 4) for v in piv]
+            log(f"{n}: room scale (splats) x{k:.3f}: camera height {r['cam_height']} -> {h_ref:.3f} (plan sections "
+                f"{refs})")
+        layout[n]["room_scale"] = r
+        rec[n] = r
+    return rec
+
+
 def room_hint_section(pr, sec, paths, plan, log=lambda m: None,
                       h_cam: float | None = None) -> tuple[np.ndarray | None, dict]:
     """Section without placement: if a captured room (manual) is set, place roughly with placement.room_hint
@@ -993,6 +1078,10 @@ class Merge(Stage):
             return StageResult(False, f"sections without placement {lost}: need plan registration (plan.json + "
                                       "pose_prior_mapper), per-section matrix_4x4 in merged/layout.json, or a captured "
                                       "room picked in the GUI (\"Which room is this video?\")")
+        # room scale from splat camera height (merge.room_scale_splats), before the manual position
+        if pr.cfg.merge.room_scale_splats and on_plan and any(
+                layout[n].get("source") == "room_hint" for n in names):
+            rescale_rooms(names, on_plan, layout, plys, secmap, ctx.log)
         # manual position (GUI "manual position adjust"): applied before auto alignment
         for s, p in secs:
             try:

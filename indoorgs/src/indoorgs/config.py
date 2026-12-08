@@ -581,6 +581,11 @@ class MergeCfg:
     # (same person, same gimbal height: rooms get the corridor's scale), else register.route_free_camera_height.
     # 12-08: corridor camera at 1.00 plan units vs assumed 1.4 m made every room ~1.4x too big next to the corridor
     room_hint_cam_height: float | None = None
+    # 12-09: after room_hint, measure camera height above the floor on the trained splats (dense floor) in every
+    # section and rescale each room_hint room about its floor so it matches the plan sections (corridor).
+    # The sparse-point measurement above takes the lowest floor peak, which floor reflections push down: corridor12
+    # 1.209 vs 1.01 on splats, and rooms came out 0.98~1.25 (room3·4 ~20% too big -> rooms overlapped).
+    room_scale_splats: bool = True
     # also write per-section results to merged/parts/<section>.ply (same cropping·building coords, about 2x disk)
     write_parts: bool = True
     # ICP fine alignment near doors. Only horizontal rotation·translation used
@@ -850,6 +855,8 @@ def parse(data: dict) -> ProjectConfig:
     if mg.room_hint_cam_height is not None and (isinstance(mg.room_hint_cam_height, bool) or not isinstance(
             mg.room_hint_cam_height, (int, float)) or not mg.room_hint_cam_height > 0):
         raise ConfigError(f"merge.room_hint_cam_height = {mg.room_hint_cam_height!r}: null (measured) or a number > 0")
+    if not isinstance(mg.room_scale_splats, bool):
+        raise ConfigError(f"merge.room_scale_splats = {mg.room_scale_splats!r}: true/false")
     if mg.far_action not in ("keep", "pull", "drop"):
         raise ConfigError(f"merge.far_action = {mg.far_action!r}: keep | pull | drop")
     if isinstance(mg.split_cover, bool) or not isinstance(mg.split_cover, (int, float)) or mg.split_cover < 0:
