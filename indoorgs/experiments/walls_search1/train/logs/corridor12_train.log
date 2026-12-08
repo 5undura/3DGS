@@ -1,0 +1,17 @@
+[01:50:16] train: start
+[01:50:18] training on data_seed (with wall plane seed points)
+[01:50:25] pinned eval images (auto): 268 + 1 outside list, 0 dropped (no slot), images hardlink -> data_eval
+[01:50:25] train.extra_args: --max-cap=6000000 --iter=160000 --noise-infill-mesh=C:/3DGS/infill/c12_infill_v3.obj --eval-green-infill
+[01:50:25] lichtfeld 0.5.4.3 preset default: corridor 1 best L7: 26.79 / semi-transparent 49.4%, 91 min
+[02:55:51] wall see-through: training views 0.0% / new views wall 0.0% floor 0.0% (visible cells with coverage < 0.5; coverage < 0.9: wall 0.0% floor 0.0%)
+[02:55:51] VR view see-through (plane ±5 cm only): wall 0.64% floor 0.06% (coverage < 0.9: wall 0.64% floor 0.16%)
+[02:55:51] train: done lichtfeld_default: 6,000,000 splats, semi-transparent 42.9%, PSNR 26.863
+[17:22:25] train: rerun (--rerun)
+[17:22:25] train: start
+[17:22:27] training on data_seed (with wall plane seed points)
+[17:22:36] pinned eval images (auto): 268 + 1 outside list, 0 dropped (no slot), images hardlink -> data_eval
+[17:22:36] train.extra_args: --max-cap=6000000 --iter=160000 --noise-infill-mesh=C:/3DGS/infill/c12_infill_v3.obj --eval-green-infill
+[17:22:36] lichtfeld 0.5.4.3 preset default: corridor 1 best L7: 26.79 / semi-transparent 49.4%, 91 min
+[19:31:50] wall see-through: training views 0.0% / new views wall 0.0% floor 0.0% (visible cells with coverage < 0.5; coverage < 0.9: wall 0.0% floor 0.0%)
+[19:31:50] VR view see-through (plane ±5 cm only): wall 0.04% floor 0.14% (coverage < 0.9: wall 0.36% floor 0.22%)
+[19:31:50] train: done lichtfeld_default: 6,000,000 splats, semi-transparent 42.7%, PSNR 26.947

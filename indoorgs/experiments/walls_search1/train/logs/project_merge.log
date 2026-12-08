@@ -1,0 +1,11 @@
+[03:00:47] corridor12: floor level (tilt 0.145 deg, dz +0.009 m, 387 floor cells)
+[03:00:48] corridor12: yaw -0.53 deg (wall 0.534 deg -> plan [0.0, 90.0], pivot [17.762, 13.602])
+[03:00:51] corridor12: kept 69,648 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2']) + horizontal 8.0 m from cameras (no height crop))
+[03:00:52] warning: no scale cue found in video; keeping floor-plan estimated scale
+[03:01:02] merge: done 1 sections, 6,080,636 splats
+[19:46:26] merge: rerun (--rerun)
+[19:46:29] corridor12: floor level (tilt 0.132 deg, dz +0.009 m, 395 floor cells)
+[19:46:31] corridor12: yaw +0.33 deg (wall 179.666 deg -> plan [0.0, 90.0], pivot [17.708, 13.609])
+[19:46:37] corridor12: kept 67,111 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2']) + horizontal 8.0 m from cameras (no height crop))
+[19:46:38] warning: no scale cue found in video; keeping floor-plan estimated scale
+[19:46:58] merge: done 1 sections, 6,080,458 splats

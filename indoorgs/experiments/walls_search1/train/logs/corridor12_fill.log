@@ -1,0 +1,21 @@
+[02:55:51] fill: start
+[02:55:51] plan-coords section: floor/ceiling from plan.json rooms
+[02:55:51] backdrop discs: 3 fitted planes ['corr1_1:w3', 'corr1_1:floor', 'corr1_2:floor'] (judge novel)
+[02:55:53] images 2149, points 1508968
+[02:55:53] plan rooms ['corr1_1', 'corr1_2'], cam height 1.00, scale 1.50
+[02:55:53] backdrop samples 268,788 (mode plan)
+[02:56:06] color: 359 photos, unseen samples 1.7%
+[02:56:17] pick holes: spacing 0.0374, radius 0.1123, thr 1.0: holes 80,636/268,788 (floor 14,853, ceiling 65,783, wall 0)
+[03:00:44] backdrop discs (3 fitted planes): seen 101.61 m², see-through 0.00 m² (train views only: 0.00 m², +130 novel views); 0 discs (1.5 cm behind plane, spacing 2.5 cm)
+[03:00:45] fill: done added 80,636 backdrop splats (training 6,000,000)
+[19:31:50] fill: rerun (--rerun)
+[19:31:50] fill: start
+[19:31:50] plan-coords section: floor/ceiling from plan.json rooms
+[19:31:50] backdrop discs: 7 fitted planes ['corr1_1:w0', 'corr1_1:w3', 'corr1_2:w0', 'corr1_2:w2', 'corr1_1:floor', 'corr1_1:ceiling', 'corr1_2:floor'] (judge novel)
+[19:31:54] images 2149, points 1508968
+[19:31:54] plan rooms ['corr1_1', 'corr1_2'], cam height 1.00, scale 1.50
+[19:31:54] backdrop samples 268,788 (mode plan)
+[19:32:22] color: 359 photos, unseen samples 1.7%
+[19:32:35] pick holes: spacing 0.0374, radius 0.1123, thr 1.0: holes 80,458/268,788 (floor 14,695, ceiling 65,763, wall 0)
+[19:46:24] backdrop discs (7 fitted planes): seen 266.37 m², see-through 0.00 m² (train views only: 0.00 m², +186 novel views); 0 discs (1.5 cm behind plane, spacing 2.5 cm)
+[19:46:26] fill: done added 80,458 backdrop splats (training 6,000,000)
