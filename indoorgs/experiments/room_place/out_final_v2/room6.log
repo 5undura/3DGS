@@ -1,0 +1,4 @@
+﻿room6: 1346 cameras, 328,183 pts; corridor12: 2149 cameras, 1,500,000 pts; cam_h 1.209
+  start frames 0-54 (51): yaw +1.00 deg, scale 1.150, shift (+3.60, +3.60) = 5.09, score 33.111 (start 0.000), 2nd/1st 0.634, cams in wall 0%, path through walls 0
+  note: scale 1.150: room scale looks off by +15% (manual_offset has no scale)
+-> pick start: ok=True  manual_offset {'dx': 3.6, 'dy': 3.6, 'yaw_deg': 1.0, 'pivot': [29.1215, 17.618]}

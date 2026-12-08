@@ -1,0 +1,56 @@
+{
+ "room": "room4",
+ "ref": "corridor12",
+ "cam_h": 1.2091,
+ "near_frac": 1.0,
+ "runs": {
+  "start": {
+   "frames": [
+    0,
+    983
+   ],
+   "n_frames": 984,
+   "wall_pts": 57638,
+   "ref_pts": 148842,
+   "pivot": [
+    24.244,
+    12.893
+   ],
+   "yaw_deg": 17.0,
+   "scale": 1.165,
+   "shift": [
+    4.0,
+    -3.6
+   ],
+   "shift_m": 5.381,
+   "score": 4525.7576,
+   "score_start": 0.0,
+   "second_ratio": 0.938,
+   "second": {
+    "yaw": 12.0,
+    "scale": 1.125,
+    "crossings": 0,
+    "t": [
+     4.0,
+     -3.44
+    ],
+    "score": 4245.9915
+   },
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": null
+  }
+ },
+ "pick": "start",
+ "ok": false,
+ "manual_offset": {
+  "dx": 4.0,
+  "dy": -3.6,
+  "yaw_deg": 17.0,
+  "pivot": [
+   24.2445,
+   12.8935
+  ]
+ },
+ "scale_note": "scale 1.165: room scale looks off by +17% (manual_offset has no scale)"
+}

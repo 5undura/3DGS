@@ -1,0 +1,132 @@
+{
+ "room": "room5",
+ "ref": "corridor12",
+ "cam_h": 1.2091,
+ "near_frac": 0.171,
+ "runs": {
+  "start": {
+   "frames": [
+    0,
+    180
+   ],
+   "n_frames": 181,
+   "wall_pts": 70022,
+   "ref_pts": 117298,
+   "pivot": [
+    25.402,
+    17.435
+   ],
+   "yaw_deg": -7.4,
+   "scale": 0.97,
+   "shift": [
+    -1.76,
+    -2.4
+   ],
+   "shift_m": 2.976,
+   "score": 0.5381,
+   "score_start": 0.0,
+   "second_ratio": 0.985,
+   "second": {
+    "yaw": 20.0,
+    "scale": 1.15,
+    "crossings": 0,
+    "t": [
+     3.8,
+     4.0
+    ],
+    "score": 0.5302
+   },
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": null
+  },
+  "end": {
+   "frames": [
+    1331,
+    1386
+   ],
+   "n_frames": 56,
+   "wall_pts": 94555,
+   "ref_pts": 314309,
+   "pivot": [
+    25.419,
+    17.392
+   ],
+   "yaw_deg": 20.6,
+   "scale": 1.175,
+   "shift": [
+    -1.08,
+    3.88
+   ],
+   "shift_m": 4.028,
+   "score": 4414.9399,
+   "score_start": 0.0,
+   "second_ratio": 0.406,
+   "second": {
+    "yaw": 16.0,
+    "scale": 1.15,
+    "crossings": 0,
+    "t": [
+     -1.08,
+     3.88
+    ],
+    "score": 1792.2545
+   },
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": null
+  },
+  "both": {
+   "frames": [
+    0,
+    1386
+   ],
+   "n_frames": 237,
+   "wall_pts": 77624,
+   "ref_pts": 121921,
+   "pivot": [
+    25.406,
+    17.425
+   ],
+   "yaw_deg": 19.2,
+   "scale": 1.145,
+   "shift": [
+    3.84,
+    4.0
+   ],
+   "shift_m": 5.545,
+   "score": 0.5841,
+   "score_start": 0.0,
+   "second_ratio": 0.929,
+   "second": {
+    "yaw": -15.0,
+    "scale": 0.9,
+    "crossings": 0,
+    "t": [
+     1.72,
+     -2.52
+    ],
+    "score": 0.5425
+   },
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": null
+  }
+ },
+ "start_end_agree": {
+  "dyaw": -28.0,
+  "dscale": -0.205
+ },
+ "pick": "both",
+ "ok": false,
+ "manual_offset": {
+  "dx": 3.84,
+  "dy": 4.0,
+  "yaw_deg": 19.2,
+  "pivot": [
+   25.406,
+   17.4249
+  ]
+ },
+ "scale_note": "scale 1.145: room scale looks off by +15% (manual_offset has no scale)"
+}

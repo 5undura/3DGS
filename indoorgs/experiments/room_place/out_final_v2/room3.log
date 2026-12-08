@@ -1,0 +1,6 @@
+﻿room3: 1326 cameras, 227,407 pts; corridor12: 2149 cameras, 1,500,000 pts; cam_h 1.209
+  start frames 0-101 (102): yaw -18.80 deg, scale 1.165, shift (-2.12, +4.00) = 4.53, score 1257.407 (start 0.000), 2nd/1st 0.591, cams in wall 0%, path through walls 0
+  end   frames 1133-1325 (193): yaw +5.40 deg, scale 0.915, shift (+2.60, +2.92) = 3.91, score 0.320 (start 0.000), 2nd/1st 0.91, cams in wall 4%, path through walls 0
+  both  frames 0-1325 (295): yaw +2.00 deg, scale 1.105, shift (+3.88, +2.96) = 4.88, score 0.327 (start 0.000), 2nd/1st 0.946, cams in wall 6%, path through walls 0
+  note: scale 1.105: room scale looks off by +11% (manual_offset has no scale)
+-> pick both: ok=False  manual_offset {'dx': 3.88, 'dy': 2.96, 'yaw_deg': 2.0, 'pivot': [19.0248, 14.5952]}
