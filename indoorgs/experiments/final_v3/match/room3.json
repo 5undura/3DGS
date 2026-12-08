@@ -1,0 +1,135 @@
+{
+ "room": "room3",
+ "ref": "corridor12",
+ "cam_h": 1.2091,
+ "near_frac": 0.59,
+ "runs": {
+  "start": {
+   "frames": [
+    0,
+    101
+   ],
+   "n_frames": 102,
+   "wall_pts": 23723,
+   "ref_pts": 79068,
+   "pivot": [
+    17.12,
+    14.278
+   ],
+   "yaw_deg": -2.4,
+   "scale": 1.035,
+   "shift": [
+    3.24,
+    0.44
+   ],
+   "shift_m": 3.27,
+   "score": 0.3902,
+   "score_start": 0.0632,
+   "second_ratio": 0.986,
+   "second": {
+    "yaw": 11.0,
+    "scale": 0.875,
+    "crossings": 0,
+    "t": [
+     -3.84,
+     -1.76
+    ],
+    "score": 0.3846
+   },
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": -0.0,
+   "at_edge": []
+  },
+  "end": {
+   "frames": [
+    1133,
+    1325
+   ],
+   "n_frames": 193,
+   "wall_pts": 30818,
+   "ref_pts": 104910,
+   "pivot": [
+    20.032,
+    14.763
+   ],
+   "yaw_deg": 4.8,
+   "scale": 0.895,
+   "shift": [
+    2.6,
+    2.88
+   ],
+   "shift_m": 3.88,
+   "score": 0.2926,
+   "score_start": 0.1022,
+   "second_ratio": 0.97,
+   "second": {
+    "yaw": 0.0,
+    "scale": 1.125,
+    "crossings": 0,
+    "t": [
+     3.44,
+     0.32
+    ],
+    "score": 0.2837
+   },
+   "cams_in_wall": 0.021,
+   "crossings": 0,
+   "floor_dz": 0.053,
+   "at_edge": []
+  },
+  "both": {
+   "frames": [
+    0,
+    1325
+   ],
+   "n_frames": 295,
+   "wall_pts": 35192,
+   "ref_pts": 114100,
+   "pivot": [
+    19.025,
+    14.595
+   ],
+   "yaw_deg": 6.8,
+   "scale": 0.895,
+   "shift": [
+    2.72,
+    2.76
+   ],
+   "shift_m": 3.875,
+   "score": 0.3108,
+   "score_start": 0.0977,
+   "second_ratio": 0.982,
+   "second": {
+    "yaw": -3.0,
+    "scale": 1.025,
+    "crossings": 0,
+    "t": [
+     3.36,
+     0.4
+    ],
+    "score": 0.3051
+   },
+   "cams_in_wall": 0.007,
+   "crossings": 0,
+   "floor_dz": -0.021,
+   "at_edge": []
+  }
+ },
+ "start_end_agree": {
+  "dyaw": -7.2,
+  "dscale": 0.14
+ },
+ "pick": "both",
+ "ok": false,
+ "manual_offset": {
+  "dx": 2.72,
+  "dy": 2.76,
+  "yaw_deg": 6.8,
+  "pivot": [
+   19.0248,
+   14.5952
+  ]
+ },
+ "scale_note": "scale 0.895: room scale looks off by -10% (manual_offset has no scale)"
+}

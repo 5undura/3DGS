@@ -1,0 +1,1 @@
+[02:48:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped

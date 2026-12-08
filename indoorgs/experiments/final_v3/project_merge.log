@@ -1,0 +1,77 @@
+[02:48:50] merge: rerun (--rerun)
+[02:48:57] room scale: camera height 1.209 plan units, measured in plan sections {'corridor12': 1.2091} (not the assumed 1.4 m: rooms match the corridor)
+[02:48:59] room3: rough placement in captured room ['room8'] (yaw 357.1 deg, wall fit 43%, scale x0.4784)
+[02:49:00] room4: rough placement in captured room ['room11'] (yaw 290.5 deg, wall fit 65%, scale x0.3214)
+[02:49:02] room5: rough placement in captured room ['room2'] (yaw 26.0 deg, wall fit 47%, scale x0.26697)
+[02:49:03] room6: rough placement in captured room ['room3', 'room4'] (yaw 177.2 deg, wall fit 40%, scale x0.63712)
+[02:49:10] seam image alignment room3 -> corridor12: COLMAP feature_extractor
+[02:49:12] seam image alignment room3 -> corridor12: COLMAP feature_extractor
+[02:49:14] seam image alignment room3 -> corridor12: COLMAP feature_extractor
+[02:49:17] seam image alignment room3 -> corridor12: COLMAP matches_importer
+[02:49:19] seam image alignment room3 -> corridor12: COLMAP point_triangulator
+[02:49:19] seam image alignment room3 -> corridor12: COLMAP image_registrator
+[02:49:20] seam image alignment room3 -> corridor12: COLMAP point_triangulator
+[02:49:20] seam image alignment room3 -> corridor12: COLMAP image_registrator
+[02:49:21] room3: seam image alignment (corridor12) rejected: 0 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v3\merged\seam_work\room3__corridor12\colmap.log)
+[02:49:27] seam image alignment room4 -> corridor12: COLMAP feature_extractor
+[02:49:28] seam image alignment room4 -> corridor12: COLMAP feature_extractor
+[02:49:31] seam image alignment room4 -> corridor12: COLMAP feature_extractor
+[02:49:34] seam image alignment room4 -> corridor12: COLMAP matches_importer
+[02:49:37] seam image alignment room4 -> corridor12: COLMAP point_triangulator
+[02:49:37] seam image alignment room4 -> corridor12: COLMAP image_registrator
+[02:49:38] seam image alignment room4 -> corridor12: COLMAP point_triangulator
+[02:49:38] seam image alignment room4 -> corridor12: COLMAP image_registrator
+[02:49:39] seam image alignment room4 -> corridor12: COLMAP point_triangulator
+[02:49:39] seam image alignment room4 -> corridor12: COLMAP image_registrator
+[02:49:40] room4: seam image alignment (corridor12) rejected: 4 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v3\merged\seam_work\room4__corridor12\colmap.log)
+[02:49:42] seam image alignment room4 -> room3: COLMAP feature_extractor
+[02:49:43] seam image alignment room4 -> room3: COLMAP feature_extractor
+[02:49:45] seam image alignment room4 -> room3: COLMAP matches_importer
+[02:49:45] seam image alignment room4 -> room3: COLMAP point_triangulator
+[02:49:46] seam image alignment room4 -> room3: COLMAP image_registrator
+[02:49:46] seam image alignment room4 -> room3: COLMAP point_triangulator
+[02:49:46] seam image alignment room4 -> room3: COLMAP image_registrator
+[02:49:47] room4: seam image alignment (room3) rejected: 0 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v3\merged\seam_work\room4__room3\colmap.log)
+[02:49:53] seam image alignment room5 -> corridor12: COLMAP feature_extractor
+[02:49:56] seam image alignment room5 -> corridor12: COLMAP feature_extractor
+[02:49:58] seam image alignment room5 -> corridor12: COLMAP matches_importer
+[02:50:01] seam image alignment room5 -> corridor12: COLMAP point_triangulator
+[02:50:02] seam image alignment room5 -> corridor12: COLMAP image_registrator
+[02:50:02] seam image alignment room5 -> corridor12: COLMAP point_triangulator
+[02:50:03] seam image alignment room5 -> corridor12: COLMAP image_registrator
+[02:50:04] room5: seam image alignment (corridor12) rejected: 5 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v3\merged\seam_work\room5__corridor12\colmap.log)
+[02:50:06] seam image alignment room5 -> room4: COLMAP feature_extractor
+[02:50:07] seam image alignment room5 -> room4: COLMAP feature_extractor
+[02:50:08] seam image alignment room5 -> room4: COLMAP matches_importer
+[02:50:09] seam image alignment room5 -> room4: COLMAP point_triangulator
+[02:50:09] seam image alignment room5 -> room4: COLMAP image_registrator
+[02:50:09] seam image alignment room5 -> room4: COLMAP point_triangulator
+[02:50:10] seam image alignment room5 -> room4: COLMAP image_registrator
+[02:50:10] room5: seam image alignment (room4) rejected: 0 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v3\merged\seam_work\room5__room4\colmap.log)
+[02:50:16] seam image alignment room6 -> corridor12: COLMAP feature_extractor
+[02:50:19] seam image alignment room6 -> corridor12: COLMAP feature_extractor
+[02:50:21] seam image alignment room6 -> corridor12: COLMAP matches_importer
+[02:50:23] seam image alignment room6 -> corridor12: COLMAP point_triangulator
+[02:50:23] seam image alignment room6 -> corridor12: COLMAP image_registrator
+[02:50:24] seam image alignment room6 -> corridor12: COLMAP point_triangulator
+[02:50:25] seam image alignment room6 -> corridor12: COLMAP image_registrator
+[02:50:25] seam image alignment room6 -> corridor12: COLMAP point_triangulator
+[02:50:26] seam image alignment room6 -> corridor12: COLMAP image_registrator
+[02:50:27] seam image alignment room6 -> corridor12: COLMAP bundle_adjuster
+[02:50:28] seam image alignment room6 -> corridor12: COLMAP point_triangulator
+[02:50:29] seam image alignment room6 -> corridor12: COLMAP bundle_adjuster
+[02:50:31] room6: seam image alignment (corridor12) rejected: rejected: camera spread 0.331 m < 0.5, seam off start placement by 3.694 m > 3.0
+[02:50:32] corridor12: floor level (tilt 0.319 deg, dz +0.019 m, 433 floor cells)
+[02:50:33] corridor12: yaw -0.28 deg (wall 0.276 deg -> plan [0.0, 90.0], pivot [17.56, 13.658])
+[02:51:44] corridor12: trajectory split kept 5,913,130, dropped 510,976 (seam 1,031,715, decided by view count 431,262, kept 96,305 owned elsewhere with no splat within 0.15 m there)
+[02:51:45] room3: trajectory split kept 2,552,097, dropped 461,787 (seam 700,536, decided by view count 408,950, kept 58,943 owned elsewhere with no splat within 0.15 m there)
+[02:51:46] room4: trajectory split kept 2,624,991, dropped 380,039 (seam 476,289, decided by view count 223,685, kept 151,102 owned elsewhere with no splat within 0.15 m there)
+[02:51:46] room5: trajectory split kept 2,978,683, dropped 26,705 (seam 61,209, decided by view count 27,180, kept 41,538 owned elsewhere with no splat within 0.15 m there)
+[02:51:46] room6: trajectory split kept 2,994,704, dropped 9,738 (seam 54,951, decided by view count 22,928, kept 31,750 owned elsewhere with no splat within 0.15 m there)
+[02:51:51] corridor12: kept 66,256 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2']) + horizontal 8.0 m from cameras (no height crop))
+[02:51:53] room3: kept 7,160 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))
+[02:51:55] room4: kept 6,983 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))
+[02:51:57] room5: kept 9,471 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))
+[02:51:58] room6: kept 7,845 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))
+[02:51:59] warning: no scale cue found in video; keeping floor-plan estimated scale
+[02:52:31] merge: done 5 sections, 17,063,605 splats

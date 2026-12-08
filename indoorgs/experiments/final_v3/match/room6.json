@@ -1,0 +1,56 @@
+{
+ "room": "room6",
+ "ref": "corridor12",
+ "cam_h": 1.2091,
+ "near_frac": 0.034,
+ "runs": {
+  "start": {
+   "frames": [
+    0,
+    25
+   ],
+   "n_frames": 26,
+   "wall_pts": 51691,
+   "ref_pts": 65967,
+   "pivot": [
+    29.116,
+    17.385
+   ],
+   "yaw_deg": -0.0,
+   "scale": 0.97,
+   "shift": [
+    -2.84,
+    -2.48
+   ],
+   "shift_m": 3.77,
+   "score": 0.514,
+   "score_start": 0.0481,
+   "second_ratio": 0.952,
+   "second": {
+    "yaw": -5.0,
+    "scale": 0.85,
+    "crossings": 0,
+    "t": [
+     -2.76,
+     -2.52
+    ],
+    "score": 0.4892
+   },
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": 0.02,
+   "at_edge": []
+  }
+ },
+ "pick": "start",
+ "ok": false,
+ "manual_offset": {
+  "dx": -2.84,
+  "dy": -2.48,
+  "yaw_deg": -0.0,
+  "pivot": [
+   29.1156,
+   17.3853
+  ]
+ }
+}
