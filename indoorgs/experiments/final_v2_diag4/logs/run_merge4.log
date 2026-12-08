@@ -1,0 +1,113 @@
+﻿stages to run (1): */merge
+[0/1 +00:00:00] [21:08:58] register: already done (skipped)
+[0/1 +00:00:00] [21:08:58] diagnose: already done (skipped)
+[0/1 +00:00:00] [21:08:58] walls: already done (skipped)
+[0/1 +00:00:00] [21:08:58] train: already done (skipped)
+[0/1 +00:00:00] [21:08:58] fill: already done (skipped)
+[0/1 +00:00:00] [21:08:58] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [21:08:58] register: already done (skipped)
+[0/1 +00:00:00] [21:08:58] diagnose: already done (skipped)
+[0/1 +00:00:00] [21:08:58] train: already done (skipped)
+[0/1 +00:00:00] [21:08:58] fill: already done (skipped)
+[0/1 +00:00:00] [21:08:58] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [21:08:58] register: already done (skipped)
+[0/1 +00:00:00] [21:08:58] diagnose: already done (skipped)
+[0/1 +00:00:00] [21:08:58] train: already done (skipped)
+[0/1 +00:00:00] [21:08:58] fill: already done (skipped)
+[0/1 +00:00:00] [21:08:58] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [21:08:58] register: already done (skipped)
+[0/1 +00:00:00] [21:08:58] diagnose: already done (skipped)
+[0/1 +00:00:00] [21:08:58] train: already done (skipped)
+[0/1 +00:00:00] [21:08:58] fill: already done (skipped)
+[0/1 +00:00:00] [21:08:58] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [21:08:58] register: already done (skipped)
+[0/1 +00:00:00] [21:08:58] diagnose: already done (skipped)
+[0/1 +00:00:00] [21:08:58] train: already done (skipped)
+[0/1 +00:00:00] [21:08:58] fill: already done (skipped)
+[0/1 +00:00:00] [21:08:58] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [21:08:58] merge: rerun (--rerun)
+[0/1 +00:00:13] [21:09:11] room scale: camera height 1.209 plan units, measured in plan sections {'corridor12': 1.2091} (not the assumed 1.4 m: rooms match the corridor)
+[0/1 +00:00:16] [21:09:14] room3: rough placement in captured room ['room8'] (yaw 357.1 deg, wall fit 43%, scale x0.4784)
+[0/1 +00:00:19] [21:09:17] room4: rough placement in captured room ['room11'] (yaw 290.5 deg, wall fit 65%, scale x0.3214)
+[0/1 +00:00:23] [21:09:21] room5: rough placement in captured room ['room2'] (yaw 26.0 deg, wall fit 47%, scale x0.26697)
+[0/1 +00:00:28] [21:09:26] room6: rough placement in captured room ['room3', 'room4'] (yaw 177.2 deg, wall fit 40%, scale x0.63712)
+[0/1 +00:00:41] [21:09:39] seam image alignment room3 -> corridor12: COLMAP feature_extractor
+[0/1 +00:00:51] [21:09:49] seam image alignment room3 -> corridor12: COLMAP feature_extractor
+[0/1 +00:01:02] [21:10:00] seam image alignment room3 -> corridor12: COLMAP feature_extractor
+[0/1 +00:01:15] [21:10:13] seam image alignment room3 -> corridor12: COLMAP matches_importer
+[0/1 +00:01:20] [21:10:18] seam image alignment room3 -> corridor12: COLMAP point_triangulator
+[0/1 +00:01:21] [21:10:19] seam image alignment room3 -> corridor12: COLMAP image_registrator
+[0/1 +00:01:22] [21:10:20] seam image alignment room3 -> corridor12: COLMAP point_triangulator
+[0/1 +00:01:23] [21:10:21] seam image alignment room3 -> corridor12: COLMAP image_registrator
+[0/1 +00:01:25] [21:10:23] room3: seam image alignment (corridor12) rejected: 0 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v2\merged\seam_work\room3__corridor12\colmap.log)
+[0/1 +00:01:38] [21:10:36] seam image alignment room4 -> corridor12: COLMAP feature_extractor
+[0/1 +00:01:44] [21:10:42] seam image alignment room4 -> corridor12: COLMAP feature_extractor
+[0/1 +00:02:04] [21:11:02] seam image alignment room4 -> corridor12: COLMAP feature_extractor
+[0/1 +00:02:24] [21:11:22] seam image alignment room4 -> corridor12: COLMAP matches_importer
+[0/1 +00:02:33] [21:11:31] seam image alignment room4 -> corridor12: COLMAP point_triangulator
+[0/1 +00:02:36] [21:11:34] seam image alignment room4 -> corridor12: COLMAP image_registrator
+[0/1 +00:02:36] [21:11:34] seam image alignment room4 -> corridor12: COLMAP point_triangulator
+[0/1 +00:02:38] [21:11:36] seam image alignment room4 -> corridor12: COLMAP image_registrator
+[0/1 +00:02:39] [21:11:37] seam image alignment room4 -> corridor12: COLMAP point_triangulator
+[0/1 +00:02:41] [21:11:39] seam image alignment room4 -> corridor12: COLMAP image_registrator
+[0/1 +00:02:43] [21:11:41] room4: seam image alignment (corridor12) rejected: 3 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v2\merged\seam_work\room4__corridor12\colmap.log)
+[0/1 +00:02:47] [21:11:45] seam image alignment room4 -> room3: COLMAP feature_extractor
+[0/1 +00:02:54] [21:11:52] seam image alignment room4 -> room3: COLMAP feature_extractor
+[0/1 +00:03:03] [21:12:01] seam image alignment room4 -> room3: COLMAP matches_importer
+[0/1 +00:03:05] [21:12:03] seam image alignment room4 -> room3: COLMAP point_triangulator
+[0/1 +00:03:07] [21:12:05] seam image alignment room4 -> room3: COLMAP image_registrator
+[0/1 +00:03:08] [21:12:06] seam image alignment room4 -> room3: COLMAP point_triangulator
+[0/1 +00:03:09] [21:12:07] seam image alignment room4 -> room3: COLMAP image_registrator
+[0/1 +00:03:11] [21:12:09] room4: seam image alignment (room3) rejected: 0 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v2\merged\seam_work\room4__room3\colmap.log)
+[0/1 +00:03:23] [21:12:21] seam image alignment room5 -> corridor12: COLMAP feature_extractor
+[0/1 +00:03:35] [21:12:33] seam image alignment room5 -> corridor12: COLMAP feature_extractor
+[0/1 +00:03:40] [21:12:38] seam image alignment room5 -> corridor12: COLMAP matches_importer
+[0/1 +00:03:47] [21:12:45] seam image alignment room5 -> corridor12: COLMAP point_triangulator
+[0/1 +00:03:54] [21:12:52] seam image alignment room5 -> corridor12: COLMAP image_registrator
+[0/1 +00:03:54] [21:12:52] seam image alignment room5 -> corridor12: COLMAP point_triangulator
+[0/1 +00:03:56] [21:12:54] seam image alignment room5 -> corridor12: COLMAP image_registrator
+[0/1 +00:03:58] [21:12:56] room5: seam image alignment (corridor12) rejected: 5 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v2\merged\seam_work\room5__corridor12\colmap.log)
+[0/1 +00:04:03] [21:13:01] seam image alignment room5 -> room4: COLMAP feature_extractor
+[0/1 +00:04:15] [21:13:13] seam image alignment room5 -> room4: COLMAP feature_extractor
+[0/1 +00:04:20] [21:13:18] seam image alignment room5 -> room4: COLMAP matches_importer
+[0/1 +00:04:21] [21:13:19] seam image alignment room5 -> room4: COLMAP point_triangulator
+[0/1 +00:04:22] [21:13:20] seam image alignment room5 -> room4: COLMAP image_registrator
+[0/1 +00:04:22] [21:13:21] seam image alignment room5 -> room4: COLMAP point_triangulator
+[0/1 +00:04:23] [21:13:21] seam image alignment room5 -> room4: COLMAP image_registrator
+[0/1 +00:04:32] [21:13:30] room5: seam image alignment (room4) rejected: 0 B images attached to A (min 6) (COLMAP log: C:\3DGS\final_v2\merged\seam_work\room5__room4\colmap.log)
+[0/1 +00:04:44] [21:13:42] seam image alignment room6 -> corridor12: COLMAP feature_extractor
+[0/1 +00:04:58] [21:13:56] seam image alignment room6 -> corridor12: COLMAP feature_extractor
+[0/1 +00:05:10] [21:14:08] seam image alignment room6 -> corridor12: COLMAP matches_importer
+[0/1 +00:05:13] [21:14:11] seam image alignment room6 -> corridor12: COLMAP point_triangulator
+[0/1 +00:05:15] [21:14:14] seam image alignment room6 -> corridor12: COLMAP image_registrator
+[0/1 +00:05:17] [21:14:15] seam image alignment room6 -> corridor12: COLMAP point_triangulator
+[0/1 +00:05:19] [21:14:17] seam image alignment room6 -> corridor12: COLMAP image_registrator
+[0/1 +00:05:20] [21:14:18] seam image alignment room6 -> corridor12: COLMAP point_triangulator
+[0/1 +00:05:22] [21:14:20] seam image alignment room6 -> corridor12: COLMAP image_registrator
+[0/1 +00:05:23] [21:14:21] seam image alignment room6 -> corridor12: COLMAP bundle_adjuster
+[0/1 +00:05:25] [21:14:23] seam image alignment room6 -> corridor12: COLMAP point_triangulator
+[0/1 +00:05:28] [21:14:26] seam image alignment room6 -> corridor12: COLMAP bundle_adjuster
+[0/1 +00:05:31] [21:14:29] room6: seam image alignment (corridor12) rejected: rejected: camera spread 0.331 m < 0.5, seam off start placement by 3.6913 m > 3.0
+[0/1 +00:05:34] [21:14:32] corridor12: floor level (tilt 0.128 deg, dz +0.009 m, 393 floor cells)
+[0/1 +00:05:35] [21:14:33] corridor12: yaw +0.29 deg (wall 179.714 deg -> plan [0.0, 90.0], pivot [17.708, 13.615])
+[0/1 +00:07:12] [21:16:10] corridor12: trajectory split kept 5,664,722, dropped 416,990 (seam 982,458, decided by view count 430,528, kept 80,284 owned elsewhere with no splat within 0.15 m there)
+[0/1 +00:07:13] [21:16:11] room3: trajectory split kept 2,545,954, dropped 468,386 (seam 700,348, decided by view count 420,134, kept 69,000 owned elsewhere with no splat within 0.15 m there)
+[0/1 +00:07:14] [21:16:12] room4: trajectory split kept 2,650,840, dropped 354,963 (seam 442,615, decided by view count 214,243, kept 139,780 owned elsewhere with no splat within 0.15 m there)
+[0/1 +00:07:14] [21:16:12] room5: trajectory split kept 2,976,071, dropped 30,777 (seam 65,748, decided by view count 29,661, kept 47,500 owned elsewhere with no splat within 0.15 m there)
+[0/1 +00:07:14] [21:16:12] room6: trajectory split kept 2,991,141, dropped 13,469 (seam 55,688, decided by view count 19,772, kept 38,722 owned elsewhere with no splat within 0.15 m there)
+[0/1 +00:07:21] [21:16:19] corridor12: kept 62,239 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2', 'corr1_3']) + horizontal 8.0 m from cameras (no height crop))
+[0/1 +00:07:23] [21:16:21] room3: kept 12,689 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))
+[0/1 +00:07:25] [21:16:23] room4: kept 13,925 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))
+[0/1 +00:07:28] [21:16:26] room5: kept 15,393 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))
+[0/1 +00:07:30] [21:16:28] room6: kept 9,805 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))
+[0/1 +00:07:31] [21:16:29] warning: no scale cue found in video; keeping floor-plan estimated scale
+[0/1 +00:08:25] [21:17:23] merge: done 5 sections, 16,828,728 splats
+
+section       extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     report    
+corridor12    skipped   skipped   skipped   done      done      done      done      skipped   skipped   skipped   done      skipped                       
+room3         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                       
+room4         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                       
+room5         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                       
+room6         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                       
+*                                                                                                                                     done      -         
+result: ok

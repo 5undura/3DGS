@@ -1,0 +1,7 @@
+﻿cameras 984, camera height 3.6544 model units, voxel 0.2558, grid [116, 122, 70], visible splats 411,633
+free cells 208,837 (71.6 h^3)
+dropped 2,312 solid cells in pockets not joined to the outer shell
+solid 687,487 cells (cleared near splats 50,671), cameras inside solid 1, visible splats inside solid 811 (0.197%)
+LichtFeld estimate: cell 0.3861, noise cells 38,972, noise outside the slab 0 cells
+-> 675,552 triangles -> C:\3DGS\infill\rooms\room4_infill.obj
+ERROR: noise would cover trained space (cameras inside the slab or enclosed free space)
