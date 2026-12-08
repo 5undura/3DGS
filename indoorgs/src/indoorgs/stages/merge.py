@@ -422,9 +422,39 @@ def convert_input_layout(pr, mats: dict, plan, secmap: dict, log=lambda m: None)
                                     log=log)
 
 
-def room_hint_section(pr, sec, paths, plan, log=lambda m: None) -> tuple[np.ndarray | None, dict]:
+def plan_camera_height(models_paths, log=lambda m: None) -> tuple[float | None, dict]:
+    """Median camera height above the floor (model units = plan units) of plan-coordinate sections."""
+    from ..colmap import model as cmodel, scale_cue
+    hs, rec = [], {}
+    for name, paths in models_paths:
+        model = None
+        for src in (paths.data_clean, paths.data):
+            try:
+                model = cmodel.read_model(src / "sparse" / "0")
+                break
+            except FileNotFoundError:
+                continue
+        if model is None or not model.images or not model.points:
+            rec[name] = "no model"
+            continue
+        ims = sorted(model.images.values(), key=lambda im: im.name)
+        C = np.array([im.center for im in ims])
+        pts = list(model.points.values())
+        X = np.array([q.xyz for q in pts])
+        tl = np.array([len(q.track) for q in pts])
+        meas = scale_cue.measure_floor(C, X, tl, 1.0)
+        if meas.get("ok") and meas.get("cam_height", 0) > 0:
+            hs.append(float(meas["cam_height"]))
+            rec[name] = round(float(meas["cam_height"]), 4)
+        else:
+            rec[name] = meas.get("reason", "not measured")
+    return (float(np.median(hs)) if hs else None), rec
+
+
+def room_hint_section(pr, sec, paths, plan, log=lambda m: None,
+                      h_cam: float | None = None) -> tuple[np.ndarray | None, dict]:
     """Section without placement: if a captured room (manual) is set, place roughly with placement.room_hint
-    (refined by seam image alignment)."""
+    (refined by seam image alignment). h_cam: camera height in plan units (None = register.route_free_camera_height)."""
     from .. import placement, scope
     from ..colmap import model as cmodel
     try:
@@ -443,8 +473,9 @@ def room_hint_section(pr, sec, paths, plan, log=lambda m: None) -> tuple[np.ndar
     if model is None:
         return None, {"applied": False, "reason": "no registration model"}
     reg = schemas.read_json(paths.colmap / "register.json") if (paths.colmap / "register.json").exists() else {}
-    h = float(pr.cfg.register.route_free_camera_height)
+    h = float(h_cam) if h_cam else float(pr.cfg.register.route_free_camera_height)
     M, rec = placement.room_hint_model(model, plan, ids, h_cam=h)
+    rec["cam_height_used"] = round(h, 4)
     if M is not None:
         rec["register_mode"] = reg.get("mode")
         log(f"{sec.name}: rough placement in captured room {ids} (yaw {rec['yaw_deg']} deg, wall fit {rec['fit']:.0%}, "
@@ -930,6 +961,17 @@ class Merge(Stage):
             ctx.log(why)
             notes.append(why)
             pal_by = {n: (None, why) for n in pal_by}
+        h_room = pr.cfg.merge.room_hint_cam_height
+        need_hint = plan_any is not None and pr.cfg.merge.room_hint and any(
+            n not in on_plan and n not in user_layout for n in names) and len(names) > 1
+        if need_hint and h_room is None and on_plan:
+            h_room, hrec_all = plan_camera_height([(n, secmap[n][1]) for n in on_plan])
+            if h_room:
+                ctx.log(f"room scale: camera height {h_room:.3f} plan units, measured in plan sections {hrec_all} "
+                        f"(not the assumed {pr.cfg.register.route_free_camera_height} m: rooms match the corridor)")
+            else:
+                ctx.log(f"room scale: camera height not measured in plan sections ({hrec_all}), "
+                        f"using register.route_free_camera_height {pr.cfg.register.route_free_camera_height}")
         for n in names:
             if n in on_plan:
                 M, why = pal_by[n]
@@ -943,7 +985,7 @@ class Merge(Stage):
             elif len(names) == 1:
                 layout[n] = {"matrix": np.eye(4), "source": "single"}
             elif plan_any is not None and pr.cfg.merge.room_hint:
-                M, hrec = room_hint_section(pr, *secmap[n], plan_any, ctx.log)
+                M, hrec = room_hint_section(pr, *secmap[n], plan_any, ctx.log, h_cam=h_room)
                 if M is not None:
                     layout[n] = {"matrix": M, "source": "room_hint", "room_hint": hrec}
         lost = [n for n in names if n not in layout]

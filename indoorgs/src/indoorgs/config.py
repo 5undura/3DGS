@@ -577,6 +577,10 @@ class MergeCfg:
     # in that room (placement.room_hint): level (gimbal) + scale from camera height + room center + best of 4
     # wall-aligned orientations. Seam image alignment refines it afterward
     room_hint: bool = True
+    # camera height used for the room_hint scale, in plan units. None = measured from the plan-coordinate sections
+    # (same person, same gimbal height: rooms get the corridor's scale), else register.route_free_camera_height.
+    # 12-08: corridor camera at 1.00 plan units vs assumed 1.4 m made every room ~1.4x too big next to the corridor
+    room_hint_cam_height: float | None = None
     # also write per-section results to merged/parts/<section>.ply (same cropping·building coords, about 2x disk)
     write_parts: bool = True
     # ICP fine alignment near doors. Only horizontal rotation·translation used
@@ -843,6 +847,9 @@ def parse(data: dict) -> ProjectConfig:
                           "seam_image_dist·max_resid·max_change are numbers > 0")
     if mg.split not in MERGE_SPLITS:
         raise ConfigError(f"merge.split = {mg.split!r}: one of {list(MERGE_SPLITS)}")
+    if mg.room_hint_cam_height is not None and (isinstance(mg.room_hint_cam_height, bool) or not isinstance(
+            mg.room_hint_cam_height, (int, float)) or not mg.room_hint_cam_height > 0):
+        raise ConfigError(f"merge.room_hint_cam_height = {mg.room_hint_cam_height!r}: null (measured) or a number > 0")
     if mg.far_action not in ("keep", "pull", "drop"):
         raise ConfigError(f"merge.far_action = {mg.far_action!r}: keep | pull | drop")
     if isinstance(mg.split_cover, bool) or not isinstance(mg.split_cover, (int, float)) or mg.split_cover < 0:

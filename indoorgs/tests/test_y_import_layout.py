@@ -283,3 +283,22 @@ def test_gui_project_reports_route_free(built):
     secs = {s["name"]: s for s in c.get("/api/project").json()["sections"]}
     assert secs["r3"]["route_free"] == "import" and secs["r3"]["import_model"] and not secs["r3"]["placeholder"]
     assert secs["corr"]["route_free"] is None
+
+
+def test_room_hint_scale_from_corridor_camera_height(built):
+    """12-08 final_v2: rooms sized with an assumed 1.4 m camera, corridor in plan units with the camera at 1.0 ->
+    rooms ~1.4x too big. The room scale now uses the camera height measured in the plan-coordinate sections."""
+    pr, models = built
+    y = pr.config_path.read_text(encoding="utf-8")
+    y = y.replace("register:", "register:\n  route_free_camera_height: 2.0", 1) if "register:" in y \
+        else y + "\nregister:\n  route_free_camera_height: 2.0\n"
+    pr.config_path.write_text(y, encoding="utf-8")
+    pr2 = Project(pr.root)
+    assert pr2.cfg.register.route_free_camera_height == 2.0          # a wrong assumption (true 1.4)
+    res, logs = _merge(pr2, models)
+    assert res.ok, res.message
+    assert any("room scale: camera height 1.39" in m for m in logs), [m for m in logs if "room scale" in m]
+    e6 = schemas.read_json(pr2.layout_json)["sections"]["r6"]
+    assert e6["source"] == "room_hint" and e6["room_hint"]["cam_height_used"] == pytest.approx(1.4, abs=0.05)
+    err6 = synth.placement_error(np.asarray(e6["matrix_4x4"]), "r6", models)
+    assert abs(err6["scale_ratio"] - 1) < 0.03                       # old code: 2.0 / 1.4 = 1.43
