@@ -52,3 +52,71 @@ def test_runs_near_start_and_end():
     near[50] = True                                       # an isolated frame in the middle is ignored
     r = dict(cmatch.runs_near(np.zeros((100, 3)), near))
     assert r["start"][[0, -1]].tolist() == [0, 11] and r["end"][[0, -1]].tolist() == [90, 99]
+
+
+def _write_section(root, name, S, C, ):
+    from indoorgs import plyio
+    from indoorgs.colmap import model as cm
+    imgs = {}
+    for i, c in enumerate(C):
+        R = np.array([[0, -1, 0], [0, 0, -1], [1, 0, 0]], float)      # looking along +x, any rotation works here
+        imgs[i + 1] = cm.Image(i + 1, plyio.mat_to_quat(R[None])[0], -R @ c, 1, f"{i:04d}.jpg")
+    d = root / "sections" / name
+    cm.write_model(cm.Model({1: cm.Camera(1, 1, 640, 360, np.array([300.0, 300, 320, 180]))}, imgs, {}),
+                   d / "data_clean" / "sparse" / "0")
+    g = plyio.make(len(S), plyio.lichtfeld_names(0))
+    g.data["x"], g.data["y"], g.data["z"] = S[:, 0], S[:, 1], S[:, 2]
+    g.data["opacity"] = 5.0
+    (d / "train" / "lichtfeld_default").mkdir(parents=True)
+    plyio.write(d / "train" / "lichtfeld_default" / "splat.ply", g)
+
+
+def _walls(segs, z1=2.5, floor=None):
+    pts = []
+    for a, b in segs:
+        L = _line(a, b, 0.03)
+        for z in np.arange(0, z1, 0.06):
+            pts.append(np.c_[L, np.full(len(L), z)])
+    if floor is not None:
+        (x0, x1), (y0, y1) = floor
+        X, Y = np.meshgrid(np.arange(x0, x1, 0.06), np.arange(y0, y1, 0.06))
+        pts.append(np.c_[X.ravel(), Y.ravel(), np.zeros(X.size)])
+    return np.concatenate(pts)
+
+
+def test_corridor_match_end_to_end(tmp_path):
+    """Two sections on disk (layout identity), the room placed 1.5 m / 5 deg off: the script finds it and writes
+    manual_offset.json that puts the room's corridor cameras back."""
+    import json
+    corr = _walls([((0, 0), (20, 0)), ((0, 2), (9, 2)), ((10, 2), (20, 2)), ((14, 0), (14, -0.6))],
+                  floor=((0, 20), (0, 2)))
+    cc = np.c_[np.arange(0.5, 19.5, 0.05), np.full(380, 1.0), np.full(380, 1.2)]
+    room_w = _walls([((5, 0), (14, 0)), ((5, 2), (9, 2)), ((10, 2), (14, 2)), ((8, 2), (8, 5)), ((11, 2), (11, 5)),
+                     ((8, 5), (11, 5))], floor=((5, 14), (0, 2)))
+    path = np.concatenate([_line((6.5, 1), (9.5, 1), 0.05), _line((9.5, 1), (9.5, 4), 0.05),
+                           _line((9.5, 4), (9.5, 1), 0.05), _line((9.5, 1), (12.5, 1), 0.05)])
+    rc = np.c_[path, np.full(len(path), 1.2)]
+    th = math.radians(5)
+    G = np.array([[math.cos(th), -math.sin(th), 0], [math.sin(th), math.cos(th), 0], [0, 0, 1]])
+    off = np.array([1.2, -0.9, 0.05])
+    piv = np.array([9.5, 1.0, 0])
+    _write_section(tmp_path, "corridor12", corr, cc)
+    _write_section(tmp_path, "room3", (room_w - piv) @ G.T + piv + off, (rc - piv) @ G.T + piv + off)
+    (tmp_path / "merged").mkdir()
+    eye = np.eye(4).tolist()
+    (tmp_path / "merged" / "layout.json").write_text(json.dumps({"sections": {
+        "corridor12": {"matrix_4x4": eye, "ply": "x"}, "room3": {"matrix_4x4": eye, "ply": "x",
+                                                                 "room_hint": {"cam_height_used": 1.2}}}}))
+    rc_ = cmatch.main(["--project", str(tmp_path), "--room", "room3", "--out", str(tmp_path / "o" / "room3"),
+                       "--search", "3", "--yaw-range", "8", "--scale-range", "0.05", "--max-run", "0.45",
+                       "--write-manual"])
+    rec = json.loads((tmp_path / "o" / "room3.json").read_text())
+    assert rc_ == 0 and rec["ok"], rec
+    mo = json.loads((tmp_path / "sections" / "room3" / "manual_offset.json").read_text())
+    from indoorgs import seams
+    M = seams.rot_z(mo["yaw_deg"], mo["pivot"])
+    M[0, 3] += mo["dx"]
+    M[1, 3] += mo["dy"]
+    placed = ((rc - piv) @ G.T + piv + off) @ M[:3, :3].T + M[:3, 3]
+    err = np.linalg.norm((placed - rc)[:, :2], axis=1)
+    assert err.max() < 0.15, err.max()
