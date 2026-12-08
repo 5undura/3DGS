@@ -234,3 +234,15 @@ def test_train_extra_args_appended(tmp_path, monkeypatch):
     lf = LichtFeld()
     cmd = lf.command("lfs.exe", Path("d"), Path("o"), lf.presets()["fast"], "12gb")
     assert "--bg-mode=modulation" in cmd     # default. train.py drops it when extra_args has --bg-mode=random
+
+
+def test_train_extra_args_section_placeholder(tmp_path):
+    """{section} in train.extra_args -> section name; a missing per-section file is left out with a log line."""
+    from indoorgs.stages.train import section_args
+    (tmp_path / "room3_infill.obj").write_text("v 0 0 0\n")
+    args = ["--eval-green-infill", f"--noise-infill-mesh={tmp_path.as_posix()}/{{section}}_infill.obj", "--x={section}"]
+    logs = []
+    assert section_args(args, "room3", logs.append) == [
+        "--eval-green-infill", f"--noise-infill-mesh={tmp_path.as_posix()}/room3_infill.obj", "--x=room3"]
+    assert section_args(args, "corridor12", logs.append) == ["--eval-green-infill", "--x=corridor12"]
+    assert any("left out for corridor12" in m for m in logs)

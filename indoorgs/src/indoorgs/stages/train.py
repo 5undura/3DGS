@@ -111,6 +111,26 @@ def link_or_copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def section_args(args, name: str, log) -> list[str]:
+    """train.extra_args with {section} replaced by the section name (one project.yaml, a different noise-infill mesh
+    per section). An --opt=<path> that held {section} and whose file does not exist is left out for that section
+    (logged), so sections without their own file train as before."""
+    out = []
+    for a in args or []:
+        a = str(a)
+        if "{section}" not in a:
+            out.append(a)
+            continue
+        a = a.replace("{section}", name)
+        if a.startswith("--") and "=" in a:
+            val = a.split("=", 1)[1]
+            if ("/" in val or "\\" in val) and not Path(val).exists():
+                log(f"train.extra_args: {a.split('=', 1)[0]} left out for {name} (no file {val})")
+                continue
+        out.append(a)
+    return out
+
+
 class Train(Stage):
     name = "train"
     uses_gpu = True
@@ -215,7 +235,7 @@ class Train(Stage):
             ctx.log(f"unfinished {run.name} -> {move_aside(run).name}")
         run.mkdir(parents=True)
         cmd = ad.command(exe, data_dir, run, preset, cfg.gpu_profile, eval_split=es)
-        extra = [str(a) for a in (cfg.train.extra_args or [])]
+        extra = section_args(cfg.train.extra_args, ctx.section.name, ctx.log)
         if extra:
             keys = {a.split("=", 1)[0] for a in extra if a.startswith("--") and "=" in a}
             cmd = [c for c in cmd if not (isinstance(c, str) and c.startswith("--") and "=" in c
