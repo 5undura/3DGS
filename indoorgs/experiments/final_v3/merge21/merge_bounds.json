@@ -1,0 +1,143 @@
+{
+ "version": 1,
+ "hub": "corridor12",
+ "note": "rect [x0, x1, y0, y1] in placed building coords (m); edit by hand if needed",
+ "sections": {
+  "room3": {
+   "rect": [
+    13.966,
+    19.158,
+    13.257,
+    15.817
+   ],
+   "faces": {
+    "x0": {
+     "room_face": 14.266,
+     "other_face": 13.836,
+     "neighbour": false,
+     "boundary": 13.966
+    },
+    "x1": {
+     "room_face": 19.031,
+     "other_face": 19.286,
+     "neighbour": true,
+     "boundary": 19.158
+    },
+    "y0": {
+     "room_face": 13.312,
+     "other_face": 13.177,
+     "neighbour": true,
+     "boundary": 13.257
+    },
+    "y1": {
+     "room_face": 15.517,
+     "other_face": 15.447,
+     "neighbour": false,
+     "boundary": 15.817
+    }
+   }
+  },
+  "room4": {
+   "rect": [
+    21.813,
+    24.796,
+    11.127,
+    13.877
+   ],
+   "faces": {
+    "x0": {
+     "room_face": 21.981,
+     "other_face": 21.646,
+     "neighbour": true,
+     "boundary": 21.813
+    },
+    "x1": {
+     "room_face": 24.496,
+     "other_face": 24.606,
+     "neighbour": false,
+     "boundary": 24.796
+    },
+    "y0": {
+     "room_face": 11.427,
+     "other_face": 11.387,
+     "neighbour": false,
+     "boundary": 11.127
+    },
+    "y1": {
+     "room_face": 13.822,
+     "other_face": 13.957,
+     "neighbour": true,
+     "boundary": 13.877
+    }
+   }
+  },
+  "room5": {
+   "rect": [
+    21.496,
+    25.143,
+    15.727,
+    18.287
+   ],
+   "faces": {
+    "x0": {
+     "room_face": 21.796,
+     "other_face": 21.856,
+     "neighbour": false,
+     "boundary": 21.496
+    },
+    "x1": {
+     "room_face": 24.691,
+     "other_face": 25.176,
+     "neighbour": true,
+     "boundary": 24.933
+    },
+    "y0": {
+     "room_face": 15.772,
+     "other_face": 15.647,
+     "neighbour": true,
+     "boundary": 15.727
+    },
+    "y1": {
+     "room_face": 17.987,
+     "other_face": 18.117,
+     "neighbour": false,
+     "boundary": 18.287
+    }
+   }
+  },
+  "room6": {
+   "rect": [
+    25.143,
+    34.346,
+    15.717,
+    18.497
+   ],
+   "faces": {
+    "x0": {
+     "room_face": 25.596,
+     "other_face": 25.876,
+     "neighbour": false,
+     "boundary": 25.296
+    },
+    "x1": {
+     "room_face": 34.046,
+     "other_face": null,
+     "neighbour": false,
+     "boundary": 34.346
+    },
+    "y0": {
+     "room_face": 15.772,
+     "other_face": 15.637,
+     "neighbour": true,
+     "boundary": 15.717
+    },
+    "y1": {
+     "room_face": 18.197,
+     "other_face": 18.227,
+     "neighbour": false,
+     "boundary": 18.497
+    }
+   }
+  }
+ }
+}

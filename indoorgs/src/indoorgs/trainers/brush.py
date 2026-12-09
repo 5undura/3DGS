@@ -76,20 +76,23 @@ class Brush(TrainerAdapter):
                 *self.eval_args(preset.iters, eval_split), *preset.extra]
 
     def finetune_command(self, exe, data_dir: Path, out_dir: Path, preset: Preset, start_iter: int,
-                         iters: int, lr_mean: float, lr_scale: float, refine: bool, eval_split: bool = True) -> list[str]:
+                         iters: int, lr_mean: float, lr_scale: float, refine: bool, eval_split: bool = True,
+                         growth: bool = False) -> list[str]:
         """Start from data_dir/init.ply. Iterations continue from start_iter -> export_<start+iters>.ply.
         Densification (growth) is disabled with growth_stop_iter = start_iter; refine=False also disables
         prune/resample (refine_every > total_steps). Position/scale learning rates start = end (fixed). No --max-splats
         (no growth; kept as is even if post-processing exceeded the preset cap). Resolution, SH and eval split same as
-        the original training."""
+        the original training.
+        growth=True: densification stays on to the end (growth_stop_iter = total) with Brush's default refine
+        interval and splat cap (10M); refine is then implied."""
         total = start_iter + iters
         cmd = [exe, str(data_dir),
                "--sh-degree", str(preset.sh), "--max-resolution", str(preset.width),
                "--total-steps", str(total), OPT_START_ITER, str(start_iter),
                OPT_LR_MEAN, f"{lr_mean:g}", OPT_LR_MEAN_END, f"{lr_mean:g}",
                OPT_LR_SCALE, f"{lr_scale:g}", OPT_LR_SCALE_END, f"{lr_scale:g}",
-               OPT_GROWTH_STOP, str(start_iter)]
-        if not refine:
+               OPT_GROWTH_STOP, str(total if growth else start_iter)]
+        if not refine and not growth:
             cmd += [OPT_REFINE_EVERY, str(total + 1)]
         cmd += ["--export-every", str(total), "--export-path", str(out_dir), *self.eval_args(total, eval_split)]
         return cmd

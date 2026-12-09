@@ -1,0 +1,20 @@
+C:\3DGS\repo\indoorgs\src\indoorgs\walls\repair.py:220: RuntimeWarning: invalid value encountered in log1p
+  tau_thr = -np.log1p(-min_cover)
+C:\3DGS\repo\indoorgs\src\indoorgs\walls\repair.py:689: RuntimeWarning: overflow encountered in exp
+  al = np.minimum(op[g_] * np.exp(-0.5 * qf), ALPHA_MAX)
+C:\3DGS\repo\indoorgs\src\indoorgs\walls\repair.py:220: RuntimeWarning: invalid value encountered in log1p
+  tau_thr = -np.log1p(-min_cover)
+doors: [('room3', 'y0', 16.16), ('room3', 'y0', 18.7), ('room4', 'y1', 22.27), ('room5', 'y0', 23.59), ('room6', 'y0', 26.28), ('room6', 'y0', 28.63), ('room6', 'y0', 29.87)]
+room3: s 0.4080 z -0.02..1.85 [('room3:x0', 2.56, 0), ('room3:x1', 2.56, 0), ('room3:y0', 5.19, 2), ('room3:y1', 5.19, 0)]
+   backdrop discs (4 fitted planes): seen 145.59 m©÷, see-through 104.54 m©÷ (train views only: 0.00 m©÷, +192 novel views); 30,792 discs (3.7 cm behind plane, spacing 6.1 cm)
+room3: +30,792 wall discs
+room4: s 0.2701 z -0.02..1.81 [('room4:x0', 2.75, 0), ('room4:x1', 2.75, 0), ('room4:y0', 2.98, 0), ('room4:y1', 2.98, 1)]
+   backdrop discs (4 fitted planes): seen 249.11 m©÷, see-through 170.16 m©÷ (train views only: 0.00 m©÷, +192 novel views); 21,980 discs (5.6 cm behind plane, spacing 9.3 cm)
+room4: +21,980 wall discs
+room5: s 0.2677 z -0.02..1.81 [('room5:x0', 2.56, 0), ('room5:x1', 2.56, 0), ('room5:y0', 3.65, 1), ('room5:y1', 3.65, 0)]
+   backdrop discs (4 fitted planes): seen 262.53 m©÷, see-through 181.25 m©÷ (train views only: 0.00 m©÷, +192 novel views); 22,868 discs (5.6 cm behind plane, spacing 9.3 cm)
+room5: +22,868 wall discs
+room6: s 0.6755 z -0.02..1.83 [('room6:x0', 2.78, 0), ('room6:x1', 2.78, 0), ('room6:y0', 9.2, 3), ('room6:y1', 9.2, 0)]
+   backdrop discs (4 fitted planes): seen 80.94 m©÷, see-through 59.83 m©÷ (train views only: 0.00 m©÷, +192 novel views); 47,840 discs (2.2 cm behind plane, spacing 3.7 cm)
+room6: +47,840 wall discs
+{"room3": 30792, "room4": 21980, "room5": 22868, "room6": 47840}

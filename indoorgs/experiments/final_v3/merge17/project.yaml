@@ -1,0 +1,32 @@
+tools:
+  colmap: C:/tools/colmap/bin/colmap.exe
+  brush: C:/tools/brush/brush_app.exe
+  lichtfeld: C:/tools/LichtFeld-Studio/build/LichtFeld-Studio.exe
+gpu_profile: 12gb
+sections:
+- name: corridor12
+  import_model: C:/3DGS/joint_c12_src/data
+- name: room3
+  import_model: C:/3DGS/rooms_src5/3/data
+- name: room4
+  import_model: C:/3DGS/rooms_src5/4/data
+- name: room5
+  import_model: C:/3DGS/rooms_src5/5/data
+- name: room6
+  import_model: C:/3DGS/rooms_src5/6/data
+register:
+  import_hardlink: true
+train:
+  trainer: lichtfeld
+  preset: default
+  eval_split: true
+  eval_list: auto
+  extra_args:
+  - --noise-infill-mesh=C:/3DGS/infill/rooms2/room5_infill.obj
+  - --eval-green-infill
+fill:
+  enabled: true
+merge:
+  split_floor: true
+  seam_image_align: false
+  split_partition: true

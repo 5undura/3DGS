@@ -67,7 +67,8 @@ class TrainerAdapter:
         raise NotImplementedError
 
     def finetune_command(self, exe: str, data_dir: Path, out_dir: Path, preset: Preset, start_iter: int,
-                         iters: int, lr_mean: float, lr_scale: float, refine: bool, eval_split: bool = True) -> list[str]:
+                         iters: int, lr_mean: float, lr_scale: float, refine: bool, eval_split: bool = True,
+                         growth: bool = False) -> list[str]:
         """Start from init.ply in data_dir and run start_iter -> start_iter + iters. No densification, fixed learning
         rate."""
         raise NotImplementedError(self.finetune_unsupported)

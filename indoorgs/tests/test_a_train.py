@@ -246,3 +246,14 @@ def test_train_extra_args_section_placeholder(tmp_path):
         "--eval-green-infill", f"--noise-infill-mesh={tmp_path.as_posix()}/room3_infill.obj", "--x=room3"]
     assert section_args(args, "corridor12", logs.append) == ["--eval-green-infill", "--x=corridor12"]
     assert any("left out for corridor12" in m for m in logs)
+
+
+def test_brush_finetune_growth_keeps_densification_on():
+    from pathlib import Path
+    from indoorgs.trainers import REGISTRY
+    ad = REGISTRY["brush"]
+    p = ad.presets()["default"]
+    off = ad.finetune_command("b", Path("d"), Path("o"), p, 30000, 2000, 1e-6, 5e-4, False, eval_split=False)
+    on = ad.finetune_command("b", Path("d"), Path("o"), p, 30000, 2000, 1e-6, 5e-4, False, eval_split=False, growth=True)
+    assert off[off.index("--growth-stop-iter") + 1] == "30000" and "--refine-every" in off
+    assert on[on.index("--growth-stop-iter") + 1] == "32000" and "--refine-every" not in on

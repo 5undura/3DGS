@@ -36,7 +36,7 @@ always kept. No height crop. layout.json sections[].crop records kept/dropped. W
 Sections placed by layout.json (not plan coordinates) are not cropped.
 Before writing, a user-provided layout.json is moved to merged/layout_input_<time>.json and kept.
 Manual position (12-02, GUI "manual position adjust"): sections/<section>/manual_offset.json
-{"dx", "dy", "yaw_deg", "pivot": [x, y]} is applied after the section transform (plan_align etc.) and before floor
+{"dx", "dy", "yaw_deg", "pivot": [x, y], optional "scale" (12-09, about pivot and floor z=0)} is applied after the section transform (plan_align etc.) and before floor
 leveling and seam alignment (plan coordinates x' = R(yaw)(x - pivot) + pivot + (dx, dy)).
 Automatic seam alignment refines from there (a rough manual move is enough for offsets over 2.5 m).
 layout.json sections[].manual, source "+manual".
@@ -62,7 +62,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import plyio, schemas, seams
-from ..colmap import seam_register
+from ..colmap import runner, seam_register
 from ..fillcore import align
 from ..walls import planes
 from .base import Stage, StageContext, StageResult
@@ -390,11 +390,20 @@ def manual_matrix(paths) -> tuple[np.ndarray | None, dict]:
         return None, {}
     d = schemas.read_json(f)
     dx, dy, yaw = float(d.get("dx", 0.0)), float(d.get("dy", 0.0)), float(d.get("yaw_deg", 0.0))
+    sc = float(d.get("scale", 1.0))
+    if not 0.5 <= sc <= 2.0:
+        raise ValueError(f"{f}: scale {sc} outside [0.5, 2]")
     piv = [float(v) for v in (d.get("pivot") or [0.0, 0.0])[:2]]
     rec = {"dx": dx, "dy": dy, "yaw_deg": yaw, "pivot": piv}
-    if abs(dx) < 1e-9 and abs(dy) < 1e-9 and abs(yaw) < 1e-9:
+    if abs(sc - 1.0) > 1e-9:
+        rec["scale"] = sc
+    if abs(dx) < 1e-9 and abs(dy) < 1e-9 and abs(yaw) < 1e-9 and abs(sc - 1.0) < 1e-9:
         return None, rec
     M = seams.rot_z(yaw, (piv[0], piv[1], 0.0))
+    if abs(sc - 1.0) > 1e-9:  # 12-09: uniform scale about (pivot, floor z=0), e.g. from seam image registration
+        S = np.diag([sc, sc, sc, 1.0])
+        S[0, 3], S[1, 3] = piv[0] * (1 - sc), piv[1] * (1 - sc)
+        M = M @ S
     M[0, 3] += dx
     M[1, 3] += dy
     return M, rec
@@ -751,6 +760,9 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
     if len(have) < 2:
         notes.append(f"no split: fewer than two sections with cameras (registration model) ({have})")
         return
+    if getattr(mc, "split_partition", False):
+        split_partition(names, plys, layout, cams, masks, mc, notes, log)
+        return
     bias = [float(mc.split_bias.get(n, 0.0)) for n in names]
     # pass 1: owner per section (in placed coordinates)
     pts, owners, recs = {}, {}, {}
@@ -824,6 +836,735 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
         notes.append(msg)
         log(msg)
     del pts, trees
+
+
+def _disk(r: int) -> np.ndarray:
+    a = np.arange(-r, r + 1) ** 2
+    return np.add.outer(a, a) <= r * r
+
+
+def trained_count(ply) -> int | None:
+    """Rows of the trained splats at the head of a fill output (fill.json "train"); None if unknown."""
+    f = Path(ply).parent / "fill.json"
+    if not f.exists():
+        return None
+    try:
+        return int(schemas.read_json(f).get("train")) or None
+    except (TypeError, ValueError):
+        return None
+
+
+def walk_distance(region: np.ndarray, walls: np.ndarray, src_ij: np.ndarray, cell: float) -> np.ndarray:
+    """Shortest 8-connected path length (m) from src cells to every cell of region, not entering walls; inf elsewhere."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    free = region & ~walls
+    out = np.full(region.shape, np.inf)
+    if not len(src_ij):
+        return out
+    src_ij = src_ij[free[src_ij[:, 0], src_ij[:, 1]]]
+    if not len(src_ij):
+        return out
+    ids = -np.ones(region.shape, np.int64)
+    ii, jj = np.nonzero(free)
+    ids[ii, jj] = np.arange(len(ii))
+    rows, cols, w = [], [], []
+    H, Wd = region.shape
+    for di, dj in ((1, 0), (0, 1), (1, 1), (1, -1)):
+        j0, j1 = max(0, -dj), Wd - max(0, dj)
+        A = ids[0:H - di, j0:j1]
+        B = ids[di:H, j0 + dj:j1 + dj]
+        m = (A >= 0) & (B >= 0)
+        rows.append(A[m]); cols.append(B[m]); w.append(np.full(int(m.sum()), cell * (2 ** 0.5 if di and dj else 1.0)))
+    r, c, ww = np.concatenate(rows), np.concatenate(cols), np.concatenate(w)
+    G = coo_matrix((np.r_[ww, ww], (np.r_[r, c], np.r_[c, r])), shape=(len(ii), len(ii))).tocsr()
+    d = dijkstra(G, indices=np.unique(ids[src_ij[:, 0], src_ij[:, 1]]), min_only=True)
+    out[ii, jj] = d
+    return out
+
+
+def partition_owner_map(names, pts, ops, cams_xy, cell: float = 0.05, min_count: float = 2.0, open_m: float = 0.30,
+                        wall_half_m: float = 0.15, wall_len_m: float = 0.8, grow_m: float = 0.5, door_head_m: float = 0.25, home_m: float = 0.6, log=lambda m: None) -> tuple:
+    """merge.split_partition (12-09): exclusive 2D owner map -> (owner (nx,ny) int index into names, lo, record).
+    pts/ops: placed trained splat centers and opacities (0..1); cams_xy: placed camera centers (N,2) or None.
+    1 footprint per section: its opaque floor (trained splats only), small holes filled (not the long empty line under
+      a wall: filling it joined a room's floor to the corridor floor it saw through its door), opened at door necks,
+      kept where its home cameras stand, shaved edges given back only along its own floor (never across a wall)
+    2 conflicts: the section that walks there shorter from its home cameras without crossing its own walls
+    3 grow each claim up to its own walls; 4 the rest (wall cores, outside) to the nearest claim."""
+    from scipy import ndimage
+    from scipy.spatial import cKDTree
+    allp = np.concatenate([pts[n][:, :2] for n in names])
+    lo = np.percentile(allp, 0.1, axis=0) - 1.0
+    hi = np.percentile(allp, 99.9, axis=0) + 1.0
+    shape = tuple(np.ceil((hi - lo) / cell).astype(int) + 1)
+
+    def grid(X):
+        ij = np.floor((X - lo) / cell).astype(int)
+        ok = (ij[:, 0] >= 0) & (ij[:, 1] >= 0) & (ij[:, 0] < shape[0]) & (ij[:, 1] < shape[1])
+        g = np.zeros(shape, np.float32)
+        np.add.at(g, (ij[ok, 0], ij[ok, 1]), 1.0)
+        return g
+
+    def cam_cells(C):
+        if C is None or not len(C):
+            return np.zeros((0, 2), int)
+        ij = np.floor((C - lo) / cell).astype(int)
+        ok = (ij[:, 0] >= 0) & (ij[:, 1] >= 0) & (ij[:, 0] < shape[0]) & (ij[:, 1] < shape[1])
+        return ij[ok]
+
+    idx = {n: i for i, n in enumerate(names)}
+    home = {}  # home cameras: no camera of another section within home_m (a room video's corridor part is not home)
+    for n in names:
+        c = cams_xy.get(n)
+        if c is None or not len(c):
+            home[n] = np.zeros((0, 2))
+            continue
+        others = [cams_xy[m] for m in names if m != n and cams_xy.get(m) is not None and len(cams_xy[m])]
+        if others:
+            d, _ = cKDTree(np.concatenate(others)).query(c, k=1)
+            home[n] = c[d > home_m]
+        else:
+            home[n] = c
+    ro = max(1, int(round(open_m / cell)))
+
+    def fill_small_holes(m):
+        """fill holes in a floor mask except long thin ones (the empty line under a wall between two floors)"""
+        lab, k = ndimage.label(~m)
+        if not k:
+            return m
+        ids = np.arange(1, k + 1)
+        size = np.asarray(ndimage.sum(np.ones(shape), lab, ids))
+        half = np.asarray(ndimage.maximum(ndimage.distance_transform_edt(~m), lab, ids))  # half thickness, cells
+        thin_long = (half <= wall_half_m / cell) & (size * cell * cell >= wall_half_m * 2 * wall_len_m)
+        fill = np.r_[False, ~thin_long]
+        edge = np.unique(np.r_[lab[0], lab[-1], lab[:, 0], lab[:, -1]])
+        fill[edge] = False
+        return m | fill[lab]
+
+    def region(m, n):
+        """cells of m in components (after opening = door necks cut) holding home cameras of n; the opening's shaved
+        edges given back by growing ro steps inside m only."""
+        mo = ndimage.binary_opening(m, _disk(ro))
+        lab, _ = ndimage.label(mo)
+        ij = cam_cells(home[n])
+        hit = np.unique(lab[ij[:, 0], ij[:, 1]]) if len(ij) else np.zeros(0, int)
+        keep = np.isin(lab, hit[hit > 0])
+        if not keep.any():
+            return keep
+        other = ndimage.binary_dilation(mo & ~keep, _disk(1))
+        return ndimage.binary_dilation(keep, iterations=ro, mask=m & ~other) | keep
+
+    D = {}
+    W = {}
+    for n in names:
+        P, op = pts[n], ops[n]
+        D[n] = ndimage.uniform_filter(grid(P[(op > 0.5) & (np.abs(P[:, 2]) <= 0.12), :2]), 3)
+        w = grid(P[(op > 0.5) & (P[:, 2] > 0.3) & (P[:, 2] < 1.8), :2]) >= 1
+        W[n] = w | ndimage.binary_closing(w, _disk(2))  # own walls, gaps between big flat wall splats bridged
+    F = {n: region(fill_small_holes(D[n] >= min_count), n) for n in names}
+    partition_owner_map.last = {"F": F, "lo": lo, "W": W}  # for boundary drafting tools
+    # conflicts: shorter walk from own home cameras without crossing own walls (density lied: a room video sees
+    # corridor floor through its door denser than the corridor video)
+    claim = np.full(shape, -1, np.int32)
+    best = np.full(shape, np.inf)
+    for n in names:
+        g = walk_distance(ndimage.binary_dilation(F[n], _disk(2)), W[n], cam_cells(home[n]), cell)
+        g[F[n] & ~np.isfinite(g)] = 1e6   # own floor unreachable on foot still beats nothing
+        b = F[n] & (g < best)
+        claim[b] = idx[n]
+        best[b] = g[b]
+    # overlapped areas where one section clearly stood more (cameras inside) go to it whole: the corridor video that
+    # walked into room4 has fewer cameras there than the room4 video, though it is often nearer
+    nF = sum(F[n].astype(np.int8) for n in names)
+    olab, nol = ndimage.label(nF >= 2)
+    if nol:
+        votes = np.zeros((nol + 1, len(names)), np.int64)
+        for n in names:
+            ij = cam_cells(cams_xy.get(n))
+            if len(ij):
+                np.add.at(votes[:, idx[n]], olab[ij[:, 0], ij[:, 1]], 1)
+        for k in range(1, nol + 1):
+            v = votes[k]
+            o = np.argsort(-v)
+            if v[o[0]] >= 5 and v[o[0]] >= 2 * v[o[1]]:
+                comp = (olab == k) & F[names[o[0]]]
+                claim[comp] = o[0]
+    rec = {"cell_m": cell, "sections": {}}
+    for n in names:  # islands won inside another room go back
+        m = claim == idx[n]
+        keep = region(m, n)
+        claim[m & ~keep] = -1
+        rec["sections"][n] = {"home_cameras": int(len(home[n])), "floor_m2": round(float(keep.sum()) * cell * cell, 2),
+                              "islands_m2": round(float((m & ~keep).sum()) * cell * cell, 2)}
+    # grow each claim through its own free space up to its own walls, in lockstep; rooms first for door_head_m so a
+    # doorway (no wall to stop at) is the room's: the corridor video saw a closed or dark opening there, which hid the
+    # room behind it, and the room's door leaf and frame are better from inside
+    hub = max(names, key=lambda n: rec["sections"][n]["floor_m2"])
+    head = int(round(door_head_m / cell))
+    grown = 0
+    for it in range(head + int(round(grow_m / cell))):
+        taken = np.zeros(shape, bool)
+        for n in names:
+            if it < head and n == hub:
+                continue
+            c = ndimage.binary_dilation(claim == idx[n], _disk(1)) & (claim < 0) & ~W[n] & ~taken
+            claim[c] = idx[n]
+            taken |= c
+        grown += int(taken.sum())
+        if not taken.any() and it >= head:
+            break
+    rec["hub"] = hub
+    rec["grown_m2"] = round(grown * cell * cell, 2)
+    if (claim < 0).all():
+        return None, lo, rec
+    _, (ii, jj) = ndimage.distance_transform_edt(claim < 0, return_indices=True)
+    owner = claim[ii, jj]
+    log(f"partition: owner map {shape[0]}x{shape[1]} cells of {cell} m, floors "
+        + ", ".join(f"{n} {r['floor_m2']} m2" for n, r in rec["sections"].items()) + f", grown {rec['grown_m2']} m2")
+    return owner, lo, rec
+
+
+def partition_keep(P: np.ndarray, i: int, owner: np.ndarray, lo, cell: float, axes_xy: np.ndarray | None = None) -> np.ndarray:
+    """Keep mask: center cell and (if given) both ends of the widest horizontal axis (N,2 offsets) owned by i.
+    Points off the grid count as owned by the nearest edge cell."""
+    def own(X):
+        ij = np.floor((X - lo) / cell).astype(int)
+        ij[:, 0] = np.clip(ij[:, 0], 0, owner.shape[0] - 1)
+        ij[:, 1] = np.clip(ij[:, 1], 0, owner.shape[1] - 1)
+        return owner[ij[:, 0], ij[:, 1]] == i
+    keep = own(P[:, :2])
+    if axes_xy is not None:
+        keep &= own(P[:, :2] + axes_xy) & own(P[:, :2] - axes_xy)
+    return keep
+
+
+def widest_xy_axis(ply, M, sigma: float, chunk: int = 2_000_000) -> np.ndarray | None:
+    """Per splat, sigma x the horizontal part of its widest (in xy) principal axis in placed coordinates (N,2)."""
+    if sigma <= 0:
+        return None
+    try:
+        f = plyio.read_fields(ply, ["scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"])
+    except Exception:  # noqa: BLE001
+        return None
+    M = np.asarray(M, float)
+    A = M[:3, :3]
+    n = len(f["scale_0"])
+    out = np.zeros((n, 2), np.float32)
+    for a in range(0, n, chunk):
+        b = min(n, a + chunk)
+        q = np.stack([f["rot_0"][a:b], f["rot_1"][a:b], f["rot_2"][a:b], f["rot_3"][a:b]], 1).astype(np.float64)
+        R = plyio.quat_to_mat(q)                                   # (k,3,3), columns = local axes
+        S = np.exp(np.stack([f["scale_0"][a:b], f["scale_1"][a:b], f["scale_2"][a:b]], 1).astype(np.float64))
+        V = np.einsum("ij,kjl->kil", A, R) * S[:, None, :]          # placed axes x scale, columns
+        xy = V[:, :2, :]                                            # (k,2,3)
+        k = np.argmax(np.linalg.norm(xy, axis=1), axis=1)
+        out[a:b] = sigma * xy[np.arange(b - a), :, k]
+    return out
+
+
+def read_bounds(path) -> dict:
+    """merge.split_bounds file -> {"hub", "rects": {room: keep rect}, "hub_rects": {room: rect the hub gives up}}.
+    Each section entry has "rect" [x0, x1, y0, y1]; optional "keep" (what the room keeps) and "hub_rect" (what the
+    hub loses) let the two sides stop at different lines, e.g. each at the other's wall face, overlapping only
+    inside the wall where neither side can be seen. Both default to "rect"."""
+    d = schemas.read_json(path)
+    rects, hub_rects = {}, {}
+    for n, r in (d.get("sections") or {}).items():
+        for key, dst in (("keep", rects), ("hub_rect", hub_rects)):
+            v = r.get(key, r["rect"])
+            x0, x1, y0, y1 = (float(t) for t in v)
+            if not (x1 > x0 and y1 > y0):
+                raise ValueError(f"{path}: {n} {key} {v} must be [x0, x1, y0, y1] with x1 > x0, y1 > y0")
+            dst[n] = (x0, x1, y0, y1)
+    return {"hub": d.get("hub"), "rects": rects, "hub_rects": hub_rects}
+
+
+def bounds_distances(P: np.ndarray, n: str, bounds: dict) -> np.ndarray:
+    """(N,4) distance from each xy to the edge of section n's own region along -x, +x, -y, +y (inf = no edge).
+    Room: its rectangle (negative = outside). Hub: distance to the first room rectangle the ray enters."""
+    x, y = P[:, 0], P[:, 1]
+    rects = bounds["rects"]
+    out = np.full((len(P), 4), np.inf)
+    if n in rects:
+        x0, x1, y0, y1 = rects[n]
+        return np.stack([x - x0, x1 - x, y - y0, y1 - y], 1)
+    for (x0, x1, y0, y1) in bounds.get("hub_rects", rects).values():
+        iny = (y > y0) & (y < y1)
+        inx = (x > x0) & (x < x1)
+        out[:, 0] = np.where(iny & (x >= x1), np.minimum(out[:, 0], x - x1), out[:, 0])
+        out[:, 1] = np.where(iny & (x <= x0), np.minimum(out[:, 1], x0 - x), out[:, 1])
+        out[:, 2] = np.where(inx & (y >= y1), np.minimum(out[:, 2], y - y1), out[:, 2])
+        out[:, 3] = np.where(inx & (y <= y0), np.minimum(out[:, 3], y0 - y), out[:, 3])
+        inside = inx & iny
+        out[inside] = -1.0
+    return out
+
+
+def squash_cov(Sl: np.ndarray, u_l: np.ndarray, f: np.ndarray) -> np.ndarray:
+    """Covariances (k,3,3) shrunk by factor f (k,) along unit directions u_l (k,3)."""
+    A = np.eye(3)[None] - (1.0 - f)[:, None, None] * np.einsum("ki,kj->kij", u_l, u_l)
+    return A @ Sl @ np.transpose(A, (0, 2, 1))
+
+
+def split_bounds(names, plys, layout, masks, mc, notes, log=lambda m: None, bounds_path=None, out_dir=None) -> None:
+    """merge.split_bounds: fixed wall boundaries decided before merging; cut splats centered outside their own
+    region, squash the ones reaching across it (rewritten PLY in out_dir/<section>.ply replaces plys[n])."""
+    bounds = read_bounds(bounds_path)
+    sigma = float(getattr(mc, "split_bounds_sigma", 2.0))
+    hub = bounds["hub"]
+    for n in names:
+        if n != hub and n not in bounds["rects"]:
+            notes.append(f"{n}: not in {Path(bounds_path).name}, kept whole (no boundary)")
+            continue
+        M = layout[n]["matrix"]
+        P = align.apply(M, plyio.read_xyz(plys[n]))
+        dist = bounds_distances(P, n, bounds)
+        keep = (dist > 0).all(1)
+        squashed = 0
+        if sigma > 0:
+            s, R, _ = plyio.similarity_parts(M)
+            f = plyio.read_fields(plys[n], ["scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"])
+            idx = np.flatnonzero(keep)
+
+            def local_cov(rows):
+                S = np.exp(np.stack([f["scale_0"][rows], f["scale_1"][rows], f["scale_2"][rows]], 1).astype(np.float64))
+                Q = plyio.quat_to_mat(np.stack([f["rot_0"][rows], f["rot_1"][rows], f["rot_2"][rows], f["rot_3"][rows]], 1).astype(np.float64))
+                return Q @ (S[:, :, None] ** 2 * np.transpose(Q, (0, 2, 1)))
+            fx = np.ones(len(idx))
+            fy = np.ones(len(idx))
+            for a0 in range(0, len(idx), 1_000_000):                         # chunks: covariances are 9 doubles each
+                sl = slice(a0, a0 + 1_000_000)
+                Sp = (s * s) * np.einsum("ij,kjl,ml->kim", R, local_cov(idx[sl]), R)   # placed covariance
+                ex = sigma * np.sqrt(np.maximum(Sp[:, 0, 0], 0))
+                ey = sigma * np.sqrt(np.maximum(Sp[:, 1, 1], 0))
+                d = dist[idx[sl]]
+                fx[sl] = np.clip(np.minimum(d[:, 0], d[:, 1]) / np.maximum(ex, 1e-9), 0.02, 1.0)
+                fy[sl] = np.clip(np.minimum(d[:, 2], d[:, 3]) / np.maximum(ey, 1e-9), 0.02, 1.0)
+            sel = (fx < 1) | (fy < 1)
+            if sel.any():
+                k = np.flatnonzero(sel)
+                C = local_cov(idx[k])
+                for ax, ff in ((0, fx[k]), (1, fy[k])):
+                    u_l = np.broadcast_to(R[ax], (len(k), 3))                   # placed axis in local coords (R^T e)
+                    C = squash_cov(C, u_l, ff)
+                lam, V = np.linalg.eigh(C)
+                V = V * np.where(np.linalg.det(V) < 0, -1.0, 1.0)[:, None, None]
+                ply = plyio.read(plys[n])
+                dd = ply.data.copy()
+                rows = idx[k]
+                ls = 0.5 * np.log(np.maximum(lam, 1e-20))
+                for j in range(3):
+                    dd[f"scale_{j}"][rows] = ls[:, j].astype(dd[f"scale_{j}"].dtype)
+                q = plyio.mat_to_quat(V)
+                for j in range(4):
+                    dd[f"rot_{j}"][rows] = q[:, j].astype(dd[f"rot_{j}"].dtype)
+                out_dir = Path(out_dir) if out_dir is not None else Path(plys[n]).parent
+                out_dir.mkdir(parents=True, exist_ok=True)
+                outp = out_dir / f"{n}.ply"
+                plyio.write(outp, plyio.GaussianPly(dd, ply.comments))
+                plys[n] = outp
+                squashed = int(len(k))
+                del ply, dd
+        if n in masks:
+            keep &= masks[n]
+        masks[n] = keep
+        kept = int(keep.sum())
+        layout[n]["split"] = {"applied": True, "mode": "bounds", "kept": kept, "dropped": int(len(keep) - kept),
+                              "squashed": squashed, "sigma": sigma, "hub": n == hub,
+                              "rect": list(bounds["rects"].get(n, ())) or None}
+        msg = (f"{n}: wall bounds kept {kept:,}, cut {len(keep) - kept:,} centered outside, squashed {squashed:,} "
+               f"reaching across the boundary ({'hub: outside all rooms' if n == hub else bounds['rects'][n]})")
+        notes.append(msg)
+        log(msg)
+
+
+def hub_sides(bounds: dict) -> list[dict]:
+    """Room rectangle sides that face the hub (probe 5 cm outside is in no other room), with their span."""
+    rects = bounds["rects"]
+    out = []
+    for m, (x0, x1, y0, y1) in rects.items():
+        for side, ax, b, sign, (s0, s1) in (("x0", 0, x0, 1, (y0, y1)), ("x1", 0, x1, -1, (y0, y1)),
+                                            ("y0", 1, y0, 1, (x0, x1)), ("y1", 1, y1, -1, (x0, x1))):
+            out.append({"room": m, "side": side, "ax": ax, "b": b, "sign": sign, "s0": s0, "s1": s1})
+    return out
+
+
+def _probe_other(rects, room, ax, b, sign, along):
+    probe = np.zeros((len(along), 2))
+    probe[:, ax] = b - sign * 0.05
+    probe[:, 1 - ax] = along
+    other = np.zeros(len(along), bool)
+    for m, (a0, a1, c0, c1) in rects.items():
+        if m != room:
+            other |= (probe[:, 0] > a0) & (probe[:, 0] < a1) & (probe[:, 1] > c0) & (probe[:, 1] < c1)
+    return other
+
+
+def bounds_flatten(names, plys, layout, masks, bounds: dict, doors, out_dir: Path, band: float = 0.25,
+                   angle_deg: float = 20.0, plane_tol: float = 0.01, normal_max: float = 0.005,
+                   inplane_max: float = 0.08, max_split: int = 8, door_half: float = 0.45,
+                   log=lambda m: None) -> dict:
+    """merge.split_bounds_flatten: on both sides of every hub-shared wall (band m, doorways excluded) make the two
+    wall faces thin and fine so centre-distance sorting cannot interleave them (leak if L_hub + L_room > 2*gap):
+    wall-face splats (shortest axis within angle_deg of the wall normal) get their centre clamped to the face's
+    median plane +- plane_tol and normal 2-sigma <= normal_max; any splat in the band whose longest 2-sigma
+    exceeds inplane_max is split along that axis into n = ceil(len / inplane_max) (<= max_split) copies,
+    sigma / n each, same opacity. Masks are applied first (rows change). Rewritten PLY in out_dir/<section>.ply."""
+    rects = bounds["rects"]
+    hub = bounds["hub"]
+    sides = hub_sides(bounds)
+    cos_a = np.cos(np.radians(angle_deg))
+    rec = {}
+    for n in names:
+        mine = [sd for sd in sides if sd["room"] == n] if n in rects else (sides if n == hub else [])
+        if not mine:
+            continue
+        M = np.asarray(layout[n]["matrix"], float)
+        sc, R, _ = plyio.similarity_parts(M)
+        ply = plyio.read(plys[n])
+        dd = ply.data[masks[n]] if n in masks else ply.data.copy()
+        P = align.apply(M, np.stack([dd["x"], dd["y"], dd["z"]], 1).astype(np.float64))
+        S = np.stack([dd[f"scale_{j}"] for j in range(3)], 1).astype(np.float64)        # local log sigma
+        Q = plyio.quat_to_mat(np.stack([dd[f"rot_{j}"] for j in range(4)], 1).astype(np.float64))
+        op = 1.0 / (1.0 + np.exp(-dd["opacity"].astype(np.float64)))
+        Lc = np.stack([dd["x"], dd["y"], dd["z"]], 1).astype(np.float64)
+        sel_any = np.zeros(len(dd), bool)
+        flat = 0
+        for sd in mine:
+            ax, oth, b, sign = sd["ax"], 1 - sd["ax"], sd["b"], sd["sign"]
+            d = (P[:, ax] - b) * sign
+            inband = ((d >= 0) & (d < band)) if n != hub else ((d < 0) & (d >= -band))
+            sel = inband & (P[:, oth] > sd["s0"]) & (P[:, oth] < sd["s1"])
+            if not sel.any():
+                continue
+            sel &= ~_probe_other(rects, sd["room"], ax, b, sign, P[:, oth])
+            for dr in doors or []:
+                if dr["room"] == sd["room"] and dr["side"] == sd["side"]:
+                    sel &= np.abs(P[:, oth] - dr["s"]) > door_half
+            idx = np.flatnonzero(sel)
+            if not len(idx):
+                continue
+            sel_any[idx] = True
+            kmin = np.argmin(S[idx], 1)
+            axis_l = Q[idx, :, kmin]                                   # local direction of the shortest axis
+            axis_p = axis_l @ R.T                                      # placed direction
+            aligned = np.abs(axis_p[:, ax]) > cos_a
+            ia = idx[aligned]
+            if len(ia) < 20:
+                continue
+            w = op[ia] > 0.3
+            plane = float(np.median(P[ia[w] if w.sum() >= 20 else ia, ax]))
+            target = np.clip(P[ia, ax], plane - plane_tol, plane + plane_tol)
+            shift_p = np.zeros((len(ia), 3))
+            shift_p[:, ax] = target - P[ia, ax]
+            Lc[ia] += (shift_p @ R) / sc                               # placed -> local (R^T v / s)
+            cap = np.log(normal_max / 2.0 / sc)
+            S[ia, kmin[aligned]] = np.minimum(S[ia, kmin[aligned]], cap)
+            flat += len(ia)
+            rec.setdefault(n, {})[f"{sd['room']}:{sd['side']}"] = {"plane": round(plane, 4), "flattened": int(len(ia))}
+        # split long splats in the bands
+        idx = np.flatnonzero(sel_any)
+        kmax = np.argmax(S[idx], 1)
+        two_sig = 2.0 * sc * np.exp(S[idx, kmax])
+        long_ = two_sig > inplane_max
+        ib, kb = idx[long_], kmax[long_]
+        nsplit = np.minimum(max_split, np.ceil(two_sig[long_] / inplane_max)).astype(int)
+        dd = dd.copy()
+        for j, c in enumerate("xyz"):
+            dd[c] = Lc[:, j].astype(dd[c].dtype)
+        for j in range(3):
+            dd[f"scale_{j}"] = S[:, j].astype(dd[f"scale_{j}"].dtype)
+        new = []
+        for k in np.unique(nsplit):
+            g = nsplit == k
+            rows, kk = ib[g], kb[g]
+            sig = np.exp(S[rows, kk])
+            dirs = Q[rows, :, kk]
+            for i in range(k):
+                t = (-1.0 + (2 * i + 1) / k) * np.sqrt(3.0) * sig
+                part = dd[rows].copy()
+                pos = Lc[rows] + dirs * t[:, None]
+                for j, c in enumerate("xyz"):
+                    part[c] = pos[:, j].astype(part[c].dtype)
+                for j in range(3):
+                    col = S[rows, j].copy()
+                    col[kk == j] -= np.log(k)
+                    part[f"scale_{j}"] = col.astype(part[f"scale_{j}"].dtype)
+                new.append(part)
+        keep = np.ones(len(dd), bool)
+        keep[ib] = False
+        out = np.concatenate([dd[keep]] + new) if new else dd
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        outp = out_dir / f"{n}.ply"
+        plyio.write(outp, plyio.GaussianPly(out, ply.comments))
+        plys[n] = outp
+        masks.pop(n, None)
+        r = rec.setdefault(n, {})
+        r["_total"] = {"flattened": int(flat), "split": int(len(ib)), "rows_before": int(len(dd)), "rows_after": int(len(out))}
+        log(f"{n}: flatten {flat:,} wall-face splats, split {len(ib):,} long splats -> {len(out):,} rows "
+            f"(band {band} m, normal <= {normal_max} m, in-plane <= {inplane_max} m)")
+        del ply, dd, out, new
+    return rec
+
+
+def bounds_inset(names, plys, layout, masks, bounds: dict, doors, width: float, shift: float, out_dir: Path,
+                 log=lambda m: None, door_half: float = 0.45, taper: float = 0.15) -> dict:
+    """merge.split_bounds_inset: room splats within `width` of a rectangle side shared with the hub are pushed
+    into the room by a continuous compression d' = shift + d * (width - shift) / width (shift at the side, 0 at
+    d = width). Splats are sorted by centre distance, so a room wall face only ~10 cm behind the hub's wall face
+    gets drawn in front of it at oblique views (teal bleeding through an opaque corridor wall, 12-09 test).
+    Doorways (camera crossings) are left alone, with a linear taper of `taper` m beside each jamb.
+    Centres only; covariances untouched. Rewritten PLY in out_dir/<section>.ply replaces plys[n]."""
+    rects = bounds["rects"]
+    rec = {}
+    for n in names:
+        if n not in rects:
+            continue
+        x0, x1, y0, y1 = rects[n]
+        M = layout[n]["matrix"]
+        P = align.apply(M, plyio.read_xyz(plys[n]))
+        Q = P.copy()
+        moved = 0
+        for side, ax, b, sign, (s0, s1) in (("x0", 0, x0, 1, (y0, y1)), ("x1", 0, x1, -1, (y0, y1)),
+                                            ("y0", 1, y0, 1, (x0, x1)), ("y1", 1, y1, -1, (x0, x1))):
+            oth = 1 - ax
+            d = (P[:, ax] - b) * sign                                   # distance into the room
+            band = (d >= 0) & (d < width) & (P[:, oth] > s0) & (P[:, oth] < s1)
+            if not band.any():
+                continue
+            # hub-shared: a probe just outside the side is not inside another room
+            probe = np.zeros((len(P), 2))
+            probe[:, ax] = b - sign * 0.05
+            probe[:, oth] = P[:, oth]
+            other = np.zeros(len(P), bool)
+            for m, (a0, a1, c0, c1) in rects.items():
+                if m != n:
+                    other |= (probe[:, 0] > a0) & (probe[:, 0] < a1) & (probe[:, 1] > c0) & (probe[:, 1] < c1)
+            sel = band & ~other
+            if not sel.any():
+                continue
+            f = np.ones(len(P))
+            for dr in doors or []:
+                if dr["room"] == n and dr["side"] == side:
+                    off = np.abs(P[:, oth] - dr["s"])
+                    f = np.minimum(f, np.clip((off - door_half) / taper, 0.0, 1.0))
+            new_d = shift + d * (width - shift) / width
+            delta = (new_d - d) * f * sel
+            Q[:, ax] += sign * delta
+            k = int(((np.abs(delta) > 1e-4)).sum())
+            moved += k
+            rec.setdefault(n, {})[side] = k
+        if moved:
+            ply = plyio.read(plys[n])
+            dd = ply.data.copy()
+            L = align.apply(np.linalg.inv(M), Q)
+            for j, c in enumerate("xyz"):
+                dd[c] = L[:, j].astype(dd[c].dtype)
+            out_dir = Path(out_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            outp = out_dir / f"{n}.ply"
+            plyio.write(outp, plyio.GaussianPly(dd, ply.comments))
+            plys[n] = outp
+            del ply, dd
+        log(f"{n}: inset {moved:,} splats near hub-shared walls (width {width} m, shift {shift} m) {rec.get(n, {})}")
+    return rec
+
+
+def bounds_finetune(names, plys, masks, secmap, cfg, out_dir: Path, iters: int, log=lambda m: None,
+                    layout: dict | None = None, bounds: dict | None = None, growth: bool = False) -> dict:
+    """merge.split_bounds_finetune: write each section's cut PLY (kept rows only, squashed covariances) as init.ply,
+    retrain it iters iterations on the section's own images (Brush, no growth/prune, fixed lr) and use the result
+    in place of plys[n] (mask dropped: the PLY now holds only kept rows). Section data folders are only linked."""
+    from ..trainers import REGISTRY
+    from .finetune import build_data_view, remove_data_view
+    ad = REGISTRY["brush"]
+    exe = cfg.tools.brush
+    fc = cfg.finetune
+    rec = {}
+    from . import bounds_masks as bm
+    from ..colmap.model import read_model
+    quads = None
+    if layout is not None and bounds is not None:   # doorways from every video's camera path (time = image name order)
+        cams = {}
+        for n in names:
+            sp = secmap[n][1]
+            sp = (sp.data_clean if sp.data_clean.exists() else sp.root / "data") / "sparse"
+            ims = sorted(read_model(sp).images.values(), key=lambda i: i.name)
+            cams[n] = align.apply(layout[n]["matrix"], np.array([i.center for i in ims]))
+        doors = bm.door_crossings(bounds, cams)
+        quads = bm.door_quads(doors)
+        rec["_doors"] = doors
+        log("bounds finetune doorways: " + ", ".join(f"{d['room']} {d['side']} at {d['s']:.2f}" for d in doors))
+    for n in names:
+        sec, paths = secmap[n]
+        src = paths.data_clean if paths.data_clean.exists() else paths.root / "data"
+        d = out_dir / n
+        if d.exists():
+            shutil.rmtree(d)
+        d.mkdir(parents=True)
+        ply = plyio.read(plys[n])
+        if n in masks:
+            ply.data = ply.data[masks[n]]
+        init = d / "init.ply"
+        plyio.write(init, ply)
+        view = d / "data"
+        build_data_view(src.resolve(), view, init)
+        mrec = None
+        if quads is not None and len(quads):
+            op = 1.0 / (1.0 + np.exp(-ply.data["opacity"].astype(np.float64)))
+            X = np.c_[ply.data["x"], ply.data["y"], ply.data["z"]][op > 0.2]
+            ql = np.array([align.apply(np.linalg.inv(layout[n]["matrix"]), q) for q in quads])
+            mrec = bm.door_masks(src.resolve() / "sparse", ql, view / "masks", kept=X)
+            log(f"{n}: doorway masks {mrec['images']} images, mean {mrec['masked_mean']:.1%} of pixels left out")
+        preset = ad.presets()["default"]
+        cmd = ad.finetune_command(exe, view, d / "out", preset, preset.iters, iters, fc.lr_mean, fc.lr_scale,
+                                  False, eval_split=False, growth=growth)
+        log(f"{n}: bounds finetune {len(ply.data):,} splats, {iters} iterations{' with growth' if growth else ''} on {src}")
+        r = runner.run(cmd, log_file=d / "train_log.txt")
+        remove_data_view(view)
+        out = ad.find_result(d / "out")
+        if not r.ok or out is None:
+            raise RuntimeError(f"{n}: bounds finetune failed (code {r.code}): {' / '.join(r.tail[-3:])}")
+        init.unlink()
+        plys[n] = out
+        masks.pop(n, None)
+        rec[n] = {"splats": int(len(ply.data)), "iters": int(iters), "ply": str(out), "data": str(src),
+                  "door_masks": mrec, "growth": bool(growth)}
+        if growth:
+            rec[n]["splats_after"] = int(len(plyio.read_xyz(out)))
+            log(f"{n}: after growth {rec[n]['splats_after']:,} splats")
+    return rec
+
+
+def bounds_curtain(names, plys, layout, masks, bounds: dict, out_path, cell: float = 0.05, depth: float = 0.2,
+                   z_top: float = 2.0, cams: dict | None = None, door_half_m: float = 0.5, log=lambda m: None) -> dict:
+    """merge.split_bounds_curtain: opaque two-layer curtain on room boundaries where both sides have wall.
+    Writes out_path (building/placed coords, SH0) and returns a record. Uses the already cut masks."""
+    rects = bounds["rects"]
+    secs = {}
+    for n in names:
+        M = layout[n]["matrix"]
+        P = align.apply(M, plyio.read_xyz(plys[n]))
+        f = plyio.read_fields(plys[n], ["opacity", "f_dc_0", "f_dc_1", "f_dc_2"])
+        k = (1.0 / (1.0 + np.exp(-f["opacity"])) > 0.5) & (P[:, 2] > -0.05) & (P[:, 2] < z_top)
+        if n in masks:
+            k &= masks[n]
+        secs[n] = (P[k], np.stack([f["f_dc_0"][k], f["f_dc_1"][k], f["f_dc_2"][k]], 1))
+    from scipy import ndimage
+    pos, col, normal_axis = [], [], []
+    rec = {"sides": []}
+    for n, (x0, x1, y0, y1) in rects.items():
+        if n not in secs:
+            continue
+        for side, ax, b, sgn in (("x0", 0, x0, -1), ("x1", 0, x1, 1), ("y0", 1, y0, -1), ("y1", 1, y1, 1)):
+            oth = 1 - ax
+            s0, s1 = (y0, y1) if ax == 0 else (x0, x1)
+            ns, nz = int(np.ceil((s1 - s0) / cell)), int(np.ceil(z_top / cell))
+            layers = {}
+            for which, pool in (("in", [n]), ("out", [m for m in names if m != n])):
+                occ = np.zeros((ns, nz), np.float32)
+                csum = np.zeros((ns, nz, 3), np.float32)
+                for m in pool:
+                    P, C = secs[m]
+                    dpt = (P[:, ax] - b) * sgn                    # >0 outside the room
+                    sel = ((dpt < 0) & (dpt > -depth)) if which == "in" else ((dpt > 0) & (dpt < depth))
+                    sel &= (P[:, oth] > s0) & (P[:, oth] < s1)
+                    i = np.clip(((P[sel, oth] - s0) / cell).astype(int), 0, ns - 1)
+                    j = np.clip((P[sel, 2] / cell).astype(int), 0, nz - 1)
+                    np.add.at(occ, (i, j), 1.0)
+                    np.add.at(csum, (i, j), C[sel])
+                occ3 = ndimage.uniform_filter(occ, 3) * 9
+                c3 = np.stack([ndimage.uniform_filter(csum[..., c], 3) * 9 for c in range(3)], -1)
+                layers[which] = (occ3 >= 1.0, c3 / np.maximum(occ3, 1e-6)[..., None])
+            wall = layers["in"][0] & layers["out"][0]
+            # doorways: where any video's camera path crosses this boundary line (consecutive frames on both sides)
+            doors = []
+            for C in (cams or {}).values():
+                if C is None or len(C) < 2:
+                    continue
+                dd = (C[:, ax] - b) * sgn
+                k = np.flatnonzero((np.sign(dd[:-1]) != np.sign(dd[1:])) & (np.abs(dd[:-1] - dd[1:]) < 1.0))
+                sc = (C[k, oth] + C[k + 1, oth]) / 2
+                doors += [float(v) for v in sc if s0 - door_half_m < v < s1 + door_half_m]
+            for v in doors:
+                lo_i = int(np.floor((v - door_half_m - s0) / cell))
+                hi_i = int(np.ceil((v + door_half_m - s0) / cell))
+                wall[max(0, lo_i):max(0, min(ns, hi_i)), :] = False
+            wall = ndimage.binary_opening(wall, np.ones((3, 3), bool)) if wall.any() else wall   # no lone specks
+            if not wall.any():
+                continue
+            i, j = np.nonzero(wall)
+            s = s0 + (i + 0.5) * cell
+            z = (j + 0.5) * cell
+            for which, off in (("in", -0.01), ("out", 0.01)):
+                q = np.zeros((len(i), 3))
+                q[:, ax] = b + sgn * off
+                q[:, oth] = s
+                q[:, 2] = z
+                pos.append(q)
+                col.append(layers[which][1][i, j])
+                normal_axis.append(np.full(len(i), ax))
+            rec["sides"].append({"section": n, "side": side, "cells": int(len(i)), "doors_at": sorted({round(v, 1) for v in doors}),
+                                 "m2": round(len(i) * cell * cell, 2)})
+    if not pos:
+        rec["count"] = 0
+        return rec
+    Q = np.concatenate(pos)
+    Cc = np.concatenate(col)
+    A = np.concatenate(normal_axis)
+    ply = plyio.make(len(Q), plyio.brush_names(0), ["comment IndoorGS bounds curtain (building coords)"])
+    d = ply.data
+    d["x"], d["y"], d["z"] = Q[:, 0], Q[:, 1], Q[:, 2]
+    wide, thin = np.log(cell * 0.6), np.log(0.002)
+    d["scale_0"] = np.where(A == 0, thin, wide)
+    d["scale_1"] = np.where(A == 1, thin, wide)
+    d["scale_2"] = wide
+    d["rot_0"] = 1.0
+    d["opacity"] = 6.0
+    for c in range(3):
+        d[f"f_dc_{c}"] = Cc[:, c]
+    plyio.write(out_path, ply)
+    rec["count"] = int(len(Q))
+    rec["ply"] = str(out_path)
+    log(f"bounds curtain: {len(Q):,} splats on " + ", ".join(f"{r['section']} {r['side']} {r['m2']} m2" for r in rec["sides"]))
+    return rec
+
+
+def split_partition(names, plys, layout, cams, masks, mc, notes, log=lambda m: None) -> None:
+    """merge.split_partition: exclusive owner map; every splat kept by exactly the section owning its cell(s)."""
+    cell = float(getattr(mc, "split_partition_cell", 0.05))
+    sigma = float(getattr(mc, "split_partition_sigma", 2.0))
+    pts, ops, allp, cams_xy = {}, {}, {}, {}
+    for i, n in enumerate(names):
+        P = align.apply(layout[n]["matrix"], plyio.read_xyz(plys[n]))
+        op = 1.0 / (1.0 + np.exp(-plyio.read_fields(plys[n], ["opacity"])["opacity"]))
+        t = trained_count(plys[n]) or len(P)
+        allp[n] = P
+        pts[n], ops[n] = P[:t], op[:t]   # fill backdrops follow the floor plan, not the real rooms: not evidence
+        cams_xy[n] = None if cams[i] is None else cams[i][0][:, :2]
+    owner, lo, rec = partition_owner_map(names, pts, ops, cams_xy, cell, log=log)
+    del pts, ops
+    if owner is None:
+        notes.append("split_partition: no floor found, nothing split")
+        return
+    for i, n in enumerate(names):
+        P = allp.pop(n)
+        c_ok = partition_keep(P, i, owner, lo, cell)
+        ax = widest_xy_axis(plys[n], layout[n]["matrix"], sigma)
+        keep = c_ok if ax is None else partition_keep(P, i, owner, lo, cell, ax)
+        by_extent = int((c_ok & ~keep).sum())
+        if n in masks:
+            keep &= masks[n]
+        k = int(keep.sum())
+        masks[n] = keep
+        layout[n]["split"] = {"applied": True, "mode": "partition", "kept": k, "dropped": int(len(keep) - k),
+                              "dropped_by_extent": by_extent, "sigma": sigma, **rec["sections"].get(n, {})}
+        msg = (f"{n}: partition split kept {k:,}, dropped {len(keep) - k:,} (of which {by_extent:,} centered in own "
+               f"cells but reaching across into another section at {sigma} sigma)")
+        notes.append(msg)
+        log(msg)
 
 
 def floor_density(P: np.ndarray, opacity: np.ndarray, lo, shape, cell: float, z_tol: float = 0.12) -> np.ndarray:
@@ -1197,6 +1938,7 @@ class Merge(Stage):
                     layout[n]["source"] += "+seamimg"
         # old: crop outside scope rooms (merge.crop_to_scope, off by default)
         masks: dict[str, np.ndarray] = {}
+        curtain = None
         if mc.crop_to_scope and plan is not None and len(on_plan) > 1:
             for n in on_plan:
                 try:
@@ -1225,7 +1967,53 @@ class Merge(Stage):
         elif mc.crop_to_scope and on_plan:
             notes.append("room crop skipped: only one plan-coordinate section (nothing overlaps)")
         # trajectory split (merge.split = trajectory, default)
-        if mc.split == "trajectory" and len(names) > 1:
+        if getattr(mc, "split_bounds", "") and len(names) > 1:
+            bp = Path(mc.split_bounds)
+            bp = bp if bp.is_absolute() else Path(pr.root) / bp
+            split_bounds(names, plys, layout, masks, mc, notes, ctx.log, bounds_path=bp, out_dir=pr.merged / "bounds")
+            shutil.copy2(bp, pr.merged / bp.name)
+            if getattr(mc, "split_bounds_finetune", 0):
+                grow = bool(getattr(mc, "split_bounds_finetune_growth", False))
+                ft = bounds_finetune(names, plys, masks, secmap, pr.cfg, pr.merged / "bounds_ft",
+                                     int(mc.split_bounds_finetune), log=ctx.log, layout=layout, bounds=read_bounds(bp),
+                                     growth=grow)
+                doors = ft.pop("_doors", None)
+                if grow or getattr(mc, "split_bounds_recut", False):
+                    # retrained (scale lr) or grown splats may reach across the walls again: cut/squash once more
+                    first = {n: layout[n].get("split") for n in ft}
+                    split_bounds(list(ft), plys, layout, masks, mc, notes, ctx.log, bounds_path=bp,
+                                 out_dir=pr.merged / "bounds_after_ft")
+                    for n in ft:
+                        layout[n]["split"] = {**(first[n] or {}), "after_finetune": layout[n]["split"]}
+                for n, r in ft.items():
+                    layout[n].setdefault("split", {})["finetune"] = r
+                ins = getattr(mc, "split_bounds_inset", None)
+                if ins:
+                    ir = bounds_inset(names, plys, layout, masks, read_bounds(bp), doors, float(ins.get("width", 0.3)),
+                                      float(ins.get("shift", 0.1)), pr.merged / "bounds_inset", log=ctx.log)
+                    for n, r in ir.items():
+                        layout[n].setdefault("split", {})["inset"] = r
+                    notes.append(f"bounds inset: room wall faces pushed {ins.get('shift', 0.1)} m away from the hub")
+                fl = getattr(mc, "split_bounds_flatten", None)
+                if fl:
+                    fr = bounds_flatten(names, plys, layout, masks, read_bounds(bp), doors, pr.merged / "bounds_flatten",
+                                        band=float(fl.get("band", 0.25)), normal_max=float(fl.get("normal", 0.005)),
+                                        inplane_max=float(fl.get("inplane", 0.08)), log=ctx.log)
+                    for n, r in fr.items():
+                        layout[n].setdefault("split", {})["flatten"] = r
+                    notes.append("bounds flatten: wall faces on both sides of hub-shared walls made thin and split fine")
+                if doors is not None:
+                    notes.append(f"bounds finetune doorways (masked out of retraining): {len(doors)}")
+                notes.append(f"bounds finetune: {len(ft)} sections retrained {int(mc.split_bounds_finetune)} iterations after the cut")
+            if getattr(mc, "split_bounds_curtain", False):
+                walk = {}
+                for n in names:
+                    c = seams.section_cameras(secmap[n][1])
+                    walk[n] = None if c is None else seams.place_cameras(c, layout[n]["matrix"])[0]
+                curtain = bounds_curtain(names, plys, layout, masks, read_bounds(bp), pr.merged / "bounds" / "_curtain.ply",
+                                         cams=walk, log=ctx.log)
+                notes.append(f"bounds curtain: {curtain['count']:,} opaque splats on room boundaries with wall on both sides")
+        elif mc.split == "trajectory" and len(names) > 1:
             split_sections(names, plys, layout, secmap, masks, mc, notes, ctx.log)
         elif len(names) > 1:
             notes.append("no split: merge.split off")
@@ -1247,15 +2035,19 @@ class Merge(Stage):
             notes.append(scale_rec["consistency"]["warn"])
         # merge
         items = [(plys[n], None if np.allclose(layout[n]["matrix"], np.eye(4)) else layout[n]["matrix"]) for n in names]
+        out_names = list(names)
+        if curtain and curtain.get("count"):   # placed coords: only the real-scale factor (if any) applies
+            items.append((Path(curtain["ply"]), np.diag([scale_rec["factor"]] * 3 + [1.0]) if scale_rec.get("applied") else None))
+            out_names.append("_curtain")
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", plyio.ShNotRotatedWarning)
             res = plyio.merge_files(pr.building_ply, items,
                                     comments=["comment IndoorGS merged building", "comment Vertical axis: see layout.json"],
-                                    masks=[masks.get(n) for n in names])
+                                    masks=[masks.get(n) for n in out_names])
         if mc.write_parts:     # also per section (same transform and crop, building coordinates) -> merged/parts/<section>.ply
             parts = pr.merged / "parts"
             parts.mkdir(parents=True, exist_ok=True)
-            for n, it in zip(names, items):
+            for n, it in zip(out_names, items):
                 outp = parts / f"{n}.ply"
                 if outp.exists():
                     from ..colmap.runner import move_aside

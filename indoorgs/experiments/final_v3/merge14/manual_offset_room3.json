@@ -1,0 +1,10 @@
+{
+ "dx": -1.16,
+ "dy": -2.2,
+ "yaw_deg": 2.1,
+ "pivot": [
+  17.3298,
+  14.6538
+ ],
+ "source": "merge10: corridor_match on scaled layout cand1 (wall fit); global_seam start run agrees in x within 0.05 m, its dy put room3 south wall 0.3 m into the corridor"
+}

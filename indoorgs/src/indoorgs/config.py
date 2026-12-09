@@ -514,6 +514,36 @@ class MergeCfg:
     # video's corridor part) keep the trajectory rule. Off = old behaviour.
     split_floor: bool = False
     split_floor_cell: float = 0.1
+    # 12-09 exclusive partition (final_v3 merge16: a room's teal wall showed through the corridor wall, ghosts at doors).
+    # Replaces the trajectory split, split_cover rescue and split_floor: a 2D owner map gives every cell exactly one
+    # section. Footprints from each section's opaque floor (trained splats only: fill backdrops follow the floor plan
+    # and reach into rooms), cut at door necks (opening), kept where the section's own cameras stand, conflicts to the
+    # denser floor, then grown up to the section's own walls; the rest (wall cores, outside) goes to the nearest claim.
+    # A splat is kept only if its center and both ends of its widest horizontal axis (split_partition_sigma) are in
+    # its own cells, so big translucent splats cannot reach across a wall.
+    split_partition: bool = False
+    split_partition_cell: float = 0.05
+    split_partition_sigma: float = 2.0
+    # 12-09 fixed wall boundaries (user idea after merge19: decide each room's walls before merging). A json file
+    # (path relative to the project) gives each room a rectangle [x0, x1, y0, y1] in placed building coordinates on its
+    # wall center lines, plus the hub section (corridor) that owns everything outside the rooms. A splat whose center
+    # is outside its own region is cut; one whose extent (split_bounds_sigma) reaches across the boundary is squashed
+    # along that axis to end at the boundary. Replaces the trajectory split / split_partition. Redraft the file
+    # (experiments/room_place/draft_bounds.py) whenever placement changes. "" = off.
+    split_bounds: str = ""
+    split_bounds_sigma: float = 2.0
+    # 12-09 (merge22) curtain: along every room boundary where both sides have opaque wall (0-2 m, per 5 cm cell),
+    # two opaque flat splat layers 1 cm either side of the line, each colored like its own side's wall there, so a
+    # translucent wall face can never show the other space through it (doorways have no wall: no curtain)
+    split_bounds_curtain: bool = False
+    # 12-09 (merge24) after the wall-bounds cut, retrain each section's cut PLY this many iterations with its own
+    # images (Brush, no growth/prune, fixed small lr = finetune.lr_*), so faces that lost their backing splats re-fit
+    # opaque. 0 = off. The corridor alone went from see-through to clean with 2000 (ft_cor_m21)
+    split_bounds_finetune: int = 0
+    split_bounds_finetune_growth: bool = False   # keep densification on in the bounds finetune, then cut again
+    split_bounds_inset: dict | None = None        # {width, shift} m: push room splats near hub-shared walls inward
+    split_bounds_flatten: dict | None = None      # {band, normal, inplane} m: thin + split wall faces at hub walls
+    split_bounds_recut: bool = False             # cut/squash again after the bounds finetune (splats that grew across walls)
     # old method: drop splats outside the section's capture scope rooms. Off by default since 12-01 (also discarded
     # splats forming wall color -> black holes)
     crop_to_scope: bool = False
@@ -869,6 +899,34 @@ def parse(data: dict) -> ProjectConfig:
         raise ConfigError(f"merge.far_action = {mg.far_action!r}: keep | pull | drop")
     if isinstance(mg.split_cover, bool) or not isinstance(mg.split_cover, (int, float)) or mg.split_cover < 0:
         raise ConfigError(f"merge.split_cover = {mg.split_cover!r}: m >= 0 (0 = drop everything owned by others)")
+    if not isinstance(mg.split_bounds, str):
+        raise ConfigError(f"merge.split_bounds = {mg.split_bounds!r}: path of a bounds json (relative to project) or \"\"")
+    if isinstance(mg.split_bounds_finetune, bool) or not isinstance(mg.split_bounds_finetune, int)             or not 0 <= mg.split_bounds_finetune <= 30000:
+        raise ConfigError(f"merge.split_bounds_finetune = {mg.split_bounds_finetune!r}: iterations 0-30000 (0 = off)")
+    if not isinstance(mg.split_bounds_finetune_growth, bool):
+        raise ConfigError(f"merge.split_bounds_finetune_growth = {mg.split_bounds_finetune_growth!r}: true/false")
+    if mg.split_bounds_inset is not None:
+        si = mg.split_bounds_inset
+        if not isinstance(si, dict) or set(si) - {"width", "shift"}                 or not 0 < float(si.get("shift", 0.1)) < float(si.get("width", 0.3)) <= 1.0:
+            raise ConfigError(f"merge.split_bounds_inset = {si!r}: {{width, shift}} with 0 < shift < width <= 1 m")
+    if mg.split_bounds_flatten is not None:
+        sf = mg.split_bounds_flatten
+        if not isinstance(sf, dict) or set(sf) - {"band", "normal", "inplane"} \
+                or not 0 < float(sf.get("band", 0.25)) <= 1.0 or not 0 < float(sf.get("normal", 0.005)) < 0.1 \
+                or not 0 < float(sf.get("inplane", 0.08)) <= 1.0:
+            raise ConfigError(f"merge.split_bounds_flatten = {sf!r}: {{band, normal, inplane}} in metres")
+    if not isinstance(mg.split_bounds_recut, bool):
+        raise ConfigError(f"merge.split_bounds_recut = {mg.split_bounds_recut!r}: true/false")
+    if not isinstance(mg.split_bounds_curtain, bool):
+        raise ConfigError(f"merge.split_bounds_curtain = {mg.split_bounds_curtain!r}: true/false")
+    if isinstance(mg.split_bounds_sigma, bool) or not isinstance(mg.split_bounds_sigma, (int, float)) or not 0.0 <= mg.split_bounds_sigma <= 4.0:
+        raise ConfigError(f"merge.split_bounds_sigma = {mg.split_bounds_sigma!r}: in [0, 4] (0 = no squashing)")
+    if not isinstance(mg.split_partition, bool):
+        raise ConfigError(f"merge.split_partition = {mg.split_partition!r}: true/false")
+    if isinstance(mg.split_partition_cell, bool) or not isinstance(mg.split_partition_cell, (int, float)) or not 0.02 <= mg.split_partition_cell <= 0.2:
+        raise ConfigError(f"merge.split_partition_cell = {mg.split_partition_cell!r}: m in [0.02, 0.2]")
+    if isinstance(mg.split_partition_sigma, bool) or not isinstance(mg.split_partition_sigma, (int, float)) or not 0.0 <= mg.split_partition_sigma <= 4.0:
+        raise ConfigError(f"merge.split_partition_sigma = {mg.split_partition_sigma!r}: in [0, 4] (0 = centers only)")
     if not isinstance(mg.split_floor, bool):
         raise ConfigError(f"merge.split_floor = {mg.split_floor!r}: true/false")
     if isinstance(mg.split_floor_cell, bool) or not isinstance(mg.split_floor_cell, (int, float)) or not 0.02 <= mg.split_floor_cell <= 0.5:
