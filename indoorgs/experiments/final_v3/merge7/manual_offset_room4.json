@@ -1,0 +1,10 @@
+{
+ "dx": 0.5394,
+ "dy": 1.9034,
+ "yaw_deg": 2.0,
+ "pivot": [
+  23.6334,
+  12.5654
+ ],
+ "source": "merge7 experiment: match3 cand1 (corridor_match, by hand); rescaled about door anchor (25.06, 14.55) k=0.8079"
+}

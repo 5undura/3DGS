@@ -759,6 +759,9 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
             continue
         pts[n] = align.apply(layout[n]["matrix"], plyio.read_xyz(plys[n]))
         owners[n], recs[n] = seams.split_owner(pts[n], cams, mc.split_band, bias)
+    forced = {}
+    if getattr(mc, "split_floor", False):
+        forced = floor_ownership(names, pts, plys, cams, owners, float(mc.split_floor_cell), log)
     # pass 2 (12-05 hole diagnosis): splats handed to another owner are dropped only if that owner actually kept
     # splats there (within split_cover m). Dropping splats other sections lack, like the 'backdrop' behind walls,
     # makes semi-transparent surfaces see-through (corridor 2: 270k dropped).
@@ -807,6 +810,8 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
                     lone = lone[dc > near_m]
                 keep[lone] = True
                 rescued += len(lone)
+        if n in forced:
+            keep &= ~forced[n]
         if n in masks:
             keep &= masks[n]
         k = int(keep.sum())
@@ -819,6 +824,64 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
         notes.append(msg)
         log(msg)
     del pts, trees
+
+
+def floor_density(P: np.ndarray, opacity: np.ndarray, lo, shape, cell: float, z_tol: float = 0.12) -> np.ndarray:
+    """Opaque floor splats (|z| <= z_tol, plan floor 0) per cell, 3x3 box-smoothed."""
+    from scipy import ndimage
+    op = 1.0 / (1.0 + np.exp(-opacity))
+    X = P[(op > 0.5) & (np.abs(P[:, 2]) <= z_tol), :2]
+    ij = np.floor((X - lo) / cell).astype(int)
+    ok = (ij[:, 0] >= 0) & (ij[:, 1] >= 0) & (ij[:, 0] < shape[0]) & (ij[:, 1] < shape[1])
+    D = np.zeros(shape, np.float32)
+    np.add.at(D, (ij[ok, 0], ij[ok, 1]), 1.0)
+    return ndimage.uniform_filter(D, 3)
+
+
+def floor_ownership(names, pts, plys, cams, owners, cell: float, log=lambda m: None,
+                    ratio: float = 4.0, min_count: float = 2.0) -> dict:
+    """merge.split_floor (12-09): change owners in place by floor masks; return {section: splats forced to drop}
+    (over only other sections' floors: not rescued by split_cover)."""
+    idx = [i for i, n in enumerate(names) if n in owners]
+    allp = np.concatenate([pts[names[i]][:, :2] for i in idx])
+    lo = np.percentile(allp, 0.1, axis=0) - 1.0
+    hi = np.percentile(allp, 99.9, axis=0) + 1.0
+    shape = tuple(np.ceil((hi - lo) / cell).astype(int) + 1)
+    D = {}
+    for i in idx:
+        n = names[i]
+        D[i] = floor_density(pts[n], plyio.read_fields(plys[n], ["opacity"])["opacity"], lo, shape, cell)
+    # a section owns a floor cell when its floor is dense there and several times denser than every other section's
+    # (a room floor seen by the corridor only through the door is sparse in the corridor model); else shared
+    F = {}
+    for i in idx:
+        other = np.max([D[j] for j in idx if j != i], 0) if len(idx) > 1 else np.zeros(shape, np.float32)
+        F[i] = (D[i] >= min_count) & (D[i] >= ratio * other)
+    shared = np.zeros(shape, bool)
+    for i in idx:
+        shared |= D[i] >= min_count
+    for i in idx:
+        shared &= ~F[i]
+    forced = {}
+    for i in idx:
+        n = names[i]
+        ij = np.clip(np.floor((pts[n][:, :2] - lo) / cell).astype(int), 0, np.array(shape) - 1)
+        own = F[i][ij[:, 0], ij[:, 1]]
+        other = np.full(len(ij), -1, np.int32)
+        for j in idx:
+            if j != i:
+                other[(other < 0) & F[j][ij[:, 0], ij[:, 1]]] = j
+        o = owners[n]
+        sh = shared[ij[:, 0], ij[:, 1]]
+        mine = own
+        theirs = other >= 0
+        wall = ~own & ~theirs & ~sh
+        o[mine | wall] = i
+        o[theirs] = other[theirs]
+        forced[n] = theirs
+        log(f"{n}: floor ownership: own floor {int(mine.sum()):,}, walls/outside kept {int(wall.sum()):,}, "
+            f"over other floors dropped {int(theirs.sum()):,}, shared floor (trajectory rule) {int(sh.sum()):,}")
+    return forced
 
 
 def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin: float = 1.0, z_pad: float | None = 0.5,

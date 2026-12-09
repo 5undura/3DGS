@@ -506,6 +506,14 @@ class MergeCfg:
     # = backdrops behind walls·below the floor (v5 horizontal distance removed even below the floor). Floating blobs in
     # the air near the path are dropped as before
     split_cover_cam_m: float = 0.8
+    # 12-09 floor ownership (final_v3 merge9: from inside room4 the corridor end wall showed through fog because the
+    # trajectory split gave room4's own west wall to the corridor, whose cameras are closer). Each section gets a
+    # floor mask (opaque floor splats per merge.split_floor_cell m cell); a section owns a cell where its floor is 4x denser than every other section.
+    # A splat over its own floor is kept; over another section's floor it goes to
+    # them; over no floor (walls between spaces) it is kept, so both faces of a shared wall stay. Overlaps (a room
+    # video's corridor part) keep the trajectory rule. Off = old behaviour.
+    split_floor: bool = False
+    split_floor_cell: float = 0.1
     # old method: drop splats outside the section's capture scope rooms. Off by default since 12-01 (also discarded
     # splats forming wall color -> black holes)
     crop_to_scope: bool = False
@@ -861,6 +869,10 @@ def parse(data: dict) -> ProjectConfig:
         raise ConfigError(f"merge.far_action = {mg.far_action!r}: keep | pull | drop")
     if isinstance(mg.split_cover, bool) or not isinstance(mg.split_cover, (int, float)) or mg.split_cover < 0:
         raise ConfigError(f"merge.split_cover = {mg.split_cover!r}: m >= 0 (0 = drop everything owned by others)")
+    if not isinstance(mg.split_floor, bool):
+        raise ConfigError(f"merge.split_floor = {mg.split_floor!r}: true/false")
+    if isinstance(mg.split_floor_cell, bool) or not isinstance(mg.split_floor_cell, (int, float)) or not 0.02 <= mg.split_floor_cell <= 0.5:
+        raise ConfigError(f"merge.split_floor_cell = {mg.split_floor_cell!r}: m in [0.02, 0.5]")
     if not isinstance(mg.split_bias, dict) or not all(
             isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) for k, v in mg.split_bias.items()):
         raise ConfigError(f"merge.split_bias = {mg.split_bias!r}: {{section name: m}} (negative = section gets more)")

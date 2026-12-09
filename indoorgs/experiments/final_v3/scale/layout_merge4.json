@@ -1,0 +1,853 @@
+{
+ "version": 1,
+ "count": 17122538,
+ "notes": [
+  "corridor12: trajectory split kept 5,944,861, dropped 479,245 (seam 1,179,623, decided by view count 512,642, kept 90,298 owned elsewhere with no splat within 0.15 m there)",
+  "room3: trajectory split kept 2,470,476, dropped 543,408 (seam 673,954, decided by view count 396,266, kept 80,694 owned elsewhere with no splat within 0.15 m there)",
+  "room4: trajectory split kept 2,754,981, dropped 250,049 (seam 375,013, decided by view count 197,140, kept 101,793 owned elsewhere with no splat within 0.15 m there)",
+  "room5: trajectory split kept 2,975,120, dropped 30,268 (seam 68,161, decided by view count 23,875, kept 41,012 owned elsewhere with no splat within 0.15 m there)",
+  "room6: trajectory split kept 2,977,100, dropped 27,342 (seam 63,195, decided by view count 17,587, kept 37,266 owned elsewhere with no splat within 0.15 m there)",
+  "corridor12: kept 66,232 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2']) + horizontal 8.0 m from cameras (no height crop))",
+  "room3: kept 7,585 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))",
+  "room4: kept 6,029 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))",
+  "room5: kept 9,568 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))",
+  "room6: kept 8,010 far splats outside captured area (merge.far_action keep: backdrop shell, 12-06 J2) (horizontal 8.0 m from cameras (no height crop))",
+  "per-section PLY: merged/parts/<section>.ply (5)"
+ ],
+ "scale": {
+  "plan_scale": {
+   "source": "estimated",
+   "rel_sigma": 0.4,
+   "basis": "corridors+doors"
+  },
+  "sections": {
+   "corridor12": {
+    "used": false,
+    "reason": "no camera height record (re-run register)"
+   }
+  },
+  "k": 1.0,
+  "rel_sigma": 0.4,
+  "factor": 1.0,
+  "prior_dropped": false,
+  "used": 0,
+  "message": "no scale cue found in video; keeping floor-plan estimated scale",
+  "applied": false,
+  "reason": "no scale cue found in video; keeping floor-plan estimated scale",
+  "consistency": {
+   "ceiling_height": {
+    "corridor12": 1.8237
+   },
+   "corridor_width": {},
+   "spread_pct": {},
+   "tol_pct": 2.0,
+   "warn": null
+  }
+ },
+ "sections": {
+  "corridor12": {
+   "matrix_4x4": [
+    [
+     0.99998759,
+     0.00481314,
+     -0.00128201,
+     -0.06553986
+    ],
+    [
+     -0.00482001,
+     0.99997374,
+     -0.00541114,
+     0.08490941
+    ],
+    [
+     0.00125593,
+     0.00541725,
+     0.99998454,
+     -0.08310766
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "source": "floorplan+seam",
+   "ply": "C:\\3DGS\\final_v3\\sections\\corridor12\\fill\\holes_backdrop.ply",
+   "count": 5944861,
+   "plan_align": "not applied: plan-based transform: scale 0.7723, rot 0.23 deg, shift 68.9 cm, plane residual RMS 34.7 -> 1.5 cm / not applied: scale 0.772 deviates from 1 by more than 15% (misfitted plane?)",
+   "level": {
+    "cells": 433,
+    "tilt_deg": 0.319,
+    "dz_m": 0.0193,
+    "inliers": 358,
+    "rms_m": 0.0084,
+    "one_line": false,
+    "applied": true
+   },
+   "seam": {
+    "yaw": {
+     "wall_deg": 0.276,
+     "plan_deg": [
+      0.0,
+      90.0
+     ],
+     "yaw_deg": -0.276,
+     "linear_cells": 144,
+     "share": 0.474,
+     "applied": true,
+     "pivot": [
+      17.56,
+      13.658
+     ]
+    }
+   },
+   "seam_correction_4x4": [
+    [
+     0.99998759,
+     0.00481314,
+     -0.00128201,
+     -0.06553986
+    ],
+    [
+     -0.00482001,
+     0.99997374,
+     -0.00541114,
+     0.08490941
+    ],
+    [
+     0.00125593,
+     0.00541725,
+     0.99998454,
+     -0.08310766
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "split": {
+    "applied": true,
+    "kept": 5944861,
+    "dropped": 479245,
+    "cameras": 2149,
+    "bias_m": 0.0,
+    "cover_m": 0.15,
+    "kept_no_cover": 90298,
+    "band_m": 0.5,
+    "seam_points": 1179623,
+    "seam_by_views": 512642
+   },
+   "far_crop": {
+    "applied": false,
+    "action": "keep",
+    "basis": "plan rooms + 3.0 m (no height crop) (captured rooms ['corr1_1', 'corr1_2']) + horizontal 8.0 m from cameras (no height crop)",
+    "far": 66232
+   }
+  },
+  "room3": {
+   "matrix_4x4": [
+    [
+     0.53743292,
+     -0.00217206,
+     0.02274274,
+     18.36735178
+    ],
+    [
+     -0.02255987,
+     -0.13497158,
+     0.52022093,
+     16.4083932
+    ],
+    [
+     0.00360589,
+     -0.52070534,
+     -0.13494089,
+     1.29424381
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "source": "room_hint",
+   "ply": "C:\\3DGS\\final_v3\\sections\\room3\\fill\\holes_backdrop.ply",
+   "count": 2470476,
+   "room_hint": {
+    "rooms": [
+     "room8"
+    ],
+    "level": true,
+    "scale_from": "camera height 2.527 (model units) = 1.2091009192585462 m",
+    "scale": 0.4784,
+    "applied": true,
+    "wall_points": 20000,
+    "model_wall_deg": 2.9,
+    "room_edge_deg": 0.0,
+    "yaw_deg": 357.1,
+    "fit": 0.4273,
+    "cameras_outside": 0.1953,
+    "ambiguous": false,
+    "candidates": [
+     {
+      "yaw_deg": 357.1,
+      "fit": 0.4273,
+      "cameras_outside": 0.1953,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       true,
+       true
+      ],
+      "corridor_bonus": 0.3,
+      "score": 0.5319,
+      "shift": [
+       18.3717,
+       16.4364
+      ]
+     },
+     {
+      "yaw_deg": 177.1,
+      "fit": 0.4273,
+      "cameras_outside": 0.1953,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       false
+      ],
+      "corridor_bonus": 0.0,
+      "score": 0.2319,
+      "shift": [
+       18.1303,
+       16.9236
+      ]
+     },
+     {
+      "yaw_deg": 87.1,
+      "fit": 0.3212,
+      "cameras_outside": 0.4563,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       true,
+       false
+      ],
+      "corridor_bonus": 0.15,
+      "score": 0.0149,
+      "shift": [
+       17.7338,
+       16.3765
+      ]
+     },
+     {
+      "yaw_deg": 267.1,
+      "fit": 0.3212,
+      "cameras_outside": 0.4563,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       true
+      ],
+      "corridor_bonus": 0.15,
+      "score": 0.0149,
+      "shift": [
+       18.7682,
+       16.9835
+      ]
+     }
+    ],
+    "cam_height_used": 1.2091,
+    "register_mode": "import"
+   },
+   "room_scale": {
+    "ok": true,
+    "cam_height": 1.0707,
+    "floor_z": 0.1269,
+    "n": 41965,
+    "k": 1.1244,
+    "applied": true,
+    "pivot": [
+     18.4067,
+     16.6618,
+     0.1269
+    ]
+   },
+   "seam_image_align": {
+    "ref": "corridor12",
+    "applied": false,
+    "how": "cameras",
+    "images_a": 40,
+    "images_b": 40,
+    "cameras": [
+     2,
+     1
+    ],
+    "pairs": {
+     "ab": 466,
+     "aa": 71,
+     "bb": 158
+    },
+    "points_a": 1068,
+    "registered_rounds": [
+     0,
+     0
+    ],
+    "a_moved_max": 0.0,
+    "registered_b": 0,
+    "reason": "0 B images attached to A (min 6) (COLMAP log: C:\\3DGS\\final_v3\\merged\\seam_work\\room3__corridor12\\colmap.log)",
+    "seconds": 17.0,
+    "tried": [
+     "corridor12"
+    ]
+   },
+   "split": {
+    "applied": true,
+    "kept": 2470476,
+    "dropped": 543408,
+    "cameras": 1326,
+    "bias_m": 0.0,
+    "cover_m": 0.15,
+    "kept_no_cover": 80694,
+    "band_m": 0.5,
+    "seam_points": 673954,
+    "seam_by_views": 396266
+   },
+   "far_crop": {
+    "applied": false,
+    "action": "keep",
+    "basis": "horizontal 8.0 m from cameras (no height crop)",
+    "far": 7585
+   }
+  },
+  "room4": {
+   "matrix_4x4": [
+    [
+     0.08956405,
+     -0.03464426,
+     0.25333398,
+     24.38308807
+    ],
+    [
+     -0.25564393,
+     -0.00693565,
+     0.08943224,
+     12.84652612
+    ],
+    [
+     -0.00495074,
+     -0.26861072,
+     -0.03498311,
+     0.98137399
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "source": "room_hint",
+   "ply": "C:\\3DGS\\final_v3\\sections\\room4\\fill\\holes_backdrop.ply",
+   "count": 2754981,
+   "room_hint": {
+    "rooms": [
+     "room11"
+    ],
+    "level": true,
+    "scale_from": "camera height 3.762 (model units) = 1.2091009192585462 m",
+    "scale": 0.3214,
+    "applied": true,
+    "wall_points": 20000,
+    "model_wall_deg": 69.5,
+    "room_edge_deg": 0.0,
+    "yaw_deg": 290.5,
+    "fit": 0.651,
+    "cameras_outside": 0.314,
+    "ambiguous": false,
+    "candidates": [
+     {
+      "yaw_deg": 290.5,
+      "fit": 0.651,
+      "cameras_outside": 0.314,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       true,
+       true
+      ],
+      "corridor_bonus": 0.3,
+      "score": 0.637,
+      "shift": [
+       24.3402,
+       12.8775
+      ]
+     },
+     {
+      "yaw_deg": 200.5,
+      "fit": 0.4253,
+      "cameras_outside": 0.3333,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       true,
+       true
+      ],
+      "corridor_bonus": 0.3,
+      "score": 0.3919,
+      "shift": [
+       24.6994,
+       13.9043
+      ]
+     },
+     {
+      "yaw_deg": 110.5,
+      "fit": 0.651,
+      "cameras_outside": 0.314,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       false
+      ],
+      "corridor_bonus": 0.0,
+      "score": 0.337,
+      "shift": [
+       25.7518,
+       13.3465
+      ]
+     },
+     {
+      "yaw_deg": 20.5,
+      "fit": 0.4253,
+      "cameras_outside": 0.3333,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       false
+      ],
+      "corridor_bonus": 0.0,
+      "score": 0.0919,
+      "shift": [
+       25.3926,
+       12.3197
+      ]
+     }
+    ],
+    "cam_height_used": 1.2091,
+    "register_mode": "import"
+   },
+   "room_scale": {
+    "ok": true,
+    "cam_height": 1.4282,
+    "floor_z": -0.1984,
+    "n": 62012,
+    "k": 0.8429,
+    "applied": true,
+    "pivot": [
+     24.613,
+     12.68,
+     -0.1984
+    ]
+   },
+   "seam_image_align": {
+    "ref": "corridor12",
+    "applied": false,
+    "how": "cameras",
+    "images_a": 40,
+    "images_b": 40,
+    "cameras": [
+     2,
+     1
+    ],
+    "pairs": {
+     "ab": 571,
+     "aa": 65,
+     "bb": 185
+    },
+    "points_a": 1627,
+    "registered_rounds": [
+     6,
+     6
+    ],
+    "a_moved_max": 0.0,
+    "registered_b": 6,
+    "reason": "no fit after bundle adjustment: A -, B 4 images with consistent rotation (COLMAP log: C:\\3DGS\\final_v3\\merged\\seam_work\\room4__corridor12\\colmap.log)",
+    "seconds": 19.7,
+    "tried": [
+     "corridor12",
+     "room3"
+    ]
+   },
+   "split": {
+    "applied": true,
+    "kept": 2754981,
+    "dropped": 250049,
+    "cameras": 984,
+    "bias_m": 0.0,
+    "cover_m": 0.15,
+    "kept_no_cover": 101793,
+    "band_m": 0.5,
+    "seam_points": 375013,
+    "seam_by_views": 197140
+   },
+   "far_crop": {
+    "applied": false,
+    "action": "keep",
+    "basis": "horizontal 8.0 m from cameras (no height crop)",
+    "far": 6029
+   }
+  },
+  "room5": {
+   "matrix_4x4": [
+    [
+     0.24957957,
+     0.07753282,
+     -0.08600118,
+     25.0042753
+    ],
+    [
+     0.11576758,
+     -0.17118668,
+     0.18163284,
+     18.86281853
+    ],
+    [
+     -0.00232525,
+     -0.20095095,
+     -0.18791171,
+     1.04236475
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "source": "room_hint",
+   "ply": "C:\\3DGS\\final_v3\\sections\\room5\\fill\\holes_backdrop.ply",
+   "count": 2975120,
+   "room_hint": {
+    "rooms": [
+     "room2"
+    ],
+    "level": true,
+    "scale_from": "camera height 4.529 (model units) = 1.2091009192585462 m",
+    "scale": 0.26697,
+    "applied": true,
+    "wall_points": 20000,
+    "model_wall_deg": 64.0,
+    "room_edge_deg": 0.0,
+    "yaw_deg": 26.0,
+    "fit": 0.4683,
+    "cameras_outside": 0.2314,
+    "ambiguous": false,
+    "candidates": [
+     {
+      "yaw_deg": 26.0,
+      "fit": 0.4683,
+      "cameras_outside": 0.2314,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       true,
+       true
+      ],
+      "corridor_bonus": 0.3,
+      "score": 0.5369,
+      "shift": [
+       25.0122,
+       18.8688
+      ]
+     },
+     {
+      "yaw_deg": 296.0,
+      "fit": 0.5059,
+      "cameras_outside": 0.2163,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       false
+      ],
+      "corridor_bonus": 0.0,
+      "score": 0.2896,
+      "shift": [
+       24.7719,
+       19.4657
+      ]
+     },
+     {
+      "yaw_deg": 116.0,
+      "fit": 0.5059,
+      "cameras_outside": 0.2163,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       false
+      ],
+      "corridor_bonus": 0.0,
+      "score": 0.2896,
+      "shift": [
+       25.6601,
+       19.1863
+      ]
+     },
+     {
+      "yaw_deg": 206.0,
+      "fit": 0.4683,
+      "cameras_outside": 0.2314,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       false
+      ],
+      "corridor_bonus": 0.0,
+      "score": 0.2369,
+      "shift": [
+       25.4198,
+       19.7832
+      ]
+     }
+    ],
+    "cam_height_used": 1.2091,
+    "register_mode": "import"
+   },
+   "room_scale": {
+    "ok": true,
+    "cam_height": 1.1682,
+    "floor_z": -0.1477,
+    "n": 94413,
+    "k": 1.0306,
+    "applied": true,
+    "pivot": [
+     25.2701,
+     19.0657,
+     -0.1477
+    ]
+   },
+   "seam_image_align": {
+    "ref": "corridor12",
+    "applied": false,
+    "how": "cameras",
+    "images_a": 40,
+    "images_b": 15,
+    "cameras": [
+     1,
+     1
+    ],
+    "pairs": {
+     "ab": 225,
+     "aa": 161,
+     "bb": 73
+    },
+    "points_a": 8209,
+    "registered_rounds": [
+     5,
+     6,
+     9
+    ],
+    "a_moved_max": 0.0,
+    "registered_b": 9,
+    "reason": "no fit after bundle adjustment: A -, B 1 images with consistent rotation (COLMAP log: C:\\3DGS\\final_v3\\merged\\seam_work\\room5__corridor12\\colmap.log)",
+    "seconds": 20.1,
+    "tried": [
+     "corridor12",
+     "room4"
+    ]
+   },
+   "split": {
+    "applied": true,
+    "kept": 2975120,
+    "dropped": 30268,
+    "cameras": 1387,
+    "bias_m": 0.0,
+    "cover_m": 0.15,
+    "kept_no_cover": 41012,
+    "band_m": 0.5,
+    "seam_points": 68161,
+    "seam_by_views": 23875
+   },
+   "far_crop": {
+    "applied": false,
+    "action": "keep",
+    "basis": "horizontal 8.0 m from cameras (no height crop)",
+    "far": 9568
+   }
+  },
+  "room6": {
+   "matrix_4x4": [
+    [
+     -0.6697928,
+     -0.00010981,
+     -0.01700253,
+     31.89591061
+    ],
+    [
+     0.01387141,
+     0.38392594,
+     -0.54892618,
+     19.14606856
+    ],
+    [
+     0.00983269,
+     -0.54910141,
+     -0.38380002,
+     1.0221782
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "source": "room_hint",
+   "ply": "C:\\3DGS\\final_v3\\sections\\room6\\fill\\holes_backdrop.ply",
+   "count": 2977100,
+   "room_hint": {
+    "rooms": [
+     "room3",
+     "room4"
+    ],
+    "level": true,
+    "scale_from": "camera height 1.898 (model units) = 1.2091009192585462 m",
+    "scale": 0.63712,
+    "applied": true,
+    "wall_points": 20000,
+    "model_wall_deg": 2.8,
+    "room_edge_deg": 0.0,
+    "yaw_deg": 177.2,
+    "fit": 0.3967,
+    "cameras_outside": 0.0996,
+    "ambiguous": false,
+    "candidates": [
+     {
+      "yaw_deg": 177.2,
+      "fit": 0.3967,
+      "cameras_outside": 0.0996,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       true,
+       false
+      ],
+      "corridor_bonus": 0.15,
+      "score": 0.4471,
+      "shift": [
+       31.8881,
+       19.1459
+      ]
+     },
+     {
+      "yaw_deg": 357.2,
+      "fit": 0.3956,
+      "cameras_outside": 0.0996,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       false
+      ],
+      "corridor_bonus": 0.0,
+      "score": 0.296,
+      "shift": [
+       32.1184,
+       19.4743
+      ]
+     },
+     {
+      "yaw_deg": 267.2,
+      "fit": 0.2407,
+      "cameras_outside": 0.6612,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       true,
+       false
+      ],
+      "corridor_bonus": 0.15,
+      "score": -0.2706,
+      "shift": [
+       31.4335,
+       20.4161
+      ]
+     },
+     {
+      "yaw_deg": 87.2,
+      "fit": 0.2288,
+      "cameras_outside": 0.6649,
+      "door_bonus": 0.0,
+      "corridor_ends": [
+       false,
+       false
+      ],
+      "corridor_bonus": 0.0,
+      "score": -0.4361,
+      "shift": [
+       32.6566,
+       18.2296
+      ]
+     }
+    ],
+    "cam_height_used": 1.2091,
+    "register_mode": "import"
+   },
+   "room_scale": {
+    "ok": true,
+    "cam_height": 1.1448,
+    "floor_z": -0.1666,
+    "n": 106298,
+    "k": 1.0516,
+    "applied": true,
+    "pivot": [
+     31.7365,
+     19.1432,
+     -0.1666
+    ]
+   },
+   "seam_image_align": {
+    "ref": "corridor12",
+    "applied": false,
+    "how": "cameras",
+    "images_a": 40,
+    "images_b": 16,
+    "cameras": [
+     1,
+     1
+    ],
+    "pairs": {
+     "ab": 234,
+     "aa": 191,
+     "bb": 59
+    },
+    "points_a": 9118,
+    "registered_rounds": [
+     3,
+     5,
+     5
+    ],
+    "a_moved_max": 0.0,
+    "registered_b": 5,
+    "reason": "5 B images attached to A (min 6) (COLMAP log: C:\\3DGS\\final_v3\\merged\\seam_work\\room6__corridor12\\colmap.log)",
+    "seconds": 17.2,
+    "tried": [
+     "corridor12",
+     "room5"
+    ]
+   },
+   "split": {
+    "applied": true,
+    "kept": 2977100,
+    "dropped": 27342,
+    "cameras": 1346,
+    "bias_m": 0.0,
+    "cover_m": 0.15,
+    "kept_no_cover": 37266,
+    "band_m": 0.5,
+    "seam_points": 63195,
+    "seam_by_views": 17587
+   },
+   "far_crop": {
+    "applied": false,
+    "action": "keep",
+    "basis": "horizontal 8.0 m from cameras (no height crop)",
+    "far": 8010
+   }
+  }
+ }
+}
