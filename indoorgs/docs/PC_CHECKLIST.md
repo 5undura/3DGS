@@ -331,6 +331,15 @@ COLMAP incremental 대신 LingBot-Map 2.0 영상 자세를 쓸 수 있는지. **
 - [ ] 이어서 `--until register`: 매칭·정합 시간과 등록 장수 (기대: 예전 1,100장처럼 몇 시간 안, 대부분 등록)
 - [ ] path.json 고정점에 `point`·`s` 둘 다 넣은 파일로 prior: 멈추지 않고 경고 "point 와 s 가 둘 다 있어 point 를 씀" 이 `colmap\priors_warnings.json` 에
 
+## 5¾. Difix 비침 보정 첫 확인 (12-09, 학습 없음) — `experiments/difix_probe/difix_probe.py`
+4차 Colab 때는 옆 각도 번짐만 조금 줄고 빈 곳은 못 채워 접었음 (3_train/README.md "Difix"). 재학습 전에 "비치는 렌더를 Difix 가 막힌 벽으로 고치는가" 만 봄.
+- [ ] `Start-Process powershell -WindowStyle Minimized -WorkingDirectory <저장소> -ArgumentList '-ExecutionPolicy Bypass -File experiments\difix_probe\run_difix_probe.ps1'`
+  (처음 한 번 `C:\3DGS\venv_difix` + `C:\3DGS\Difix3D` 복제, 약 5~6 GB). progress.txt 첫 줄 "venv check" 에 `True` 와 GPU 이름
+- [ ] `experiments\final_v3\difix_probe\sheet_*.png` (참고 사진 씀), `sheet_noref_*.png` (안 씀): 렌더 | 비침(분홍) | Difix | 실제 사진
+- [ ] 판정 (눈): 분홍이던 곳이 Difix 칸에서 막힌 벽이 되고, 문·게시판 등 실제 내용이 그대로면 **통과** → 고친 렌더를 가짜 학습 사진으로 넣는 재학습 실험으로.
+  비침이 남거나 없는 것을 지어내면 **접음**. 숫자는 `difix_stats*.json` (비침 화소 변화량 ≫ 멀쩡한 화소 변화량이어야 함)
+- [ ] 3_train/README.md 표에 한 줄 (학습 없음, 시간, 판정)
+
 ## 실제 영상 첫 시도 기록 (11-28~29, 4차 복도 1, 이 PC 3060 Ti 8GB)
 - `indoorgs check`: 처음엔 Brush "20.0", LichtFeld "0.01" 로 보였음 → `--version` 으로 읽게 고침 (d90a3ac). 경로에 한글(`4차`)이 있으면 경고만 나오고 진행은 됨
 - 추출: 기본 `min_diff 4` → **3,333장** ("3000장 넘음" 경고), `min_diff 9` → 2,878장. 빈틈 메우기 강제 프레임(200장 안팎) 때문에 잘 안 줄어듦.

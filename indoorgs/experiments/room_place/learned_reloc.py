@@ -289,14 +289,24 @@ def load_matches(rec: dict, mdir: Path) -> list[dict | None]:
     return out
 
 
-def score_candidates(rec, M, a) -> dict:
-    """Per candidate: share of confident matches on the epipolar lines its fixed pose predicts."""
+def tol_norm(px, img, ref_width):
+    """Pixel tolerance given at --ref-width image width -> normalized image units for this image.
+    RoMa matches at about 864 px, so a 4K photo's pixel is far finer than the matches (2 px at 4K = 0.05 deg)."""
+    return px * img["size"][0] / (ref_width * img["K"][0])
+
+
+def score_candidates(rec, M, P, a) -> dict:
+    """Per candidate, with its pose held fixed:
+    agree  share of usable pairs whose free essential-matrix pose agrees with the candidate's predicted relative pose
+           (rotation within --agree-rot, translation direction within --agree-dir). A neighbouring door 2.8 m away
+           flips the direction from corridor camera to room camera, so it fails here even with the same rotation.
+    epi    share of confident matches within --score-px (at --ref-width) of the predicted epipolar lines (info)."""
     Mref, Mroom, piv = np.array(rec["Mref"]), np.array(rec["Mroom"]), rec["pivot"]
     out = {}
     for c in rec["candidates"]:
         T = np.linalg.inv(Mref) @ cand_matrix(c["yaw"], c["t"], piv) @ Mroom      # room model -> corridor model
-        fr, n_in, n_all = [], 0, 0
-        for (na, nb, _), m in zip(rec["pairs"], M):
+        fr, n_in, n_all, agree, used, rerr, derr = [], 0, 0, 0, 0, [], []
+        for (na, nb, _), m, pp in zip(rec["pairs"], M, P):
             if m is None:
                 continue
             keep = m["conf"] >= a.min_conf
@@ -307,13 +317,26 @@ def score_candidates(rec, M, a) -> dict:
             R, t = rel_pose(np.array(A["Rw"]), np.array(A["C"]), RwB[0], CB[0])
             if np.linalg.norm(t) < 1e-9:
                 continue
-            E = skew(t / np.linalg.norm(t)) @ R
-            e = sampson(E, normalize(m["xyA"][keep], A["K"]), normalize(m["xyB"][keep], B["K"])) * B["K"][0]
-            k = int((e < a.px).sum())
+            tu = t / np.linalg.norm(t)
+            E = skew(tu) @ R
+            e = sampson(E, normalize(m["xyA"][keep], A["K"]), normalize(m["xyB"][keep], B["K"]))
+            k = int((e < tol_norm(a.score_px, B, a.ref_width)).sum())
             fr.append(k / keep.sum())
             n_in += k
             n_all += int(keep.sum())
-        out[c["k"]] = {"pairs": len(fr), "mean_frac": round(float(np.mean(fr)), 4) if fr else 0.0,
+            if pp is not None:
+                Re, te = pp[0], pp[1]
+                re_ = float(_ang(Re[None], R)[0])
+                de = math.degrees(math.acos(max(-1.0, min(1.0, float(te @ tu)))))
+                used += 1
+                rerr.append(re_)
+                derr.append(de)
+                agree += re_ < a.agree_rot and de < a.agree_dir
+        out[c["k"]] = {"pairs": len(fr), "agree": round(agree / used, 4) if used else 0.0, "agree_pairs": agree,
+                       "posed_pairs": used,
+                       "rot_err_median": round(float(np.median(rerr)), 2) if rerr else None,
+                       "dir_err_median": round(float(np.median(derr)), 2) if derr else None,
+                       "mean_frac": round(float(np.mean(fr)), 4) if fr else 0.0,
                        "pooled_frac": round(n_in / n_all, 4) if n_all else 0.0, "fake": c["fake"]}
     return out
 
@@ -325,7 +348,7 @@ def pair_pose(m, A, B, a):
     if keep.sum() < a.min_matches:
         return None, f"{int(keep.sum())} confident matches"
     xa, xb = normalize(m["xyA"][keep], A["K"]), normalize(m["xyB"][keep], B["K"])
-    th = a.px / B["K"][0]
+    th = tol_norm(a.px, B, a.ref_width)
     try:  # degenerate samples (e.g. near-duplicate points) can trip OpenCV's solvePoly assertion
         E, mask = cv2.findEssentialMat(xa, xb, np.eye(3), method=cv2.RANSAC, prob=0.9999, threshold=th)
     except cv2.error:
@@ -345,23 +368,32 @@ def pair_pose(m, A, B, a):
     return (R, t.ravel() / np.linalg.norm(t), n, n_h / max(n_e, 1)), ""
 
 
-def locate(rec, M, a, log):
-    """Direct relocalization of each room frame in corridor-model coordinates."""
-    per_b: dict[str, list] = {}
-    reasons: dict[str, int] = {}
+def pair_poses(rec, M, a, log):
+    """Free essential-matrix pose of every matched pair (None where it fails)."""
+    out, reasons = [], {}
     for (na, nb, _), m in zip(rec["pairs"], M):
         if m is None:
+            out.append(None)
             continue
-        A, B = rec["ref_images"][na], rec["room_images"][nb]
-        r, why = pair_pose(m, A, B, a)
+        r, why = pair_pose(m, rec["ref_images"][na], rec["room_images"][nb], a)
         if r is None:
             key = why.split(":")[0] if why.startswith("planar") else why.split(" ", 1)[-1]
             reasons[key] = reasons.get(key, 0) + 1
+        out.append(r)
+    log(f"  pair poses: {sum(r is not None for r in out)} usable; skipped {reasons}")
+    return out
+
+
+def locate(rec, P, a, log):
+    """Direct relocalization of each room frame in corridor-model coordinates."""
+    per_b: dict[str, list] = {}
+    for (na, nb, _), r in zip(rec["pairs"], P):
+        if r is None:
             continue
+        A = rec["ref_images"][na]
         R, t, n, hr = r
         RwA, CA = np.array(A["Rw"]), np.array(A["C"])
         per_b.setdefault(nb, []).append({"a": na, "Rw": RwA @ R.T, "P": CA, "D": RwA @ (-R.T @ t), "n": n})
-    log(f"  pair poses: {sum(len(v) for v in per_b.values())} usable; skipped {reasons}")
     est = {}
     for nb, L in per_b.items():
         if len(L) < 2:
@@ -458,18 +490,22 @@ def draw_pairs(rec, M, best_k, out: Path, n=4):
 def solve(rec: dict, M: list, a, log=print) -> dict:
     n_ok = sum(m is not None for m in M)
     out = {"room": rec["room"], "ref": rec["ref"], "layout": rec["layout"], "pairs": len(M), "matched": n_ok,
-           "settings": {k: getattr(a, k) for k in ("min_conf", "px", "pos_tol", "rot_tol", "min_ratio",
+           "settings": {k: getattr(a, k) for k in ("min_conf", "px", "score_px", "ref_width", "agree_rot",
+                                                   "agree_dir", "pos_tol", "rot_tol", "min_ratio",
                                                    "min_matches", "min_inliers", "min_frames")}}
-    sc = score_candidates(rec, M, a)
+    P = pair_poses(rec, M, a, log)
+    sc = score_candidates(rec, M, P, a)
     out["scores"] = sc
-    order = sorted(sc, key=lambda k: -sc[k]["mean_frac"])
+    order = sorted(sc, key=lambda k: (-sc[k]["agree"], -sc[k]["mean_frac"]))
     for k in order:
-        log(f"  candidate {k:6s}: epipolar share {sc[k]['mean_frac']:.3f} (pooled {sc[k]['pooled_frac']:.3f}, "
-            f"{sc[k]['pairs']} pairs){'  [fake]' if sc[k]['fake'] else ''}")
+        v = sc[k]
+        log(f"  candidate {k:6s}: pose agrees in {v['agree']:.3f} of {v['posed_pairs']} pairs (median rot err "
+            f"{v['rot_err_median']}, dir err {v['dir_err_median']} deg), epipolar share {v['mean_frac']:.3f}"
+            f"{'  [fake]' if v['fake'] else ''}")
     best = order[0] if order else None
-    ratio = (sc[best]["mean_frac"] / max(sc[order[1]]["mean_frac"], 1e-6)) if len(order) > 1 else None
+    ratio = (sc[best]["agree"] / max(sc[order[1]]["agree"], 1e-6)) if len(order) > 1 else None
     out["best"], out["ratio"] = best, (round(ratio, 3) if ratio is not None else None)
-    est = locate(rec, M, a, log)
+    est = locate(rec, P, a, log)
     out["relocalized"] = {n: {"C": [round(float(v), 4) for v in e["C"]], "rms": round(e["rms"], 4),
                               "angle": round(e["angle"], 1), "pairs": e["n_pairs"]} for n, e in est.items()}
     B = rec["room_images"]
@@ -511,7 +547,7 @@ def solve(rec: dict, M: list, a, log=print) -> dict:
         if sc[best]["fake"]:
             problems.append(f"a fake (shifted) candidate {best} scores best: the score cannot tell doors apart here")
         if ratio is not None and ratio < a.min_ratio:
-            problems.append(f"best/second epipolar share {ratio:.2f} < {a.min_ratio}")
+            problems.append(f"best/second pose-agreement share {ratio:.2f} < {a.min_ratio}")
     out["problems"] = problems
     out["ok"] = not problems
     if D:
@@ -581,7 +617,12 @@ def main(argv=None) -> int:
     p.add_argument("--out", type=Path, default=None, help="output base (default <pairs dir>/<room>_reloc)")
     p.add_argument("--project", type=Path, default=None, help="for --write-manual (default: from pairs.json)")
     p.add_argument("--min-conf", type=float, default=0.5)
-    p.add_argument("--px", type=float, default=2.0, help="epipolar tolerance (pixels of the room image)")
+    p.add_argument("--ref-width", type=float, default=1000.0,
+                   help="pixel tolerances are given at this image width (RoMa matches at ~864 px, photos are 4K)")
+    p.add_argument("--px", type=float, default=1.5, help="essential-matrix RANSAC tolerance (px at --ref-width)")
+    p.add_argument("--score-px", type=float, default=4.0, help="epipolar share tolerance (px at --ref-width)")
+    p.add_argument("--agree-rot", type=float, default=5.0, help="candidate pose agreement: rotation (deg)")
+    p.add_argument("--agree-dir", type=float, default=15.0, help="and translation direction (deg)")
     p.add_argument("--min-matches", type=int, default=100)
     p.add_argument("--min-inliers", type=int, default=60)
     p.add_argument("--max-h-ratio", type=float, default=0.9, help="homography/E inliers above this = planar, skip")
