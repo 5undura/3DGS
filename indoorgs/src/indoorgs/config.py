@@ -506,6 +506,14 @@ class MergeCfg:
     # = backdrops behind walls·below the floor (v5 horizontal distance removed even below the floor). Floating blobs in
     # the air near the path are dropped as before
     split_cover_cam_m: float = 0.8
+    # 12-09 floor ownership (final_v3 merge9: from inside room4 the corridor end wall showed through fog because the
+    # trajectory split gave room4's own west wall to the corridor, whose cameras are closer). Each section gets a
+    # floor mask (opaque floor splats per merge.split_floor_cell m cell); a section owns a cell where its floor is 4x denser than every other section.
+    # A splat over its own floor is kept; over another section's floor it goes to
+    # them; over no floor (walls between spaces) it is kept, so both faces of a shared wall stay. Overlaps (a room
+    # video's corridor part) keep the trajectory rule. Off = old behaviour.
+    split_floor: bool = False
+    split_floor_cell: float = 0.1
     # old method: drop splats outside the section's capture scope rooms. Off by default since 12-01 (also discarded
     # splats forming wall color -> black holes)
     crop_to_scope: bool = False
@@ -581,6 +589,11 @@ class MergeCfg:
     # (same person, same gimbal height: rooms get the corridor's scale), else register.route_free_camera_height.
     # 12-08: corridor camera at 1.00 plan units vs assumed 1.4 m made every room ~1.4x too big next to the corridor
     room_hint_cam_height: float | None = None
+    # 12-09: after room_hint, measure camera height above the floor on the trained splats (dense floor) in every
+    # section and rescale each room_hint room about its floor so it matches the plan sections (corridor).
+    # The sparse-point measurement above takes the lowest floor peak, which floor reflections push down: corridor12
+    # 1.209 vs 1.01 on splats, and rooms came out 0.98~1.25 (room3·4 ~20% too big -> rooms overlapped).
+    room_scale_splats: bool = True
     # also write per-section results to merged/parts/<section>.ply (same cropping·building coords, about 2x disk)
     write_parts: bool = True
     # ICP fine alignment near doors. Only horizontal rotation·translation used
@@ -850,10 +863,16 @@ def parse(data: dict) -> ProjectConfig:
     if mg.room_hint_cam_height is not None and (isinstance(mg.room_hint_cam_height, bool) or not isinstance(
             mg.room_hint_cam_height, (int, float)) or not mg.room_hint_cam_height > 0):
         raise ConfigError(f"merge.room_hint_cam_height = {mg.room_hint_cam_height!r}: null (measured) or a number > 0")
+    if not isinstance(mg.room_scale_splats, bool):
+        raise ConfigError(f"merge.room_scale_splats = {mg.room_scale_splats!r}: true/false")
     if mg.far_action not in ("keep", "pull", "drop"):
         raise ConfigError(f"merge.far_action = {mg.far_action!r}: keep | pull | drop")
     if isinstance(mg.split_cover, bool) or not isinstance(mg.split_cover, (int, float)) or mg.split_cover < 0:
         raise ConfigError(f"merge.split_cover = {mg.split_cover!r}: m >= 0 (0 = drop everything owned by others)")
+    if not isinstance(mg.split_floor, bool):
+        raise ConfigError(f"merge.split_floor = {mg.split_floor!r}: true/false")
+    if isinstance(mg.split_floor_cell, bool) or not isinstance(mg.split_floor_cell, (int, float)) or not 0.02 <= mg.split_floor_cell <= 0.5:
+        raise ConfigError(f"merge.split_floor_cell = {mg.split_floor_cell!r}: m in [0.02, 0.5]")
     if not isinstance(mg.split_bias, dict) or not all(
             isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) for k, v in mg.split_bias.items()):
         raise ConfigError(f"merge.split_bias = {mg.split_bias!r}: {{section name: m}} (negative = section gets more)")

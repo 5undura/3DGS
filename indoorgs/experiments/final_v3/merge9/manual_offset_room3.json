@@ -1,0 +1,10 @@
+{
+ "dx": -1.2073,
+ "dy": -2.5966,
+ "yaw_deg": 0.96,
+ "pivot": [
+  18.4067,
+  16.6618
+ ],
+ "source": "merge9: global_seam.py start run only (10 registered frames, yaw spread 1.8 deg); end run agrees on shift, yaw noisy"
+}

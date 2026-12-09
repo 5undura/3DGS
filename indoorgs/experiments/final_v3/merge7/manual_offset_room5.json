@@ -1,0 +1,10 @@
+{
+ "dx": -1.7913,
+ "dy": -2.5316,
+ "yaw_deg": -6.847,
+ "pivot": [
+  25.422,
+  17.369
+ ],
+ "source": "merge7 experiment: RoMa direct relocalization (11 frames); rescaled about door anchor (23.62, 15.25) k=0.9783"
+}

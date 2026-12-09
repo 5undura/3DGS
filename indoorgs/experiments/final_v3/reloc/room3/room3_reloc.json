@@ -1,0 +1,88 @@
+{
+ "room": "room3",
+ "ref": "corridor12",
+ "layout": "experiments\\final_v3\\layout_merge1.json",
+ "pairs": 1188,
+ "matched": 1188,
+ "settings": {
+  "min_conf": 0.5,
+  "px": 2.0,
+  "pos_tol": 0.3,
+  "rot_tol": 3.0,
+  "min_ratio": 1.5,
+  "min_matches": 100,
+  "min_inliers": 60,
+  "min_frames": 5
+ },
+ "scores": {
+  "1": {
+   "pairs": 1180,
+   "mean_frac": 0.0035,
+   "pooled_frac": 0.0035,
+   "fake": false
+  },
+  "fake+": {
+   "pairs": 1180,
+   "mean_frac": 0.0037,
+   "pooled_frac": 0.0042,
+   "fake": true
+  },
+  "fake-": {
+   "pairs": 1180,
+   "mean_frac": 0.004,
+   "pooled_frac": 0.0045,
+   "fake": true
+  }
+ },
+ "best": "fake-",
+ "ratio": 1.081,
+ "relocalized": {
+  "f_00043_000205.jpg": {
+   "C": [
+    16.0077,
+    12.0198,
+    0.8139
+   ],
+   "rms": 0.0226,
+   "angle": 12.8,
+   "pairs": 6
+  },
+  "f_00076_000333.jpg": {
+   "C": [
+    16.1754,
+    12.0641,
+    0.9178
+   ],
+   "rms": 0.0142,
+   "angle": 11.0,
+   "pairs": 6
+  },
+  "f_04054_028329.jpg": {
+   "C": [
+    23.9236,
+    14.8698,
+    1.1242
+   ],
+   "rms": 0.0117,
+   "angle": 22.5,
+   "pairs": 4
+  }
+ },
+ "direct": {
+  "all": {
+   "reason": "3 relocalized frames (min 5)"
+  },
+  "start": {
+   "reason": "2 relocalized frames (min 5)"
+  },
+  "end": {
+   "reason": "1 relocalized frames (min 5)"
+  }
+ },
+ "problems": [
+  "no direct relocalization",
+  "a fake (shifted) candidate fake- scores best: the score cannot tell doors apart here",
+  "best/second epipolar share 1.08 < 1.5"
+ ],
+ "ok": false
+}

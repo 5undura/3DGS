@@ -326,7 +326,10 @@ def pair_pose(m, A, B, a):
         return None, f"{int(keep.sum())} confident matches"
     xa, xb = normalize(m["xyA"][keep], A["K"]), normalize(m["xyB"][keep], B["K"])
     th = a.px / B["K"][0]
-    E, mask = cv2.findEssentialMat(xa, xb, np.eye(3), method=cv2.RANSAC, prob=0.9999, threshold=th)
+    try:  # degenerate samples (e.g. near-duplicate points) can trip OpenCV's solvePoly assertion
+        E, mask = cv2.findEssentialMat(xa, xb, np.eye(3), method=cv2.RANSAC, prob=0.9999, threshold=th)
+    except cv2.error:
+        return None, "no essential matrix"
     if E is None or E.shape != (3, 3):
         return None, "no essential matrix"
     n_e = int(mask.sum())

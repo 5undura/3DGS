@@ -105,8 +105,11 @@ def wall_crossings(path2, strong, lo, cell, step_frac=0.5, min_run=2):
 
 
 def match(ref2, room2, pivot, cams2, *, cell=0.04, search=4.0, yaw_range=20.0, yaw_step=1.0,
-          scale_range=0.0, scale_step=0.025, cam_clear=0.15, radius=2.5):
+          scale_range=0.0, scale_step=0.025, cam_clear=0.15, radius=2.5, scope=None):
     """ref2, room2: 2D wall points (building coords). Room moves: p' = s R (p - pivot) + pivot + t.
+    scope: None or (C_in2, dist_fn, margin): candidates that put the centroid of the room's own cameras (C_in2) more
+    than margin from its captured plan rooms (dist_fn) are dropped (12-09: without this, look-alike corridor walls
+    moved rooms 2~3 m into the next room's place).
     Returns best dict and a list of top candidates."""
     pad = search + radius + 1.0            # the window moved by the largest shift must not wrap around
     lo = np.minimum(room2.min(0), cams2.min(0)) - pad
@@ -170,8 +173,12 @@ def match(ref2, room2, pivot, cams2, *, cell=0.04, search=4.0, yaw_range=20.0, y
             ij = np.floor((Pc - lo) / cell).astype(int)
             okc = np.all((ij >= 0) & (ij < np.array(shape)), axis=1)
             in_wall = float(grown[ij[okc, 0], ij[okc, 1]].mean()) if okc.any() else 1.0
+            sd = None
+            if scope is not None:
+                sd = float(scope[1](((scope[0] - pivot) @ Rm.T + pivot + t).mean(0)))
             out.append({"yaw": yaw, "scale": s, "t": t, "score": float(Cw[i, j]), "cams_in_wall": in_wall,
-                        "crossings": wall_crossings(Pc, strong, lo, cell)})
+                        "crossings": wall_crossings(Pc, strong, lo, cell), "scope_dist": sd,
+                        "out_of_scope": sd is not None and sd > scope[2]})
             r = int(round(0.6 / cell))
             Cw[max(0, i - r):i + r + 1, max(0, j - r):j + r + 1] = -1
         return out
@@ -184,14 +191,16 @@ def match(ref2, room2, pivot, cams2, *, cell=0.04, search=4.0, yaw_range=20.0, y
     for y in yaws:
         for s in scales:
             cands += score(float(y), float(s))
-    good = [c for c in cands if c["cams_in_wall"] <= 0.1] or cands
+    ins = [c for c in cands if not c["out_of_scope"]] or cands
+    good = [c for c in ins if c["cams_in_wall"] <= 0.1] or ins
     best = max(good, key=rank)
     # refine yaw/scale around the best
     for y in np.arange(best["yaw"] - yaw_step, best["yaw"] + yaw_step + 1e-9, yaw_step / 5):
         for s in (np.arange(best["scale"] - scale_step, best["scale"] + scale_step + 1e-9, scale_step / 2.5)
                   if scale_range > 0 else [1.0]):
             cands += score(float(y), float(s))
-    good = [c for c in cands if c["cams_in_wall"] <= 0.1] or cands
+    ins = [c for c in cands if not c["out_of_scope"]] or cands
+    good = [c for c in ins if c["cams_in_wall"] <= 0.1] or ins
     good.sort(key=rank, reverse=True)
     best = good[0]
     # second-best clearly different place (shift > 0.6). Same place with a slightly different yaw/scale is the same
@@ -291,13 +300,17 @@ def main(argv=None) -> int:
     ap.add_argument("--write-manual", action="store_true", help="write sections/<room>/manual_offset.json")
     ap.add_argument("--min-score", type=float, default=0.25, help="--write-manual only above this score")
     ap.add_argument("--max-second", type=float, default=0.9, help="--write-manual only if 2nd peak below this ratio")
+    ap.add_argument("--scope-margin", type=float, default=1.0,
+                    help="keep the room's own cameras' centroid within this of its captured plan rooms "
+                         "(sections/<room>/scope.json, floorplan/plan.json boxes); <= 0 = off")
     a = ap.parse_args(argv)
 
     a.out.parent.mkdir(parents=True, exist_ok=True)
     lay = json.loads((a.layout or a.project / "merged" / "layout.json").read_text(encoding="utf-8-sig"))
     S = lay["sections"]
     Mref, Mroom = np.array(S[a.ref]["matrix_4x4"]), np.array(S[a.room]["matrix_4x4"])
-    cam_h = a.cam_h or float((S[a.room].get("room_hint") or {}).get("cam_height_used") or 1.2)
+    rs = S[a.room].get("room_scale") or {}
+    cam_h = a.cam_h or (float(rs["cam_height"]) * float(rs["k"]) if rs.get("applied") else None)         or float((S[a.room].get("room_hint") or {}).get("cam_height_used") or 1.2)
 
     def sec_model(n):
         for d in ("data_clean", "data"):
@@ -333,6 +346,27 @@ def main(argv=None) -> int:
         return 2
     rec = {"room": a.room, "ref": a.ref, "cam_h": cam_h, "near_frac": round(float((dmin < a.near).mean()), 3),
            "runs": {}}
+    scope = None
+    sc_f, pl_f = a.project / "sections" / a.room / "scope.json", a.project / "floorplan" / "plan.json"
+    if a.scope_margin > 0 and sc_f.exists() and pl_f.exists():
+        ids = json.loads(sc_f.read_text(encoding="utf-8-sig")).get("rooms") or []
+        boxes = [r["box"] for r in json.loads(pl_f.read_text(encoding="utf-8-sig"))["rooms"] if r["id"] in ids]
+        if boxes:
+            def box_dist(p, boxes=boxes):
+                ds = []
+                for b in boxes:
+                    th = -math.radians(b.get("yaw_deg", 0.0))
+                    q = np.asarray(p, float) - np.asarray(b["center"], float)
+                    q = np.array([math.cos(th) * q[0] - math.sin(th) * q[1], math.sin(th) * q[0] + math.cos(th) * q[1]])
+                    ds.append(float(np.linalg.norm(np.maximum(np.abs(q) - np.asarray(b["size"], float) / 2, 0))))
+                return min(ds)
+            Cin = Croom[dmin >= a.near][:, :2]
+            if len(Cin) < 10:
+                Cin = Croom[:, :2]
+            scope = (Cin, box_dist, a.scope_margin)
+            d0 = box_dist(Cin.mean(0))
+            rec["scope"] = {"rooms": ids, "margin": a.scope_margin, "start_dist": round(d0, 3)}
+            print(f"  scope: plan rooms {ids}, room camera centroid {d0:.2f} from them now (keep within {a.scope_margin})")
     sets = [(n, r) for n, r in runs]
     if len(runs) == 2:
         sets.append(("both", np.concatenate([r for _, r in runs])))
@@ -347,7 +381,7 @@ def main(argv=None) -> int:
         piv = Cr[:, :2].mean(0)
         b, lo, shape = match(Wref[:, :2], W[:, :2], piv, Cr[:, :2], cell=a.cell, search=a.search,
                              yaw_range=a.yaw_range, yaw_step=a.yaw_step, scale_range=a.scale_range,
-                             radius=a.radius)
+                             radius=a.radius, scope=scope)
         th = math.radians(b["yaw"])
         Rm = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]]) * b["scale"]
         moved = (W[:, :2] - piv) @ Rm.T + piv + b["t"]
@@ -359,7 +393,8 @@ def main(argv=None) -> int:
              "shift_m": round(float(np.linalg.norm(b["t"])), 3), "score": round(b["score"], 4),
              "score_start": b["score_start"], "second_ratio": b["second_ratio"], "second": b["second"],
              "cams_in_wall": round(b["cams_in_wall"], 3), "crossings": b["crossings"], "floor_dz": floor_dz,
-             "at_edge": b["at_edge"]}
+             "at_edge": b["at_edge"], "scope_dist": None if b["scope_dist"] is None else round(b["scope_dist"], 3),
+             "out_of_scope": b["out_of_scope"]}
         rec["runs"][name] = r
         best_all[name] = (b, piv)
         slices[name] = (Wref, W, Cr, lo, shape)
@@ -367,7 +402,9 @@ def main(argv=None) -> int:
               f"shift ({b['t'][0]:+.2f}, {b['t'][1]:+.2f}) = {r['shift_m']:.2f}, score {b['score']:.3f} "
               f"(start {b['score_start']:.3f}), 2nd/1st {b['second_ratio']}, cams in wall {b['cams_in_wall']:.0%}, "
               f"path through walls {b['crossings']}"
-              + (f", AT SEARCH EDGE {b['at_edge']}" if b["at_edge"] else ""))
+              + (f", AT SEARCH EDGE {b['at_edge']}" if b["at_edge"] else "")
+              + ("" if b["scope_dist"] is None else f", {b['scope_dist']:.2f} from plan rooms"
+                 + (" (OUT OF SCOPE: no candidate inside)" if b["out_of_scope"] else "")))
         hi = lo + np.array(shape) * a.cell
         draw(a.out.parent / f"{a.out.name}_{name}.png", Wref[:, :2], W[:, :2], moved, Cr[:, :2], camsa, lo, hi)
     if not best_all:
@@ -381,7 +418,7 @@ def main(argv=None) -> int:
         return (C2 - piv) @ Rm.T + piv + c["t"]
 
     def clean(c):
-        return c["crossings"] == 0 and c["cams_in_wall"] <= 0.1 and not c.get("at_edge")
+        return c["crossings"] == 0 and c["cams_in_wall"] <= 0.1 and not c.get("at_edge") and not c["out_of_scope"]
 
     # 1) seam image alignment pose (COLMAP, rejected by merge for too few images / small spread) as a cross-check:
     #    the best candidate that puts the run's cameras within 0.3 of where that pose puts them
@@ -397,7 +434,7 @@ def main(argv=None) -> int:
             C2 = Croom[idx][:, :2]
             target = apply(D, Croom[idx])[:, :2]
             errs = [(float(np.linalg.norm(moved_cams(c, piv, C2) - target, axis=1).mean()), c) for c in b["pool"]
-                    if c["crossings"] == 0]
+                    if c["crossings"] == 0 and not c["out_of_scope"]]
             e_best = float(np.linalg.norm(moved_cams(b, piv, C2) - target, axis=1).mean())
             hit = next(((e, c) for e, c in errs if e < 0.3), None)
             rec["runs"][name]["seam_err_best"] = round(e_best, 3)

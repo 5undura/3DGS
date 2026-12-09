@@ -1,0 +1,10 @@
+{
+ "dx": -2.102,
+ "dy": 0.3002,
+ "yaw_deg": -91.432,
+ "pivot": [
+  24.613,
+  12.68
+ ],
+ "source": "merge9: global_seam.py (51 inliers, resid 3.96 cm), splat-height scale kept about seam (22.38,14.08)"
+}

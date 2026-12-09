@@ -1,0 +1,9 @@
+room4: 1920/1920 pairs matched
+  candidate 3     : epipolar share 0.004 (pooled 0.003, 1914 pairs)
+  candidate 2     : epipolar share 0.004 (pooled 0.003, 1914 pairs)
+  candidate 1     : epipolar share 0.003 (pooled 0.003, 1914 pairs)
+  pair poses: 1847 usable; skipped {'inliers in front': 35, 'E inliers': 30, 'planar': 1, 'confident matches': 6, 'essential matrix': 1}
+  direct all  : none (2 relocalized frames (min 5))
+  direct start: none (1 relocalized frames (min 5))
+  direct end  : none (1 relocalized frames (min 5))
+-> UNRESOLVED: best 3 (ratio 1.029); no direct relocalization; best/second epipolar share 1.03 < 1.5

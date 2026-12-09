@@ -1,0 +1,138 @@
+{
+ "room": "room4",
+ "ref": "corridor12",
+ "cam_h": 1.0052699699999998,
+ "near_frac": 1.0,
+ "runs": {
+  "start": {
+   "frames": [
+    0,
+    195
+   ],
+   "n_frames": 196,
+   "wall_pts": 42335,
+   "ref_pts": 91927,
+   "pivot": [
+    23.178,
+    12.429
+   ],
+   "yaw_deg": -2.1,
+   "scale": 1.0,
+   "shift": [
+    3.12,
+    1.92
+   ],
+   "shift_m": 3.663,
+   "score": 0.4148,
+   "score_start": 0.0736,
+   "second_ratio": 0.858,
+   "second": {
+    "yaw": -1.6999999999999993,
+    "scale": 1.0,
+    "crossings": 0,
+    "t": [
+     -2.72,
+     3.6
+    ],
+    "score": 0.3559
+   },
+   "cams_in_wall": 0.092,
+   "crossings": 0,
+   "floor_dz": -0.009,
+   "at_edge": [],
+   "scope_dist": 1.303,
+   "out_of_scope": true
+  },
+  "end": {
+   "frames": [
+    788,
+    983
+   ],
+   "n_frames": 196,
+   "wall_pts": 47492,
+   "ref_pts": 93512,
+   "pivot": [
+    23.822,
+    12.587
+   ],
+   "yaw_deg": -3.2,
+   "scale": 1.0,
+   "shift": [
+    0.68,
+    2.04
+   ],
+   "shift_m": 2.15,
+   "score": 0.3517,
+   "score_start": 0.0845,
+   "second_ratio": null,
+   "second": null,
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": -0.02,
+   "at_edge": [
+    "yaw"
+   ],
+   "scope_dist": 0.66,
+   "out_of_scope": false
+  },
+  "both": {
+   "frames": [
+    0,
+    983
+   ],
+   "n_frames": 392,
+   "wall_pts": 48004,
+   "ref_pts": 92802,
+   "pivot": [
+    23.5,
+    12.508
+   ],
+   "yaw_deg": -3.0,
+   "scale": 1.0,
+   "shift": [
+    0.68,
+    2.04
+   ],
+   "shift_m": 2.15,
+   "score": 0.351,
+   "score_start": 0.0824,
+   "second_ratio": null,
+   "second": null,
+   "cams_in_wall": 0.0,
+   "crossings": 0,
+   "floor_dz": -0.01,
+   "at_edge": [
+    "yaw"
+   ],
+   "scope_dist": 0.645,
+   "out_of_scope": false
+  }
+ },
+ "scope": {
+  "rooms": [
+   "room11"
+  ],
+  "margin": 1.0,
+  "start_dist": 0.0
+ },
+ "start_end_agree": {
+  "cam_diff": 2.451,
+  "pivots_apart": 0.663
+ },
+ "candidates": {
+  "run": "start",
+  "list": []
+ },
+ "pick": null,
+ "how": null,
+ "ok": false,
+ "manual_offset": {
+  "dx": 3.12,
+  "dy": 1.92,
+  "yaw_deg": -2.1,
+  "pivot": [
+   23.1779,
+   12.4292
+  ]
+ }
+}

@@ -451,6 +451,91 @@ def plan_camera_height(models_paths, log=lambda m: None) -> tuple[float | None, 
     return (float(np.median(hs)) if hs else None), rec
 
 
+def splat_cam_height(ply, M: np.ndarray, C: np.ndarray, radius: float = 0.6) -> dict:
+    """Camera height above the floor on trained splats (building units after M). C: camera centers (section coords).
+    Floor = strongest 2 cm peak of the absolute z of opaque splats within radius (horizontal) of a camera, 0.3~4
+    units below the median camera z (strongest, not lowest: floor reflections make a weaker copy below the floor).
+    Absolute z, not z relative to the nearest camera: a handheld camera goes up and down 0.7~1.3 along the path and
+    that smeared the relative peak (corridor12 gave 1.20 instead of 1.01).
+    Camera height = median camera z - floor z."""
+    from ..colmap import scale_cue
+    P = align.apply(M, seams.read_cloud(ply))
+    Cw = align.apply(M, np.asarray(C, float))
+    _, d = scale_cue._nearest_cam(P[:, :2], Cw[:, :2])
+    cz = float(np.median(Cw[:, 2]))
+    z = P[d < radius, 2]
+    sel = z[(z >= cz - 4.0) & (z <= cz - 0.3)]
+    if len(sel) < 200:
+        return {"ok": False, "reason": f"only {len(sel)} splats below the cameras"}
+    e = np.arange(cz - 4.0, cz - 0.3 + 0.02, 0.02)
+    h, e = np.histogram(sel, e)
+    hs = np.convolve(h, np.array([1, 2, 3, 2, 1.0]) / 9, mode="same")
+    f0 = e[int(np.argmax(hs))] + 0.01
+    f = float(np.median(sel[np.abs(sel - f0) <= 0.06]))
+    return {"ok": True, "cam_height": round(cz - f, 4), "floor_z": round(f, 4), "n": int(len(sel))}
+
+
+def _section_cams(paths) -> np.ndarray | None:
+    from ..colmap import model as cmodel
+    for src in (paths.data_clean, paths.data):
+        try:
+            m = cmodel.read_model(src / "sparse" / "0")
+        except FileNotFoundError:
+            continue
+        if m.images:
+            return np.array([im.center for im in sorted(m.images.values(), key=lambda im: im.name)])
+    return None
+
+
+def rescale_rooms(names, on_plan, layout, plys, secmap, log=lambda m: None, k_lim=(0.6, 1.6)) -> dict:
+    """merge.room_scale_splats: scale each room_hint section about its floor point under its camera centroid so its
+    splat camera height equals the median of the plan sections'. Returns a record (also put in layout[n])."""
+    refs = {}
+    for n in on_plan:
+        C = _section_cams(secmap[n][1])
+        if C is None:
+            continue
+        r = splat_cam_height(plys[n], layout[n]["matrix"], C)
+        if r["ok"]:
+            refs[n] = r["cam_height"]
+    rec = {"ref": refs}
+    if not refs:
+        log("room scale (splats): no plan-section camera height measured, rooms unchanged")
+        return rec
+    h_ref = float(np.median(list(refs.values())))
+    rec["h_ref"] = round(h_ref, 4)
+    for n in names:
+        if n in on_plan or not layout.get(n, {}).get("source", "").startswith("room_hint"):
+            continue
+        C = _section_cams(secmap[n][1])
+        if C is None:
+            continue
+        M = layout[n]["matrix"]
+        r = splat_cam_height(plys[n], M, C)
+        if not r["ok"]:
+            log(f"{n}: room scale (splats) not measured ({r['reason']}), unchanged")
+            continue
+        k = h_ref / r["cam_height"]
+        r["k"] = round(k, 4)
+        if not k_lim[0] <= k <= k_lim[1]:
+            r["applied"] = False
+            log(f"{n}: room scale (splats) x{k:.3f} outside {k_lim}, unchanged (camera height {r['cam_height']} vs "
+                f"plan sections {h_ref:.3f})")
+        else:
+            Cw = align.apply(M, C)
+            piv = np.array([*np.median(Cw[:, :2], 0), r["floor_z"]])
+            S = np.eye(4)
+            S[:3, :3] *= k
+            S[:3, 3] = piv - k * piv
+            layout[n]["matrix"] = S @ M
+            r["applied"], r["pivot"] = True, [round(float(v), 4) for v in piv]
+            log(f"{n}: room scale (splats) x{k:.3f}: camera height {r['cam_height']} -> {h_ref:.3f} (plan sections "
+                f"{refs})")
+        layout[n]["room_scale"] = r
+        rec[n] = r
+    return rec
+
+
 def room_hint_section(pr, sec, paths, plan, log=lambda m: None,
                       h_cam: float | None = None) -> tuple[np.ndarray | None, dict]:
     """Section without placement: if a captured room (manual) is set, place roughly with placement.room_hint
@@ -674,6 +759,9 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
             continue
         pts[n] = align.apply(layout[n]["matrix"], plyio.read_xyz(plys[n]))
         owners[n], recs[n] = seams.split_owner(pts[n], cams, mc.split_band, bias)
+    forced = {}
+    if getattr(mc, "split_floor", False):
+        forced = floor_ownership(names, pts, plys, cams, owners, float(mc.split_floor_cell), log)
     # pass 2 (12-05 hole diagnosis): splats handed to another owner are dropped only if that owner actually kept
     # splats there (within split_cover m). Dropping splats other sections lack, like the 'backdrop' behind walls,
     # makes semi-transparent surfaces see-through (corridor 2: 270k dropped).
@@ -722,6 +810,8 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
                     lone = lone[dc > near_m]
                 keep[lone] = True
                 rescued += len(lone)
+        if n in forced:
+            keep &= ~forced[n]
         if n in masks:
             keep &= masks[n]
         k = int(keep.sum())
@@ -734,6 +824,64 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
         notes.append(msg)
         log(msg)
     del pts, trees
+
+
+def floor_density(P: np.ndarray, opacity: np.ndarray, lo, shape, cell: float, z_tol: float = 0.12) -> np.ndarray:
+    """Opaque floor splats (|z| <= z_tol, plan floor 0) per cell, 3x3 box-smoothed."""
+    from scipy import ndimage
+    op = 1.0 / (1.0 + np.exp(-opacity))
+    X = P[(op > 0.5) & (np.abs(P[:, 2]) <= z_tol), :2]
+    ij = np.floor((X - lo) / cell).astype(int)
+    ok = (ij[:, 0] >= 0) & (ij[:, 1] >= 0) & (ij[:, 0] < shape[0]) & (ij[:, 1] < shape[1])
+    D = np.zeros(shape, np.float32)
+    np.add.at(D, (ij[ok, 0], ij[ok, 1]), 1.0)
+    return ndimage.uniform_filter(D, 3)
+
+
+def floor_ownership(names, pts, plys, cams, owners, cell: float, log=lambda m: None,
+                    ratio: float = 4.0, min_count: float = 2.0) -> dict:
+    """merge.split_floor (12-09): change owners in place by floor masks; return {section: splats forced to drop}
+    (over only other sections' floors: not rescued by split_cover)."""
+    idx = [i for i, n in enumerate(names) if n in owners]
+    allp = np.concatenate([pts[names[i]][:, :2] for i in idx])
+    lo = np.percentile(allp, 0.1, axis=0) - 1.0
+    hi = np.percentile(allp, 99.9, axis=0) + 1.0
+    shape = tuple(np.ceil((hi - lo) / cell).astype(int) + 1)
+    D = {}
+    for i in idx:
+        n = names[i]
+        D[i] = floor_density(pts[n], plyio.read_fields(plys[n], ["opacity"])["opacity"], lo, shape, cell)
+    # a section owns a floor cell when its floor is dense there and several times denser than every other section's
+    # (a room floor seen by the corridor only through the door is sparse in the corridor model); else shared
+    F = {}
+    for i in idx:
+        other = np.max([D[j] for j in idx if j != i], 0) if len(idx) > 1 else np.zeros(shape, np.float32)
+        F[i] = (D[i] >= min_count) & (D[i] >= ratio * other)
+    shared = np.zeros(shape, bool)
+    for i in idx:
+        shared |= D[i] >= min_count
+    for i in idx:
+        shared &= ~F[i]
+    forced = {}
+    for i in idx:
+        n = names[i]
+        ij = np.clip(np.floor((pts[n][:, :2] - lo) / cell).astype(int), 0, np.array(shape) - 1)
+        own = F[i][ij[:, 0], ij[:, 1]]
+        other = np.full(len(ij), -1, np.int32)
+        for j in idx:
+            if j != i:
+                other[(other < 0) & F[j][ij[:, 0], ij[:, 1]]] = j
+        o = owners[n]
+        sh = shared[ij[:, 0], ij[:, 1]]
+        mine = own
+        theirs = other >= 0
+        wall = ~own & ~theirs & ~sh
+        o[mine | wall] = i
+        o[theirs] = other[theirs]
+        forced[n] = theirs
+        log(f"{n}: floor ownership: own floor {int(mine.sum()):,}, walls/outside kept {int(wall.sum()):,}, "
+            f"over other floors dropped {int(theirs.sum()):,}, shared floor (trajectory rule) {int(sh.sum()):,}")
+    return forced
 
 
 def far_mask(P: np.ndarray, plan=None, cams: np.ndarray | None = None, *, margin: float = 1.0, z_pad: float | None = 0.5,
@@ -993,6 +1141,10 @@ class Merge(Stage):
             return StageResult(False, f"sections without placement {lost}: need plan registration (plan.json + "
                                       "pose_prior_mapper), per-section matrix_4x4 in merged/layout.json, or a captured "
                                       "room picked in the GUI (\"Which room is this video?\")")
+        # room scale from splat camera height (merge.room_scale_splats), before the manual position
+        if pr.cfg.merge.room_scale_splats and on_plan and any(
+                layout[n].get("source") == "room_hint" for n in names):
+            rescale_rooms(names, on_plan, layout, plys, secmap, ctx.log)
         # manual position (GUI "manual position adjust"): applied before auto alignment
         for s, p in secs:
             try:

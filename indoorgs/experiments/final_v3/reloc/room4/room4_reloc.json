@@ -1,0 +1,77 @@
+{
+ "room": "room4",
+ "ref": "corridor12",
+ "layout": "experiments\\final_v3\\layout_merge1.json",
+ "pairs": 1920,
+ "matched": 1920,
+ "settings": {
+  "min_conf": 0.5,
+  "px": 2.0,
+  "pos_tol": 0.3,
+  "rot_tol": 3.0,
+  "min_ratio": 1.5,
+  "min_matches": 100,
+  "min_inliers": 60,
+  "min_frames": 5
+ },
+ "scores": {
+  "1": {
+   "pairs": 1914,
+   "mean_frac": 0.0026,
+   "pooled_frac": 0.0025,
+   "fake": false
+  },
+  "2": {
+   "pairs": 1914,
+   "mean_frac": 0.0035,
+   "pooled_frac": 0.0034,
+   "fake": false
+  },
+  "3": {
+   "pairs": 1914,
+   "mean_frac": 0.0036,
+   "pooled_frac": 0.0034,
+   "fake": false
+  }
+ },
+ "best": "3",
+ "ratio": 1.029,
+ "relocalized": {
+  "f_01593_007202.jpg": {
+   "C": [
+    22.4654,
+    13.0288,
+    0.9351
+   ],
+   "rms": 0.0233,
+   "angle": 48.9,
+   "pairs": 3
+  },
+  "f_00021_000089.jpg": {
+   "C": [
+    27.0297,
+    15.043,
+    1.1019
+   ],
+   "rms": 0.0111,
+   "angle": 13.2,
+   "pairs": 3
+  }
+ },
+ "direct": {
+  "all": {
+   "reason": "2 relocalized frames (min 5)"
+  },
+  "start": {
+   "reason": "1 relocalized frames (min 5)"
+  },
+  "end": {
+   "reason": "1 relocalized frames (min 5)"
+  }
+ },
+ "problems": [
+  "no direct relocalization",
+  "best/second epipolar share 1.03 < 1.5"
+ ],
+ "ok": false
+}

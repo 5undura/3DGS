@@ -1,0 +1,10 @@
+{
+ "dx": -2.76,
+ "dy": -2.44,
+ "yaw_deg": 0.2,
+ "pivot": [
+  29.041,
+  17.3701
+ ],
+ "source": "merge8: corridor_match on scaled layout (scale/match/room6.json), RoMa 3 frames agree"
+}
