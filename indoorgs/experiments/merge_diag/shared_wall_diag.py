@@ -24,7 +24,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from indoorgs import plyio  # noqa: E402
 
-COL = {"room": (220, 120, 40), "corr": (40, 150, 255), "other": (60, 200, 60), "empty": (40, 40, 230)}  # BGR
+COL = {"room": (220, 120, 40), "corr": (40, 150, 255), "other": (60, 200, 60), "empty": (40, 40, 230),
+       "dropped": (230, 60, 230)}  # BGR
 
 
 def sig(x):
@@ -66,6 +67,8 @@ def main() -> int:
     ap.add_argument("--inner-m", type=float, default=0.3)
     ap.add_argument("--ring-m", type=float, default=0.25, help="경계 칸에서 이 거리 안의 높은 벽을 봄")
     ap.add_argument("--tall-frac", type=float, default=0.6, help="높은 벽 = 0.2 m 층 중 이 비율 이상 채움 (책상 등 낮은 가구 제외)")
+    ap.add_argument("--project", type=Path, default=None,
+                    help="프로젝트 폴더: 주면 split 전 구간 PLY 도 봐서 '벽 없음' 을 split 이 지움 / 원래 없음 으로 나눔")
     ap.add_argument("--margin", type=float, default=1.5, help="그림 범위 = 발자국 + margin")
     a = ap.parse_args()
     import cv2
@@ -78,6 +81,20 @@ def main() -> int:
     print("sections:", secs)
     data = {s: load(parts / f"{s}.ply") for s in secs}
     rooms = [r for r in a.rooms.split(",") if r in data]
+    pre = {}                       # split 전 방 PLY (건물 좌표; merged/layout.json 행렬)
+    if a.project is not None:
+        from indoorgs.project import Project
+        from indoorgs.colmap import joint
+        from indoorgs.stages.merge import section_ply
+        pr = Project(a.project)
+        mats = joint.read_layout_matrices(a.merged / "layout.json")
+        for sec, paths in pr.sections():
+            if sec.name in rooms and sec.name in mats:
+                src = section_ply(pr, sec, paths)
+                Q, oq = load(src)
+                sc, R, t = plyio.similarity_parts(mats[sec.name])
+                pre[sec.name] = (sc * Q @ R.T + t, oq)
+                print(f"{sec.name}: pre-split {src} ({len(Q):,})")
     summary = {}
     for r in rooms:
         P, o = data[r]
@@ -131,16 +148,26 @@ def main() -> int:
         cls[edge & ~near["room"] & near["corr"]] = 2
         cls[edge & ~near["room"] & ~near["corr"] & near["other"]] = 3
         cls[edge & ~near["room"] & ~near["corr"] & ~near["other"]] = 4
+        if r in pre:              # '벽 없음' 칸: split 전 방에는 높은 벽이 있었나
+            Q, oq = pre[r]
+            layers = np.zeros((H, W), np.int32)
+            for b in range(nb):
+                zb = (Q[:, 2] >= a.z_lo + b * 0.2) & (Q[:, 2] < a.z_lo + (b + 1) * 0.2) & (oq >= a.solid)
+                layers += counts(Q, zb, x0, y0, a.cell, W, H) > 0
+            had = ndimage.binary_dilation(layers >= a.tall_frac * nb, iterations=kr)
+            cls[(cls == 4) & had] = 5                 # 5 split 이 지움 (원래 방 벽 있었음)
+            cls[(cls == 2) & had] = 6                 # 6 방 벽을 지우고 복도 벽만 남김
         rec["edge_cells"] = ne
         rec["edge_share"] = {k: round(float((cls == v).sum() / max(ne, 1)), 3)
-                             for k, v in (("room_wall", 1), ("corridor_only", 2), ("other_room_only", 3), ("nothing", 4))}
+                             for k, v in (("room_wall", 1), ("corridor_only", 2), ("other_room_only", 3), ("nothing", 4),
+                                         ("nothing_split_dropped", 5), ("corridor_only_split_dropped", 6))}
         summary[r] = rec
         print(r, json.dumps(rec, ensure_ascii=False))
         # 그림
         mid = np.clip(img_mid, 0, 255).astype(np.uint8)
         rimg = np.zeros((H, W, 3), np.uint8)
         rimg[F] = (50, 50, 50)
-        for v, kd in ((1, "room"), (2, "corr"), (3, "other"), (4, "empty")):
+        for v, kd in ((1, "room"), (2, "corr"), (3, "other"), (4, "empty"), (5, "dropped"), (6, "dropped")):
             m = ndimage.binary_dilation(cls == v, iterations=1)
             rimg[m] = COL[kd]
         mid[edge & (mid.sum(-1) == 0)] = (90, 90, 90)
@@ -153,7 +180,7 @@ def main() -> int:
         sc = max(1, int(1400 / max(pane.shape[:2])))
         pane = cv2.resize(pane, None, fx=sc, fy=sc, interpolation=cv2.INTER_NEAREST)
         cv2.putText(pane, f"{r}  L: z {a.z_lo}-{a.z_hi} solid (blue=room orange=corr green=other)  "
-                    f"M: tall walls  R: room edge: blue=room wall orange=corr only red=none", (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+                    f"M: tall walls  R: room edge: blue=room wall orange=corr only red=none (pink=split dropped)", (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
         cv2.imwrite(str(out / f"{r}.png"), pane)
     (out / "shared_wall_diag.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding="utf-8")
     print("->", out)
