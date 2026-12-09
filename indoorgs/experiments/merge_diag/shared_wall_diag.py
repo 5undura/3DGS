@@ -64,7 +64,8 @@ def main() -> int:
     ap.add_argument("--solid", type=float, default=0.5, help="불투명 기준 (sigmoid opacity)")
     ap.add_argument("--fog", type=float, default=0.05, help="안개 하한 (fog..solid = 반투명)")
     ap.add_argument("--inner-m", type=float, default=0.3)
-    ap.add_argument("--ring-m", type=float, default=0.4)
+    ap.add_argument("--ring-m", type=float, default=0.25, help="경계 칸에서 이 거리 안의 높은 벽을 봄")
+    ap.add_argument("--tall-frac", type=float, default=0.6, help="높은 벽 = 0.2 m 층 중 이 비율 이상 채움 (책상 등 낮은 가구 제외)")
     ap.add_argument("--margin", type=float, default=1.5, help="그림 범위 = 발자국 + margin")
     a = ap.parse_args()
     import cv2
@@ -88,6 +89,8 @@ def main() -> int:
         x0, y0 = lo - a.margin
         W, H = (np.ceil((hi - lo + 2 * a.margin) / a.cell)).astype(int)
         floor = counts(P, fl, x0, y0, a.cell, W, H) > 0
+        midr = (P[:, 2] >= a.z_lo) & (P[:, 2] <= a.z_hi) & (o >= a.solid)
+        floor |= counts(P, midr, x0, y0, a.cell, W, H) >= 3    # 바닥이 가구에 가려도 방 넓이에 넣음
         k = max(1, int(round(0.25 / a.cell)))
         F = ndimage.binary_fill_holes(ndimage.binary_closing(floor, iterations=k))
         lab, nl = ndimage.label(F)
@@ -98,7 +101,8 @@ def main() -> int:
 
         def kind(s):
             return "room" if s == r else ("corr" if s == a.corridor else "other")
-        wall = {}          # 종류별 불투명 벽 스플랫 격자
+        wall = {}          # 종류별 '높은 벽' 칸: z_lo..z_hi 를 0.2 m 층으로 나눠 tall_frac 이상 층에 불투명 스플랫
+        nb = max(1, int(round((a.z_hi - a.z_lo) / 0.2)))
         rec = {"inside_solid": {}, "inside_fog": {}, "footprint_m2": float(F.sum() * a.cell ** 2)}
         img_mid = np.zeros((H, W, 3), np.float32)
         for s in secs:
@@ -107,14 +111,19 @@ def main() -> int:
             g_sol = counts(Q, band & (oq >= a.solid), x0, y0, a.cell, W, H)
             g_fog = counts(Q, band & (oq >= a.fog) & (oq < a.solid), x0, y0, a.cell, W, H)
             kd = kind(s)
-            wall[kd] = wall.get(kd, 0) + g_sol
+            layers = np.zeros((H, W), np.int32)
+            for b in range(nb):
+                zb = (Q[:, 2] >= a.z_lo + b * 0.2) & (Q[:, 2] < a.z_lo + (b + 1) * 0.2) & (oq >= a.solid)
+                layers += counts(Q, zb, x0, y0, a.cell, W, H) > 0
+            wall[kd] = wall.get(kd, 0) + layers
             if s != r:
                 rec["inside_solid"][s] = int(g_sol[inner].sum())
                 rec["inside_fog"][s] = int(g_fog[inner].sum())
             img_mid += (np.minimum(g_sol, 20) / 20.0)[..., None] * np.array(COL[kd], np.float32)
         # 벽 띠: 발자국 경계 칸마다 ring_m 안에 종류별 불투명 벽이 있나
         edge = F ^ ndimage.binary_erosion(F)
-        near = {kd: ndimage.binary_dilation(wall.get(kd, np.zeros((H, W), np.int32)) > 0, iterations=kr)
+        tall = {kd: wall.get(kd, np.zeros((H, W), np.int32)) >= a.tall_frac * nb for kd in ("room", "corr", "other")}
+        near = {kd: ndimage.binary_dilation(tall[kd], iterations=kr)
                 for kd in ("room", "corr", "other")}
         ne = int(edge.sum())
         cls = np.zeros((H, W), np.int8)               # 1 방 벽 있음, 2 복도만, 3 다른 방만, 4 아무것도 없음
@@ -135,11 +144,16 @@ def main() -> int:
             m = ndimage.binary_dilation(cls == v, iterations=1)
             rimg[m] = COL[kd]
         mid[edge & (mid.sum(-1) == 0)] = (90, 90, 90)
-        pane = np.concatenate([mid, np.full((H, 6, 3), 128, np.uint8), rimg], 1)[::-1]   # y 위로
-        sc = max(1, int(900 / max(pane.shape[:2])))
+        timg = np.zeros((H, W, 3), np.uint8)
+        timg[F] = (50, 50, 50)
+        for kd in ("other", "corr", "room"):
+            timg[tall[kd]] = COL[kd]
+        sep = np.full((H, 6, 3), 128, np.uint8)
+        pane = np.concatenate([mid, sep, timg, sep, rimg], 1)[::-1]   # y 위로
+        sc = max(1, int(1400 / max(pane.shape[:2])))
         pane = cv2.resize(pane, None, fx=sc, fy=sc, interpolation=cv2.INTER_NEAREST)
         cv2.putText(pane, f"{r}  L: z {a.z_lo}-{a.z_hi} solid (blue=room orange=corr green=other)  "
-                    f"R: room edge: blue=room wall orange=corr only red=none", (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+                    f"M: tall walls  R: room edge: blue=room wall orange=corr only red=none", (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
         cv2.imwrite(str(out / f"{r}.png"), pane)
     (out / "shared_wall_diag.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding="utf-8")
     print("->", out)
