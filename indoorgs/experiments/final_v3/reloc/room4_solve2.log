@@ -1,0 +1,9 @@
+﻿room4: 1920/1920 pairs matched
+  pair poses: 1884 usable; skipped {'planar': 5, 'inliers in front': 23, 'confident matches': 6, 'E inliers': 2}
+  candidate 3     : pose agrees in 0.002 of 1884 pairs (median rot err 77.4, dir err 85.06 deg), epipolar share 0.026
+  candidate 1     : pose agrees in 0.001 of 1884 pairs (median rot err 76.77, dir err 84.95 deg), epipolar share 0.020
+  candidate 2     : pose agrees in 0.000 of 1884 pairs (median rot err 77.21, dir err 94.46 deg), epipolar share 0.027
+  direct all  : none (4 relocalized frames (min 5))
+  direct start: none (2 relocalized frames (min 5))
+  direct end  : none (2 relocalized frames (min 5))
+-> UNRESOLVED: best 3 (ratio 3.2); no direct relocalization

@@ -1,0 +1,6 @@
+﻿sections: ['corridor12', 'room3', 'room4', 'room5', 'room6']
+room3 {"inside_solid": {"corridor12": 0, "room4": 0, "room5": 0, "room6": 0}, "inside_fog": {"corridor12": 0, "room4": 0, "room5": 0, "room6": 0}, "footprint_m2": 11.685000000000002, "edge_cells": 283, "edge_share": {"room_wall": 1.0, "corridor_only": 0.0, "other_room_only": 0.0, "nothing": 0.0}}
+room4 {"inside_solid": {"corridor12": 0, "room3": 0, "room5": 0, "room6": 0}, "inside_fog": {"corridor12": 0, "room3": 0, "room5": 0, "room6": 0}, "footprint_m2": 6.512500000000001, "edge_cells": 207, "edge_share": {"room_wall": 1.0, "corridor_only": 0.0, "other_room_only": 0.0, "nothing": 0.0}}
+room5 {"inside_solid": {"corridor12": 0, "room3": 0, "room4": 0, "room6": 0}, "inside_fog": {"corridor12": 0, "room3": 0, "room4": 0, "room6": 0}, "footprint_m2": 7.787500000000001, "edge_cells": 224, "edge_share": {"room_wall": 1.0, "corridor_only": 0.0, "other_room_only": 0.0, "nothing": 0.0}}
+room6 {"inside_solid": {"corridor12": 0, "room3": 0, "room4": 0, "room5": 0}, "inside_fog": {"corridor12": 0, "room3": 0, "room4": 0, "room5": 0}, "footprint_m2": 22.837500000000006, "edge_cells": 457, "edge_share": {"room_wall": 1.0, "corridor_only": 0.0, "other_room_only": 0.0, "nothing": 0.0}}
+-> experiments\final_v3\merge12_diag

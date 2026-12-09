@@ -1,0 +1,9 @@
+﻿room3: 1188/1188 pairs matched
+  pair poses: 1158 usable; skipped {'inliers in front': 18, 'confident matches': 8, 'E inliers': 4}
+  candidate fake- : pose agrees in 0.009 of 1158 pairs (median rot err 39.3, dir err 86.9 deg), epipolar share 0.030  [fake]
+  candidate fake+ : pose agrees in 0.004 of 1158 pairs (median rot err 39.3, dir err 93.51 deg), epipolar share 0.029  [fake]
+  candidate 1     : pose agrees in 0.000 of 1158 pairs (median rot err 39.3, dir err 89.63 deg), epipolar share 0.027
+  direct all  : none (2 relocalized frames (min 5))
+  direct start: none (0 relocalized frames (min 5))
+  direct end  : none (2 relocalized frames (min 5))
+-> UNRESOLVED: best fake- (ratio 2.714); no direct relocalization; a fake (shifted) candidate fake- scores best: the score cannot tell doors apart here

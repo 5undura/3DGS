@@ -1,0 +1,10 @@
+﻿room6: 224/224 pairs matched
+  pair poses: 224 usable; skipped {}
+  candidate 1     : pose agrees in 0.232 of 224 pairs (median rot err 11.52, dir err 62.46 deg), epipolar share 0.040
+  candidate fake- : pose agrees in 0.027 of 224 pairs (median rot err 11.52, dir err 86.39 deg), epipolar share 0.049  [fake]
+  candidate 2     : pose agrees in 0.009 of 224 pairs (median rot err 11.52, dir err 76.83 deg), epipolar share 0.040
+  candidate fake+ : pose agrees in 0.004 of 224 pairs (median rot err 11.52, dir err 85.33 deg), epipolar share 0.047  [fake]
+  direct all  : none (4 relocalized frames (min 5))
+  direct start: none (4 relocalized frames (min 5))
+  direct end  : none (0 relocalized frames (min 5))
+-> UNRESOLVED: best 1 (ratio 8.66); no direct relocalization

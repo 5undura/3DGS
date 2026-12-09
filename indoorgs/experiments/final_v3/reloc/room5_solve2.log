@@ -1,0 +1,10 @@
+﻿room5: 1194/1194 pairs matched
+  pair poses: 1183 usable; skipped {'planar': 5, 'inliers in front': 4, 'confident matches': 2}
+  candidate 3     : pose agrees in 0.223 of 1183 pairs (median rot err 28.66, dir err 61.27 deg), epipolar share 0.067
+  candidate 2     : pose agrees in 0.005 of 1183 pairs (median rot err 28.72, dir err 84.02 deg), epipolar share 0.032
+  candidate 1     : pose agrees in 0.001 of 1183 pairs (median rot err 28.72, dir err 91.03 deg), epipolar share 0.031
+  direct all  : 13/18 frames, yaw -7.00, t (-1.80, -2.51), planar rms 0.016, scale 1.017
+  direct start: 10/15 frames, yaw -7.00, t (-1.80, -2.51), planar rms 0.018, scale 1.017
+  direct end  : none (3 relocalized frames (min 5))
+  direct vs candidates: {'1': 4.394, '2': 3.754, '3': 0.04}
+-> OK: best 3 (ratio 43.765)

@@ -1,0 +1,96 @@
+{
+ "room": "room3",
+ "ref": "corridor12",
+ "layout": "experiments\\final_v3\\layout_merge1.json",
+ "pairs": 1188,
+ "matched": 1188,
+ "settings": {
+  "min_conf": 0.5,
+  "px": 1.5,
+  "score_px": 4.0,
+  "ref_width": 1000.0,
+  "agree_rot": 5.0,
+  "agree_dir": 15.0,
+  "pos_tol": 0.3,
+  "rot_tol": 3.0,
+  "min_ratio": 1.5,
+  "min_matches": 100,
+  "min_inliers": 60,
+  "min_frames": 5
+ },
+ "scores": {
+  "1": {
+   "pairs": 1180,
+   "agree": 0.0,
+   "agree_pairs": 0,
+   "posed_pairs": 1158,
+   "rot_err_median": 39.3,
+   "dir_err_median": 89.63,
+   "mean_frac": 0.0266,
+   "pooled_frac": 0.0269,
+   "fake": false
+  },
+  "fake+": {
+   "pairs": 1180,
+   "agree": 0.0035,
+   "agree_pairs": 4,
+   "posed_pairs": 1158,
+   "rot_err_median": 39.3,
+   "dir_err_median": 93.51,
+   "mean_frac": 0.0285,
+   "pooled_frac": 0.0322,
+   "fake": true
+  },
+  "fake-": {
+   "pairs": 1180,
+   "agree": 0.0095,
+   "agree_pairs": 11,
+   "posed_pairs": 1158,
+   "rot_err_median": 39.3,
+   "dir_err_median": 86.9,
+   "mean_frac": 0.0304,
+   "pooled_frac": 0.0332,
+   "fake": true
+  }
+ },
+ "best": "fake-",
+ "ratio": 2.714,
+ "relocalized": {
+  "f_04135_028772.jpg": {
+   "C": [
+    25.8051,
+    15.5135,
+    -0.0696
+   ],
+   "rms": 0.9886,
+   "angle": 58.8,
+   "pairs": 4
+  },
+  "f_04027_028216.jpg": {
+   "C": [
+    26.3261,
+    15.8276,
+    1.3848
+   ],
+   "rms": 0.6717,
+   "angle": 63.4,
+   "pairs": 4
+  }
+ },
+ "direct": {
+  "all": {
+   "reason": "2 relocalized frames (min 5)"
+  },
+  "start": {
+   "reason": "0 relocalized frames (min 5)"
+  },
+  "end": {
+   "reason": "2 relocalized frames (min 5)"
+  }
+ },
+ "problems": [
+  "no direct relocalization",
+  "a fake (shifted) candidate fake- scores best: the score cannot tell doors apart here"
+ ],
+ "ok": false
+}

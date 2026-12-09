@@ -1,0 +1,115 @@
+{
+ "room": "room4",
+ "ref": "corridor12",
+ "layout": "experiments\\final_v3\\layout_merge1.json",
+ "pairs": 1920,
+ "matched": 1920,
+ "settings": {
+  "min_conf": 0.5,
+  "px": 1.5,
+  "score_px": 4.0,
+  "ref_width": 1000.0,
+  "agree_rot": 5.0,
+  "agree_dir": 15.0,
+  "pos_tol": 0.3,
+  "rot_tol": 3.0,
+  "min_ratio": 1.5,
+  "min_matches": 100,
+  "min_inliers": 60,
+  "min_frames": 5
+ },
+ "scores": {
+  "1": {
+   "pairs": 1914,
+   "agree": 0.0005,
+   "agree_pairs": 1,
+   "posed_pairs": 1884,
+   "rot_err_median": 76.77,
+   "dir_err_median": 84.95,
+   "mean_frac": 0.0203,
+   "pooled_frac": 0.0194,
+   "fake": false
+  },
+  "2": {
+   "pairs": 1914,
+   "agree": 0.0,
+   "agree_pairs": 0,
+   "posed_pairs": 1884,
+   "rot_err_median": 77.21,
+   "dir_err_median": 94.46,
+   "mean_frac": 0.0271,
+   "pooled_frac": 0.0261,
+   "fake": false
+  },
+  "3": {
+   "pairs": 1914,
+   "agree": 0.0016,
+   "agree_pairs": 3,
+   "posed_pairs": 1884,
+   "rot_err_median": 77.4,
+   "dir_err_median": 85.06,
+   "mean_frac": 0.0263,
+   "pooled_frac": 0.0253,
+   "fake": false
+  }
+ },
+ "best": "3",
+ "ratio": 3.2,
+ "relocalized": {
+  "f_01593_007202.jpg": {
+   "C": [
+    22.4894,
+    13.1062,
+    0.8856
+   ],
+   "rms": 0.0605,
+   "angle": 65.6,
+   "pairs": 3
+  },
+  "f_00005_000032.jpg": {
+   "C": [
+    29.3557,
+    15.7985,
+    1.5178
+   ],
+   "rms": 0.2203,
+   "angle": 10.6,
+   "pairs": 3
+  },
+  "f_00187_000904.jpg": {
+   "C": [
+    27.5276,
+    14.4512,
+    1.0282
+   ],
+   "rms": 0.1555,
+   "angle": 15.9,
+   "pairs": 4
+  },
+  "f_01697_007817.jpg": {
+   "C": [
+    22.5901,
+    13.0317,
+    1.0678
+   ],
+   "rms": 0.0261,
+   "angle": 8.1,
+   "pairs": 2
+  }
+ },
+ "direct": {
+  "all": {
+   "reason": "4 relocalized frames (min 5)"
+  },
+  "start": {
+   "reason": "2 relocalized frames (min 5)"
+  },
+  "end": {
+   "reason": "2 relocalized frames (min 5)"
+  }
+ },
+ "problems": [
+  "no direct relocalization"
+ ],
+ "ok": false
+}

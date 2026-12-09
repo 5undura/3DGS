@@ -1,0 +1,126 @@
+{
+ "room": "room6",
+ "ref": "corridor12",
+ "layout": "experiments\\final_v3\\layout_merge1.json",
+ "pairs": 224,
+ "matched": 224,
+ "settings": {
+  "min_conf": 0.5,
+  "px": 1.5,
+  "score_px": 4.0,
+  "ref_width": 1000.0,
+  "agree_rot": 5.0,
+  "agree_dir": 15.0,
+  "pos_tol": 0.3,
+  "rot_tol": 3.0,
+  "min_ratio": 1.5,
+  "min_matches": 100,
+  "min_inliers": 60,
+  "min_frames": 5
+ },
+ "scores": {
+  "1": {
+   "pairs": 224,
+   "agree": 0.2321,
+   "agree_pairs": 52,
+   "posed_pairs": 224,
+   "rot_err_median": 11.52,
+   "dir_err_median": 62.46,
+   "mean_frac": 0.0398,
+   "pooled_frac": 0.0409,
+   "fake": false
+  },
+  "2": {
+   "pairs": 224,
+   "agree": 0.0089,
+   "agree_pairs": 2,
+   "posed_pairs": 224,
+   "rot_err_median": 11.52,
+   "dir_err_median": 76.83,
+   "mean_frac": 0.0403,
+   "pooled_frac": 0.0432,
+   "fake": false
+  },
+  "fake+": {
+   "pairs": 224,
+   "agree": 0.0045,
+   "agree_pairs": 1,
+   "posed_pairs": 224,
+   "rot_err_median": 11.52,
+   "dir_err_median": 85.33,
+   "mean_frac": 0.0469,
+   "pooled_frac": 0.0495,
+   "fake": true
+  },
+  "fake-": {
+   "pairs": 224,
+   "agree": 0.0268,
+   "agree_pairs": 6,
+   "posed_pairs": 224,
+   "rot_err_median": 11.52,
+   "dir_err_median": 86.39,
+   "mean_frac": 0.0492,
+   "pooled_frac": 0.0536,
+   "fake": true
+  }
+ },
+ "best": "1",
+ "ratio": 8.66,
+ "relocalized": {
+  "f_00031_000101.jpg": {
+   "C": [
+    25.947,
+    14.7678,
+    0.9109
+   ],
+   "rms": 0.6013,
+   "angle": 89.0,
+   "pairs": 17
+  },
+  "f_00041_000131.jpg": {
+   "C": [
+    23.5768,
+    14.7508,
+    1.1522
+   ],
+   "rms": 0.0061,
+   "angle": 62.9,
+   "pairs": 2
+  },
+  "f_00056_000177.jpg": {
+   "C": [
+    28.9057,
+    14.6992,
+    0.6746
+   ],
+   "rms": 0.0229,
+   "angle": 18.3,
+   "pairs": 2
+  },
+  "f_00126_000541.jpg": {
+   "C": [
+    26.3034,
+    15.4651,
+    0.8648
+   ],
+   "rms": 0.0494,
+   "angle": 17.4,
+   "pairs": 5
+  }
+ },
+ "direct": {
+  "all": {
+   "reason": "4 relocalized frames (min 5)"
+  },
+  "start": {
+   "reason": "4 relocalized frames (min 5)"
+  },
+  "end": {
+   "reason": "0 relocalized frames (min 5)"
+  }
+ },
+ "problems": [
+  "no direct relocalization"
+ ],
+ "ok": false
+}
