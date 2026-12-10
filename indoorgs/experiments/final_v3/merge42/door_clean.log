@@ -1,0 +1,10 @@
+﻿7 doors (slab mode)
+  room3 y0 16.16: open_half 0.38, slab v -0.100..+0.075 m, dropped 27,866
+  room3 y0 18.70: open_half 0.38, slab v -0.100..+0.075 m, dropped 31,786
+  room4 y1 22.27: open_half 0.34, slab v -0.100..+0.075 m, dropped 23,255
+  room5 y0 23.59: open_half 0.34, slab v -0.100..+0.065 m, dropped 16,097
+  room6 y0 26.28: open_half 0.38, slab v -0.100..+0.075 m, dropped 11,165
+  room6 y0 28.63: open_half 0.38, slab v -0.100..+0.075 m, dropped 9,471
+  room6 y0 29.87: open_half 0.38, slab v -0.100..+0.075 m, dropped 8,185
+dropped 127,825 of 13,301,947
+-> C:\3DGS\final_v3\merged_m42\building.ply
