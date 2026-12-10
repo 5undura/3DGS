@@ -1,0 +1,63 @@
+{
+ "args": {
+  "ply": "C:\\3DGS\\final_v3\\merged\\building.ply",
+  "out": "C:\\3DGS\\final_v3\\merged_m35\\building.ply",
+  "bounds": "C:\\3DGS\\final_v3\\merge_bounds.json",
+  "log": "experiments\\final_v3\\merge34\\merge34.log",
+  "project": "C:\\3DGS\\final_v3",
+  "layout": "C:\\3DGS\\final_v3\\merged\\layout.json",
+  "sections": "corridor12,room3,room4,room5,room6",
+  "open_half": "0.38",
+  "depth": "0.6",
+  "z_lo": "0.12",
+  "z_hi": "1.95",
+  "max_opacity": "0.5",
+  "cam_m": "0.3"
+ },
+ "doors": [
+  {
+   "door": "room3 y0 16.16",
+   "in_box": 196201,
+   "dropped": 10912,
+   "kept_in_box": 185289
+  },
+  {
+   "door": "room3 y0 18.70",
+   "in_box": 163877,
+   "dropped": 14974,
+   "kept_in_box": 148903
+  },
+  {
+   "door": "room4 y1 22.27",
+   "in_box": 274189,
+   "dropped": 80111,
+   "kept_in_box": 194078
+  },
+  {
+   "door": "room5 y0 23.59",
+   "in_box": 160185,
+   "dropped": 40109,
+   "kept_in_box": 120076
+  },
+  {
+   "door": "room6 y0 26.28",
+   "in_box": 117621,
+   "dropped": 4916,
+   "kept_in_box": 112705
+  },
+  {
+   "door": "room6 y0 28.63",
+   "in_box": 88758,
+   "dropped": 12316,
+   "kept_in_box": 76442
+  },
+  {
+   "door": "room6 y0 29.87",
+   "in_box": 94887,
+   "dropped": 11736,
+   "kept_in_box": 83151
+  }
+ ],
+ "dropped": 175074,
+ "total": 13304104
+}

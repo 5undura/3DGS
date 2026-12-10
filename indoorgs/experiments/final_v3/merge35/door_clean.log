@@ -1,8 +1,10 @@
-﻿python.exe : C:\Program Files\Python312\python.exe: can't open file 'C:\\3DGS\\repo\\indoorgs\\experiments\\merge_diag\
-\door_clean.py': [Errno 2] No such file or directory
-At line:4 char:1
-+ & C:\3DGS\repo\.venv\Scripts\python.exe experiments\merge_diag\door_c ...
-+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (C:\Program File...le or directory:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+﻿7 doors, 7,192 cameras
+  room3 y0 16.16: box 196,201, dropped 10,912, kept 185,289
+  room3 y0 18.70: box 163,877, dropped 14,974, kept 148,903
+  room4 y1 22.27: box 274,189, dropped 80,111, kept 194,078
+  room5 y0 23.59: box 160,185, dropped 40,109, kept 120,076
+  room6 y0 26.28: box 117,621, dropped 4,916, kept 112,705
+  room6 y0 28.63: box 88,758, dropped 12,316, kept 76,442
+  room6 y0 29.87: box 94,887, dropped 11,736, kept 83,151
+dropped 175,074 of 13,304,104
+-> C:\3DGS\final_v3\merged_m35\building.ply
