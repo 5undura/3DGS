@@ -1,0 +1,8 @@
+﻿python.exe : C:\Program Files\Python312\python.exe: can't open file 'C:\\3DGS\\repo\\indoorgs\\experiments\\merge_diag\
+\door_clean.py': [Errno 2] No such file or directory
+At line:4 char:1
++ & C:\3DGS\repo\.venv\Scripts\python.exe experiments\merge_diag\door_c ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (C:\Program File...le or directory:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
