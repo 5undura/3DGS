@@ -67,6 +67,53 @@ def cameras(project: Path, layout: Path, secs: list[str]) -> np.ndarray:
     return np.array(C).reshape(-1, 3)
 
 
+def zoom_panels(near, secs, color, d, b, ax, inward, faces, rect, a, path, px=0.005, U=0.8, V=0.45):
+    """문 근처 확대 위에서 보기 두 장: 벽 높이(z 0.3~1.9) / 바닥(|z|<0.06). 색 = 구간, 밝기 = 불투명도.
+    노란 세로선 = 문 구멍 반폭, 회색 가로선 = 경계, 하늘색 = 방 벽면(room_face), 분홍 = 이웃 벽면(other_face),
+    흰 선 = 방 사각형의 다른 변(문 옆 모서리)."""
+    import cv2
+    W, H = int(2 * U / px), int(2 * V / px)
+    imgs = []
+    for zl, zh, title in ((0.3, 1.9, "wall z0.3-1.9"), (-0.06, 0.06, "floor |z|<0.06")):
+        img = np.zeros((H, W, 3), np.float32)
+        for s in secs:
+            P, o, _, u, v = near[s]
+            m = (P[:, 2] > zl) & (P[:, 2] < zh) & (np.abs(u) < U) & (np.abs(v) < V)
+            iu = ((u[m] + U) / px).astype(int)
+            iv = ((v[m] + V) / px).astype(int)
+            acc = np.zeros((H, W), np.float32)
+            np.add.at(acc, (np.clip(iv, 0, H - 1), np.clip(iu, 0, W - 1)), o[m])
+            img += np.minimum(acc, 1.0)[..., None] * np.array(color[s], np.float32)
+        im = np.clip(img, 0, 255).astype(np.uint8)
+
+        def hline(vv, col):
+            y = int((vv + V) / px)
+            if 0 <= y < H:
+                cv2.line(im, (0, y), (W - 1, y), col, 1)
+
+        def vline(uu, col):
+            x = int((uu + U) / px)
+            if 0 <= x < W:
+                cv2.line(im, (x, 0), (x, H - 1), col, 1)
+        hline(0.0, (128, 128, 128))
+        f = faces.get(d["side"], {})
+        if "room_face" in f:
+            hline((f["room_face"] - b) * inward, (255, 200, 0))
+        if "other_face" in f:
+            hline((f["other_face"] - b) * inward, (200, 80, 255))
+        vline(-a.open_half, (0, 230, 255))
+        vline(a.open_half, (0, 230, 255))
+        x0, x1, y0, y1 = rect
+        for e in ((x0, x1) if ax == 1 else (y0, y1)):
+            vline(e - d["s"], (255, 255, 255))
+        im = im[::-1]
+        im = cv2.resize(im, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
+        cv2.putText(im, title + "  (up = into room)", (6, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        imgs.append(im)
+    pane = np.concatenate([imgs[0], np.full((imgs[0].shape[0], 6, 3), 128, np.uint8), imgs[1]], 1)
+    cv2.imwrite(str(path), pane)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--merged", required=True, type=Path, help="merged 폴더 (parts/<구간>.ply, layout.json)")
@@ -94,6 +141,9 @@ def main() -> int:
     out = a.out or (a.merged / "diag_doors")
     out.mkdir(parents=True, exist_ok=True)
     bounds = read_bounds(a.bounds)
+    raw = json.loads(a.bounds.read_text(encoding="utf-8"))
+    faces = {n: v.get("faces", {}) for n, v in (raw.get("sections") or {}).items()}
+    rects_all = bounds["rects"]
     doors = read_doors(a.log)
     print(f"{len(doors)} doors:", ", ".join(f"{d['room']} {d['side']} {d['s']:.2f}" for d in doors))
     secs = sorted(p.stem for p in (a.merged / "parts").glob("*.ply"))
@@ -184,6 +234,8 @@ def main() -> int:
         cv2.putText(pane, f"{name}  L: front (u, z)  R: top (u, v; up = into room)", (8, hz - 8),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
         cv2.imwrite(str(out / f"{name}.png"), pane)
+        zoom_panels(near, secs, color, d, b, ax, inward, faces.get(d["room"], {}), rects_all[d["room"]], a,
+                    out / f"{name}_zoom.png")
     (out / "door_floaters.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding="utf-8")
     print("->", out)
     return 0
