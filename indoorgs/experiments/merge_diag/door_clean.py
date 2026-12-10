@@ -42,13 +42,20 @@ def slab_mask(P, doors, rects, faces, a, log=print):
         lo, hi = min(vr, vo) - a.slab_pad, max(vr, vo) + a.slab_pad
         u = P[:, 1 - ax] - d["s"]
         v = (P[:, ax] - b) * inward
-        m = (np.abs(u) < a.open_half - a.jamb_margin) & (v > lo) & (v < hi) & (P[:, 2] > a.z_lo) & (P[:, 2] < a.z_hi)
+        oh = half_for(a, d["room"])
+        m = (np.abs(u) < oh - a.jamb_margin) & (v > lo) & (v < hi) & (P[:, 2] > a.z_lo) & (P[:, 2] < a.z_hi)
         drop |= m
-        r = {"door": f"{d['room']} {d['side']} {d['s']:.2f}", "slab_v": [round(lo, 3), round(hi, 3)],
+        r = {"door": f"{d['room']} {d['side']} {d['s']:.2f}", "open_half": oh, "slab_v": [round(lo, 3), round(hi, 3)],
              "dropped": int(m.sum())}
         rep.append(r)
-        log(f"  {r['door']}: slab v {lo:+.3f}..{hi:+.3f} m, dropped {r['dropped']:,}")
+        log(f"  {r['door']}: open_half {oh:.2f}, slab v {lo:+.3f}..{hi:+.3f} m, dropped {r['dropped']:,}")
     return drop, rep
+
+
+def half_for(a, room: str) -> float:
+    """문 구멍 반폭: --open-half-by 에 방이 있으면 그 값, 없으면 --open-half."""
+    by = dict(kv.split("=") for kv in a.open_half_by.split(",") if kv.strip()) if a.open_half_by else {}
+    return float(by.get(room, a.open_half))
 
 
 def door_mask(P, o, doors, rects, C, a, log=print):
@@ -63,7 +70,7 @@ def door_mask(P, o, doors, rects, C, a, log=print):
         b = {"x0": x0, "x1": x1, "y0": y0, "y1": y1}[d["side"]]
         u = P[:, 1 - ax] - d["s"]
         v = P[:, ax] - b
-        box = (np.abs(u) < a.open_half) & (np.abs(v) < a.depth) & (P[:, 2] > a.z_lo) & (P[:, 2] < a.z_hi)
+        box = (np.abs(u) < half_for(a, d["room"])) & (np.abs(v) < a.depth) & (P[:, 2] > a.z_lo) & (P[:, 2] < a.z_hi)
         idx = np.flatnonzero(box & (o < a.max_opacity))
         near = ctree.query(P[idx])[0] < a.cam_m if len(idx) else np.zeros(0, bool)
         drop[idx[near]] = True
@@ -88,6 +95,7 @@ def main() -> int:
     ap.add_argument("--jamb-margin", type=float, default=0.04, help="문설주 쪽 남길 폭")
     ap.add_argument("--sections", default="corridor12,room3,room4,room5,room6")
     ap.add_argument("--open-half", type=float, default=0.38)
+    ap.add_argument("--open-half-by", default="", help='방별 반폭, 예: "room4=0.34,room5=0.34" (merge41)')
     ap.add_argument("--depth", type=float, default=0.6)
     ap.add_argument("--z-lo", type=float, default=0.12)
     ap.add_argument("--z-hi", type=float, default=1.95)
