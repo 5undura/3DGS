@@ -1,0 +1,391 @@
+{
+ "ply": "C:\\3DGS\\final_v3\\merged\\building.ply",
+ "layout": "C:\\3DGS\\final_v3\\merged\\layout.json",
+ "res": [
+  768,
+  432
+ ],
+ "hfov": 90.0,
+ "views": [
+  {
+   "id": "v00",
+   "eye": [
+    4.658,
+    14.699,
+    0.886
+   ],
+   "yaw": 60.0,
+   "pitch": 10.0,
+   "see_pct": 32.43,
+   "pink_pct": 29.07,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_00081_004976.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_00081_004976.jpg",
+    "dist": 1.4,
+    "angle": 28.4
+   }
+  },
+  {
+   "id": "v01",
+   "eye": [
+    4.658,
+    14.699,
+    0.886
+   ],
+   "yaw": 60.0,
+   "pitch": -15.0,
+   "see_pct": 26.35,
+   "pink_pct": 24.16,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_00053_003296.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_00053_003296.jpg",
+    "dist": 0.43,
+    "angle": 58.6
+   }
+  },
+  {
+   "id": "v02",
+   "eye": [
+    20.441,
+    13.954,
+    0.876
+   ],
+   "yaw": 120.0,
+   "pitch": 10.0,
+   "see_pct": 1.81,
+   "pink_pct": 0.44,
+   "ref": {
+    "section": "corridor12",
+    "name": "c2_f_00143_003609.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c2_f_00143_003609.jpg",
+    "dist": 0.56,
+    "angle": 13.7
+   }
+  },
+  {
+   "id": "v03",
+   "eye": [
+    20.441,
+    13.954,
+    0.876
+   ],
+   "yaw": 60.0,
+   "pitch": 10.0,
+   "see_pct": 1.91,
+   "pink_pct": 0.35,
+   "ref": {
+    "section": "corridor12",
+    "name": "c2_f_00265_006899.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c2_f_00265_006899.jpg",
+    "dist": 1.18,
+    "angle": 2.7
+   }
+  },
+  {
+   "id": "v04",
+   "eye": [
+    21.818,
+    14.634,
+    0.902
+   ],
+   "yaw": 180.0,
+   "pitch": 10.0,
+   "see_pct": 1.69,
+   "pink_pct": 0.86,
+   "ref": {
+    "section": "corridor12",
+    "name": "c2_f_00169_004220.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c2_f_00169_004220.jpg",
+    "dist": 0.13,
+    "angle": 3.9
+   }
+  },
+  {
+   "id": "v05",
+   "eye": [
+    32.104,
+    16.465,
+    1.132
+   ],
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "see_pct": 2.0,
+   "pink_pct": 0.11,
+   "ref": {
+    "section": "room6",
+    "name": "f_05616_025738.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\room6\\data_clean\\images\\f_05616_025738.jpg",
+    "dist": 0.27,
+    "angle": 7.7
+   }
+  },
+  {
+   "id": "v06",
+   "eye": [
+    12.38,
+    11.886,
+    1.156
+   ],
+   "yaw": 240.0,
+   "pitch": -15.0,
+   "see_pct": 4.45,
+   "pink_pct": 2.15,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_00596_030141.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_00596_030141.jpg",
+    "dist": 0.74,
+    "angle": 32.6
+   }
+  },
+  {
+   "id": "v07",
+   "eye": [
+    5.333,
+    12.178,
+    1.054
+   ],
+   "yaw": 0.0,
+   "pitch": -15.0,
+   "see_pct": 0.67,
+   "pink_pct": 0.65,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_01096_053802.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_01096_053802.jpg",
+    "dist": 0.46,
+    "angle": 1.0
+   }
+  },
+  {
+   "id": "v08",
+   "eye": [
+    15.246,
+    15.089,
+    1.187
+   ],
+   "yaw": 60.0,
+   "pitch": 10.0,
+   "see_pct": 1.79,
+   "pink_pct": 0.04,
+   "ref": {
+    "section": "room3",
+    "name": "f_00646_005075.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\room3\\data_clean\\images\\f_00646_005075.jpg",
+    "dist": 0.91,
+    "angle": 29.4
+   }
+  },
+  {
+   "id": "v09",
+   "eye": [
+    12.38,
+    11.886,
+    1.156
+   ],
+   "yaw": 300.0,
+   "pitch": -15.0,
+   "see_pct": 3.04,
+   "pink_pct": 1.37,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_00603_030479.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_00603_030479.jpg",
+    "dist": 0.9,
+    "angle": 26.2
+   }
+  },
+  {
+   "id": "v10",
+   "eye": [
+    5.333,
+    12.178,
+    1.054
+   ],
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "see_pct": 0.6,
+   "pink_pct": 0.62,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_01091_053571.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_01091_053571.jpg",
+    "dist": 0.21,
+    "angle": 12.5
+   }
+  },
+  {
+   "id": "v11",
+   "eye": [
+    16.175,
+    13.855,
+    1.04
+   ],
+   "yaw": 60.0,
+   "pitch": 10.0,
+   "see_pct": 1.79,
+   "pink_pct": 0.6,
+   "ref": {
+    "section": "room3",
+    "name": "f_00325_001908.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\room3\\data_clean\\images\\f_00325_001908.jpg",
+    "dist": 0.0,
+    "angle": 33.5
+   }
+  },
+  {
+   "id": "v12",
+   "eye": [
+    15.246,
+    15.089,
+    1.187
+   ],
+   "yaw": 120.0,
+   "pitch": 10.0,
+   "see_pct": 2.53,
+   "pink_pct": 0.25,
+   "ref": {
+    "section": "room3",
+    "name": "f_00652_005244.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\room3\\data_clean\\images\\f_00652_005244.jpg",
+    "dist": 0.57,
+    "angle": 10.2
+   }
+  },
+  {
+   "id": "v13",
+   "eye": [
+    19.362,
+    12.8,
+    0.765
+   ],
+   "yaw": 180.0,
+   "pitch": -15.0,
+   "see_pct": 0.68,
+   "pink_pct": 0.68,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_00925_045354.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_00925_045354.jpg",
+    "dist": 0.26,
+    "angle": 9.0
+   }
+  },
+  {
+   "id": "v14",
+   "eye": [
+    19.362,
+    12.8,
+    0.765
+   ],
+   "yaw": 180.0,
+   "pitch": 10.0,
+   "see_pct": 0.68,
+   "pink_pct": 0.64,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_00924_045315.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_00924_045315.jpg",
+    "dist": 0.36,
+    "angle": 3.3
+   }
+  },
+  {
+   "id": "v15",
+   "eye": [
+    21.818,
+    14.634,
+    0.902
+   ],
+   "yaw": 180.0,
+   "pitch": -15.0,
+   "see_pct": 0.84,
+   "pink_pct": 0.07,
+   "ref": {
+    "section": "corridor12",
+    "name": "c2_f_00172_004274.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c2_f_00172_004274.jpg",
+    "dist": 0.1,
+    "angle": 3.3
+   }
+  },
+  {
+   "id": "v16",
+   "eye": [
+    32.104,
+    16.465,
+    1.132
+   ],
+   "yaw": 60.0,
+   "pitch": 10.0,
+   "see_pct": 2.25,
+   "pink_pct": 0.0,
+   "ref": {
+    "section": "room6",
+    "name": "f_02406_011513.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\room6\\data_clean\\images\\f_02406_011513.jpg",
+    "dist": 0.1,
+    "angle": 28.4
+   }
+  },
+  {
+   "id": "v17",
+   "eye": [
+    16.967,
+    15.129,
+    1.037
+   ],
+   "yaw": 120.0,
+   "pitch": 10.0,
+   "see_pct": 2.11,
+   "pink_pct": 0.32,
+   "ref": {
+    "section": "room3",
+    "name": "f_02728_019891.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\room3\\data_clean\\images\\f_02728_019891.jpg",
+    "dist": 0.64,
+    "angle": 7.7
+   }
+  },
+  {
+   "id": "v18",
+   "eye": [
+    5.721,
+    13.637,
+    1.01
+   ],
+   "yaw": 120.0,
+   "pitch": 10.0,
+   "see_pct": 9.11,
+   "pink_pct": 7.01,
+   "ref": {
+    "section": "corridor12",
+    "name": "c1_f_00076_004565.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\corridor12\\data_clean\\images\\c1_f_00076_004565.jpg",
+    "dist": 0.0,
+    "angle": 39.8
+   }
+  },
+  {
+   "id": "v19",
+   "eye": [
+    18.174,
+    14.195,
+    0.952
+   ],
+   "yaw": 120.0,
+   "pitch": 10.0,
+   "see_pct": 2.47,
+   "pink_pct": 0.62,
+   "ref": {
+    "section": "room3",
+    "name": "f_02548_018343.jpg",
+    "path": "C:\\3DGS\\final_v3\\sections\\room3\\data_clean\\images\\f_02548_018343.jpg",
+    "dist": 0.08,
+    "angle": 26.3
+   }
+  }
+ ]
+}
