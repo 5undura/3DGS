@@ -209,6 +209,7 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-10 | final_v3 merge39 (채택 안 함, `merged_m39`) | merge38 설정에서 **문 구멍 반폭만** 0.38 → 0.30 (`--slab --z-hi 1.35 --open-half 0.30`, merge36 에서), 28,860개 | 13,273,087 | - | - | 약 5분 | room4·5 문설주는 온전해짐. 대신 room3 양쪽 문·room5 개구부 문설주 쪽에 뿌연 번짐 다시 생김. Fable: merge38 유지, 다음 open-half 0.34. cmp3839_*.png |
 | 12-10 | final_v3 merge40 (채택 안 함, `merged_m40`) | merge38 설정에서 **문 구멍 반폭만** 0.38 → 0.34 (merge36 에서), 87,152개 | 13,214,795 | - | - | 약 5분 | room4·5 문설주 온전(합격). room3 양쪽 문 왼쪽 뿌연 띠 10~15% 남음(불합격). 전체 한 값으로는 안 갈림 → 문별 값 필요(room3 0.38, room4·5 0.34). Fable: merge38 유지. cmp3840_*.png |
 | 12-10 | final_v3 merge41 (드라이브 업로드, 현재 `merged`) | merge38 설정에서 **문 구멍 반폭을 방별로만**: `door_clean.py --slab --z-hi 1.35 --open-half-by "room4=0.34,room5=0.34"` (room3·6 은 0.38, 새 옵션), merge36 에서, 121,487개 | 13,180,460 | - | - | 약 5분 | room3 문은 merge38 만큼 맑고 room4·5 문설주는 merge40 처럼 온전, 문 위 유리창 merge36 과 같음. 남음: room3 동문 머리 밑 검은 띠·오른쪽 문설주 줄무늬(merge36 부터), room6 왼쪽 문 번짐. Fable: 통과, 채택, 지우기 방식 문간 단계 끝. cmp3641_*.png |
+| 12-10 | final_v3 merge42 (채택 안 함, `merged_m42`) | merge41 설정에서 **높이 상한만** 1.35 → 1.39, 127,825개 | 13,174,122 | - | - | 약 5분 | 문 위 유리창 온전. room5·4 문간 위 모서리 약간 깨끗, room3 서문 머리 밑 조금 더 어두움. 목표인 room3 동문 머리 밑 검은 띠 그대로 → 높이 컷 밖(판 두께·문틀) 원인 추정. Fable: merge41 유지, 1.42 비추천. cmp4142_*.png |
 
 ### 학습된 특징점·짝짓기 비교 (PC_CHECKLIST 1½, 2026-12-01, 4차 복도 1)
 같은 720장 (IndoorGS 추출 2,878장에서 이름 순 4장마다 1장), 도면·동선 없이 plain, `indoorgs run --until diagnose`.
