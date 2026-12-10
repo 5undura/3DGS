@@ -25,6 +25,32 @@ from indoorgs import plyio  # noqa: E402
 from door_floaters import read_doors, cameras, sig  # noqa: E402
 
 
+def slab_mask(P, doors, rects, faces, a, log=print):
+    """--slab (merge37): 문 구멍의 벽 두께 판 (이웃 벽면 ~ 방 벽면, ±slab_pad) 안 스플랫 전부.
+    merge36 확대 진단: 7곳 모두 이 판에 복도·방 스플랫 띠가 문 구멍을 가로질러 있음 (문 너머 어두운 곳을
+    문 평면에 그린 '막') -> 문설주 옆 검은 줄·호. 문설주(jamb_margin 안쪽까지)·상인방(z_hi 위)·문턱 바닥(z_lo 아래) 은 남김."""
+    drop = np.zeros(len(P), bool)
+    rep = []
+    for d in doors:
+        x0, x1, y0, y1 = rects[d["room"]]
+        ax = 0 if d["side"] in ("x0", "x1") else 1
+        b = {"x0": x0, "x1": x1, "y0": y0, "y1": y1}[d["side"]]
+        inward = 1.0 if d["side"] in ("x0", "y0") else -1.0
+        f = faces.get(d["room"], {}).get(d["side"], {})
+        vr = (f.get("room_face", b + 0.06 * inward) - b) * inward
+        vo = (f.get("other_face", b - 0.08 * inward) - b) * inward
+        lo, hi = min(vr, vo) - a.slab_pad, max(vr, vo) + a.slab_pad
+        u = P[:, 1 - ax] - d["s"]
+        v = (P[:, ax] - b) * inward
+        m = (np.abs(u) < a.open_half - a.jamb_margin) & (v > lo) & (v < hi) & (P[:, 2] > a.z_lo) & (P[:, 2] < a.z_hi)
+        drop |= m
+        r = {"door": f"{d['room']} {d['side']} {d['s']:.2f}", "slab_v": [round(lo, 3), round(hi, 3)],
+             "dropped": int(m.sum())}
+        rep.append(r)
+        log(f"  {r['door']}: slab v {lo:+.3f}..{hi:+.3f} m, dropped {r['dropped']:,}")
+    return drop, rep
+
+
 def door_mask(P, o, doors, rects, C, a, log=print):
     """-> (drop mask, per-door counts)."""
     from scipy.spatial import cKDTree
@@ -54,8 +80,12 @@ def main() -> int:
     ap.add_argument("--out", required=True, type=Path, help="새 PLY (있으면 거부)")
     ap.add_argument("--bounds", required=True, type=Path)
     ap.add_argument("--log", required=True, type=Path, help="doorways 줄이 있는 merge 로그")
-    ap.add_argument("--project", required=True, type=Path)
-    ap.add_argument("--layout", required=True, type=Path, help="merged/layout.json")
+    ap.add_argument("--project", type=Path, default=None, help="카메라 길 방식에 필요")
+    ap.add_argument("--layout", type=Path, default=None, help="merged/layout.json (카메라 길 방식)")
+    ap.add_argument("--slab", action="store_true",
+                    help="카메라 길 방식 대신: 문 구멍의 벽 두께 판 안 스플랫 전부 지움 (merge37)")
+    ap.add_argument("--slab-pad", type=float, default=0.02, help="벽면 바깥으로 더 볼 거리")
+    ap.add_argument("--jamb-margin", type=float, default=0.04, help="문설주 쪽 남길 폭")
     ap.add_argument("--sections", default="corridor12,room3,room4,room5,room6")
     ap.add_argument("--open-half", type=float, default=0.38)
     ap.add_argument("--depth", type=float, default=0.6)
@@ -71,12 +101,20 @@ def main() -> int:
         raise SystemExit("--out must differ from --ply")
     doors = read_doors(a.log)
     rects = read_bounds(a.bounds)["rects"]
-    C = cameras(a.project, a.layout, a.sections.split(","))
-    print(f"{len(doors)} doors, {len(C):,} cameras")
     ply = plyio.read(a.ply)
     d = ply.data
     P = np.stack([d["x"], d["y"], d["z"]], 1).astype(np.float64)
-    drop, rep = door_mask(P, sig(d["opacity"].astype(np.float64)), doors, rects, C, a)
+    if a.slab:
+        raw = json.loads(a.bounds.read_text(encoding="utf-8"))
+        faces = {n: v.get("faces", {}) for n, v in (raw.get("sections") or {}).items()}
+        print(f"{len(doors)} doors (slab mode)")
+        drop, rep = slab_mask(P, doors, rects, faces, a)
+    else:
+        if a.project is None or a.layout is None:
+            raise SystemExit("--project and --layout needed (camera-path mode)")
+        C = cameras(a.project, a.layout, a.sections.split(","))
+        print(f"{len(doors)} doors, {len(C):,} cameras")
+        drop, rep = door_mask(P, sig(d["opacity"].astype(np.float64)), doors, rects, C, a)
     print(f"dropped {int(drop.sum()):,} of {len(P):,}")
     plyio.write(a.out, plyio.GaussianPly(d[~drop], ply.comments + [f"door_clean dropped {int(drop.sum())}"]))
     a.out.with_suffix(".door_clean.json").write_text(json.dumps(
