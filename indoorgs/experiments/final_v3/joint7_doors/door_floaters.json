@@ -1,0 +1,163 @@
+[
+ {
+  "door": "room3_y0_16.16",
+  "sections": {
+   "all": {
+    "room_side": {
+     "n": 89770,
+     "fog": 83777,
+     "solid": 5993,
+     "isolated": 251,
+     "big": 99,
+     "on_camera_path": 0
+    },
+    "hub_side": {
+     "n": 29492,
+     "fog": 26630,
+     "solid": 2859,
+     "isolated": 274,
+     "big": 51,
+     "on_camera_path": 0
+    }
+   }
+  }
+ },
+ {
+  "door": "room3_y0_18.70",
+  "sections": {
+   "all": {
+    "room_side": {
+     "n": 59578,
+     "fog": 54935,
+     "solid": 4642,
+     "isolated": 642,
+     "big": 252,
+     "on_camera_path": 0
+    },
+    "hub_side": {
+     "n": 24061,
+     "fog": 21473,
+     "solid": 2559,
+     "isolated": 464,
+     "big": 116,
+     "on_camera_path": 0
+    }
+   }
+  }
+ },
+ {
+  "door": "room4_y1_22.27",
+  "sections": {
+   "all": {
+    "room_side": {
+     "n": 103081,
+     "fog": 96298,
+     "solid": 6783,
+     "isolated": 741,
+     "big": 152,
+     "on_camera_path": 0
+    },
+    "hub_side": {
+     "n": 45482,
+     "fog": 40930,
+     "solid": 4547,
+     "isolated": 181,
+     "big": 44,
+     "on_camera_path": 0
+    }
+   }
+  }
+ },
+ {
+  "door": "room5_y0_23.59",
+  "sections": {
+   "all": {
+    "room_side": {
+     "n": 84905,
+     "fog": 80021,
+     "solid": 4884,
+     "isolated": 388,
+     "big": 93,
+     "on_camera_path": 0
+    },
+    "hub_side": {
+     "n": 40265,
+     "fog": 35247,
+     "solid": 5000,
+     "isolated": 61,
+     "big": 27,
+     "on_camera_path": 0
+    }
+   }
+  }
+ },
+ {
+  "door": "room6_y0_26.28",
+  "sections": {
+   "all": {
+    "room_side": {
+     "n": 75742,
+     "fog": 69570,
+     "solid": 6172,
+     "isolated": 293,
+     "big": 84,
+     "on_camera_path": 0
+    },
+    "hub_side": {
+     "n": 39144,
+     "fog": 36157,
+     "solid": 2943,
+     "isolated": 110,
+     "big": 44,
+     "on_camera_path": 0
+    }
+   }
+  }
+ },
+ {
+  "door": "room6_y0_28.63",
+  "sections": {
+   "all": {
+    "room_side": {
+     "n": 59046,
+     "fog": 55196,
+     "solid": 3849,
+     "isolated": 384,
+     "big": 82,
+     "on_camera_path": 0
+    },
+    "hub_side": {
+     "n": 18869,
+     "fog": 16465,
+     "solid": 2342,
+     "isolated": 117,
+     "big": 60,
+     "on_camera_path": 0
+    }
+   }
+  }
+ },
+ {
+  "door": "room6_y0_29.87",
+  "sections": {
+   "all": {
+    "room_side": {
+     "n": 63738,
+     "fog": 59426,
+     "solid": 4312,
+     "isolated": 436,
+     "big": 105,
+     "on_camera_path": 0
+    },
+    "hub_side": {
+     "n": 28667,
+     "fog": 24516,
+     "solid": 4113,
+     "isolated": 166,
+     "big": 48,
+     "on_camera_path": 0
+    }
+   }
+  }
+ }
+]
