@@ -1,0 +1,9 @@
+{
+ "src": "C:/3DGS/final_v3/merged_m45/building.ply",
+ "out": "C:/3DGS/final_v3/merged_m47/building.ply",
+ "threshold": 0.05,
+ "before": 15019813,
+ "dropped": 1874345,
+ "after": 13145468,
+ "translucent_after": 85.7
+}
