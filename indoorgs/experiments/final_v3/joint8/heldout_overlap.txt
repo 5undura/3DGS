@@ -1,0 +1,6 @@
+registered 7192 with files 7192 held-out 899
+corridor12: held 269, also held out in section training 35 (13%)
+room3: held 166, also held out in section training 0 (0%)
+room4: held 123, also held out in section training 0 (0%)
+room5: held 173, also held out in section training 0 (0%)
+room6: held 168, also held out in section training 0 (0%)

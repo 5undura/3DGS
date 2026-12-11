@@ -1,0 +1,25 @@
+﻿[2026-12-11T16:38:27Z ERROR wgpu::backend::wgpu_core] Handling wgpu errors as fatal by default
+brush_app.exe : 
+위치 C:\3DGS\repo\indoorgs\experiments\final_v3\joint8\run_joint8.ps1:4 문자:1
++ & 'C:/tools/brush/brush_app.exe' 'C:\3DGS\final_v3\joint7\data' '--sh ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+thread 'main' panicked at C:\Users\runneradmin\.cargo\git\checkouts\wgpu-50febe783b343bfe\bdf430c\wgpu\src\backend\wgpu
+_core.rs:2391:18:
+wgpu error: Validation Error
+
+Caused by:
+  In a CommandEncoder
+    In a dispatch command, indirect:false
+      Each current dispatch group size dimension ([65663, 1, 1]) must be less or equal to 65535
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at C:\Users\runneradmin\.cargo\git\checkouts\burn-6c277d792b0d5d7a\dd2a029\crates\burn-fusion\sr
+c\stream\execution\ordering.rs:67:38:
+index out of bounds: the len is 1 but the index is 1
+stack backtrace:
+exit -1073740791 minutes 2.4
