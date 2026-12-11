@@ -1,0 +1,1 @@
+{"base": "C:/3DGS/final_v3/joint7/joint7_nonan.ply", "donor": "C:/3DGS/final_v3/merged/building.ply", "out": "C:/3DGS/final_v3/merged_m44/building.ply", "dropped_base": 137771, "taken_donor": 259272, "opacity_inf_clamped": 31897, "total": 15020067}
