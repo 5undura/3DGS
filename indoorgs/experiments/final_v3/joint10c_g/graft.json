@@ -1,0 +1,180 @@
+{
+ "base": "C:\\3DGS\\final_v3\\joint10c\\out\\export_30000.ply",
+ "donor": "C:\\3DGS\\final_v3\\merged\\building.ply",
+ "out": "C:\\3DGS\\final_v3\\joint10c_g\\building.ply",
+ "boxes": [
+  {
+   "name": "r4_door_leaf",
+   "x": [
+    21.95,
+    22.45
+   ],
+   "y": [
+    12.95,
+    13.84
+   ],
+   "z": [
+    0.05,
+    1.78
+   ]
+  },
+  {
+   "name": "r6_streak_ywall0",
+   "x": [
+    30.4,
+    34.35
+   ],
+   "y": [
+    15.55,
+    16.1
+   ],
+   "z": [
+    0.1,
+    1.85
+   ]
+  },
+  {
+   "name": "r6_paper_y0_28.11",
+   "x": [
+    27.991,
+    28.332
+   ],
+   "y": [
+    15.722,
+    16.035
+   ],
+   "z": [
+    0.68,
+    1.1
+   ]
+  },
+  {
+   "name": "r6_paper_y1_26.22",
+   "x": [
+    26.102999999999998,
+    26.662000000000003
+   ],
+   "y": [
+    17.986,
+    18.358999999999998
+   ],
+   "z": [
+    0.85,
+    1.17
+   ]
+  },
+  {
+   "name": "r6_paper_y1_27.85",
+   "x": [
+    27.730999999999998,
+    28.113
+   ],
+   "y": [
+    17.977,
+    18.266
+   ],
+   "z": [
+    0.85,
+    1.17
+   ]
+  },
+  {
+   "name": "r6_paper_y1_29.32",
+   "x": [
+    29.198999999999998,
+    29.75
+   ],
+   "y": [
+    17.965,
+    18.371
+   ],
+   "z": [
+    0.85,
+    1.17
+   ]
+  },
+  {
+   "name": "r6_paper_y1_32.11",
+   "x": [
+    31.989,
+    32.367
+   ],
+   "y": [
+    17.936,
+    18.218
+   ],
+   "z": [
+    0.85,
+    1.17
+   ]
+  },
+  {
+   "name": "r6_paper_y1_33.30",
+   "x": [
+    33.184000000000005,
+    33.573
+   ],
+   "y": [
+    17.914,
+    18.267
+   ],
+   "z": [
+    0.85,
+    1.17
+   ]
+  }
+ ],
+ "per_box": [
+  {
+   "box": "r4_door_leaf",
+   "section": "room4",
+   "base_dropped": 62393,
+   "donor_taken": 163864
+  },
+  {
+   "box": "r6_streak_ywall0",
+   "section": "room6",
+   "base_dropped": 50987,
+   "donor_taken": 59859
+  },
+  {
+   "box": "r6_paper_y0_28.11",
+   "section": "room6",
+   "base_dropped": 8889,
+   "donor_taken": 15910
+  },
+  {
+   "box": "r6_paper_y1_26.22",
+   "section": "room6",
+   "base_dropped": 3923,
+   "donor_taken": 5375
+  },
+  {
+   "box": "r6_paper_y1_27.85",
+   "section": "room6",
+   "base_dropped": 4207,
+   "donor_taken": 6170
+  },
+  {
+   "box": "r6_paper_y1_29.32",
+   "section": "room6",
+   "base_dropped": 3192,
+   "donor_taken": 3680
+  },
+  {
+   "box": "r6_paper_y1_32.11",
+   "section": "room6",
+   "base_dropped": 3262,
+   "donor_taken": 3223
+  },
+  {
+   "box": "r6_paper_y1_33.30",
+   "section": "room6",
+   "base_dropped": 3039,
+   "donor_taken": 3626
+  }
+ ],
+ "dropped_base": 139892,
+ "taken_donor": 261707,
+ "total": 15121815
+}

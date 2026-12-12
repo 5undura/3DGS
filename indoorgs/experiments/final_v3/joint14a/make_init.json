@@ -1,0 +1,14 @@
+{
+ "n": 2522806,
+ "brush_default_opacity_q10_50_90": [
+  0.1103,
+  0.1614,
+  0.23
+ ],
+ "brush_default_maxscale_m_q10_50_90": [
+  0.001,
+  0.0024,
+  0.0061
+ ],
+ "new_opacity_logit": 0.0
+}

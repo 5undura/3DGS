@@ -1,0 +1,58 @@
+{
+ "base": "C:\\3DGS\\final_v3\\joint10c\\out\\export_30000.ply",
+ "donor": "C:\\3DGS\\final_v3\\merged\\building.ply",
+ "out": "C:\\3DGS\\final_v3\\joint10c_g\\building.ply",
+ "per_box": [
+  {
+   "box": "r4_door_leaf",
+   "section": "room4",
+   "base_dropped": 62393,
+   "donor_taken": 163864
+  },
+  {
+   "box": "r6_streak_ywall0",
+   "section": "room6",
+   "base_dropped": 50987,
+   "donor_taken": 59859
+  },
+  {
+   "box": "r6_paper_y0_28.11",
+   "section": "room6",
+   "base_dropped": 8889,
+   "donor_taken": 15910
+  },
+  {
+   "box": "r6_paper_y1_26.22",
+   "section": "room6",
+   "base_dropped": 3923,
+   "donor_taken": 5375
+  },
+  {
+   "box": "r6_paper_y1_27.85",
+   "section": "room6",
+   "base_dropped": 4207,
+   "donor_taken": 6170
+  },
+  {
+   "box": "r6_paper_y1_29.32",
+   "section": "room6",
+   "base_dropped": 3192,
+   "donor_taken": 3680
+  },
+  {
+   "box": "r6_paper_y1_32.11",
+   "section": "room6",
+   "base_dropped": 3262,
+   "donor_taken": 3223
+  },
+  {
+   "box": "r6_paper_y1_33.30",
+   "section": "room6",
+   "base_dropped": 3039,
+   "donor_taken": 3626
+  }
+ ],
+ "dropped_base": 139892,
+ "taken_donor": 261707,
+ "total": 15121815
+}
