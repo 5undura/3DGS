@@ -1,0 +1,54 @@
+[02:46:48] link: reference corridor12, order ['corridor12', 'room3', 'room4', 'room5', 'room6'], 27 contacts
+[02:46:50] colmap feature_extractor
+[02:47:43] features corridor12 camera 1: 1053 images
+[02:47:44] colmap feature_extractor
+[02:48:55] features corridor12 camera 2: 1096 images
+[02:48:56] colmap feature_extractor
+[02:50:07] features room3 camera 1: 1326 images
+[02:50:08] colmap feature_extractor
+[02:51:03] features room4 camera 1: 984 images
+[02:51:04] colmap feature_extractor
+[02:53:02] features room5 camera 1: 1387 images
+[02:53:03] colmap feature_extractor
+[02:55:36] features room6 camera 1: 1346 images
+[02:55:56] pairs: 197,901 (within {'corridor12': 32858, 'room3': 20761, 'room4': 16223, 'room5': 23408, 'room6': 20280}, cross 27 contacts)
+[02:55:56] colmap matches_importer
+[03:08:04] colmap point_triangulator
+[03:12:34] colmap image_registrator
+[03:13:13] room3 (contacts) register round 1: 2 images
+[03:13:13] colmap point_triangulator
+[03:22:24] colmap image_registrator
+[03:23:32] room3 (contacts) register round 2: 10 images
+[03:23:32] colmap point_triangulator
+[03:35:54] colmap image_registrator
+[03:36:43] room3 (contacts) register round 3: 24 images
+[03:36:43] colmap point_triangulator
+[03:49:40] room3 init: {"n": 24, "inliers": 17, "rot_med_deg": 2.061, "pos_med_cm": 9.3, "spread_m": 0.142} weak=False vs start {'scale': 0.6071, 'yaw_deg': -46.408, 'dxy': [3.206, 0.74]}
+[03:50:22] colmap point_triangulator
+[03:55:01] colmap image_registrator
+[03:55:37] room4 (contacts) register round 1: 502 images
+[03:55:37] colmap point_triangulator
+[04:03:59] colmap image_registrator
+[04:05:02] room4 (contacts) register round 2: 949 images
+[04:05:02] colmap point_triangulator
+[04:16:10] colmap image_registrator
+[04:16:52] room4 (contacts) register round 3: 984 images
+[04:16:52] colmap point_triangulator
+[04:28:47] room4 init: {"n": 984, "inliers": 779, "rot_med_deg": 0.535, "pos_med_cm": 2.38, "spread_m": 0.902} weak=False vs start {'scale': 1.022, 'yaw_deg': -0.195, 'dxy': [0.003, -0.013]}
+[04:29:34] colmap point_triangulator
+[04:36:12] colmap image_registrator
+[04:36:49] room5 (contacts) register round 1: 905 images
+[04:36:49] colmap point_triangulator
+[04:46:58] colmap image_registrator
+[04:47:52] room5 (contacts) register round 2: 1315 images
+[04:47:52] colmap point_triangulator
+[05:00:16] colmap image_registrator
+[05:00:57] room5 (contacts) register round 3: 1329 images
+[05:00:57] colmap point_triangulator
+[05:13:57] room5 init: {"n": 1329, "inliers": 958, "rot_med_deg": 0.373, "pos_med_cm": 1.67, "spread_m": 0.911} weak=False vs start {'scale': 1.0167, 'yaw_deg': 0.142, 'dxy': [0.008, 0.023]}
+[05:14:56] colmap point_triangulator
+[05:26:19] colmap image_registrator
+[05:26:58] room6 (contacts) register round 1: 210 images
+[05:26:58] colmap point_triangulator
+[05:39:04] colmap image_registrator
+[05:39:44] link: failed link failed: buffer is smaller than requested size (work kept in C:\3DGS\final_v3_pipe\link, rerun continues)

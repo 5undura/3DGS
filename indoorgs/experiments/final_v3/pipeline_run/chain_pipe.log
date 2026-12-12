@@ -1,0 +1,10 @@
+﻿== indoorgs run start 12/13/2026 02:46:39
+indoorgs.exe : Traceback (most recent call last):
+At C:\3DGS\repo\indoorgs\experiments\final_v3\chain_pipe.ps1:6 char:1
++ & C:/3DGS/repo/.venv/Scripts/indoorgs.exe run C:\3DGS\final_v3_pipe * ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "C:\3DGS\repo\indoorgs\src\indoorgs\stages\train.py", line 109, in link_or_copy
+    os.link(src, dst)
