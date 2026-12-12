@@ -121,10 +121,14 @@ def main() -> int:
     ap.add_argument("--layout", type=Path, default=PROJECT / "merged/layout.json", help="door_floaters 카메라 길용")
     ap.add_argument("--note", default="")
     ap.add_argument("--skip-render", action="store_true")
+    ap.add_argument("--split", type=Path, default=REPO / "experiments/final_v3/sfmjoint/eval_split.json")
+    ap.add_argument("--work-root", type=Path, default=WORK, help="렌더 폴더 (4차: C:/3DGS/v4_up/eval)")
+    ap.add_argument("--out-dir", type=Path, default=REPO / "experiments/final_v3/sfmjoint", help="eval/<name>.json, eval_table.md 위치")
+    ap.add_argument("--no-doors", action="store_true", help="door_floaters 안 함 (5차 문 상자 전용)")
     a = ap.parse_args()
-    E = WORK / a.name
+    E = a.work_root / a.name
     (E / "data").mkdir(parents=True, exist_ok=True)
-    split_path = REPO / "experiments/final_v3/sfmjoint/eval_split.json"
+    split_path = a.split
     SP = json.loads(split_path.read_text(encoding="utf-8"))
     rec = {"name": a.name, "ply": str(a.ply), "data": str(a.data), "note": a.note}
     rec.update(ply_stats(a.ply))
@@ -145,11 +149,11 @@ def main() -> int:
         init.unlink(missing_ok=True)
         (E / "out" / "export_30001.ply").unlink(missing_ok=True)
         rec["psnr"] = psnr(E / "out" / "eval_30001", a.data / "images", SP["chunks"], SP["sections"])
-    jd = REPO / "experiments/final_v3/sfmjoint/eval"
+    jd = a.out_dir / "eval"
     jd.mkdir(parents=True, exist_ok=True)
     if a.skip_render and (jd / f"{a.name}.json").exists():       # 렌더 다시 안 하고 이전 PSNR 재사용
         rec["psnr"] = json.loads((jd / f"{a.name}.json").read_text(encoding="utf-8")).get("psnr", {})
-    rec["doors"] = doors(a.name, a.ply, a.layout)
+    rec["doors"] = {"total": {"fog": 0, "solid": 0, "isolated": 0, "on_camera_path": 0, "big": 0}, "skipped": True} if a.no_doors         else doors(a.name, a.ply, a.layout)
     (jd / f"{a.name}.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
     P = rec.get("psnr", {})
     g = lambda k: P.get(k, ["-"])[0]
@@ -157,7 +161,7 @@ def main() -> int:
     row = (f"| {a.name} | {g('all')} | {g('kind_door')} | {g('kind_path')} | {g('corridor12')} | {g('room3')} | "
            f"{g('room4')} | {g('room5')} | {g('room6')} | {t['fog']:,} / {t['isolated']:,} / {t['on_camera_path']:,} | "
            f"{rec['nan_rows']:,} / {rec['inf_rows']:,} | {rec['translucent_pct']}% | {rec['splats']:,} | {a.note} |")
-    tab = REPO / "experiments/final_v3/sfmjoint/eval_table.md"
+    tab = a.out_dir / "eval_table.md"
     if not tab.exists():
         tab.write_text("| run | held-out 전체 | 문 덩어리 | 길 덩어리 | 복도 | r3 | r4 | r5 | r6 | 문 7곳 안개/외톨이/카메라길 | NaN/inf 줄 | 반투명 | 스플랫 | 메모 |\n"
                        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n", encoding="utf-8")

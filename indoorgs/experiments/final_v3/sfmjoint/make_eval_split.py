@@ -54,13 +54,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root", type=Path)
     ap.add_argument("out", type=Path)
-    ap.add_argument("--bounds", type=Path, required=True)
-    ap.add_argument("--log", type=Path, required=True)
+    ap.add_argument("--bounds", type=Path)
+    ap.add_argument("--log", type=Path)
+    ap.add_argument("--doors-json", type=Path, help="문 목록 대신 접점 목록 (sfm_link_v4 contacts.json: a, b, xy) — 4차처럼 문 기록이 없을 때")
     ap.add_argument("--frac", type=float, default=0.10)
     ap.add_argument("--chunks", type=int, default=3)
     a = ap.parse_args()
     L = json.load(open(a.root / "merged/layout.json", encoding="utf-8"))["sections"]
-    D = doors_xy(a.bounds, a.log)
+    if a.doors_json:
+        D = [{"room": c[k], "side": "contact", "xy": c["xy"]}
+             for c in json.loads(a.doors_json.read_text(encoding="utf-8")) for k in ("a", "b")]
+    else:
+        D = doors_xy(a.bounds, a.log)
     res = {"sections": {}, "chunks": [], "doors": D, "layout": str(a.root / "merged/layout.json"),
            "frac": a.frac, "note": "연속 덩어리 held-out. 이 사진들은 이후 모든 학습에서 뺌"}
     for sec in L:

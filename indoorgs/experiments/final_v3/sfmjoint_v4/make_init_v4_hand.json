@@ -1,0 +1,41 @@
+{
+ "1": {
+  "n": 3000000,
+  "scale": 2.1609,
+  "clamped": 0,
+  "ref": false
+ },
+ "2": {
+  "n": 3000000,
+  "scale": 1.3756,
+  "clamped": 0,
+  "ref": true
+ },
+ "3": {
+  "n": 3000000,
+  "scale": 1.0164,
+  "clamped": 0,
+  "ref": false
+ },
+ "4": {
+  "n": 2996969,
+  "scale": 0.3111,
+  "clamped": 0,
+  "ref": false
+ },
+ "5": {
+  "n": 2785039,
+  "scale": 0.5315,
+  "clamped": 0,
+  "ref": false
+ },
+ "6": {
+  "n": 1635995,
+  "scale": 0.2997,
+  "clamped": 0,
+  "ref": false
+ },
+ "total": 16418003,
+ "hand_images": 4880,
+ "hand_points": 2385893
+}

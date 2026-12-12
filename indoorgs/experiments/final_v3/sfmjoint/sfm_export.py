@@ -34,13 +34,15 @@ def main() -> int:
     ap.add_argument("train", type=Path)
     ap.add_argument("--ref", default="corridor12")
     ap.add_argument("--split", type=Path, default=HERE.parent / "eval_split.json")
+    ap.add_argument("--project", type=Path, default=PROJECT, help="sections/<s>/data_clean + merged/layout.json 가 있는 폴더 (4차: C:/3DGS/v4_up/proj)")
     a = ap.parse_args()
+    P = a.project
     for p in (a.out_model, a.train):
         if p.exists():
             raise SystemExit(f"{p} exists")
     J = cm.read_model(a.work / "full" / "ba2")
-    L = json.load(open(PROJECT / "merged/layout.json", encoding="utf-8"))["sections"]
-    Cr = centers(cm.read_model(PROJECT / "sections" / a.ref / "data_clean" / "sparse" / "0"), np.array(L[a.ref]["matrix_4x4"]))
+    L = json.load(open(P / "merged/layout.json", encoding="utf-8"))["sections"]
+    Cr = centers(cm.read_model(P / "sections" / a.ref / "data_clean" / "sparse" / "0"), np.array(L[a.ref]["matrix_4x4"]))
     Cj = {im.name: (im.R, -im.R.T @ np.asarray(im.t, float)) for im in J.images.values()}
     nm = [n for n in Cj if n.startswith(a.ref + "__")]
     G, g = fit_sim3(np.array([Cj[n][0] for n in nm]), np.array([Cj[n][1] for n in nm]),
@@ -63,7 +65,7 @@ def main() -> int:
     for i in keep:
         im = J.images[i]
         sec, n = im.name.split("__", 1)
-        os.link(PROJECT / "sections" / sec / "data_clean" / "images" / n, a.train / "images" / im.name)
+        os.link(P / "sections" / sec / "data_clean" / "images" / n, a.train / "images" / im.name)
         imgs[i] = im
     pts = {}
     for pid, p in J.points.items():

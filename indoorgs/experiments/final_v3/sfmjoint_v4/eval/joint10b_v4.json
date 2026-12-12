@@ -1,0 +1,58 @@
+{
+ "name": "joint10b_v4",
+ "ply": "C:\\3DGS\\v4_up\\joint10b_v4\\out\\export_30000.ply",
+ "data": "C:\\3DGS\\v4_up\\eval_sfm",
+ "note": "4th: SfM link layout + section Brush PLYs moved (joint10b recipe), init capped 13M",
+ "splats": 15000000,
+ "nan_rows": 0,
+ "inf_rows": 0,
+ "translucent_pct": 98.2,
+ "psnr": {
+  "1": [
+   20.77,
+   108
+  ],
+  "kind_path": [
+   23.15,
+   364
+  ],
+  "all": [
+   22.98,
+   546
+  ],
+  "kind_door": [
+   22.63,
+   182
+  ],
+  "2": [
+   21.19,
+   93
+  ],
+  "3": [
+   20.89,
+   99
+  ],
+  "4": [
+   25.34,
+   84
+  ],
+  "5": [
+   26.12,
+   114
+  ],
+  "6": [
+   24.09,
+   48
+  ]
+ },
+ "doors": {
+  "total": {
+   "fog": 0,
+   "solid": 0,
+   "isolated": 0,
+   "on_camera_path": 0,
+   "big": 0
+  },
+  "skipped": true
+ }
+}

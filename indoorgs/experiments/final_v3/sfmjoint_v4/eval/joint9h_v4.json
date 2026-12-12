@@ -1,0 +1,58 @@
+{
+ "name": "joint9h_v4",
+ "ply": "C:\\3DGS\\v4_up\\joint9h_v4\\out\\export_30000.ply",
+ "data": "C:\\3DGS\\v4_up\\eval_ref",
+ "note": "4th: layout_v4 hand layout + section Brush PLYs (control), init capped 13M",
+ "splats": 15000000,
+ "nan_rows": 0,
+ "inf_rows": 0,
+ "translucent_pct": 97.9,
+ "psnr": {
+  "1": [
+   19.46,
+   108
+  ],
+  "kind_path": [
+   23.33,
+   364
+  ],
+  "all": [
+   22.29,
+   546
+  ],
+  "kind_door": [
+   20.2,
+   182
+  ],
+  "2": [
+   20.87,
+   93
+  ],
+  "3": [
+   20.39,
+   99
+  ],
+  "4": [
+   24.65,
+   84
+  ],
+  "5": [
+   25.38,
+   114
+  ],
+  "6": [
+   23.84,
+   48
+  ]
+ },
+ "doors": {
+  "total": {
+   "fog": 0,
+   "solid": 0,
+   "isolated": 0,
+   "on_camera_path": 0,
+   "big": 0
+  },
+  "skipped": true
+ }
+}
