@@ -87,7 +87,9 @@ def collect(project) -> dict:
         except (schemas.SchemaError, OSError, json.JSONDecodeError, KeyError) as e:
             plan = e
     return {"sections": secs, "plan": plan, "layout": _read(project.layout_json),
-            "building": project.building_ply.exists()}
+            "building": project.building_ply.exists(),
+            "final_ply": str(project.final_ply()) if project.final_ply().exists() else None,
+            "link": _read(project.link_json), "qa": _read(project.qa_json)}
 
 
 # ---------------- SVG ----------------

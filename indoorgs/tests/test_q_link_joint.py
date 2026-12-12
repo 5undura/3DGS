@@ -1,0 +1,337 @@
+"""link / joint / qa (12-12): SfM-level link + whole-building training + quality gates (stages/link.py, joint.py,
+qa.py, colmap/sfm_link.py, trainers/chunksplit.py). Fake COLMAP and Brush: plumbing and geometry, not quality."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from indoorgs import config, plyio
+from indoorgs.colmap import model as cm
+from indoorgs.colmap import sfm_link
+from indoorgs.colmap.runner import ToolResult
+from indoorgs.project import Project
+from indoorgs.stages.base import StageContext, all_stages
+from indoorgs.trainers import chunksplit
+
+
+def yaw_R(deg):
+    a = np.radians(deg)
+    return np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1.0]])
+
+
+def sim(s=1.0, yaw=0.0, t=(0, 0, 0)):
+    M = np.eye(4)
+    M[:3, :3] = s * yaw_R(yaw)
+    M[:3, 3] = t
+    return M
+
+
+def look_R(heading_deg):
+    """cam_from_world for a camera looking horizontally along heading (camera z forward, y down)."""
+    h = np.radians(heading_deg)
+    f = np.array([np.cos(h), np.sin(h), 0.0])
+    down = np.array([0, 0, -1.0])
+    x = np.cross(down, f)
+    return np.stack([x, down, f])
+
+
+def section_model(centres, headings, n_pts=40) -> cm.Model:
+    cams = {1: cm.Camera(1, 1, 64, 48, np.array([50.0, 50.0, 32.0, 24.0]))}
+    imgs = {}
+    for i, (c, h) in enumerate(zip(centres, headings)):
+        R = look_R(h)
+        imgs[i + 1] = cm.Image(i + 1, plyio.mat_to_quat(R[None])[0], -R @ np.asarray(c, float), 1,
+                               f"f_{i + 1:05d}_{i * 10:06d}.jpg")
+    pts = {}
+    for k in range(n_pts):                      # every point seen by every image -> covisibility everywhere
+        tr = np.array([[i, k] for i in imgs], np.uint32)
+        pts[k + 1] = cm.Point3D(k + 1, np.array([k * 0.1, 1.0, 1.0]), np.array([1, 2, 3], np.uint8), 0.5, tr)
+    return cm.Model(cams, imgs, pts)
+
+
+# ------------------------------------------------------------------ pure helpers
+def test_fit_sim3_recovers_with_flipped_outliers():
+    rng = np.random.default_rng(0)
+    M = sim(1.04, 33.0, (2.0, -1.0, 0.1))
+    s, R, t = plyio.similarity_parts(M)
+    n = 60
+    Cs = rng.normal(size=(n, 3)) * 3
+    Rs = np.array([look_R(h) for h in rng.uniform(0, 360, n)])
+    Cd = s * Cs @ R.T + t
+    Rd = np.einsum("nij,jk->nik", Rs, R.T)
+    Rd[:12] = np.einsum("nij,jk->nik", Rd[:12], yaw_R(90))     # attached to a repeated door: 90 deg off
+    Mf, f = sfm_link.fit_sim3(Rs, Cs, Rd, Cd)
+    assert f["inliers"] == n - 12
+    assert np.allclose(Mf, M, atol=1e-6)
+
+
+def test_contacts_order_and_unreached():
+    xs = np.linspace(0, 10, 40)
+    cams = {"corr": np.c_[xs, np.zeros(40), np.full(40, 1.4)],
+            "roomA": np.c_[np.full(20, 5.0), np.linspace(1.0, 4.0, 20), np.full(20, 1.4)],
+            "roomB": np.c_[np.full(10, 30.0), np.linspace(20, 22, 10), np.full(10, 1.4)]}
+    C = sfm_link.find_contacts(cams, 2.5, doors=[(5.0, 0.5)])
+    pairs = {(c["a"], c["b"]) for c in C}
+    assert pairs == {("corr", "roomA")}
+    assert any(c["kind"] == "door" for c in C)
+    ref, order, unreached = sfm_link.link_order(list(cams), C)
+    assert ref == "corr" and order[:2] in (["corr", "roomA"],) and unreached == ["roomB"]
+    with pytest.raises(ValueError):
+        sfm_link.link_order(list(cams), C, ref="nope")
+
+
+def test_covis_and_time_pairs():
+    m = section_model([(i, 0, 1.4) for i in range(6)], [0] * 6, n_pts=35)
+    p = sfm_link.covis_pairs(m, None, k=2, min_shared=30)
+    assert p and all(a < b for a, b in p)
+    assert not sfm_link.covis_pairs(m, None, k=2, min_shared=36)
+    t = sfm_link.time_pairs(["f_10.jpg", "f_9.jpg", "f_11.jpg"], 1)
+    assert t == {("f_10.jpg", "f_9.jpg"), ("f_10.jpg", "f_11.jpg")}     # natural order 9, 10, 11
+
+
+def test_chunksplit_contiguous_contact_first():
+    rows = [(f"c1_f_{i:05d}_x.jpg", np.array([i * 0.1, 0, 1.4])) for i in range(200)]
+    held, recs = chunksplit.pick(rows, [(15.0, 0.0)], frac=0.1, chunks=3)
+    assert recs[0]["kind"] == "contact" and recs[0]["contact_dist_min_m"] < 1.0
+    assert len(recs) == 3 and 15 <= len(held) <= 24
+    idx = sorted(int(h.split("_")[2]) for h in held)
+    runs = np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1)
+    assert len(runs) == 3 and all(len(r) >= 5 for r in runs)
+
+
+def test_chunksplit_stays_inside_video():
+    rows = [(f"c1_f_{i:05d}_x.jpg", np.array([i, 0, 0])) for i in range(30)] + \
+           [(f"c2_f_{i:05d}_x.jpg", np.array([100 + i, 0, 0])) for i in range(30)]
+    held, recs = chunksplit.pick(rows, [(29.5, 0.0)], frac=0.2, chunks=2)
+    for r in recs:
+        assert chunksplit.video_of(r["first"]) == chunksplit.video_of(r["last"])
+
+
+def test_config_defaults_and_validation():
+    cfg = config.parse({"sections": [{"name": "a"}]})
+    assert cfg.link.enabled and cfg.joint.enabled and cfg.joint.layout == "link" and cfg.joint.holdout_frac == 0
+    with pytest.raises(config.ConfigError):
+        config.parse({"sections": [{"name": "a"}], "joint": {"holdout_frac": 0.7}})
+    with pytest.raises(config.ConfigError):
+        config.parse({"sections": [{"name": "a"}], "joint": {"layout": "plan"}})
+
+
+def test_stage_order():
+    names = [s.name for s in all_stages()]
+    assert names[names.index("merge"):] == ["merge", "link", "joint", "qa", "report"]
+
+
+# ------------------------------------------------------------------ fake project
+TRUE_ROOM = sim(1.05, 30.0, (6.0, 1.0, 0.0))     # room section -> building (truth)
+START_ROOM = TRUE_ROOM @ sim(1.0, 8.0, (0.4, -0.3, 0))   # merge's start: 8 deg and 0.5 m off
+DRIFT = sim(1.0, 4.0, (0.3, 0.2, 0.0))           # fake bundle_adjuster moves the whole model (gauge test)
+
+
+def make_two_sections(root: Path) -> Project:
+    tools = root / "tools"
+    tools.mkdir(parents=True)
+    (tools / "colmap.bat").write_text("x")
+    (tools / "brush.exe").write_text("x")
+    (root / "project.yaml").write_text(
+        f"tools:\n  colmap: {(tools / 'colmap.bat').as_posix()}\n  brush: {(tools / 'brush.exe').as_posix()}\n"
+        "sections:\n  - {name: corr, video: a.mp4}\n  - {name: room, video: b.mp4}\n"
+        "link:\n  min_reg: 5\njoint:\n  iters: 10\n  max_splats: 50\n", encoding="utf-8")
+    pr = Project(root)
+    corr = section_model([(x, 0.0, 1.4) for x in np.linspace(0, 7, 15)], [0] * 15)
+    # room cameras in room coords: walk inside the room; in building they come near x~6..7
+    room_local = [(0.5 + 0.2 * i, 0.3 * (i % 3), 1.4) for i in range(12)]
+    room = section_model(room_local, [90 + 10 * i for i in range(12)])
+    for name, m in (("corr", corr), ("room", room)):
+        d = pr.section(name).data_clean
+        cm.write_model(m, d / "sparse" / "0")
+        (d / "images").mkdir(parents=True)
+        for im in m.images.values():
+            (d / "images" / im.name).write_bytes(b"jpg")
+    lay = {"version": 1, "sections": {"corr": {"matrix_4x4": np.eye(4).tolist()},
+                                      "room": {"matrix_4x4": START_ROOM.tolist()}}}
+    pr.merged.mkdir()
+    pr.layout_json.write_text(json.dumps(lay), encoding="utf-8")
+    return pr
+
+
+def fake_colmap(pr: Project, calls: list):
+    corr = cm.read_model(pr.section("corr").data_clean / "sparse" / "0")
+    room = cm.read_model(pr.section("room").data_clean / "sparse" / "0")
+    truth = {}
+    for sec, m, M in (("corr", corr, np.eye(4)), ("room", room, TRUE_ROOM)):
+        for nm, (R, C) in sfm_link.poses(m, M).items():
+            truth[f"{sec}__{nm}"] = (R, C)
+
+    def arg(cmd, k):
+        return cmd[cmd.index(k) + 1]
+
+    def db_images(db):
+        with sqlite3.connect(db) as c:
+            return {n: (i, cid) for i, n, cid in c.execute("SELECT image_id, name, camera_id FROM images")}
+
+    def run(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        op = cmd[1]
+        calls.append(op)
+        if op == "feature_extractor":
+            db, imgs = arg(cmd, "--database_path"), Path(arg(cmd, "--image_path"))
+            with sqlite3.connect(db) as c:
+                c.execute("CREATE TABLE IF NOT EXISTS cameras (camera_id INTEGER PRIMARY KEY AUTOINCREMENT, model "
+                          "INTEGER, width INTEGER, height INTEGER, params BLOB, prior_focal_length INTEGER)")
+                c.execute("CREATE TABLE IF NOT EXISTS images (image_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT "
+                          "UNIQUE, camera_id INTEGER)")
+                cid = c.execute("INSERT INTO cameras (model, width, height, params, prior_focal_length) "
+                                "VALUES (1, 64, 48, x'', 0)").lastrowid
+                for f in sorted(imgs.rglob("*.jpg")):
+                    c.execute("INSERT INTO images (name, camera_id) VALUES (?, ?)", (f.relative_to(imgs).as_posix(), cid))
+        elif op in ("point_triangulator", "bundle_adjuster"):
+            m = cm.read_model(Path(arg(cmd, "--input_path")))
+            if op == "bundle_adjuster":
+                sfm_link.move_model(m, DRIFT)
+            cm.write_model(m, Path(arg(cmd, "--output_path")))
+        elif op == "image_registrator":
+            m = cm.read_model(Path(arg(cmd, "--input_path")))
+            ids = db_images(arg(cmd, "--database_path"))
+            have = {im.name for im in m.images.values()}
+            for nm, (iid, cid) in ids.items():
+                if nm.startswith("room__") and nm not in have:
+                    R, C = truth[nm]
+                    if cid not in m.cameras:
+                        m.cameras[cid] = cm.Camera(cid, 1, 64, 48, np.array([50.0, 50.0, 32.0, 24.0]))
+                    m.images[iid] = cm.Image(iid, plyio.mat_to_quat(R[None])[0], -R @ C, cid, nm,
+                                             np.zeros((25, 2)), np.zeros(25, np.int64))
+            cm.write_model(m, Path(arg(cmd, "--output_path")))
+        elif op == "model_analyzer":
+            return ToolResult(0, ["Mean reprojection error: 0.91px"])
+        return ToolResult(0, [])
+    return run
+
+
+def test_link_stage_recovers_room_placement(tmp_path, monkeypatch):
+    from indoorgs.stages.link import Link
+    pr = make_two_sections(tmp_path / "p")
+    calls = []
+    monkeypatch.setattr("indoorgs.colmap.runner.run", fake_colmap(pr, calls))
+    st = Link()
+    ctx = StageContext(pr, None, None, lambda m: None)
+    assert st.applies(ctx) and not st.is_done(ctx)
+    res = st.run(ctx)
+    assert res.ok, res.message
+    rep = json.loads(pr.link_json.read_text())
+    assert rep["ref"] == "corr"
+    Mr = np.array(rep["sections"]["room"]["matrix_4x4"])
+    assert np.allclose(Mr, TRUE_ROOM, atol=1e-5)            # start error and BA drift both removed
+    assert abs(rep["sections"]["room"]["vs_start"]["yaw_deg"] + 8.0) < 1e-3
+    J = cm.read_model(pr.link_model)
+    assert len(J.images) == 27 and all("__" in im.name for im in J.images.values())
+    corr = cm.read_model(pr.section("corr").data_clean / "sparse" / "0")
+    Pc = sfm_link.poses(corr)
+    for im in J.images.values():                            # gauge: corridor back at its start placement
+        if im.name.startswith("corr__"):
+            assert np.allclose(im.center, Pc[im.name.split("__", 1)[1]][1], atol=1e-6)
+    assert calls.count("bundle_adjuster") == 2 and "matches_importer" in calls
+    assert st.is_done(ctx)
+    # resumable: a second run reuses every step (no new COLMAP calls before the analyzer)
+    pr.link_json.unlink()
+    calls.clear()
+    assert st.run(ctx).ok
+    assert "feature_extractor" not in calls and "bundle_adjuster" not in calls
+
+
+def test_joint_stage_moves_parts_and_trains(tmp_path, monkeypatch):
+    from indoorgs.stages import joint as jmod
+    from indoorgs.stages.link import Link
+    pr = make_two_sections(tmp_path / "p")
+    monkeypatch.setattr("indoorgs.colmap.runner.run", fake_colmap(pr, []))
+    assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
+    # merge's parts: one splat per section at a known section-local point, placed by the START layout
+    parts = pr.merged / "parts"
+    parts.mkdir()
+    local = {"corr": np.array([1.0, 0.5, 1.0]), "room": np.array([0.5, 0.5, 1.0])}
+    starts = {"corr": np.eye(4), "room": START_ROOM}
+    for n, p in local.items():
+        ply = plyio.make(1, plyio.brush_names(2))
+        q = starts[n][:3, :3] @ p + starts[n][:3, 3]
+        ply.data["x"], ply.data["y"], ply.data["z"] = q
+        ply.data["rot_0"] = 1.0
+        ply.data["opacity"] = 40.0 if n == "room" else 1.0          # saturated logit -> clamped
+        plyio.write(parts / f"{n}.ply", ply)
+
+    brush_cmds = []
+
+    def brush(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        brush_cmds.append(cmd)
+        out = Path(cmd[cmd.index("--export-path") + 1])
+        init = plyio.read(Path(cmd[1]) / "init.ply")
+        plyio.write(out / f"export_{cmd[cmd.index('--total-steps') + 1]}.ply", init)
+        return ToolResult(0, [])
+    monkeypatch.setattr("indoorgs.colmap.runner.run", brush)
+    monkeypatch.setattr(jmod.REGISTRY["brush"], "detect",
+                        lambda exe: type("I", (), {"found": True, "message": "", "missing_options": []})())
+    st = jmod.Joint()
+    ctx = StageContext(pr, None, None, lambda m: None)
+    res = st.run(ctx)
+    assert res.ok, res.message
+    out = plyio.read(pr.joint_ply)
+    P = out.xyz
+    want_room = TRUE_ROOM[:3, :3] @ local["room"] + TRUE_ROOM[:3, 3]
+    assert np.allclose(P[0], local["corr"], atol=1e-5) and np.allclose(P[1], want_room, atol=1e-4)
+    assert out.data["opacity"][1] == pytest.approx(15.0)
+    rec = json.loads((pr.joint / "joint.json").read_text())
+    assert rec["layout"] == "link" and rec["init"]["clamped_opacity"] == 1 and rec["images"] == 27
+    cmd = brush_cmds[-1]
+    assert cmd[cmd.index("--max-splats") + 1] == "50"
+    imgs = sorted(p.name for p in (pr.joint / "data" / "images").iterdir())
+    assert len(imgs) == 27 and imgs[0].startswith("corr__")
+    hdr = (pr.joint / "data" / "init.ply").read_bytes()[:200]
+    assert b"comment Exported from Brush" in hdr
+    assert st.is_done(ctx)
+
+
+def test_qa_gates(tmp_path):
+    from indoorgs.stages.qa import Qa, ply_health
+    pr = make_two_sections(tmp_path / "p")
+    ply = plyio.make(10, plyio.brush_names(2))
+    ply.data["opacity"] = -2.0
+    ply.data["x"][3] = np.nan
+    pr.joint.mkdir()
+    plyio.write(pr.joint_ply, ply)
+    H = ply_health(pr.joint_ply)
+    assert H["nan_rows"] == 1 and H["translucent_ratio"] == 1.0
+    res = Qa().run(StageContext(pr, None, None, lambda m: None))
+    assert res.ok
+    q = json.loads(pr.qa_json.read_text())
+    assert q["gates"]["health"] is False and q["gates"]["translucent"] is False and q["ok"] is False
+
+
+def test_joint_holdout_run_first(tmp_path, monkeypatch):
+    from indoorgs.stages import joint as jmod
+    pr = make_two_sections(tmp_path / "p")
+    y = (pr.root / "project.yaml").read_text().replace("joint:\n", "joint:\n  holdout_frac: 0.2\n  init: points\n")
+    (pr.root / "project.yaml").write_text(y)
+    pr = Project(pr.root)
+    cmds = []
+
+    def brush(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        cmds.append(cmd)
+        out = Path(cmd[cmd.index("--export-path") + 1])
+        plyio.write(out / f"export_{cmd[cmd.index('--total-steps') + 1]}.ply", plyio.make(3, plyio.brush_names(2)))
+        return ToolResult(0, [])
+    monkeypatch.setattr("indoorgs.colmap.runner.run", brush)
+    monkeypatch.setattr(jmod.REGISTRY["brush"], "detect",
+                        lambda exe: type("I", (), {"found": True, "message": "", "missing_options": []})())
+    res = jmod.Joint().run(StageContext(pr, None, None, lambda m: None))
+    assert res.ok, res.message
+    rec = json.loads((pr.joint / "joint.json").read_text())
+    assert rec["layout"] == "merge"                  # no link result -> merge's placement
+    assert len(cmds) == 2 and "--eval-split-every" in cmds[0] and "--eval-split-every" not in cmds[1]
+    ho = json.loads((pr.joint / "holdout.json").read_text())
+    assert ho["held_out"] >= 4 and {c["section"] for c in ho["chunks"]} == {"corr", "room"}
+    names = sorted(p.name for p in (pr.joint / "data_holdout" / "images").iterdir())
+    assert len(names) == 27

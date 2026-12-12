@@ -575,6 +575,20 @@ fitted 원판: `walls/planes.json` 맞춘 벽(seed 와 같은 source)의 면 뒤
 `fill.wall_novel_frac` 이상이 덮임 < `wall_min_cover` 인 10 cm 칸 (새 시점만 본 칸 포함, 색은 가장 가까운 사진 텍셀; 면 가장자리·문 구멍 15 cm 안은 새 시점 판정에서 뺌). `train` = 12-03 까지.
 `fill.wall_floor_ceiling: true` (기본): 같은 기준으로 맞춘 바닥·천장 면에도 원판 (면 아래·위 1.5 cm). 바닥·천장 구멍 바탕층(도면 높이)은 그대로.
 
+### link/ (link 가 씀, 12-12)
+- `link/link.json`: `{"version":1, "ref", "order", "gauge_fit", "sections": {구간: {"matrix_4x4" (구간 → 건물, 최종), "start_matrix_4x4" (merge 의 layout.json), "vs_start": {scale, yaw_deg, dxy}, "fit", "images", "weak_init", "is_ref"}}, "contacts": [{a, b, xy, kind: door|cameras, tracks}], "reproj_px", "warnings"}`
+- `link/building/sparse/0`: 모든 구간 이미지 (`<구간>__<이미지>`), 건물 좌표 (기준 구간을 시작 배치에 다시 맞춘 것)
+- 나머지 (`db.db`, `img_all/`, `align_*`, `full/`, `contacts.json`, `init_align.json`) 는 이어 하기용 작업 파일. merge 배치가 바뀌면 `link_prev_<시각>` 으로 옮기고 처음부터.
+
+### joint/ (joint 가 씀, 12-12)
+- `joint/data/`: `images/<구간>__<이미지>` (구간 data_clean 하드링크), `sparse/0` (link 모델, 없으면 merge 배치로 옮긴 구간 모델), `init.ply` (merged/parts 를 구간마다 D = M_link·M_merge⁻¹ 로 옮김, opacity logit ≤ joint.max_opacity_logit, Brush 머리말)
+- `joint/building.ply`: 최종 PLY (있으면 `Project.final_ply()` 가 이것, 없으면 merged/building.ply)
+- `joint/joint.json`: layout (link|merge), images, init (count, parts, clamped_opacity, moves), max_splats, health (count, nan_rows, inf_rows, translucent_ratio, opacity_q10_50_90), holdout_psnr
+- `joint/holdout.json` (joint.holdout_frac > 0): 연속 궤적 덩어리 held-out (trainers/chunksplit.py) 점수
+
+### qa.json (qa 가 씀, 12-12)
+- `{"version":1, "ply", "health", "gates": {health, budget, translucent, holdout?, link?}, "door_fog"?, "holdout"?, "link_warnings"?, "warnings", "ok"}` — 경고만, 결과는 그대로 둠
+
 ## 5. 함수 모양
 
 ```python
@@ -595,7 +609,7 @@ class TrainerAdapter:
     def find_result(self, out_dir) -> Path | None  # 최종 PLY
 ```
 
-`ctx`는 `StageContext(project, section, cfg, log)`. 단계 순서: extract → prior → poses → register → diagnose → walls → train → snap → cleanup → repair → fill → finetune → (모든 구간 후) merge → report. `walls`·`snap`·`repair`는 도면 좌표 구간에서만, `cleanup`은 모든 구간에서 돈다 (`config.cleanup_on`: 기본 Brush 만).
+`ctx`는 `StageContext(project, section, cfg, log)`. 단계 순서: extract → prior → poses → register → diagnose → walls → train → snap → cleanup → repair → fill → finetune → (모든 구간 후) merge → link → joint → qa → report. `walls`·`snap`·`repair`는 도면 좌표 구간에서만, `cleanup`은 모든 구간에서 돈다 (`config.cleanup_on`: 기본 Brush 만).
 `finetune`은 `finetune.enabled` 이고 학습기가 지원할 때 (`TrainerAdapter.finetune_unsupported == ""`, `finetune_options`·`finetune_command`). `prior`는 `plan.json`과 `path.json`이 둘 다 있을 때만 돈다. `poses`는 `register.mode: external` 이고 직접 준 바깥 자세가 없을 때만.
 길 없이 진행 (12-05, `stages.register.route_free` = "import" | "external" | None): `sections[].import_model` 이면 extract·prior·poses 안 돎 (register 가 가져옴);
 `register.mode: external` 인데 path.json 이 없거나 못 읽거나 45° 꺾인 곳 체크포인트가 빠졌으면(`pathing.has_checkpoints`) prior 안 돎 (바깥 자세 수평만 정합, 배치는 merge 방 힌트).

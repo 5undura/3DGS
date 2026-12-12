@@ -83,10 +83,11 @@ def file_logger(path: Path, echo: Callable[[str], None] | None = print) -> Calla
 
 
 def all_stages() -> list[Stage]:
-    from . import extract, prior, poses, register, diagnose, walls, train, snap, fill, finetune, merge, report
+    from . import extract, prior, poses, register, diagnose, walls, train, snap, fill, finetune, merge, link, joint, \
+        qa, report
     return [extract.Extract(), prior.Prior(), poses.Poses(), register.Register(), diagnose.Diagnose(), walls.Walls(),
             train.Train(), snap.Snap(), snap.Cleanup(), snap.Repair(), fill.Fill(), finetune.Finetune(),
-            merge.Merge(), report.Report()]
+            merge.Merge(), link.Link(), joint.Joint(), qa.Qa(), report.Report()]
 
 
 def status(project: Project) -> list[tuple[str, str, str]]:

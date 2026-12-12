@@ -340,6 +340,11 @@ COLMAP incremental 대신 LingBot-Map 2.0 영상 자세를 쓸 수 있는지. **
   비침이 남거나 없는 것을 지어내면 **접음**. 숫자는 `difix_stats*.json` (비침 화소 변화량 ≫ 멀쩡한 화소 변화량이어야 함)
 - [ ] 3_train/README.md 표에 한 줄 (학습 없음, 시간, 판정)
 
+## 5⅞. link · joint · qa 첫 실제 실행 (12-12, 코드는 가짜 COLMAP·Brush 테스트만 통과)
+- 5차 final_v3 사본 프로젝트에서 `indoorgs run <프로젝트> --rerun link` (merge 는 끝난 상태). 기대: link.json 방 yaw·scale 이 experiments/final_v3/sfmjoint/step2/result.json M_final 과 거의 같음 (room4 −91°).
+- 이어서 joint: 기대 joint10c 와 비슷 (held-out 비교는 `joint.holdout_frac: 0.1`).
+- 확인할 것: 접점(contacts.json)이 7개 문 근처에 생기는지, broad 재시도가 도는지, Brush 가 init.ply 머리말을 읽는지.
+
 ## 실제 영상 첫 시도 기록 (11-28~29, 4차 복도 1, 이 PC 3060 Ti 8GB)
 - `indoorgs check`: 처음엔 Brush "20.0", LichtFeld "0.01" 로 보였음 → `--version` 으로 읽게 고침 (d90a3ac). 경로에 한글(`4차`)이 있으면 경고만 나오고 진행은 됨
 - 추출: 기본 `min_diff 4` → **3,333장** ("3000장 넘음" 경고), `min_diff 9` → 2,878장. 빈틈 메우기 강제 프레임(200장 안팎) 때문에 잘 안 줄어듦.

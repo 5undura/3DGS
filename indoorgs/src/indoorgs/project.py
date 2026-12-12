@@ -105,6 +105,23 @@ class Project:
     @property
     def layout_json(self) -> Path: return self.merged / "layout.json"
     @property
+    def link(self) -> Path: return self.root / "link"                        # stages/link.py work folder
+    @property
+    def link_json(self) -> Path: return self.link / "link.json"              # per-section matrices + report
+    @property
+    def link_model(self) -> Path: return self.link / "building" / "sparse" / "0"   # all images, building coords
+    @property
+    def joint(self) -> Path: return self.root / "joint"
+    @property
+    def joint_ply(self) -> Path: return self.joint / "building.ply"          # final whole-building training
+    @property
+    def qa_json(self) -> Path: return self.root / "qa.json"
+
+    def final_ply(self) -> Path:
+        """joint/building.ply if the joint stage produced it, else merged/building.ply."""
+        return self.joint_ply if self.joint_ply.exists() else self.building_ply
+
+    @property
     def report(self) -> Path: return self.root / "report.html"
     @property
     def logs(self) -> Path: return self.root / "logs"

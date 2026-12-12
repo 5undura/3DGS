@@ -643,6 +643,62 @@ class MergeCfg:
     seam_image_max_change: float = 3.0
 
 
+@dataclass
+class LinkCfg:
+    """SfM-level link + whole-building bundle adjustment (stages/link.py, colmap/sfm_link.py). Runs after merge with
+    merge's placement as the start (2+ sections, tools.colmap). 5th scan (5 sections, 7,192 images): found every room
+    placement without manual offsets (a room auto-placed 90 deg wrong included), +0.49 dB held-out PSNR over the
+    hand-tuned layout. Slow: bundle adjustment ran on the CPU (~2.5 h x 2 for 7,200 images)."""
+    enabled: bool = True
+    ref: str | None = None            # reference section (gauge); null = the section touching most others
+    contact_m: float = 2.5            # sections touch where their cameras come this close (start placement)
+    door_radius: float = 2.5          # cross pairs: images of the already placed side within this of a contact
+    room_radius: float = 4.5          # cross pairs: images of the side being placed within this (start may be off)
+    max_cross_a: int = 150
+    max_cross_b: int = 250
+    covis_k: int = 12
+    fixed_radius: float = 8.0
+    max_image_size: int = 2000
+    min_reg: int = 10
+    broad_fallback: bool = True       # too few images attach near the contacts -> retry with all-image sample pairs
+    ba_gpu: bool = False              # COLMAP 4.2.1 Windows build: Ceres without CUDA, no effect
+    # warn (report, qa) when a section moved more than this from the start placement
+    warn_shift_m: float = 1.0
+    warn_yaw_deg: float = 5.0
+    warn_scale: float = 0.05
+
+
+@dataclass
+class JointCfg:
+    """Whole-building training (stages/joint.py) after link: every image in building coordinates, initial splats
+    = merge's per-section results (merged/parts) moved by each section's link correction. 5th scan: SfM points alone
+    as the start gave 98.7% semi-transparent splats and a dark smear (r6); starting from the section splats fixed it
+    (joint10b 26.48 vs 26.11 dB held-out, joint10c 29.19 all images). Needs a large GPU (5090: 15M splats, 26 min)."""
+    enabled: bool = True
+    layout: str = "link"              # link (link/layout.json, falls back to merge if link is off/failed) | merge
+    init: str = "parts"               # parts (merged/parts moved) | points (link model points; not recommended)
+    max_splats: int = 15_000_000      # raised to the initial count if lower (Brush crashes when cap < initial)
+    iters: int = 30_000
+    width: int = 1920
+    sh: int = 2
+    max_opacity_logit: float = 15.0   # clamp saturated initial opacity (joint7: NaN/inf from logits > 15)
+    # held-out check (qa): train once more without contiguous trajectory chunks (frac of images) and score them.
+    # 0 = off (one final training on all images). Every-8th frames overstate quality (neighbours nearly identical).
+    holdout_frac: float = 0.0
+    holdout_chunks: int = 3
+    extra_args: list[str] = field(default_factory=list)
+
+
+@dataclass
+class QaCfg:
+    """Quality gates on the final PLY (stages/qa.py). Warnings only; the result is still written."""
+    enabled: bool = True
+    max_splats: int = 15_000_000      # VR budget (warn above)
+    max_translucent: float = 0.92     # fraction with opacity < 0.5 (warn above)
+    door_fog_radius: float = 0.6      # plan doors: count opacity < 0.5 splats within this of the door centre
+    min_holdout_psnr: float | None = None
+
+
 MERGE_SPLITS = ("trajectory", "off")
 
 
@@ -679,6 +735,9 @@ class ProjectConfig:
     finetune: FinetuneCfg = field(default_factory=FinetuneCfg)
     merge: MergeCfg = field(default_factory=MergeCfg)
     scale: ScaleCfg = field(default_factory=ScaleCfg)
+    link: LinkCfg = field(default_factory=LinkCfg)
+    joint: JointCfg = field(default_factory=JointCfg)
+    qa: QaCfg = field(default_factory=QaCfg)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -699,6 +758,8 @@ _ENUMS = {
     ("train", "trainer"): {"brush", "lichtfeld"},
     ("fill", "walls"): {None, *FILL_WALLS},
     ("fill", "wall_judge"): {"novel", "train"},
+    ("joint", "layout"): {"link", "merge"},
+    ("joint", "init"): {"parts", "points"},
 }
 
 
@@ -751,9 +812,12 @@ def parse(data: dict) -> ProjectConfig:
         finetune=_build(FinetuneCfg, data.get("finetune"), "finetune"),
         merge=_build(MergeCfg, data.get("merge"), "merge"),
         scale=_build(ScaleCfg, data.get("scale"), "scale"),
+        link=_build(LinkCfg, data.get("link"), "link"),
+        joint=_build(JointCfg, data.get("joint"), "joint"),
+        qa=_build(QaCfg, data.get("qa"), "qa"),
     )
     extra = set(data) - {"sections", "tools", "gpu_profile", "extract", "register", "diagnose", "train", "fill",
-                         "walls", "cleanup", "finetune", "merge", "scale"}
+                         "walls", "cleanup", "finetune", "merge", "scale", "link", "joint", "qa"}
     if extra:
         raise ConfigError(f"unknown top-level key {sorted(extra)}")
     ft = cfg.finetune
@@ -781,6 +845,10 @@ def parse(data: dict) -> ProjectConfig:
             v = getattr(v, p)
         if v not in allowed:
             raise ConfigError(f"{'.'.join(path)} = {v!r}: one of {sorted(allowed, key=str)}")
+    jc = cfg.joint
+    if not (isinstance(jc.holdout_frac, (int, float)) and 0 <= jc.holdout_frac < 0.5) or not isinstance(
+            jc.holdout_chunks, int) or jc.holdout_chunks < 1 or not isinstance(jc.extra_args, list):
+        raise ConfigError("joint: holdout_frac in [0, 0.5), holdout_chunks integer >= 1, extra_args a list")
     for k in ("extract_args", "match_args"):
         v = getattr(cfg.register, k)
         if not isinstance(v, list) or not all(isinstance(a, (str, int, float)) for a in v):
