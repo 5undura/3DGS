@@ -1,0 +1,9 @@
+{
+ "src": "C:/3DGS/final_v3/joint10c_g/building.ply",
+ "out": "C:/3DGS/final_v3/joint10c_gp/building.ply",
+ "threshold": 0.1,
+ "before": 15121815,
+ "dropped": 4219429,
+ "after": 10902386,
+ "translucent_after": 82.3
+}
