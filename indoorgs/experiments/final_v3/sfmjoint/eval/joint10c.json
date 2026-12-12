@@ -1,0 +1,104 @@
+{
+ "name": "joint10c",
+ "ply": "C:\\3DGS\\final_v3\\joint10c\\out\\export_30000.ply",
+ "data": "C:\\3DGS\\final_v3\\sfmjoint\\eval_sfm",
+ "note": "joint10b all images (trained-on-heldout, favored)",
+ "splats": 15000000,
+ "nan_rows": 0,
+ "inf_rows": 0,
+ "translucent_pct": 87.4,
+ "psnr": {
+  "corridor12": [
+   24.63,
+   216
+  ],
+  "kind_path": [
+   29.16,
+   480
+  ],
+  "all": [
+   29.19,
+   720
+  ],
+  "kind_door": [
+   29.24,
+   240
+  ],
+  "room3": [
+   32.02,
+   132
+  ],
+  "room4": [
+   31.87,
+   99
+  ],
+  "room5": [
+   31.59,
+   138
+  ],
+  "room6": [
+   29.3,
+   135
+  ]
+ },
+ "doors": {
+  "total": {
+   "fog": 697106,
+   "solid": 64385,
+   "isolated": 3843,
+   "on_camera_path": 111754,
+   "big": 1058
+  },
+  "per_door": {
+   "room3_y0_16.16": {
+    "fog": 105431,
+    "solid": 8817,
+    "isolated": 419,
+    "on_camera_path": 5068,
+    "big": 143
+   },
+   "room3_y0_18.70": {
+    "fog": 78768,
+    "solid": 7640,
+    "isolated": 1105,
+    "on_camera_path": 5315,
+    "big": 331
+   },
+   "room4_y1_22.27": {
+    "fog": 138658,
+    "solid": 11526,
+    "isolated": 592,
+    "on_camera_path": 37675,
+    "big": 151
+   },
+   "room5_y0_23.59": {
+    "fog": 114586,
+    "solid": 11447,
+    "isolated": 235,
+    "on_camera_path": 28241,
+    "big": 92
+   },
+   "room6_y0_26.28": {
+    "fog": 107037,
+    "solid": 10243,
+    "isolated": 408,
+    "on_camera_path": 8132,
+    "big": 93
+   },
+   "room6_y0_28.63": {
+    "fog": 71973,
+    "solid": 6202,
+    "isolated": 485,
+    "on_camera_path": 15065,
+    "big": 131
+   },
+   "room6_y0_29.87": {
+    "fog": 80653,
+    "solid": 8510,
+    "isolated": 599,
+    "on_camera_path": 12258,
+    "big": 117
+   }
+  }
+ }
+}
