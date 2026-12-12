@@ -1,0 +1,78 @@
+[06:38:49] corridor12: manual - -> start = layout without manual
+[06:38:49] room3: manual {'dx': -1.2038, 'dy': -2.2821, 'yaw_deg': 0.9723, 'pivot': [17.3298, 14.6538], 'scale': 1.02} -> start = layout without manual
+[06:38:49] room4: manual {'dx': -2.0867, 'dy': 0.2566, 'yaw_deg': -91.0758, 'pivot': [24.613, 12.68], 'scale': 1.04} -> start = layout without manual
+[06:38:49] room5: manual {'dx': -1.8037, 'dy': -2.5374, 'yaw_deg': -7.0089, 'pivot': [25.422, 17.369], 'scale': 1.025} -> start = layout without manual
+[06:38:49] room6: manual {'dx': -2.79, 'dy': -2.3595, 'yaw_deg': -0.2543, 'pivot': [29.041, 17.3701], 'scale': 1.03} -> start = layout without manual
+[06:38:56] select corridor12: 2149 images
+[06:38:56] select room3: 1326 images
+[06:38:56] select room4: 984 images
+[06:38:56] select room5: 1387 images
+[06:38:56] select room6: 1346 images
+[06:38:57] colmap feature_extractor --database_path
+[06:39:40] features corridor12 cam1: 1053 images -> DB camera 1
+[06:39:41] colmap feature_extractor --database_path
+[06:40:28] features corridor12 cam2: 1096 images -> DB camera 2
+[06:40:29] colmap feature_extractor --database_path
+[06:41:21] features room3 cam1: 1326 images -> DB camera 3
+[06:41:22] colmap feature_extractor --database_path
+[06:42:05] features room4 cam1: 984 images -> DB camera 4
+[06:42:06] colmap feature_extractor --database_path
+[06:43:09] features room5 cam1: 1387 images -> DB camera 5
+[06:43:10] colmap feature_extractor --database_path
+[06:44:06] features room6 cam1: 1346 images -> DB camera 6
+[06:44:20] pairs: within {'corridor12': 19079, 'room3': 11098, 'room4': 8165, 'room5': 11759, 'room6': 11658}, cross {'room3_y0_16.16': {'a': 92, 'b': 138}, 'room3_y0_18.70': {'a': 150, 'b': 170}, 'room4_y1_22.27': {'a': 150, 'b': 79}, 'room5_y0_23.59': {'a': 105, 'b': 76}, 'room6_y0_26.28': {'a': 92, 'b': 28}, 'room6_y0_28.63': {'a': 89, 'b': 113}, 'room6_y0_29.87': {'a': 64, 'b': 161}}, total 128710
+[06:44:20] colmap matches_importer --database_path
+[06:48:54] colmap point_triangulator --database_path
+[06:52:42] colmap image_registrator --database_path
+[06:53:10] room3 register round 1: 231 room images
+[06:53:10] colmap point_triangulator --database_path
+[06:59:34] colmap image_registrator --database_path
+[07:00:37] room3 register round 2: 513 room images
+[07:00:37] colmap point_triangulator --database_path
+[07:10:40] colmap image_registrator --database_path
+[07:11:21] room3 register round 3: 668 room images
+[07:11:21] colmap point_triangulator --database_path
+[07:22:50] room3 init: {"n": 668, "inliers": 539, "rot_med_deg": 1.04, "pos_med_cm": 3.69, "spread_m": 1.099} weak=False vs start {'scale': 1.0064, 'yaw_deg': 0.98, 'dxy': [-1.222, -2.258]}
+[07:22:50] colmap point_triangulator --database_path
+[07:26:38] colmap image_registrator --database_path
+[07:27:07] room4 register round 1: 321 room images
+[07:27:07] colmap point_triangulator --database_path
+[07:33:30] colmap image_registrator --database_path
+[07:34:33] room4 register round 2: 696 room images
+[07:34:33] colmap point_triangulator --database_path
+[07:44:34] colmap image_registrator --database_path
+[07:45:14] room4 register round 3: 833 room images
+[07:45:14] colmap point_triangulator --database_path
+[07:56:50] room4 init: {"n": 833, "inliers": 637, "rot_med_deg": 0.567, "pos_med_cm": 2.25, "spread_m": 0.873} weak=False vs start {'scale': 1.0602, 'yaw_deg': -91.213, 'dxy': [-1.694, 0.311]}
+[07:56:50] colmap point_triangulator --database_path
+[08:00:38] colmap image_registrator --database_path
+[08:01:07] room5 register round 1: 525 room images
+[08:01:07] colmap point_triangulator --database_path
+[08:07:35] colmap image_registrator --database_path
+[08:08:38] room5 register round 2: 1145 room images
+[08:08:38] colmap point_triangulator --database_path
+[08:18:46] colmap image_registrator --database_path
+[08:19:27] room5 register round 3: 1274 room images
+[08:19:27] colmap point_triangulator --database_path
+[08:30:38] room5 init: {"n": 1274, "inliers": 1132, "rot_med_deg": 0.599, "pos_med_cm": 2.4, "spread_m": 0.91} weak=False vs start {'scale': 1.0436, 'yaw_deg': -6.91, 'dxy': [-1.616, -2.431]}
+[08:30:38] colmap point_triangulator --database_path
+[08:34:27] colmap image_registrator --database_path
+[08:34:55] room6 register round 1: 281 room images
+[08:34:55] colmap point_triangulator --database_path
+[08:41:19] colmap image_registrator --database_path
+[08:42:22] room6 register round 2: 655 room images
+[08:42:22] colmap point_triangulator --database_path
+[08:52:21] colmap image_registrator --database_path
+[08:53:02] room6 register round 3: 842 room images
+[08:53:02] colmap point_triangulator --database_path
+[09:04:27] room6 init: {"n": 842, "inliers": 784, "rot_med_deg": 0.514, "pos_med_cm": 1.9, "spread_m": 1.497} weak=False vs start {'scale': 1.0324, 'yaw_deg': 0.444, 'dxy': [-2.713, -2.315]}
+[09:04:27] colmap point_triangulator --database_path
+[09:17:36] colmap bundle_adjuster --input_path
+[11:43:32] colmap point_triangulator --database_path
+[11:54:39] colmap bundle_adjuster --input_path
+[14:22:06] room3: {"y0_16.16": [2.22, 1.89, 2.53], "y0_18.70": [2.56, 2.21, 2.7]} yaw +0.056 scale/start 1.0068 (ref 1.0200) tracks {'y0_16.16': 1838, 'y0_18.70': 2493}
+[14:22:09] room4: {"y1_22.27": [2.93, 4.55, 6.82]} yaw -0.193 scale/start 1.0617 (ref 1.0400) tracks {'y1_22.27': 2073}
+[14:22:12] room5: {"y0_23.59": [2.09, 3.56, 5.29]} yaw +0.040 scale/start 1.0424 (ref 1.0250) tracks {'y0_23.59': 3195}
+[14:22:15] room6: {"y0_26.28": [3.49, 4.33, 5.31], "y0_28.63": [0.88, 1.28, 2.19], "y0_29.87": [1.65, 0.78, 0.65]} yaw +0.757 scale/start 1.0325 (ref 1.0300) tracks {'y0_26.28': 8741, 'y0_28.63': 10303, 'y0_29.87': 5930}
+[14:22:37] reproj {'joint_ba2': 1.05094, 'joint_tri1': 1.063271, 'section_corridor12': 1.089356, 'section_room3': 0.841403, 'section_room4': 0.97402, 'section_room5': 0.977089, 'section_room6': 0.934097}
+[14:22:37] done

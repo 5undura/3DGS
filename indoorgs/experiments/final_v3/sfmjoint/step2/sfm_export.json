@@ -1,0 +1,14 @@
+{
+ "gauge": {
+  "n": 2149,
+  "inliers": 2146,
+  "rot_med_deg": 0.073,
+  "pos_med_cm": 0.46,
+  "spread_m": 7.617
+ },
+ "images_all": 7192,
+ "train_images": 6472,
+ "held_out": 720,
+ "points": 2522806,
+ "work": "C:\\3DGS\\final_v3\\sfmjoint\\step2"
+}

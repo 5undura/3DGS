@@ -139,6 +139,7 @@ def main() -> int:
     ap.add_argument("--covis-k", type=int, default=12)
     ap.add_argument("--max-image-size", type=int, default=2000)
     ap.add_argument("--min-reg", type=int, default=10)
+    ap.add_argument("--ba-gpu", action="store_true", help="bundle_adjuster --BundleAdjustmentCeres.use_gpu 1")
     a = ap.parse_args()
     W = a.work
     W.mkdir(parents=True, exist_ok=True)
@@ -350,7 +351,7 @@ def main() -> int:
 
     # 5 full BA
     ba_args = ["--BundleAdjustment.refine_focal_length", "0", "--BundleAdjustment.refine_principal_point", "0",
-               "--BundleAdjustment.refine_extra_params", "0"]
+               "--BundleAdjustment.refine_extra_params", "0"] + (["--BundleAdjustmentCeres.use_gpu", "1"] if a.ba_gpu else [])
     F = W / "full"
     if not (F / "ba2" / "images.bin").exists():
         parts = {a.ref: Mref[a.ref], **{r: np.array(IA[r]["M"]) for r in rooms}}
