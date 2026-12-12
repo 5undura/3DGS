@@ -260,3 +260,4 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-12 | final_v3 joint9h (`final_v3/joint9h/out/export_30000.ply`) | joint9 에서 **held-out 720장만 뺌** (공정 대조) | 15,000,000 | 88.8% | held-out 26.11 | 26.5분 | joint10 비교 기준 |
 | 12-12 | final_v3 joint11 (`final_v3/joint11/joint11.ply`, 학습 없음) | joint10 − **opacity < 0.1** | 4,465,848 | 97.0% | held-out 16.23 | 1분 | 탈락: joint10 중앙 불투명도 0.084 라 58% 삭제 |
 | 12-12 | final_v3 joint10r (`final_v3/joint10r/out/export_30000.ply`) | joint10 에서 **자세만 merge16 손 배치** (구간 SfM 점을 layout 으로 옮겨 시작) — 배치 효과 분리 | 10,288,387 | 98.6% | held-out 25.88 | 19.2분 | joint10 이 +0.49 (r6 +0.83, 복도 +0.92) → SfM 배치가 손 배치보다 나음 |
+| 12-12 | final_v3 joint10a (`final_v3/joint10a/out/export_30000.ply`) | joint10 에서 **held-out 도 학습 (전체 7,192장)** | 10,805,965 | 98.8% | held-out 28.82 (학습에 씀 = 유리; joint9 28.68, merge51 27.99) | 19.5분 | r3·r4·r5·문 선명, r6 검은 번짐·붉은 얼룩, 복도 천장 뭉개짐. Fable: 채택 후보 아님 (반투명·r6). 드라이브 업로드 (실험용) |
