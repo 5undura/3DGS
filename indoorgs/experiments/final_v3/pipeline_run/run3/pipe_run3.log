@@ -1,0 +1,99 @@
+stages to run (3): */link, */joint, */report
+[0/3 +00:00:00] [19:19:17] register: already done (skipped)
+[0/3 +00:00:00] [19:19:17] diagnose: already done (skipped)
+[0/3 +00:00:00] [19:19:17] train: already done (skipped)
+[0/3 +00:00:00] [19:19:17] fill: already done (skipped)
+[0/3 +00:00:00] [19:19:17] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/3 +00:00:00] [19:19:17] register: already done (skipped)
+[0/3 +00:00:00] [19:19:17] diagnose: already done (skipped)
+[0/3 +00:00:00] [19:19:17] train: already done (skipped)
+[0/3 +00:00:00] [19:19:17] fill: already done (skipped)
+[0/3 +00:00:00] [19:19:17] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/3 +00:00:00] [19:19:17] register: already done (skipped)
+[0/3 +00:00:00] [19:19:17] diagnose: already done (skipped)
+[0/3 +00:00:00] [19:19:17] train: already done (skipped)
+[0/3 +00:00:00] [19:19:17] fill: already done (skipped)
+[0/3 +00:00:00] [19:19:17] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/3 +00:00:00] [19:19:17] register: already done (skipped)
+[0/3 +00:00:00] [19:19:17] diagnose: already done (skipped)
+[0/3 +00:00:00] [19:19:17] train: already done (skipped)
+[0/3 +00:00:00] [19:19:17] fill: already done (skipped)
+[0/3 +00:00:00] [19:19:17] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/3 +00:00:00] [19:19:17] register: already done (skipped)
+[0/3 +00:00:00] [19:19:17] diagnose: already done (skipped)
+[0/3 +00:00:00] [19:19:17] train: already done (skipped)
+[0/3 +00:00:00] [19:19:17] fill: already done (skipped)
+[0/3 +00:00:00] [19:19:17] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/3 +00:00:07] [19:19:24] link: reference corridor12, order ['corridor12', 'room3', 'room4', 'room5', 'room6'], 6 contacts
+[0/3 +00:00:27] [19:19:44] pairs: 197,136 (within {'corridor12': 32858, 'room3': 20761, 'room4': 16223, 'room5': 23408, 'room6': 20280}, cross 6 contacts)
+[0/3 +00:00:27] [19:19:44] colmap matches_importer
+[0/3 +00:02:24] [19:21:41] colmap point_triangulator
+[0/3 +00:04:48] [19:24:05] colmap image_registrator
+[0/3 +00:05:24] [19:24:41] room3 (contacts) register round 1: 290 images
+[0/3 +00:05:24] [19:24:41] colmap point_triangulator
+[0/3 +00:12:20] [19:31:37] colmap image_registrator
+[0/3 +00:13:27] [19:32:44] room3 (contacts) register round 2: 681 images
+[0/3 +00:13:27] [19:32:44] colmap point_triangulator
+[0/3 +00:24:42] [19:43:59] colmap image_registrator
+[0/3 +00:25:26] [19:44:43] room3 (contacts) register round 3: 925 images
+[0/3 +00:25:26] [19:44:43] colmap point_triangulator
+[0/3 +00:37:30] [19:56:47] room3 init: {"n": 925, "inliers": 603, "rot_med_deg": 0.898, "pos_med_cm": 3.64, "spread_m": 1.103} weak=False vs start {'scale': 0.9866, 'yaw_deg': 0.114, 'dxy': [-0.002, -0.031]}
+[0/3 +00:38:11] [19:57:28] colmap point_triangulator
+[0/3 +00:42:26] [20:01:43] colmap image_registrator
+[0/3 +00:43:05] [20:02:22] room4 (contacts) register round 1: 519 images
+[0/3 +00:43:05] [20:02:22] colmap point_triangulator
+[0/3 +00:52:02] [20:11:19] colmap image_registrator
+[0/3 +00:53:07] [20:12:24] room4 (contacts) register round 2: 949 images
+[0/3 +00:53:07] [20:12:24] colmap point_triangulator
+[0/3 +01:05:07] [20:24:24] colmap image_registrator
+[0/3 +01:05:51] [20:25:08] room4 (contacts) register round 3: 972 images
+[0/3 +01:05:51] [20:25:08] colmap point_triangulator
+[0/3 +01:18:26] [20:37:43] room4 init: {"n": 972, "inliers": 751, "rot_med_deg": 0.513, "pos_med_cm": 2.29, "spread_m": 0.896} weak=False vs start {'scale': 1.0221, 'yaw_deg': -0.183, 'dxy': [0.004, -0.013]}
+[0/3 +01:19:13] [20:38:30] colmap point_triangulator
+[0/3 +01:25:49] [20:45:06] colmap image_registrator
+[0/3 +01:26:28] [20:45:45] room5 (contacts) register round 1: 922 images
+[0/3 +01:26:28] [20:45:45] colmap point_triangulator
+[0/3 +01:36:57] [20:56:14] colmap image_registrator
+[0/3 +01:37:53] [20:57:10] room5 (contacts) register round 2: 1321 images
+[0/3 +01:37:53] [20:57:10] colmap point_triangulator
+[0/3 +01:50:10] [21:09:27] colmap image_registrator
+[0/3 +01:50:51] [21:10:08] room5 (contacts) register round 3: 1327 images
+[0/3 +01:50:51] [21:10:08] colmap point_triangulator
+[0/3 +02:03:35] [21:22:52] room5 init: {"n": 1327, "inliers": 946, "rot_med_deg": 0.367, "pos_med_cm": 1.57, "spread_m": 0.911} weak=False vs start {'scale': 1.0166, 'yaw_deg': 0.1, 'dxy': [0.007, 0.023]}
+[0/3 +02:04:34] [21:23:51] colmap point_triangulator
+[0/3 +02:15:03] [21:34:20] colmap image_registrator
+[0/3 +02:15:44] [21:35:01] room6 (contacts) register round 1: 399 images
+[0/3 +02:15:44] [21:35:01] colmap point_triangulator
+[0/3 +02:27:34] [21:46:51] colmap image_registrator
+[0/3 +02:28:20] [21:47:37] room6 (contacts) register round 2: 782 images
+[0/3 +02:28:20] [21:47:37] colmap point_triangulator
+[0/3 +02:41:00] [22:00:17] colmap image_registrator
+[0/3 +02:41:42] [22:00:59] room6 (contacts) register round 3: 961 images
+[0/3 +02:41:42] [22:00:59] colmap point_triangulator
+[0/3 +02:54:50] [22:14:07] room6 init: {"n": 961, "inliers": 845, "rot_med_deg": 0.574, "pos_med_cm": 2.14, "spread_m": 1.717} weak=False vs start {'scale': 1.0034, 'yaw_deg': 0.78, 'dxy': [-0.012, 0.001]}
+[0/3 +02:54:51] [22:14:08] colmap point_triangulator
+[0/3 +03:09:35] [22:28:52] colmap bundle_adjuster
+[0/3 +05:24:52] [00:44:09] colmap point_triangulator
+[0/3 +05:36:30] [00:55:47] colmap bundle_adjuster
+[0/3 +07:37:08] [02:56:25] link done: 7,192 images, 2,632,434 points, reprojection {'building': 1.09389, 'corridor12': 1.089356, 'room3': 0.841403, 'room4': 0.97402, 'room5': 0.977089, 'room6': 0.934097}
+[0/3 +07:37:09] [02:56:26] warning: room4-room5 at [22.711, 13.243]: only 1 shared 3D points (weak tie)
+[0/3 +07:37:09] [02:56:26] warning: room5-room6 at [23.886, 16.494]: only 0 shared 3D points (weak tie)
+[0/3 +07:37:11] [02:56:28] link: done ref corridor12; vs start: room3 +0.13 deg x0.989, room4 -0.19 deg x1.022, room5 +0.06 deg x1.014, room6 +0.81 deg x1.003; 2 warnings
+[0/3 +07:37:11] [02:56:28] joint: previous folder -> joint_prev_20261214_025628
+[0/3 +07:37:35] [02:56:52] joint: 7,192 images (link placement), init 13180460
+[0/3 +07:37:35] [02:56:52] joint: brush data cap 15,000,000
+[0/3 +08:02:31] [03:21:48] joint: done 15,000,000 splats, semi-transparent 88.1%, NaN 0 (link placement)
+[0/3 +08:02:36] [03:21:53] qa warning: link: room4-room5 at [22.711, 13.243]: only 1 shared 3D points (weak tie)
+[0/3 +08:02:36] [03:21:53] qa warning: link: room5-room6 at [23.886, 16.494]: only 0 shared 3D points (weak tie)
+[0/3 +08:02:36] [03:21:53] qa: done joint/building.ply: 15,000,000 splats, semi-transparent 88.1%, 2 warnings
+[0/3 +08:02:36] [03:21:53] report: done C:\3DGS\final_v3_pipe\report.html
+
+section       extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     link      joint     qa        report    
+corridor12    skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room3         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room4         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room5         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room6         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+*                                                                                                                                     done      done      done      done      -         
+result: ok
+exit=0

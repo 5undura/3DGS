@@ -1,0 +1,73 @@
+{
+ "ref": "corridor12",
+ "order": [
+  "corridor12",
+  "room3",
+  "room4",
+  "room5",
+  "room6"
+ ],
+ "unreached": [],
+ "contacts": [
+  {
+   "a": "corridor12",
+   "b": "room3",
+   "xy": [
+    18.373,
+    13.164
+   ],
+   "kind": "cameras",
+   "n": 748
+  },
+  {
+   "a": "corridor12",
+   "b": "room4",
+   "xy": [
+    21.775,
+    14.395
+   ],
+   "kind": "cameras",
+   "n": 699
+  },
+  {
+   "a": "corridor12",
+   "b": "room5",
+   "xy": [
+    23.443,
+    14.802
+   ],
+   "kind": "cameras",
+   "n": 558
+  },
+  {
+   "a": "corridor12",
+   "b": "room6",
+   "xy": [
+    27.145,
+    14.823
+   ],
+   "kind": "cameras",
+   "n": 571
+  },
+  {
+   "a": "room4",
+   "b": "room5",
+   "xy": [
+    22.711,
+    13.243
+   ],
+   "kind": "cameras",
+   "n": 984
+  },
+  {
+   "a": "room5",
+   "b": "room6",
+   "xy": [
+    23.886,
+    16.494
+   ],
+   "kind": "cameras",
+   "n": 475
+  }
+ ]
+}

@@ -661,6 +661,9 @@ class LinkCfg:
     max_image_size: int = 2000
     min_reg: int = 10
     broad_fallback: bool = True       # too few images attach near the contacts -> retry with all-image sample pairs
+    plan_doors: bool = True           # plan.json doors as contacts. false: camera contacts only (plan rooms not placed
+                                      # like the sections: 5th final_v3, room3 cameras 99% in plan corr1_1 -> every
+                                      # pair got the 4 corridor doors, room3 -46 deg)
     ba_gpu: bool = False              # COLMAP 4.2.1 Windows build: Ceres without CUDA, no effect
     # warn (report, qa) when a section moved more than this from the start placement
     warn_shift_m: float = 1.0

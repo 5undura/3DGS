@@ -1,0 +1,85 @@
+{
+ "dropped": 123644,
+ "pad": 0.35,
+ "cuts": [
+  {
+   "between": [
+    "corridor12",
+    "room3"
+   ],
+   "cut": 6120527,
+   "window": [
+    6028696,
+    6152340
+   ],
+   "before_in_region": 0.5914,
+   "after_in_region": 1.0
+  },
+  {
+   "between": [
+    "room3",
+    "room4"
+   ],
+   "cut": 7674530,
+   "window": [
+    7624951,
+    7748595
+   ],
+   "before_in_region": 1.0,
+   "after_in_region": 1.0
+  },
+  {
+   "between": [
+    "room4",
+    "room5"
+   ],
+   "cut": 9379906,
+   "window": [
+    9348062,
+    9471706
+   ],
+   "before_in_region": 1.0,
+   "after_in_region": 0.9969
+  },
+  {
+   "between": [
+    "room5",
+    "room6"
+   ],
+   "cut": 11125459,
+   "window": [
+    11105847,
+    11229491
+   ],
+   "before_in_region": 0.988,
+   "after_in_region": 1.0
+  }
+ ],
+ "sections": {
+  "corridor12": {
+   "layout_count": 6152340,
+   "count": 6120527,
+   "in_region": 0.7897
+  },
+  "room3": {
+   "layout_count": 1596255,
+   "count": 1554003,
+   "in_region": 1.0
+  },
+  "room4": {
+   "layout_count": 1723111,
+   "count": 1705376,
+   "in_region": 1.0
+  },
+  "room5": {
+   "layout_count": 1757785,
+   "count": 1745553,
+   "in_region": 0.9964
+  },
+  "room6": {
+   "layout_count": 2074613,
+   "count": 2055001,
+   "in_region": 1.0
+  }
+ }
+}

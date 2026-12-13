@@ -1,0 +1,41 @@
+{
+ "version": 1,
+ "ply": "C:\\3DGS\\final_v3_pipe\\joint\\building.ply",
+ "gates": {
+  "health": true,
+  "budget": true,
+  "translucent": true,
+  "link": false
+ },
+ "warnings": [
+  "link: room4-room5 at [22.711, 13.243]: only 1 shared 3D points (weak tie)",
+  "link: room5-room6 at [23.886, 16.494]: only 0 shared 3D points (weak tie)"
+ ],
+ "health": {
+  "count": 15000000,
+  "nan_rows": 0,
+  "inf_rows": 0,
+  "translucent_ratio": 0.8809,
+  "opacity_q10_50_90": [
+   0.0424,
+   0.1833,
+   0.5339
+  ]
+ },
+ "door_fog": {
+  "radius_m": 0.6,
+  "per_door": {
+   "corr1_1_corr1_2_1": 164362,
+   "corr1_1_corr1_3_1": 187569,
+   "corr1_2_corr1_3_1": 385617,
+   "door1": 461,
+   "door2": 330
+  },
+  "total": 738339
+ },
+ "link_warnings": [
+  "room4-room5 at [22.711, 13.243]: only 1 shared 3D points (weak tie)",
+  "room5-room6 at [23.886, 16.494]: only 0 shared 3D points (weak tie)"
+ ],
+ "ok": false
+}

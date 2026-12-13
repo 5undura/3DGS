@@ -115,7 +115,7 @@ class Link(Stage):
                 ctx.log(f"link: start placement changed -> previous work {moved.name if moved else '-'}")
         pr.link.mkdir(parents=True, exist_ok=True)
         sp.write_text(json.dumps(start), encoding="utf-8")
-        doors = plan_doors(pr, lay)
+        doors = plan_doors(pr, lay) if cfg.link.plan_doors else []
         try:
             rep = sfm_link.link(secs, pr.link, cfg.tools.colmap, opts_from(cfg), doors=doors, log=ctx.log)
         except (RuntimeError, ValueError, OSError) as e:
