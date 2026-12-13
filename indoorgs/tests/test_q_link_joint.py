@@ -335,3 +335,131 @@ def test_joint_holdout_run_first(tmp_path, monkeypatch):
     assert ho["held_out"] >= 4 and {c["section"] for c in ho["chunks"]} == {"corr", "room"}
     names = sorted(p.name for p in (pr.joint / "data_holdout" / "images").iterdir())
     assert len(names) == 27
+
+
+# ------------------------------------------------------------------ 12-13 fixes from the first real run (final_v3 copy)
+def test_plan_door_only_between_its_sides():
+    cams = {"corr": np.c_[np.linspace(0, 10, 40), np.zeros(40), np.full(40, 1.4)],
+            "r3": np.c_[np.full(20, 3.0), np.linspace(1, 3, 20), np.full(20, 1.4)],
+            "r4": np.c_[np.full(20, 7.0), np.linspace(1, 3, 20), np.full(20, 1.4)]}
+    door = {"xy": (3.0, 0.5), "sides": [["corr"], ["r3"]]}
+    C = sfm_link.find_contacts(cams, 0.5, doors=[door])          # contact_m small: only the door counts
+    assert {(c["a"], c["b"]) for c in C if c["kind"] == "door"} == {("corr", "r3")}
+
+
+def test_judge_fit_rejects_clustered_or_rescaled():
+    o = sfm_link.LinkOpts(min_reg=5)
+    good = {"n": 100, "inliers": 80, "spread_m": 1.2}
+    assert sfm_link.judge_fit(good, np.eye(4), np.eye(4), o) is None
+    assert "spread" in sfm_link.judge_fit({**good, "spread_m": 0.14}, np.eye(4), np.eye(4), o)
+    assert "scale" in sfm_link.judge_fit(good, sim(0.607), np.eye(4), o)
+    assert "inliers" in sfm_link.judge_fit({**good, "inliers": 17, "n": 100}, np.eye(4), np.eye(4), o)
+
+
+def test_link_retries_broad_when_contact_alignment_is_clustered(tmp_path, monkeypatch):
+    from indoorgs.stages.link import Link
+    pr = make_two_sections(tmp_path / "p")
+    calls = []
+    base = fake_colmap(pr, calls)
+
+    def run(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        r = base(cmd, log_file)
+        if cmd[1] == "image_registrator" and "align_room_contacts" in cmd[cmd.index("--output_path") + 1]:
+            out = Path(cmd[cmd.index("--output_path") + 1])
+            m = cm.read_model(out)               # keep only 4 room images next to each other (room3 on 5th copy)
+            room = sorted((i for i, im in m.images.items() if im.name.startswith("room__")))
+            for i in room[4:]:
+                del m.images[i]
+            cm.write_model(m, out)
+        return r
+    monkeypatch.setattr("indoorgs.colmap.runner.run", run)
+    assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
+    IA = json.loads((pr.link / "init_align.json").read_text())["room"]
+    assert [a["tag"] for a in IA["attempts"]] == ["contacts", "broad"] and IA["used"] == "broad"
+    assert "inliers" in IA["attempts"][0]["rejected"] or "spread" in IA["attempts"][0]["rejected"]
+    rep = json.loads(pr.link_json.read_text())
+    assert np.allclose(np.array(rep["sections"]["room"]["matrix_4x4"]), TRUE_ROOM, atol=1e-5)
+    assert not list(pr.link.glob("align_room_*"))           # per-round models removed (keep_work false)
+    assert not (pr.link / "full" / "tri1").exists() and (pr.link / "full" / "ba2").exists()
+
+
+def test_link_warnings_vs_notes():
+    from indoorgs.stages.link import warnings_for
+    lc = config.parse({"sections": [{"name": "a"}]}).link
+    rep = {"sections": {"c": {"vs_start": {"dxy": [0, 0], "yaw_deg": 0, "scale": 1}},
+                        "r4": {"vs_start": {"dxy": [0, 0], "yaw_deg": 0, "scale": 1}},
+                        "r5": {"vs_start": {"dxy": [0, 0], "yaw_deg": 0, "scale": 1}}},
+           "contacts": [{"a": "c", "b": "r4", "xy": [0, 0], "tracks": 9000},
+                        {"a": "r4", "b": "r5", "xy": [1, 0], "tracks": 1},
+                        {"a": "c", "b": "r5", "xy": [2, 0], "tracks": 7000}]}
+    w, n = warnings_for(rep, lc)
+    assert w == [] and len(n) == 1
+    rep["contacts"][2]["tracks"] = 3
+    w, n = warnings_for(rep, lc)
+    assert len(w) == 1 and w[0].startswith("r5")
+
+
+def test_cap_count_keeps_most_opaque(tmp_path):
+    from indoorgs.stages.joint import cap_count
+    ply = plyio.make(10, plyio.brush_names(2))
+    ply.data["opacity"] = np.arange(10, dtype=np.float32)
+    ply.data["x"] = np.arange(10, dtype=np.float32)
+    f = tmp_path / "a.ply"
+    plyio.write(f, ply)
+    assert cap_count(f, 4) == 6
+    out = plyio.read(f)
+    assert sorted(out.data["x"].tolist()) == [6, 7, 8, 9]
+    assert cap_count(f, 4) == 0
+
+
+def test_joint_without_parts_uses_section_plys(tmp_path, monkeypatch):
+    from indoorgs.stages import joint as jmod
+    pr = make_two_sections(tmp_path / "p")
+    lay = json.loads(pr.layout_json.read_text())
+    local = {"corr": np.array([1.0, 0.5, 1.0]), "room": np.array([0.5, 0.5, 1.0])}
+    for n, p in local.items():
+        ply = plyio.make(1, plyio.brush_names(2))
+        ply.data["x"], ply.data["y"], ply.data["z"] = p
+        ply.data["rot_0"] = 1.0
+        f = pr.root / f"{n}_splat.ply"
+        plyio.write(f, ply)
+        lay["sections"][n]["ply"] = str(f)
+    pr.layout_json.write_text(json.dumps(lay))
+    monkeypatch.setattr("indoorgs.colmap.runner.run", lambda cmd, log_file=None, **kw: ToolResult(0, []))
+
+    def brush(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        out = Path(cmd[cmd.index("--export-path") + 1])
+        plyio.write(out / f"export_{cmd[cmd.index('--total-steps') + 1]}.ply", plyio.read(Path(cmd[1]) / "init.ply"))
+        return ToolResult(0, [])
+    monkeypatch.setattr("indoorgs.colmap.runner.run", brush)
+    monkeypatch.setattr(jmod.REGISTRY["brush"], "detect",
+                        lambda exe: type("I", (), {"found": True, "message": "", "missing_options": []})())
+    res = jmod.Joint().run(StageContext(pr, None, None, lambda m: None))
+    assert res.ok, res.message
+    rec = json.loads((pr.joint / "joint.json").read_text())
+    assert rec["layout"] == "merge" and rec["init"]["source"]["room"].startswith("section_ply")
+    P = plyio.read(pr.joint_ply).xyz                       # placed by merge's matrix (no link run here)
+    assert np.allclose(P[1], START_ROOM[:3, :3] @ local["room"] + START_ROOM[:3, 3], atol=1e-5)
+
+
+def test_door_sides_from_plan_rooms(tmp_path):
+    from indoorgs.stages.link import door_sides
+    pr = make_two_sections(tmp_path / "p")
+    corr = cm.read_model(pr.section("corr").data_clean / "sparse" / "0")
+    room = cm.read_model(pr.section("room").data_clean / "sparse" / "0")
+    Pr = np.array([c for _, c in sfm_link.poses(room, START_ROOM).values()])
+    lo, hi = Pr[:, :2].min(0) - 0.2, Pr[:, :2].max(0) + 0.2
+    plan = {"version": 1, "units": "m", "rooms": [
+        {"id": "hall", "box": {"center": [3.5, 0.0], "size": [7.6, 0.6]}},
+        {"id": "rm", "floor": [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]]},
+        {"id": "empty", "box": {"center": [50, 50], "size": [2, 2]}}],
+        "doors": [{"id": "d1", "rooms": ["hall", "rm"], "center": [6.0, 0.3], "width": 0.9},
+                  {"id": "d2", "rooms": ["hall", "empty"], "center": [3.0, 0.3], "width": 0.9}]}
+    pr.plan_json.parent.mkdir(parents=True)
+    pr.plan_json.write_text(json.dumps(plan))
+    secs = [sfm_link.SectionInput("corr", pr.section("corr").data_clean, np.eye(4), corr),
+            sfm_link.SectionInput("room", pr.section("room").data_clean, START_ROOM, room)]
+    d = door_sides(pr, {"sections": {}}, secs)
+    assert [x["id"] for x in d] == ["d1"] and d[0]["sides"] == [["corr"], ["room"]]

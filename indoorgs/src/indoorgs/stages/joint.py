@@ -34,6 +34,7 @@ from .link import plan_doors, section_data
 from .qa import ply_health
 from .train import link_or_copy
 
+BRUSH_MAX = 65535 * 256      # Brush 0.3.0 wgpu dispatch limit (16,776,960 splats)
 BRUSH_COMMENTS = ["comment Exported from Brush", "comment Vertical axis: y"]   # merged headers are misread by Brush
 
 
@@ -95,21 +96,60 @@ def clamp_opacity(path: Path, max_logit: float) -> int:
     return n
 
 
-def build_init(pr, deltas: dict[str, np.ndarray], out: Path, max_logit: float, log=lambda m: None) -> dict:
+def cap_count(path: Path, max_n: int) -> int:
+    """Keep the max_n most opaque splats (rewrites path). Returns the number dropped. Brush 0.3.0 dies above
+    65535 x 256 = 16,776,960 splats (wgpu dispatch limit, 4th scan 16.4M init: 'dispatch group size 66165')."""
+    h = plyio.read_header(path)
+    if h.count <= max_n:
+        return 0
+    mm = np.memmap(path, dtype=h.dtype, mode="r", offset=h.data_offset, shape=(h.count,))
+    op = np.asarray(mm["opacity"], np.float32)
+    op = np.where(np.isfinite(op), op, -np.inf)
+    thr = np.partition(op, h.count - max_n)[h.count - max_n]
+    keep = op > thr
+    ties = np.flatnonzero(op == thr)[: max_n - int(keep.sum())]
+    keep[ties] = True
+    with open(path, "rb") as f:
+        head = f.read(h.data_offset)
+    tmp = path.with_name(path.name + ".cap")
+    with open(tmp, "wb") as g:
+        g.write(head.replace(f"element vertex {h.count}".encode(), f"element vertex {max_n}".encode(), 1))
+        for k in range(0, h.count, 2_000_000):
+            g.write(np.asarray(mm[k:k + 2_000_000])[keep[k:k + 2_000_000]].tobytes())
+    del mm
+    tmp.replace(path)
+    return h.count - max_n
+
+
+def build_init(pr, final: dict[str, np.ndarray], merge: dict[str, np.ndarray], out: Path, max_logit: float,
+               max_n: int, log=lambda m: None) -> dict:
+    """merged/parts/<s>.ply moved by D = M_final inv(M_merge). A section without parts (merge before write_parts)
+    falls back to its own PLY (merged/layout.json "ply", not split at the boundaries) placed by M_final."""
     parts = pr.merged / "parts"
-    items = []
+    lay = schemas.read_json(pr.layout_json)["sections"]
+    items, src = [], {}
     for s, _ in pr.sections():
         f = parts / f"{s.name}.ply"
-        if not f.exists():
-            raise FileNotFoundError(f"{f} missing (merge.write_parts: true, or joint.init: points)")
-        D = deltas[s.name]
+        if f.exists():
+            D = final[s.name] @ np.linalg.inv(merge[s.name])
+            src[s.name] = "parts"
+        else:
+            f = Path(lay[s.name].get("ply") or "")
+            if not f.is_file():
+                raise FileNotFoundError(f"{parts / (s.name + '.ply')} and the section PLY ({f}) missing")
+            D = final[s.name]
+            src[s.name] = "section_ply (unsplit)"
+            log(f"joint init: no merged/parts/{s.name}.ply -> {f.name} (not split at the boundaries; joint training "
+                "cleans the overlap, but it starts with more splats)")
         items.append((f, None if np.allclose(D, np.eye(4), atol=1e-9) else D))
     if (parts / "_curtain.ply").exists():
         log("joint init: merged/parts/_curtain.ply left out (merge boundary splats; joint training sees the walls)")
-    deg = plyio.read_header(items[0][0])
-    sh = plyio.sh_degree(deg.names)
+    sh = plyio.sh_degree(plyio.read_header(items[0][0]).names)
     res = plyio.merge_files(out, items, comments=BRUSH_COMMENTS + [f"comment SH degree: {sh}"], warn_sh=False)
     k = clamp_opacity(out, max_logit)
+    dropped = cap_count(out, max_n)
+    if dropped:
+        log(f"joint init: {res['count']:,} splats > {max_n:,} -> dropped the {dropped:,} least opaque")
     moves = {}
     for (s, _), (_, D) in zip(pr.sections(), items):
         if D is None:
@@ -117,8 +157,8 @@ def build_init(pr, deltas: dict[str, np.ndarray], out: Path, max_logit: float, l
         else:
             sc, yaw, t = sfm_link.yaw_scale(D)
             moves[s.name] = {"scale": round(sc, 5), "yaw_deg": round(yaw, 3), "t": np.round(t, 4).tolist()}
-    return {"count": res["count"], "parts": dict(zip([s.name for s, _ in pr.sections()], res["parts"])),
-            "clamped_opacity": k, "moves": moves}
+    return {"count": res["count"] - dropped, "parts": dict(zip([s.name for s, _ in pr.sections()], res["parts"])),
+            "source": src, "clamped_opacity": k, "capped_dropped": dropped, "moves": moves}
 
 
 def build_data(pr, model: cm.Model, out: Path) -> int:
@@ -214,11 +254,14 @@ class Joint(Stage):
         rec["images"] = build_data(pr, model, data)
         if jc.init == "parts":
             try:
-                rec["init"] = build_init(pr, section_deltas(final, mats_merge), data / "init.ply",
-                                         jc.max_opacity_logit, ctx.log)
+                rec["init"] = build_init(pr, final, mats_merge, data / "init.ply", jc.max_opacity_logit,
+                                         min(jc.max_init, BRUSH_MAX), ctx.log)
             except (FileNotFoundError, KeyError) as e:
                 return StageResult(False, f"joint init: {e}")
             cap = max(jc.max_splats, rec["init"]["count"])
+            if cap > BRUSH_MAX:
+                ctx.log(f"joint: max_splats {cap:,} > Brush limit {BRUSH_MAX:,} -> {BRUSH_MAX:,}")
+                cap = BRUSH_MAX
         else:
             rec["init"] = {"points": len(model.points)}
             cap = jc.max_splats

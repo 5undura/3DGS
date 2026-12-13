@@ -33,6 +33,11 @@ def merge_layout(pr) -> dict:
 
 def plan_doors(pr, layout: dict) -> list[tuple[float, float]]:
     """plan.json door centres in building coordinates (merge's real-scale factor applied)."""
+    return [d["xy"] for d in plan_door_records(pr, layout)]
+
+
+def plan_door_records(pr, layout: dict) -> list[dict]:
+    """[{id, xy (building), rooms}] from plan.json (empty without a plan)."""
     if not pr.has_space:
         return []
     try:
@@ -41,7 +46,37 @@ def plan_doors(pr, layout: dict) -> list[tuple[float, float]]:
         return []
     sc = layout.get("scale") or {}
     f = float(sc["factor"]) if sc.get("applied") else 1.0
-    return [(f * float(d.center[0]), f * float(d.center[1])) for d in plan.doors]
+    return [{"id": d.id, "xy": (f * float(d.center[0]), f * float(d.center[1])), "rooms": list(d.rooms)}
+            for d in plan.doors]
+
+
+def door_sides(pr, layout: dict, secs, min_frac: float = 0.2, log=lambda m: None) -> list[dict]:
+    """Plan doors usable as link contacts: a door joins the sections whose cameras (start placement) are mostly in
+    one of its rooms with those in the other. Doors whose rooms hold no section's cameras are dropped (final_v3: the
+    plan rooms were not where the sections were, so every pair got the same corridor doors)."""
+    recs = plan_door_records(pr, layout)
+    if not recs:
+        return []
+    plan = schemas.load_plan(pr.plan_json)
+    sc = layout.get("scale") or {}
+    f = float(sc["factor"]) if sc.get("applied") else 1.0
+    rooms = {r.id: r for r in plan.rooms}
+    inside: dict[str, set[str]] = {}
+    for s in secs:
+        P = np.array([c for _, c in sfm_link.poses(s.load().model, s.start).values()]) / f
+        for rid, r in rooms.items():
+            k = sum(1 for x, y in P[:, :2] if r.contains(float(x), float(y)))
+            if len(P) and k >= min_frac * len(P):
+                inside.setdefault(rid, set()).add(s.name)
+    out = []
+    for d in recs:
+        sides = [sorted(inside.get(r, ())) for r in d["rooms"]]
+        sides = [x for x in sides if x]
+        if len(sides) >= 2 and set(sides[0]) != set(sides[1]):
+            out.append({"xy": d["xy"], "sides": sides[:2], "id": d["id"]})
+    log(f"link: plan doors usable as contacts {len(out)}/{len(recs)} (sections in plan rooms: "
+        f"{ {k: sorted(v) for k, v in inside.items()} })")
+    return out
 
 
 def opts_from(cfg) -> sfm_link.LinkOpts:
@@ -49,11 +84,14 @@ def opts_from(cfg) -> sfm_link.LinkOpts:
     return sfm_link.LinkOpts(ref=lc.ref, contact_m=lc.contact_m, door_radius=lc.door_radius, room_radius=lc.room_radius,
                              max_cross_a=lc.max_cross_a, max_cross_b=lc.max_cross_b, covis_k=lc.covis_k,
                              fixed_radius=lc.fixed_radius, max_image_size=lc.max_image_size, min_reg=lc.min_reg,
-                             broad_fallback=lc.broad_fallback, ba_gpu=lc.ba_gpu)
+                             broad_fallback=lc.broad_fallback, ba_gpu=lc.ba_gpu, keep_work=lc.keep_work)
 
 
-def warnings_for(rep: dict, lc) -> list[str]:
-    out = []
+def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
+    """(warnings, notes). Warnings fail the qa link gate; notes are only reported.
+    A weak contact (few shared points; often cameras close through a wall) is a note while the section has another
+    contact with >= min_tracks; a section without any is a warning."""
+    out, notes = [], []
     for n, r in rep.get("sections", {}).items():
         v = r.get("vs_start") or {}
         shift = float(np.hypot(*v.get("dxy", [0, 0])))
@@ -62,10 +100,17 @@ def warnings_for(rep: dict, lc) -> list[str]:
         if shift > lc.warn_shift_m or abs(v.get("yaw_deg", 0)) > lc.warn_yaw_deg or abs(v.get("scale", 1) - 1) > lc.warn_scale:
             out.append(f"{n}: link moved it {shift:.2f} m, yaw {v.get('yaw_deg', 0):+.1f} deg, scale x{v.get('scale', 1):.3f} "
                        "from the start placement (start was off, or a wrong attachment: check doors)")
+    strong: dict[str, int] = {}
     for c in rep.get("contacts", []):
-        if c.get("tracks", 0) < 50:
-            out.append(f"{c['a']}-{c['b']} at {c['xy']}: only {c.get('tracks', 0)} shared 3D points (weak tie)")
-    return out
+        t = c.get("tracks", 0)
+        for s in (c["a"], c["b"]):
+            strong[s] = max(strong.get(s, 0), t)
+        if t < lc.min_tracks:
+            notes.append(f"{c['a']}-{c['b']} at {c['xy']}: only {t} shared 3D points (weak contact)")
+    for n, r in rep.get("sections", {}).items():
+        if len(rep.get("sections", {})) > 1 and strong.get(n, 0) < lc.min_tracks:
+            out.append(f"{n}: no contact with >= {lc.min_tracks} shared 3D points (weak tie to the building)")
+    return out, notes
 
 
 class Link(Stage):
@@ -115,13 +160,13 @@ class Link(Stage):
                 ctx.log(f"link: start placement changed -> previous work {moved.name if moved else '-'}")
         pr.link.mkdir(parents=True, exist_ok=True)
         sp.write_text(json.dumps(start), encoding="utf-8")
-        doors = plan_doors(pr, lay) if cfg.link.plan_doors else []
+        doors = door_sides(pr, lay, secs, log=ctx.log) if cfg.link.plan_doors else []
         try:
             rep = sfm_link.link(secs, pr.link, cfg.tools.colmap, opts_from(cfg), doors=doors, log=ctx.log)
         except (RuntimeError, ValueError, OSError) as e:
             return StageResult(False, f"link failed: {e} (work kept in {pr.link}, rerun continues)")
-        warn = warnings_for(rep, cfg.link)
-        rep["warnings"] = warn
+        warn, notes = warnings_for(rep, cfg.link)
+        rep["warnings"], rep["notes"] = warn, notes
         pr.link_json.write_text(json.dumps(rep, indent=1), encoding="utf-8")
         for w in warn:
             ctx.log("warning: " + w)

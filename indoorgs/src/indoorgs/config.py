@@ -661,14 +661,17 @@ class LinkCfg:
     max_image_size: int = 2000
     min_reg: int = 10
     broad_fallback: bool = True       # too few images attach near the contacts -> retry with all-image sample pairs
-    plan_doors: bool = True           # plan.json doors as contacts. false: camera contacts only (plan rooms not placed
-                                      # like the sections: 5th final_v3, room3 cameras 99% in plan corr1_1 -> every
-                                      # pair got the 4 corridor doors, room3 -46 deg)
+    # plan.json doors as contacts, only between sections whose cameras are in the door's two rooms (12-13: before
+    # this check, final_v3's plan rooms were not where the sections were -> every pair got the 4 corridor doors,
+    # room3 -46 deg). false: camera contacts only
+    plan_doors: bool = True
     ba_gpu: bool = False              # COLMAP 4.2.1 Windows build: Ceres without CUDA, no effect
     # warn (report, qa) when a section moved more than this from the start placement
     warn_shift_m: float = 1.0
     warn_yaw_deg: float = 5.0
     warn_scale: float = 0.05
+    min_tracks: int = 50              # a section needs one contact with this many shared 3D points (qa link gate)
+    keep_work: bool = False           # keep per-round alignment models / BA intermediates (5th: 46 GB filled C:)
 
 
 @dataclass
@@ -684,6 +687,7 @@ class JointCfg:
     iters: int = 30_000
     width: int = 1920
     sh: int = 2
+    max_init: int = 16_000_000        # initial splats above this: least opaque dropped (Brush dies above 16.77M)
     max_opacity_logit: float = 15.0   # clamp saturated initial opacity (joint7: NaN/inf from logits > 15)
     # held-out check (qa): train once more without contiguous trajectory chunks (frac of images) and score them.
     # 0 = off (one final training on all images). Every-8th frames overstate quality (neighbours nearly identical).

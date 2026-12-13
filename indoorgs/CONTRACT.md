@@ -576,7 +576,7 @@ fitted 원판: `walls/planes.json` 맞춘 벽(seed 와 같은 source)의 면 뒤
 `fill.wall_floor_ceiling: true` (기본): 같은 기준으로 맞춘 바닥·천장 면에도 원판 (면 아래·위 1.5 cm). 바닥·천장 구멍 바탕층(도면 높이)은 그대로.
 
 ### link/ (link 가 씀, 12-12)
-- `link/link.json`: `{"version":1, "ref", "order", "gauge_fit", "sections": {구간: {"matrix_4x4" (구간 → 건물, 최종), "start_matrix_4x4" (merge 의 layout.json), "vs_start": {scale, yaw_deg, dxy}, "fit", "images", "weak_init", "is_ref"}}, "contacts": [{a, b, xy, kind: door|cameras, tracks}], "reproj_px", "warnings"}`
+- `link/link.json`: `{"version":1, "ref", "order", "gauge_fit", "sections": {구간: {"matrix_4x4" (구간 → 건물, 최종), "start_matrix_4x4" (merge 의 layout.json), "vs_start": {scale, yaw_deg, dxy}, "fit", "images", "weak_init", "is_ref"}}, "contacts": [{a, b, xy, kind: door|cameras, tracks}], "reproj_px", "warnings" (qa link gate), "notes" (약한 접점 등 보고만)}`. `init_align.json` 구간마다 `attempts` [{tag: contacts|camera_contacts|broad, registered, fit, rejected}] 와 `used`
 - `link/building/sparse/0`: 모든 구간 이미지 (`<구간>__<이미지>`), 건물 좌표 (기준 구간을 시작 배치에 다시 맞춘 것)
 - 나머지 (`db.db`, `img_all/`, `align_*`, `full/`, `contacts.json`, `init_align.json`) 는 이어 하기용 작업 파일. merge 배치가 바뀌면 `link_prev_<시각>` 으로 옮기고 처음부터.
 

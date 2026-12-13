@@ -68,6 +68,11 @@ class LinkOpts:
     broad_fallback: bool = True
     ba_gpu: bool = False              # BundleAdjustmentCeres.use_gpu (no effect without a CUDA Ceres)
     feature_gpu: bool = True
+    # initial alignment sanity (final_v3 run 1: room3 fitted on 24 images spread 0.14 m -> -46 deg, x0.61, passed)
+    min_spread_m: float = 0.5         # registered images must spread at least this (largest std of centres)
+    min_inlier_frac: float = 0.3
+    scale_range: tuple = (0.8, 1.25)  # vs start placement
+    keep_work: bool = False           # False: delete per-round alignment models and BA intermediates (46 GB on 5th)
 
 
 @dataclass
@@ -193,11 +198,14 @@ def _clusters(P: np.ndarray, radius: float) -> list[np.ndarray]:
     return out
 
 
-def find_contacts(cams: dict[str, np.ndarray], contact_m: float, doors: list[tuple[float, float]] | None = None,
+def find_contacts(cams: dict[str, np.ndarray], contact_m: float, doors: list | None = None,
                   max_pts: int = 4000) -> list[dict]:
     """cams: section -> (N, 3) camera centres in the start placement. Contacts between each pair of sections:
     plan doors that both sections' cameras come near (within 2 x contact_m), and groups of places where their
-    cameras come within contact_m. [{a, b, xy, kind, n}]"""
+    cameras come within contact_m. [{a, b, xy, kind, n}]
+    doors: (x, y) (any pair of sections) or {"xy": (x, y), "sides": [[sections in one room], [in the other]]}: the
+    door is used only for a pair with one section on each side (final_v3: plan rooms not where the sections are ->
+    every pair got the same 4 corridor doors and room3 aligned -46 deg)."""
     names = list(cams)
     out = []
     sub = {}
@@ -211,6 +219,12 @@ def find_contacts(cams: dict[str, np.ndarray], contact_m: float, doors: list[tup
                 continue
             got = []
             for d in doors or []:
+                if isinstance(d, dict):
+                    sa, sb = (set(x) for x in d["sides"])
+                    if not ((a in sa and b in sb) or (a in sb and b in sa)):
+                        continue
+                    d = d["xy"]
+                d = np.asarray(d, float)
                 da = np.min(np.hypot(*(A - d).T))
                 db_ = np.min(np.hypot(*(B - d).T))
                 if da <= 2 * contact_m and db_ <= 2 * contact_m:
@@ -511,6 +525,9 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "ba1",
             "--output_path", F / "tri2", "--clear_points", "0", *TRI_ARGS)
         col("bundle_adjuster", "--input_path", F / "tri2", "--output_path", F / "ba2", *ba_args)
+        if not opts.keep_work:
+            for d in ("init", "tri1", "ba1", "tri2"):
+                shutil.rmtree(F / d, ignore_errors=True)
 
     # 6 gauge + report
     J = cm.read_model(F / "ba2")
@@ -538,16 +555,36 @@ def broad_pairs(n: str, others: list[str], P0, opts: LinkOpts) -> set[tuple[str,
     return out
 
 
+def judge_fit(f: dict | None, M: np.ndarray | None, start: np.ndarray, opts: LinkOpts) -> str | None:
+    """None = acceptable initial alignment, else the reason it is rejected."""
+    if f is None or M is None:
+        return "no fit"
+    if f["inliers"] < opts.min_reg:
+        return f"{f['inliers']} inliers < {opts.min_reg}"
+    if f["inliers"] < opts.min_inlier_frac * f["n"]:
+        return f"inliers {f['inliers']}/{f['n']} < {opts.min_inlier_frac:.0%}"
+    if f["spread_m"] < opts.min_spread_m:
+        return f"registered images spread {f['spread_m']} m < {opts.min_spread_m} m (a few images on one spot)"
+    sc = compare(M, start)["scale"]
+    lo, hi = opts.scale_range
+    if not lo <= sc <= hi:
+        return f"scale x{sc} vs start outside {lo}~{hi}"
+    return None
+
+
 def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log) -> dict:
+    """Initial alignment of section n to the placed sections. Tries, in order, until one passes judge_fit:
+    all contacts -> camera contacts only (if plan doors were among them) -> broad pairs. Else start ("weak")."""
     db, img_all = work / "db.db", work / "img_all"
     placed = [x for x in order[:order.index(n)] if x in cur]
     mine = [c for c in C["contacts"] if n in (c["a"], c["b"]) and (c["b"] if c["a"] == n else c["a"]) in placed]
-    rec: dict = {"contacts": len(mine)}
+    rec: dict = {"contacts": len(mine), "attempts": []}
+    own = poses(S[n].model)
 
-    def attempt(tag: str, broad: bool) -> tuple[int, Path | None]:
+    def attempt(tag: str, contacts: list[dict] | None) -> tuple[np.ndarray | None, dict | None, int]:
         w = work / f"align_{n}_{tag}"
-        if mine and not broad:
-            pts = np.array([c["xy"] for c in mine])
+        if contacts:
+            pts = np.array([c["xy"] for c in contacts])
 
             def near(s, nm):
                 Cc = poses(S[s].model, cur[s]).get(nm)
@@ -580,35 +617,47 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
             col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", rd,
                 "--output_path", td, "--clear_points", "1", *TRI_ARGS)
             src = td
-        return best, best_dir
+        M = f = None
+        if best_dir is not None and best >= 3:
+            R1, C1, R2, C2 = [], [], [], []
+            for im in cm.read_model(best_dir).images.values():
+                if im.name.startswith(n + SEP) and _registered(im):
+                    o = own[split_bname(im.name)[1]]
+                    R1.append(o[0]); C1.append(o[1]); R2.append(im.R); C2.append(im.center)
+            try:
+                M, f = fit_sim3(R1, C1, R2, C2)
+            except ValueError:
+                pass
+        if not opts.keep_work:
+            shutil.rmtree(w, ignore_errors=True)       # models per round are ~1 GB each
+        return M, f, best
 
-    got, rd = attempt("contacts", broad=not mine)
-    rec["registered"] = got
-    if (got < opts.min_reg) and opts.broad_fallback and mine:
-        log(f"{n}: {got} registered near contacts -> retry with broad pairs")
-        match(broad_pairs(n, placed, P0, opts), f"broad_{n}")
-        got, rd = attempt("broad", broad=True)
-        rec.update(registered_broad=got, broad=True)
-    if rd is not None and got >= opts.min_reg:
-        mm = cm.read_model(rd)
-        own = poses(S[n].model)
-        R1, C1, R2, C2 = [], [], [], []
-        for im in mm.images.values():
-            if im.name.startswith(n + SEP) and _registered(im):
-                o = own[split_bname(im.name)[1]]
-                R1.append(o[0]); C1.append(o[1]); R2.append(im.R); C2.append(im.center)
-        try:
-            M, f = fit_sim3(R1, C1, R2, C2)
-            rec["fit"] = f
-            if f["inliers"] >= opts.min_reg:
-                rec["M"] = M.tolist()
-        except ValueError as e:
-            rec["fit_error"] = str(e)
+    plan = []
+    if mine:
+        plan.append(("contacts", mine))
+        cams_only = [c for c in mine if c.get("kind") != "door"]
+        if cams_only and len(cams_only) < len(mine):
+            plan.append(("camera_contacts", cams_only))
+    if opts.broad_fallback or not mine:
+        plan.append(("broad", None))
+    broad_matched = not mine            # unreached sections got broad pairs in step 3
+    for tag, cts in plan:
+        if tag == "broad" and not broad_matched:
+            match(broad_pairs(n, placed, P0, opts), f"broad_{n}")
+            broad_matched = True
+        M, f, got = attempt(tag, cts)
+        why = judge_fit(f, M, start[n], opts)
+        rec["attempts"].append({"tag": tag, "registered": got, "fit": f, "rejected": why,
+                                "vs_start": None if M is None else compare(M, start[n])})
+        if why is None:
+            rec.update(M=M.tolist(), fit=f, registered=got, used=tag)
+            break
+        log(f"{n}: alignment with {tag} rejected ({why})")
     if "M" not in rec:
         rec["M"] = start[n].tolist()
         rec["weak"] = True
     rec["vs_start"] = compare(np.array(rec["M"]), start[n])
-    log(f"{n} init: {json.dumps(rec.get('fit'))} weak={rec.get('weak', False)} vs start {rec['vs_start']}")
+    log(f"{n} init: {rec.get('used', 'start (weak)')} {json.dumps(rec.get('fit'))} vs start {rec['vs_start']}")
     return rec
 
 
