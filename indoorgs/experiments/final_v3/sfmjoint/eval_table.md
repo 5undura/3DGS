@@ -19,3 +19,6 @@
 | joint10c_p | 28.6 | 28.82 | 28.49 | 24.53 | 30.87 | 31.41 | 30.51 | 28.86 | 407,453 / 3,405 / 60,465 | 0 / 0 | 82.5% | 10,776,511 | joint10c - opacity<0.1 (merge51 recipe; trained-on-heldout, favored) |
 | joint10c_gp | 28.43 | 28.55 | 28.36 | 24.51 | 30.87 | 30.46 | 30.53 | 28.66 | 467,851 / 3,296 / 97,768 | 0 / 0 | 82.3% | 10,902,386 | joint10c_g - opacity<0.1 (= merge51 order: graft then prune; trained-on-heldout, favored) |
 | pipe3 | 29.23 | 29.31 | 29.2 | 24.73 | 32.15 | 31.98 | 31.45 | 29.31 | 642,607 / 4,109 / 88,923 | 0 / 0 | 88.1% | 15,000,000 | pipeline run3 (link camera contacts, parts init, all images) |
+| pipe3_p | 28.63 | 28.78 | 28.55 | 24.59 | 31.07 | 31.34 | 30.44 | 28.87 | 377,424 / 4,053 / 47,454 | 0 / 0 | 83.3% | 10,670,559 | pipe3 - opacity<0.1 (joint10c_p recipe) |
+| joint10c_xpipe3 | 26.87 | 26.61 | 27.0 | 22.87 | 29.15 | 28.26 | 28.64 | 28.21 | 697,106 / 3,843 / 111,754 | 0 / 0 | 87.4% | 15,000,000 | joint10c evaluated on pipe3 link cameras (cross-eval) |
+| pipe3_xsfm | 26.85 | 26.63 | 26.96 | 22.84 | 29.09 | 28.26 | 28.64 | 28.19 | 642,607 / 4,109 / 88,923 | 0 / 0 | 88.1% | 15,000,000 | pipe3 evaluated on step2 eval_sfm cameras (cross-eval) |

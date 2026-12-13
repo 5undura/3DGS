@@ -1,0 +1,9 @@
+{
+ "src": "C:/3DGS/final_v3_pipe/joint/building.ply",
+ "out": "C:/3DGS/final_v3_pipe/pipe3_p/building.ply",
+ "threshold": 0.1,
+ "before": 15000000,
+ "dropped": 4329441,
+ "after": 10670559,
+ "translucent_after": 83.3
+}
