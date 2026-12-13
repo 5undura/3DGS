@@ -1,0 +1,77 @@
+{
+ "version": 1,
+ "ply": "C:\\3DGS\\final_v3_pipe\\merged\\building.ply",
+ "gates": {
+  "health": true,
+  "budget": true,
+  "translucent": true,
+  "link": false
+ },
+ "warnings": [
+  "link: room3: link moved it 3.29 m, yaw -46.4 deg, scale x0.607 from the start placement (start was off, or a wrong attachment: check doors)",
+  "link: corridor12-room3 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "link: corridor12-room3 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: corridor12-room3 at [13.3, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: corridor12-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: room3-room4 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "link: room3-room4 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: room3-room5 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "link: room3-room5 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: room3-room6 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "link: room3-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: room4-room5 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "link: room4-room5 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: room4-room5 at [23.526, 16.526]: only 0 shared 3D points (weak tie)",
+  "link: room4-room6 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "link: room4-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: room4-room6 at [23.526, 16.526]: only 0 shared 3D points (weak tie)",
+  "link: room5-room6 at [23.526, 14.887]: only 38 shared 3D points (weak tie)",
+  "link: room5-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "link: room5-room6 at [23.526, 16.526]: only 0 shared 3D points (weak tie)"
+ ],
+ "health": {
+  "count": 13180460,
+  "nan_rows": 0,
+  "inf_rows": 0,
+  "translucent_ratio": 0.6308,
+  "opacity_q10_50_90": [
+   0.0771,
+   0.3454,
+   0.9584
+  ]
+ },
+ "door_fog": {
+  "radius_m": 0.6,
+  "per_door": {
+   "corr1_1_corr1_2_1": 35620,
+   "corr1_1_corr1_3_1": 60333,
+   "corr1_2_corr1_3_1": 394758,
+   "door1": 387,
+   "door2": 47
+  },
+  "total": 491145
+ },
+ "link_warnings": [
+  "room3: link moved it 3.29 m, yaw -46.4 deg, scale x0.607 from the start placement (start was off, or a wrong attachment: check doors)",
+  "corridor12-room3 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "corridor12-room3 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "corridor12-room3 at [13.3, 15.195]: only 0 shared 3D points (weak tie)",
+  "corridor12-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "room3-room4 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "room3-room4 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "room3-room5 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "room3-room5 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "room3-room6 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "room3-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "room4-room5 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "room4-room5 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "room4-room5 at [23.526, 16.526]: only 0 shared 3D points (weak tie)",
+  "room4-room6 at [23.526, 14.887]: only 0 shared 3D points (weak tie)",
+  "room4-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "room4-room6 at [23.526, 16.526]: only 0 shared 3D points (weak tie)",
+  "room5-room6 at [23.526, 14.887]: only 38 shared 3D points (weak tie)",
+  "room5-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)",
+  "room5-room6 at [23.526, 16.526]: only 0 shared 3D points (weak tie)"
+ ],
+ "ok": false
+}

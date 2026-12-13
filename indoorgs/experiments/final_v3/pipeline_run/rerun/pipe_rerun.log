@@ -1,0 +1,98 @@
+stages to run (4): */link, */joint, */qa, */report
+[0/4 +00:00:00] [10:24:50] register: already done (skipped)
+[0/4 +00:00:00] [10:24:50] diagnose: already done (skipped)
+[0/4 +00:00:00] [10:24:50] train: already done (skipped)
+[0/4 +00:00:00] [10:24:50] fill: already done (skipped)
+[0/4 +00:00:00] [10:24:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/4 +00:00:00] [10:24:50] register: already done (skipped)
+[0/4 +00:00:00] [10:24:50] diagnose: already done (skipped)
+[0/4 +00:00:00] [10:24:50] train: already done (skipped)
+[0/4 +00:00:00] [10:24:50] fill: already done (skipped)
+[0/4 +00:00:00] [10:24:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/4 +00:00:00] [10:24:50] register: already done (skipped)
+[0/4 +00:00:00] [10:24:50] diagnose: already done (skipped)
+[0/4 +00:00:00] [10:24:50] train: already done (skipped)
+[0/4 +00:00:00] [10:24:50] fill: already done (skipped)
+[0/4 +00:00:00] [10:24:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/4 +00:00:00] [10:24:50] register: already done (skipped)
+[0/4 +00:00:00] [10:24:50] diagnose: already done (skipped)
+[0/4 +00:00:00] [10:24:50] train: already done (skipped)
+[0/4 +00:00:00] [10:24:50] fill: already done (skipped)
+[0/4 +00:00:00] [10:24:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/4 +00:00:00] [10:24:50] register: already done (skipped)
+[0/4 +00:00:00] [10:24:50] diagnose: already done (skipped)
+[0/4 +00:00:00] [10:24:50] train: already done (skipped)
+[0/4 +00:00:00] [10:24:50] fill: already done (skipped)
+[0/4 +00:00:00] [10:24:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/4 +00:00:06] [10:24:57] link: reference corridor12, order ['corridor12', 'room3', 'room4', 'room5', 'room6'], 27 contacts
+[0/4 +00:01:05] [10:25:55] colmap point_triangulator
+[0/4 +00:12:42] [10:37:32] colmap image_registrator
+[0/4 +00:13:22] [10:38:12] room6 (contacts) register round 1: 210 images
+[0/4 +00:13:22] [10:38:12] colmap point_triangulator
+[0/4 +00:25:40] [10:50:31] colmap image_registrator
+[0/4 +00:26:22] [10:51:13] room6 (contacts) register round 2: 390 images
+[0/4 +00:26:22] [10:51:13] colmap point_triangulator
+[0/4 +00:39:09] [11:03:59] colmap image_registrator
+[0/4 +00:39:50] [11:04:41] room6 (contacts) register round 3: 554 images
+[0/4 +00:39:50] [11:04:41] colmap point_triangulator
+[0/4 +00:53:08] [11:17:59] room6 init: {"n": 554, "inliers": 247, "rot_med_deg": 0.356, "pos_med_cm": 1.39, "spread_m": 0.736} weak=False vs start {'scale': 1.003, 'yaw_deg': 0.994, 'dxy': [-0.02, 0.015]}
+[0/4 +00:53:09] [11:18:00] colmap point_triangulator
+[0/4 +01:07:59] [11:32:50] colmap bundle_adjuster
+[0/4 +03:34:23] [13:59:14] colmap point_triangulator
+[0/4 +03:46:03] [14:10:53] colmap bundle_adjuster
+[0/4 +05:43:24] [16:08:15] link done: 7,192 images, 2,636,481 points, reprojection {'building': 1.092894, 'corridor12': 1.089356, 'room3': 0.841403, 'room4': 0.97402, 'room5': 0.977089, 'room6': 0.934097}
+[0/4 +05:43:25] [16:08:16] warning: room3: link moved it 3.29 m, yaw -46.4 deg, scale x0.607 from the start placement (start was off, or a wrong attachment: check doors)
+[0/4 +05:43:25] [16:08:16] warning: corridor12-room3 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: corridor12-room3 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: corridor12-room3 at [13.3, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: corridor12-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room3-room4 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room3-room4 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room3-room5 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room3-room5 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room3-room6 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room3-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room4-room5 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room4-room5 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room4-room5 at [23.526, 16.526]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room4-room6 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room4-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room4-room6 at [23.526, 16.526]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room5-room6 at [23.526, 14.887]: only 38 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room5-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:25] [16:08:16] warning: room5-room6 at [23.526, 16.526]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:26] [16:08:17] link: done ref corridor12; vs start: room3 -46.38 deg x0.607, room4 -0.19 deg x1.023, room5 +0.09 deg x1.014, room6 +0.91 deg x1.004; 20 warnings
+[0/4 +05:43:26] [16:08:17] joint: previous folder -> joint_prev_20261213_160817
+[0/4 +05:43:42] [16:08:32] joint: failed joint init: C:\3DGS\final_v3_pipe\merged\parts\corridor12.ply missing (merge.write_parts: true, or joint.init: points)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room3: link moved it 3.29 m, yaw -46.4 deg, scale x0.607 from the start placement (start was off, or a wrong attachment: check doors)
+[0/4 +05:43:46] [16:08:37] qa warning: link: corridor12-room3 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: corridor12-room3 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: corridor12-room3 at [13.3, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: corridor12-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room3-room4 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room3-room4 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room3-room5 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room3-room5 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room3-room6 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room3-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room4-room5 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room4-room5 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room4-room5 at [23.526, 16.526]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room4-room6 at [23.526, 14.887]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room4-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room4-room6 at [23.526, 16.526]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room5-room6 at [23.526, 14.887]: only 38 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room5-room6 at [22.331, 15.195]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa warning: link: room5-room6 at [23.526, 16.526]: only 0 shared 3D points (weak tie)
+[0/4 +05:43:46] [16:08:37] qa: done merged/building.ply: 13,180,460 splats, semi-transparent 63.1%, 20 warnings
+[0/4 +05:43:46] [16:08:37] report: done C:\3DGS\final_v3_pipe\report.html
+
+section       extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     link      joint     qa        report    
+corridor12    skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room3         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room4         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room5         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room6         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+*                                                                                                                                     done      done      -         done      -         
+result: FAILED (see logs/)
+exit=1
