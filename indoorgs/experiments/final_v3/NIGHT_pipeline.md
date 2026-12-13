@@ -51,8 +51,8 @@ joint 결과는 joint10c 와 PSNR 같은 수준 (+0.04 dB), 문 7곳 안개 −8
   두 접점은 벽 너머 카메라가 가까워 생긴 가짜 접점이라 사실상 오탐. qa 의 door_fog 는 어긋난 plan 문 좌표를 써서 이 프로젝트에선 의미 없음.
 
 ### SuperSplat (분홍 배경, joint10c 와 같은 시점)
-- 문 통과 9곳 (`run3/cmp_pipe3_doors_a·b.jpg`, 왼쪽 joint10c / 오른쪽 pipe3): 구분이 안 될 만큼 같음. 문틀·안쪽 벽·바닥 정상, 이중 벽·안개 덩어리 없음.
-- 방 안 8장 + 복도 2장 (`run3/cmp_pipe3_rooms.jpg`): r3·r4·r5·r6 안쪽 벽·바닥·문짝 깨끗, 어긋남 없음. 천장 형광등 둘레 약간 번짐 (joint10c 와 같은 종류).
+- 문 통과 9곳 (드라이브 `5차_최종_v3\pipe3\cmp_pipe3_doors_a·b.jpg`, 왼쪽 joint10c / 오른쪽 pipe3): 구분이 안 될 만큼 같음. 문틀·안쪽 벽·바닥 정상, 이중 벽·안개 덩어리 없음.
+- 방 안 8장 + 복도 2장 (드라이브 `pipe3\cmp_pipe3_rooms.jpg`): r3·r4·r5·r6 안쪽 벽·바닥·문짝 깨끗, 어긋남 없음. 천장 형광등 둘레 약간 번짐 (joint10c 와 같은 종류).
 
 ### 후속 (12-14): 교차 평가 + pipe3_p
 | run | 평가 카메라 | 전체 | 문 | 길 | 복도 | r3 | r4 | r5 | r6 | 문 안개/외톨이/카메라길 | 반투명 | 스플랫 |
@@ -68,7 +68,7 @@ joint 결과는 joint10c 와 PSNR 같은 수준 (+0.04 dB), 문 7곳 안개 −8
   (link 와 step2 카메라 배치 차이가 2.3 dB 만큼 — 각도 0.07° 안이어도 cm 단위 위치 차가 크게 먹힘.)
 - pipe3_p (`C:\3DGS\final_v3_pipe\pipe3_p\building.ply`, `merge47/prune_opacity.py` 0.1, 4,329,441 지움): joint10c_p 대비 PSNR +0.03, 문 안개 −7%, 카메라 길 −22%, 스플랫 −10만. 외톨이만 +650.
 
-- SuperSplat pipe3_p (`run3/cmp_pipe3p_doors_a·b.jpg` 왼쪽 joint10c_p / 오른쪽 pipe3_p, `run3/cmp_pipe3p_rooms.jpg`): 문 9곳 구분 안 됨, 방 안 구멍·덩어리 없음.
+- SuperSplat pipe3_p (드라이브 `5차_최종_v3\pipe3_p\cmp_pipe3p_doors_a·b.jpg` 왼쪽 joint10c_p / 오른쪽 pipe3_p, `cmp_pipe3p_rooms.jpg`): 문 9곳 구분 안 됨, 방 안 구멍·덩어리 없음.
   `corr_e` 칸은 시작점 (15.0, 13.8) 이 room3 사각형 안이라 실제로는 room3 안에서 동쪽을 본 화면 (라벨 잘못). 어둡게 보이는 문짝은 room3 문 (r3_in_e 와 같은 것).
 - 외톨이 +650 은 문 7곳에 고르게 퍼짐 (문마다 +6 ~ +148, 가장 많은 곳 room3 16.16: 430 vs 282). 안개는 문 7곳 모두 4~10% 적음.
 - Fable (후속): **동급 확정.** pipe3_p 는 joint10c_p 를 대체하지 말고 옆에 "파이프라인 재현본" 후보로 (수치 우위는 오차 범위, 외톨이 +19%).
