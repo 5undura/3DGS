@@ -488,3 +488,39 @@ def test_joint_fallback_when_layout_ply_missing(tmp_path, monkeypatch):
     res = jmod.Joint().run(StageContext(pr, None, None, lambda m: None))
     assert res.ok, res.message
     assert plyio.read_header(pr.joint_ply).count == 4
+
+
+def test_joint_fallback_cut_at_merge_bounds(tmp_path):
+    """No merged/parts: section PLYs are cut at merge.split_bounds like merge does (final_v3 run 5: unsplit
+    init -> door fog +59%)."""
+    from indoorgs.stages import joint as jmod
+    pr = make_two_sections(tmp_path / "p")
+    (pr.root / "b.json").write_text(json.dumps({"hub": "corr", "sections": {"room": {"rect": [5, 10, 0, 5]}}}))
+    y = (pr.root / "project.yaml").read_text(encoding="utf-8")
+    (pr.root / "project.yaml").write_text(y + "merge:\n  split_bounds: b.json\n", encoding="utf-8")
+    pr = Project(pr.root)
+    lay = json.loads(pr.layout_json.read_text())
+    pts = {"corr": [(1, 1), (2, 1), (6, 1), (7, 2)], "room": [(6, 1), (7, 1), (1, 1)]}
+    for n, xy in pts.items():
+        ply = plyio.make(len(xy), plyio.brush_names(2))
+        ply.data["rot_0"] = 1.0
+        ply.data["x"] = [p[0] for p in xy]
+        ply.data["y"] = [p[1] for p in xy]
+        ply.data["z"] = 1.0
+        f = tmp_path / f"{n}.ply"
+        plyio.write(f, ply)
+        lay["sections"][n]["ply"] = str(f)
+        lay["sections"][n]["matrix_4x4"] = np.eye(4).tolist()
+    pr.layout_json.write_text(json.dumps(lay))
+    eye = {n: np.eye(4) for n in pts}
+    rec = jmod.build_init(pr, eye, eye, tmp_path / "init.ply", 15.0, 100)
+    assert rec["count"] == 4 and rec["parts"] == {"corr": 2, "room": 2}
+    assert set(rec["source"].values()) == {"section_ply (cut at merge bounds)"}
+    xs = sorted(plyio.read_xyz(tmp_path / "init.ply")[:, 0].tolist())
+    assert xs == [1, 2, 6, 7]
+
+
+def test_joint_fallback_no_bounds_keeps_whole(tmp_path):
+    from indoorgs.stages import joint as jmod
+    pr = make_two_sections(tmp_path / "p")
+    assert jmod.bounds_keep(pr, "room", tmp_path / "x.ply", np.eye(4)) is None

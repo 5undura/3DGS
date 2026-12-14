@@ -24,3 +24,5 @@
 | pipe3_xsfm | 26.85 | 26.63 | 26.96 | 22.84 | 29.09 | 28.26 | 28.64 | 28.19 | 642,607 / 4,109 / 88,923 | 0 / 0 | 88.1% | 15,000,000 | pipe3 evaluated on step2 eval_sfm cameras (cross-eval) |
 | pipe5 | 29.18 | 29.38 | 29.07 | 24.67 | 32.32 | 30.7 | 31.67 | 29.64 | 1,001,511 / 6,098 / 169,984 | 0 / 0 | 93.1% | 16,000,000 | pipeline run5 (run4 link plan_doors default ref room5, section-PLY init from fill/holes_backdrop, cap 16M) |
 | pipe5_in3 | - | - | - | - | - | - | - | - | 1,019,535 / 5,065 / 139,105 | 0 / 0 | 93.1% | 16,000,000 | pipe5 moved into pipe3 (run3 link) coords by camera-center sim3 (resid 0.5 cm); doors only, PSNR not re-rendered |
+| pipe6 | 29.46 | 29.54 | 29.41 | 24.75 | 32.82 | 32.33 | 31.57 | 29.42 | 728,578 / 4,301 / 142,280 | 0 / 0 | 87.3% | 15,000,000 | pipeline run6 (run4 link, section-PLY init cut at merge bounds = 13.3M, joint fallback fix) |
+| pipe6_in3 | - | - | - | - | - | - | - | - | 748,863 / 3,273 / 117,843 | 0 / 0 | 87.3% | 15,000,000 | pipe6 moved into pipe3 coords (same sim3 as pipe5_in3); doors only |

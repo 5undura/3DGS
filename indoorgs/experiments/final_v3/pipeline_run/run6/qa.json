@@ -1,0 +1,35 @@
+{
+ "version": 1,
+ "ply": "C:\\3DGS\\final_v3_pipe\\joint\\building.ply",
+ "gates": {
+  "health": true,
+  "budget": true,
+  "translucent": true,
+  "link": true
+ },
+ "warnings": [],
+ "health": {
+  "count": 15000000,
+  "nan_rows": 0,
+  "inf_rows": 0,
+  "translucent_ratio": 0.8732,
+  "opacity_q10_50_90": [
+   0.0432,
+   0.1855,
+   0.5479
+  ]
+ },
+ "door_fog": {
+  "radius_m": 0.6,
+  "per_door": {
+   "corr1_1_corr1_2_1": 158748,
+   "corr1_1_corr1_3_1": 184138,
+   "corr1_2_corr1_3_1": 395564,
+   "door1": 596,
+   "door2": 303
+  },
+  "total": 739349
+ },
+ "link_warnings": [],
+ "ok": true
+}

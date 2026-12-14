@@ -1,5 +1,49 @@
 # indoorgs link · joint · qa 첫 실제 실행 (PC_CHECKLIST 5⅞, 12-13 밤)
 
+## 여섯 번째 실행 (12-14 20:16 → 20:42) — 대체 경로도 merge 경계로 잘라 시작: 고쳐짐, pipe3 와 동급
+**결론: joint 코드 수정 (`stages/joint.py` `bounds_keep`: `merged/parts` 가 없으면 구간 PLY 를 `merge.split_bounds` 경계로 잘라 시작) 으로
+pipe5 의 문제 사라짐. 시작 13,305,163 (상한 안 넘음), 결과 15M·반투명 87.3%·NaN 0, qa `ok: true`. PSNR 29.46 (pipe5 29.18, pipe3 29.23).
+문 안개는 pipe5 대비 −27%, pipe3 대비 +17% (joint10c 대비 +7%). SuperSplat 문 9곳 pipe3 와 구분 안 됨. Fable: 고쳐짐, pipe3 와 동급, 대체 말고 옆에.**
+
+실행: link 는 네 번째 실행 결과 그대로, `merged/parts` 는 `merged_skip/` 그대로. `indoorgs run C:\3DGS\final_v3_pipe --rerun joint`. `pipeline_run/run6/`.
+- 코드: 잘림 = merge 와 같은 판정 (구간 PLY 를 merge 배치로 옮겨 자기 영역 밖에 중심이 있는 것 버림). squash 는 안 함 (joint 학습이 모서리 정리).
+  `merge.split_bounds` 가 없거나 그 구간 영역이 없으면 예전처럼 통째로. 테스트 2개 추가 (`test_q_link_joint.py`).
+  전체 테스트: 실패 15개 + `test_prior_stage_runs_on_demo` 는 수정 전에도 똑같이 실패 (tools_detect·corridor_match 등, 이번 변경과 무관).
+
+### joint init
+```
+joint init: no merged/parts/corridor12.ply -> holes_backdrop.ply cut at merge bounds: kept 6,152,441, cut 271,665 centered outside
+joint init: no merged/parts/room3.ply -> holes_backdrop.ply cut at merge bounds: kept 1,596,723, cut 1,447,953 centered outside
+joint init: no merged/parts/room4.ply -> holes_backdrop.ply cut at merge bounds: kept 1,723,327, cut 1,303,683 centered outside
+joint init: no merged/parts/room5.ply -> holes_backdrop.ply cut at merge bounds: kept 1,757,923, cut 1,270,333 centered outside
+joint init: no merged/parts/room6.ply -> holes_backdrop.ply cut at merge bounds: kept 2,074,749, cut 977,533 centered outside
+joint: 7,192 images (link placement), init 13305163
+```
+- 남긴 수가 merge 의 `layout.json` notes ("wall bounds kept 6,152,441 …") 와 정확히 같음 → merge 와 같은 잘림.
+- `joint.json`: init.count 13,305,163, capped_dropped 0, clamped_opacity 41,370. joint 25분.
+- 결과: 15,000,000, 반투명 87.3%, NaN 0. qa ok: true (경고 0).
+
+### 평가 (pipe5 와 같은 카메라 `eval_data_run5`; 문은 pipe3 좌표로 옮겨서도 잼 = `_in3`)
+| run | 전체 | 문 | 길 | 복도 | r3 | r4 | r5 | r6 | 문 7곳 안개/외톨이/카메라길 | 반투명 | 스플랫 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| pipe3 | 29.23 | 29.31 | 29.20 | 24.73 | 32.15 | 31.98 | 31.45 | 29.31 | 642,607 / 4,109 / 88,923 | 88.1% | 15,000,000 |
+| pipe5 | 29.18 | 29.38 | 29.07 | 24.67 | 32.32 | 30.70 | 31.67 | 29.64 | (in3) 1,019,535 / 5,065 / 139,105 | 93.1% | 16,000,000 |
+| **pipe6** | **29.46** | 29.54 | 29.41 | 24.75 | 32.82 | 32.33 | 31.57 | 29.42 | 자기 728,578 / 4,301 / 142,280 · **in3 748,863 / 3,273 / 117,843** | 87.3% | 15,000,000 |
+| joint10c | 29.19 | 29.24 | 29.16 | 24.63 | 32.02 | 31.87 | 31.59 | 29.30 | 697,106 / 3,843 / 111,754 | 87.4% | 15,000,000 |
+- 문별 안개 pipe3 → pipe5_in3 → pipe6_in3: 16.16 96,913 / 167,361 / 111,589 · 18.70 70,311 / 91,728 / 92,830 · 22.27 130,253 / 217,257 / 160,011 ·
+  23.59 107,095 / 196,362 / 121,400 · 26.28 97,510 / 117,292 / 109,011 · 28.63 67,156 / 97,643 / 72,774 · 29.87 73,369 / 131,892 / 81,248.
+- pipe5 → pipe6 (같은 카메라): 전체 +0.28, r4 +1.63 dB, 문 안개 −27%, 반투명 −5.8%p.
+- pipe3 대비 PSNR +0.23 은 link 카메라가 달라 우열 근거로 약함. 문 안개는 7곳 모두 +8~32% (체계적).
+
+### SuperSplat (`C:\3DGS\final_v3_pipe\eval\pipe6\cmp\cmp_pipe6_doors_a·b.jpg` 왼쪽 pipe3 / 오른쪽 pipe6, `cmp_pipe6_rooms.jpg`; jpg 는 git 제외)
+- 문 통과 9장 모두 통과, pipe3 와 구분 안 됨. 방 안 8장·복도 2장 깨끗 (`corr_w` 벽 가까운 번짐은 pipe5 와 같음).
+
+### Fable
+- **수정은 효과 있음** (pipe5 실패 원인 = 자르지 않은 구간 PLY 의 겹침, 확인).
+- **pipe6 은 pipe3·joint10c 와 동급, 문 안개만 약간 나쁨 → 대체 말고 옆에 두기.** "merged/parts 없이도 재현됨" 경로 검증으로는 합격.
+- 다음: pipe6 과 같은 설정을 run3 link (pipe3 와 같은 카메라·좌표) 로 학습해 직접 비교. 그래도 문 안개 +10% 넘게 남으면 문 근처 잘림 경계 차이 추적.
+- 드라이브 업로드 안 함 (새 최선 아님).
+
 ## 다섯 번째 실행 (12-14 18:07 → 18:34) — 구간 PLY 대체 경로로 joint 끝까지 돎, pipe3 보다 약간 못함
 **결론: 06e417b 로 `merged/parts` 없이도 joint 가 돎 (각 구간 `sections/<s>/fill/holes_backdrop.ply` 로 시작). PSNR 은 pipe3 와 같은 수준 (29.18 vs 29.23)
 이지만 문 7곳 안개 +56%, room4 −1.28 dB, 16M·반투명 93.1% 로 qa `ok: false`. SuperSplat 문 9곳은 pipe3 와 구분 안 됨. pipe3 유지 (Fable 같은 의견).**

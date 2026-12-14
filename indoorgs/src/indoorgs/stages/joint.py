@@ -121,13 +121,36 @@ def cap_count(path: Path, max_n: int) -> int:
     return h.count - max_n
 
 
+def bounds_keep(pr, name: str, ply: Path, M_merge: np.ndarray):
+    """Fallback init without merged/parts: the same cut merge.split_bounds makes (splats centered outside the
+    section's own region in merge placement dropped; no squash, joint training reshapes the edges). None when
+    merge.split_bounds is off or the section has no region in it (kept whole).
+    final_v3 run 5: unsplit section PLYs (rooms 3.0M instead of 1.6M) -> door fog +59% after joint."""
+    from .merge import bounds_distances, read_bounds
+    from ..fillcore import align
+    bp = str(getattr(pr.cfg.merge, "split_bounds", "") or "")
+    if not bp:
+        return None
+    p = Path(bp) if Path(bp).is_absolute() else Path(pr.root) / bp
+    if not p.is_file():
+        p = pr.merged / Path(bp).name                  # merge copies the bounds file next to its result
+        if not p.is_file():
+            return None
+    b = read_bounds(p)
+    if name != b["hub"] and name not in b["rects"]:
+        return None
+    P = align.apply(M_merge, plyio.read_xyz(ply))
+    return (bounds_distances(P, name, b) > 0).all(1)
+
+
 def build_init(pr, final: dict[str, np.ndarray], merge: dict[str, np.ndarray], out: Path, max_logit: float,
                max_n: int, log=lambda m: None) -> dict:
     """merged/parts/<s>.ply moved by D = M_final inv(M_merge). A section without parts (merge before write_parts)
-    falls back to its own PLY (merged/layout.json "ply", not split at the boundaries) placed by M_final."""
+    falls back to its own PLY (merged/layout.json "ply", else the section result) cut at merge.split_bounds like
+    merge does (bounds_keep), placed by M_final."""
     parts = pr.merged / "parts"
     lay = schemas.read_json(pr.layout_json)["sections"]
-    items, src = [], {}
+    items, src, masks = [], {}, {}
     for s, _ in pr.sections():
         f = parts / f"{s.name}.ply"
         if f.exists():
@@ -146,14 +169,22 @@ def build_init(pr, final: dict[str, np.ndarray], merge: dict[str, np.ndarray], o
                 log(f"joint init: layout.json ply {f} missing -> {g}")
                 f = g
             D = final[s.name]
-            src[s.name] = "section_ply (unsplit)"
-            log(f"joint init: no merged/parts/{s.name}.ply -> {f.name} (not split at the boundaries; joint training "
-                "cleans the overlap, but it starts with more splats)")
+            keep = bounds_keep(pr, s.name, f, merge[s.name])
+            masks[len(items)] = keep
+            if keep is None:
+                src[s.name] = "section_ply (unsplit)"
+                log(f"joint init: no merged/parts/{s.name}.ply -> {f.name} (not split at the boundaries; joint "
+                    "training cleans the overlap, but it starts with more splats)")
+            else:
+                src[s.name] = "section_ply (cut at merge bounds)"
+                log(f"joint init: no merged/parts/{s.name}.ply -> {f.name} cut at merge bounds: kept "
+                    f"{int(keep.sum()):,}, cut {int((~keep).sum()):,} centered outside")
         items.append((f, None if np.allclose(D, np.eye(4), atol=1e-9) else D))
     if (parts / "_curtain.ply").exists():
         log("joint init: merged/parts/_curtain.ply left out (merge boundary splats; joint training sees the walls)")
     sh = plyio.sh_degree(plyio.read_header(items[0][0]).names)
-    res = plyio.merge_files(out, items, comments=BRUSH_COMMENTS + [f"comment SH degree: {sh}"], warn_sh=False)
+    res = plyio.merge_files(out, items, comments=BRUSH_COMMENTS + [f"comment SH degree: {sh}"], warn_sh=False,
+                            masks=[masks.get(i) for i in range(len(items))] if masks else None)
     k = clamp_opacity(out, max_logit)
     dropped = cap_count(out, max_n)
     if dropped:

@@ -1,0 +1,83 @@
+{
+ "version": 1,
+ "layout": "link",
+ "images": 7192,
+ "init": {
+  "count": 13305163,
+  "parts": {
+   "corridor12": 6152441,
+   "room3": 1596723,
+   "room4": 1723327,
+   "room5": 1757923,
+   "room6": 2074749
+  },
+  "source": {
+   "corridor12": "section_ply (cut at merge bounds)",
+   "room3": "section_ply (cut at merge bounds)",
+   "room4": "section_ply (cut at merge bounds)",
+   "room5": "section_ply (cut at merge bounds)",
+   "room6": "section_ply (cut at merge bounds)"
+  },
+  "clamped_opacity": 41370,
+  "capped_dropped": 0,
+  "moves": {
+   "corridor12": {
+    "scale": 0.98688,
+    "yaw_deg": -0.211,
+    "t": [
+     0.2617,
+     0.2544,
+     -0.0752
+    ]
+   },
+   "room3": {
+    "scale": 0.39788,
+    "yaw_deg": -1.23,
+    "t": [
+     17.246,
+     14.2283,
+     0.9708
+    ]
+   },
+   "room4": {
+    "scale": 0.27236,
+    "yaw_deg": -161.864,
+    "t": [
+     22.7097,
+     13.1743,
+     1.0182
+    ]
+   },
+   "room5": {
+    "scale": 0.26771,
+    "yaw_deg": 17.875,
+    "t": [
+     23.3952,
+     16.4124,
+     1.0097
+    ]
+   },
+   "room6": {
+    "scale": 0.66954,
+    "yaw_deg": 179.503,
+    "t": [
+     29.1023,
+     16.8261,
+     1.0177
+    ]
+   }
+  }
+ },
+ "max_splats": 15000000,
+ "health": {
+  "count": 15000000,
+  "nan_rows": 0,
+  "inf_rows": 0,
+  "translucent_ratio": 0.8732,
+  "opacity_q10_50_90": [
+   0.0432,
+   0.1855,
+   0.5479
+  ]
+ }
+}

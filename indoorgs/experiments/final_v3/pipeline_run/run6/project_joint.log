@@ -1,0 +1,15 @@
+[20:16:56] joint: rerun (--rerun)
+[20:16:56] joint: previous result joint -> joint_prev_20261214_201656
+[20:17:11] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_after_ft\corridor12.ply missing -> C:\3DGS\final_v3_pipe\sections\corridor12\fill\holes_backdrop.ply
+[20:17:12] joint init: no merged/parts/corridor12.ply -> holes_backdrop.ply cut at merge bounds: kept 6,152,441, cut 271,665 centered outside
+[20:17:12] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room3.ply missing -> C:\3DGS\final_v3_pipe\sections\room3\fill\holes_backdrop.ply
+[20:17:12] joint init: no merged/parts/room3.ply -> holes_backdrop.ply cut at merge bounds: kept 1,596,723, cut 1,447,953 centered outside
+[20:17:12] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room4.ply missing -> C:\3DGS\final_v3_pipe\sections\room4\fill\holes_backdrop.ply
+[20:17:13] joint init: no merged/parts/room4.ply -> holes_backdrop.ply cut at merge bounds: kept 1,723,327, cut 1,303,683 centered outside
+[20:17:13] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room5.ply missing -> C:\3DGS\final_v3_pipe\sections\room5\fill\holes_backdrop.ply
+[20:17:13] joint init: no merged/parts/room5.ply -> holes_backdrop.ply cut at merge bounds: kept 1,757,923, cut 1,270,333 centered outside
+[20:17:13] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room6.ply missing -> C:\3DGS\final_v3_pipe\sections\room6\fill\holes_backdrop.ply
+[20:17:13] joint init: no merged/parts/room6.ply -> holes_backdrop.ply cut at merge bounds: kept 2,074,749, cut 977,533 centered outside
+[20:17:26] joint: 7,192 images (link placement), init 13305163
+[20:17:26] joint: brush data cap 15,000,000
+[20:41:59] joint: done 15,000,000 splats, semi-transparent 87.3%, NaN 0 (link placement)
