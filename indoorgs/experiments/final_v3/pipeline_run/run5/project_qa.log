@@ -1,0 +1,4 @@
+[18:34:33] qa: rerun (--rerun)
+[18:34:38] qa warning: 16,000,000 splats > VR budget 15,000,000
+[18:34:38] qa warning: semi-transparent 93.1% > 92% (see-through / shimmer risk up close)
+[18:34:38] qa: done joint/building.ply: 16,000,000 splats, semi-transparent 93.1%, 2 warnings

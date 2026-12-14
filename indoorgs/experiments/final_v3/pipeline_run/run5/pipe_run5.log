@@ -1,0 +1,57 @@
+stages to run (2): */joint, */report
+[0/2 +00:00:00] [18:07:34] register: already done (skipped)
+[0/2 +00:00:00] [18:07:34] diagnose: already done (skipped)
+[0/2 +00:00:00] [18:07:34] train: already done (skipped)
+[0/2 +00:00:00] [18:07:34] fill: already done (skipped)
+[0/2 +00:00:00] [18:07:34] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/2 +00:00:00] [18:07:34] register: already done (skipped)
+[0/2 +00:00:00] [18:07:34] diagnose: already done (skipped)
+[0/2 +00:00:00] [18:07:34] train: already done (skipped)
+[0/2 +00:00:00] [18:07:34] fill: already done (skipped)
+[0/2 +00:00:00] [18:07:34] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/2 +00:00:00] [18:07:34] register: already done (skipped)
+[0/2 +00:00:00] [18:07:34] diagnose: already done (skipped)
+[0/2 +00:00:00] [18:07:34] train: already done (skipped)
+[0/2 +00:00:00] [18:07:34] fill: already done (skipped)
+[0/2 +00:00:00] [18:07:34] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/2 +00:00:00] [18:07:34] register: already done (skipped)
+[0/2 +00:00:00] [18:07:34] diagnose: already done (skipped)
+[0/2 +00:00:00] [18:07:34] train: already done (skipped)
+[0/2 +00:00:00] [18:07:34] fill: already done (skipped)
+[0/2 +00:00:00] [18:07:34] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/2 +00:00:00] [18:07:34] register: already done (skipped)
+[0/2 +00:00:00] [18:07:34] diagnose: already done (skipped)
+[0/2 +00:00:00] [18:07:34] train: already done (skipped)
+[0/2 +00:00:00] [18:07:34] fill: already done (skipped)
+[0/2 +00:00:00] [18:07:34] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/2 +00:00:00] [18:07:34] joint: rerun (--rerun)
+[0/2 +00:00:00] [18:07:34] joint: previous folder -> joint_prev_20261214_180734
+[0/2 +00:00:14] [18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_after_ft\corridor12.ply missing -> C:\3DGS\final_v3_pipe\sections\corridor12\fill\holes_backdrop.ply
+[0/2 +00:00:14] [18:07:48] joint init: no merged/parts/corridor12.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[0/2 +00:00:14] [18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room3.ply missing -> C:\3DGS\final_v3_pipe\sections\room3\fill\holes_backdrop.ply
+[0/2 +00:00:14] [18:07:48] joint init: no merged/parts/room3.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[0/2 +00:00:14] [18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room4.ply missing -> C:\3DGS\final_v3_pipe\sections\room4\fill\holes_backdrop.ply
+[0/2 +00:00:14] [18:07:48] joint init: no merged/parts/room4.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[0/2 +00:00:14] [18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room5.ply missing -> C:\3DGS\final_v3_pipe\sections\room5\fill\holes_backdrop.ply
+[0/2 +00:00:14] [18:07:48] joint init: no merged/parts/room5.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[0/2 +00:00:14] [18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room6.ply missing -> C:\3DGS\final_v3_pipe\sections\room6\fill\holes_backdrop.ply
+[0/2 +00:00:14] [18:07:48] joint init: no merged/parts/room6.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[0/2 +00:00:33] [18:08:08] joint init: 18,576,330 splats > 16,000,000 -> dropped the 2,576,330 least opaque
+[0/2 +00:00:33] [18:08:08] joint: 7,192 images (link placement), init 16000000
+[0/2 +00:00:33] [18:08:08] joint: brush data cap 16,000,000
+[0/2 +00:26:58] [18:34:33] joint: done 16,000,000 splats, semi-transparent 93.1%, NaN 0 (link placement)
+[0/2 +00:26:58] [18:34:33] qa: rerun (--rerun)
+[0/2 +00:27:04] [18:34:38] qa warning: 16,000,000 splats > VR budget 15,000,000
+[0/2 +00:27:04] [18:34:38] qa warning: semi-transparent 93.1% > 92% (see-through / shimmer risk up close)
+[0/2 +00:27:04] [18:34:38] qa: done joint/building.ply: 16,000,000 splats, semi-transparent 93.1%, 2 warnings
+[0/2 +00:27:04] [18:34:38] report: rerun (--rerun)
+[0/2 +00:27:04] [18:34:38] report: done C:\3DGS\final_v3_pipe\report.html
+
+section       extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     link      joint     qa        report    
+corridor12    skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room3         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room4         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room5         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room6         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+*                                                                                                                                     done      done      done      done      -         
+result: ok

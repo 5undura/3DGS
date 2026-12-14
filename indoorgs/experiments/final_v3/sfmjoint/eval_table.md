@@ -22,3 +22,4 @@
 | pipe3_p | 28.63 | 28.78 | 28.55 | 24.59 | 31.07 | 31.34 | 30.44 | 28.87 | 377,424 / 4,053 / 47,454 | 0 / 0 | 83.3% | 10,670,559 | pipe3 - opacity<0.1 (joint10c_p recipe) |
 | joint10c_xpipe3 | 26.87 | 26.61 | 27.0 | 22.87 | 29.15 | 28.26 | 28.64 | 28.21 | 697,106 / 3,843 / 111,754 | 0 / 0 | 87.4% | 15,000,000 | joint10c evaluated on pipe3 link cameras (cross-eval) |
 | pipe3_xsfm | 26.85 | 26.63 | 26.96 | 22.84 | 29.09 | 28.26 | 28.64 | 28.19 | 642,607 / 4,109 / 88,923 | 0 / 0 | 88.1% | 15,000,000 | pipe3 evaluated on step2 eval_sfm cameras (cross-eval) |
+| pipe5 | 29.18 | 29.38 | 29.07 | 24.67 | 32.32 | 30.7 | 31.67 | 29.64 | 1,001,511 / 6,098 / 169,984 | 0 / 0 | 93.1% | 16,000,000 | pipeline run5 (run4 link plan_doors default ref room5, section-PLY init from fill/holes_backdrop, cap 16M) |

@@ -1,0 +1,83 @@
+{
+ "version": 1,
+ "layout": "link",
+ "images": 7192,
+ "init": {
+  "count": 16000000,
+  "parts": {
+   "corridor12": 6424106,
+   "room3": 3044676,
+   "room4": 3027010,
+   "room5": 3028256,
+   "room6": 3052282
+  },
+  "source": {
+   "corridor12": "section_ply (unsplit)",
+   "room3": "section_ply (unsplit)",
+   "room4": "section_ply (unsplit)",
+   "room5": "section_ply (unsplit)",
+   "room6": "section_ply (unsplit)"
+  },
+  "clamped_opacity": 41863,
+  "capped_dropped": 2576330,
+  "moves": {
+   "corridor12": {
+    "scale": 0.98688,
+    "yaw_deg": -0.211,
+    "t": [
+     0.2617,
+     0.2544,
+     -0.0752
+    ]
+   },
+   "room3": {
+    "scale": 0.39788,
+    "yaw_deg": -1.23,
+    "t": [
+     17.246,
+     14.2283,
+     0.9708
+    ]
+   },
+   "room4": {
+    "scale": 0.27236,
+    "yaw_deg": -161.864,
+    "t": [
+     22.7097,
+     13.1743,
+     1.0182
+    ]
+   },
+   "room5": {
+    "scale": 0.26771,
+    "yaw_deg": 17.875,
+    "t": [
+     23.3952,
+     16.4124,
+     1.0097
+    ]
+   },
+   "room6": {
+    "scale": 0.66954,
+    "yaw_deg": 179.503,
+    "t": [
+     29.1023,
+     16.8261,
+     1.0177
+    ]
+   }
+  }
+ },
+ "max_splats": 16000000,
+ "health": {
+  "count": 16000000,
+  "nan_rows": 0,
+  "inf_rows": 0,
+  "translucent_ratio": 0.9306,
+  "opacity_q10_50_90": [
+   0.0371,
+   0.1519,
+   0.4398
+  ]
+ }
+}

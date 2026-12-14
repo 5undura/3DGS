@@ -1,0 +1,38 @@
+{
+ "version": 1,
+ "ply": "C:\\3DGS\\final_v3_pipe\\joint\\building.ply",
+ "gates": {
+  "health": true,
+  "budget": false,
+  "translucent": false,
+  "link": true
+ },
+ "warnings": [
+  "16,000,000 splats > VR budget 15,000,000",
+  "semi-transparent 93.1% > 92% (see-through / shimmer risk up close)"
+ ],
+ "health": {
+  "count": 16000000,
+  "nan_rows": 0,
+  "inf_rows": 0,
+  "translucent_ratio": 0.9306,
+  "opacity_q10_50_90": [
+   0.0371,
+   0.1519,
+   0.4398
+  ]
+ },
+ "door_fog": {
+  "radius_m": 0.6,
+  "per_door": {
+   "corr1_1_corr1_2_1": 184226,
+   "corr1_1_corr1_3_1": 244952,
+   "corr1_2_corr1_3_1": 321990,
+   "door1": 525,
+   "door2": 276
+  },
+  "total": 751969
+ },
+ "link_warnings": [],
+ "ok": false
+}

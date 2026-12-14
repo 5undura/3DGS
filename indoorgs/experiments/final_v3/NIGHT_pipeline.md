@@ -1,5 +1,49 @@
 # indoorgs link · joint · qa 첫 실제 실행 (PC_CHECKLIST 5⅞, 12-13 밤)
 
+## 다섯 번째 실행 (12-14 18:07 → 18:34) — 구간 PLY 대체 경로로 joint 끝까지 돎, pipe3 보다 약간 못함
+**결론: 06e417b 로 `merged/parts` 없이도 joint 가 돎 (각 구간 `sections/<s>/fill/holes_backdrop.ply` 로 시작). PSNR 은 pipe3 와 같은 수준 (29.18 vs 29.23)
+이지만 문 7곳 안개 +56%, room4 −1.28 dB, 16M·반투명 93.1% 로 qa `ok: false`. SuperSplat 문 9곳은 pipe3 와 구분 안 됨. pipe3 유지 (Fable 같은 의견).**
+
+실행: `merged/parts` 는 `merged_skip/` 그대로. `indoorgs run C:\3DGS\final_v3_pipe --rerun joint` (joint·qa·report). link 는 네 번째 실행 결과 (기준 room5).
+로그·json·그림: `pipeline_run/run5/`.
+
+### joint init
+```
+joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_after_ft\corridor12.ply missing -> C:\3DGS\final_v3_pipe\sections\corridor12\fill\holes_backdrop.ply
+joint init: no merged/parts/corridor12.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+(room3·4·5·6 도 같음: layout.json 의 merged\bounds_inset\<s>.ply 없음 -> sections\<s>\fill\holes_backdrop.ply)
+joint init: 18,576,330 splats > 16,000,000 -> dropped the 2,576,330 least opaque
+joint: 7,192 images (link placement), init 16000000
+```
+- `joint.json`: init.count **16,000,000** (corridor12 6,424,106 / room3 3,044,676 / room4 3,027,010 / room5 3,028,256 / room6 3,052,282, 모두 `section_ply (unsplit)`),
+  **capped_dropped 2,576,330**, **clamped_opacity 41,863**. (pipe3 는 parts 13,180,460 시작, 방마다 1.6~2.1M.)
+- 결과 PLY: **16,000,000**, 반투명 **93.1%**, NaN **0**. 시간 joint 27분.
+- qa: **ok: false** — gate budget (16M > VR 예산 15M), translucent (93.1% > 92%) 실패. health·link 는 true.
+
+### 평가 (`sfmjoint/eval_all.py`, pipe3 와 같은 방식)
+평가 카메라는 새 link (기준 room5) 라 `final_v3_pipe/eval_data_run5` 를 `build_eval_data.py --poses joint/data/sparse/0` 로 새로 만듦 (720장).
+
+| run | 전체 | 문 | 길 | 복도 | r3 | r4 | r5 | r6 | 문 7곳 안개/외톨이/카메라길 | 반투명 | 스플랫 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| pipe3 | **29.23** | 29.31 | 29.20 | 24.73 | 32.15 | **31.98** | 31.45 | 29.31 | **642,607 / 4,109 / 88,923** | 88.1% | 15,000,000 |
+| pipe5 | 29.18 | 29.38 | 29.07 | 24.67 | 32.32 | 30.70 | 31.67 | 29.64 | 1,001,511 / 6,098 / 169,984 | 93.1% | 16,000,000 |
+| joint10c | 29.19 | 29.24 | 29.16 | 24.63 | 32.02 | 31.87 | 31.59 | 29.30 | 697,106 / 3,843 / 111,754 | 87.4% | 15,000,000 |
+- 문별 안개 pipe3 → pipe5: room3 16.16 96,913→122,572 / 18.70 70,311→87,831 / room4 22.27 130,253→221,334 / room5 23.59 107,095→204,204 /
+  room6 26.28 97,510→136,198 / 28.63 67,156→111,108 / 29.87 73,369→118,264. 7곳 모두 늘어남 (+25~91%).
+- 주의: 문 좌표는 final_v3 merge_bounds (건물 좌표). 이번 link 는 기준이 room5 라 corridor12 가 pipe3 대비 약 0.26 m·×0.987 어긋남
+  → 안개 증가 일부는 측정 위치 차이일 수 있음 (반투명 +5%p·외톨이 +48%·room4 하락은 실제 차이).
+
+### SuperSplat (분홍 배경, pipe3 와 같은 시점)
+- **문 통과 9장 모두 통과** (`C:\3DGS\final_v3_pipe\eval\pipe5\cmp\cmp_pipe5_doors_a·b.jpg` (jpg 는 git 제외), 왼쪽 pipe3 / 오른쪽 pipe5). 문틀·안쪽 벽·바닥 정상, 이중 벽·안개 덩어리 안 보임. pipe3 와 구분 안 됨 (0.26 m 어긋남만큼 시점이 약간 다름).
+- 방 안 8장 + 복도 2장 (`C:\3DGS\final_v3_pipe\eval\pipe5\cmp\cmp_pipe5_rooms.jpg`): r3·r4·r5·r6 깨끗. `corr_w` 왼쪽 벽 가까이 번짐 (카메라가 벽에 붙은 시점).
+
+### Fable
+- **pipe5 는 통과 가능하지만 pipe3 보다 약간 열세 → pipe3 유지.** room4 −1.28 dB 는 실제 하락, 16M·93.1% 로 VR 납품물 기준 불합격.
+- 주원인: 경계에서 자르지 않은 구간 PLY 로 시작 (방마다 3.0M, 문 너머 복도까지 겹침) → 25분 학습으로 겹침이 다 안 지워지고 반투명 층으로 남음.
+  16M 상한 (가장 투명한 것부터 버림) 은 안개 원인 아님. 반투명 비율은 증상.
+- 다음: 대체 경로에서도 구간 PLY 를 merge 경계로 잘라 시작 (parts 상당, 약 13M). 그 전에 문 좌표를 이번 link 좌표로 바꿔 안개만 다시 재면 진짜 증가분 확정 가능 (재학습 없음).
+- 드라이브 업로드 안 함 (새 최선 아님).
+
 ## 네 번째 실행 (12-14 09:44 → 17:46) — link 는 됨, joint 는 시작에서 실패
 **결론: dcda84d (도면 문은 그 방들 사이에만 + 정렬 검사·재시도) 로 `plan_doors` 기본값 (true) 에서도 link 가 맞게 끝남.
 room3 은 복도 기준 +0.13° / ×0.988 로 step2 (+0.06° / 0.987) 와 맞고, 세 번째 실행 (+0.13° / 0.989) 과도 같음.

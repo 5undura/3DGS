@@ -1,0 +1,16 @@
+[18:07:34] joint: rerun (--rerun)
+[18:07:34] joint: previous folder -> joint_prev_20261214_180734
+[18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_after_ft\corridor12.ply missing -> C:\3DGS\final_v3_pipe\sections\corridor12\fill\holes_backdrop.ply
+[18:07:48] joint init: no merged/parts/corridor12.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room3.ply missing -> C:\3DGS\final_v3_pipe\sections\room3\fill\holes_backdrop.ply
+[18:07:48] joint init: no merged/parts/room3.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room4.ply missing -> C:\3DGS\final_v3_pipe\sections\room4\fill\holes_backdrop.ply
+[18:07:48] joint init: no merged/parts/room4.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room5.ply missing -> C:\3DGS\final_v3_pipe\sections\room5\fill\holes_backdrop.ply
+[18:07:48] joint init: no merged/parts/room5.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[18:07:48] joint init: layout.json ply C:\3DGS\final_v3\merged\bounds_inset\room6.ply missing -> C:\3DGS\final_v3_pipe\sections\room6\fill\holes_backdrop.ply
+[18:07:48] joint init: no merged/parts/room6.ply -> holes_backdrop.ply (not split at the boundaries; joint training cleans the overlap, but it starts with more splats)
+[18:08:08] joint init: 18,576,330 splats > 16,000,000 -> dropped the 2,576,330 least opaque
+[18:08:08] joint: 7,192 images (link placement), init 16000000
+[18:08:08] joint: brush data cap 16,000,000
+[18:34:33] joint: done 16,000,000 splats, semi-transparent 93.1%, NaN 0 (link placement)
