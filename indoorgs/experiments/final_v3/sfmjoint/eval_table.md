@@ -23,3 +23,4 @@
 | joint10c_xpipe3 | 26.87 | 26.61 | 27.0 | 22.87 | 29.15 | 28.26 | 28.64 | 28.21 | 697,106 / 3,843 / 111,754 | 0 / 0 | 87.4% | 15,000,000 | joint10c evaluated on pipe3 link cameras (cross-eval) |
 | pipe3_xsfm | 26.85 | 26.63 | 26.96 | 22.84 | 29.09 | 28.26 | 28.64 | 28.19 | 642,607 / 4,109 / 88,923 | 0 / 0 | 88.1% | 15,000,000 | pipe3 evaluated on step2 eval_sfm cameras (cross-eval) |
 | pipe5 | 29.18 | 29.38 | 29.07 | 24.67 | 32.32 | 30.7 | 31.67 | 29.64 | 1,001,511 / 6,098 / 169,984 | 0 / 0 | 93.1% | 16,000,000 | pipeline run5 (run4 link plan_doors default ref room5, section-PLY init from fill/holes_backdrop, cap 16M) |
+| pipe5_in3 | - | - | - | - | - | - | - | - | 1,019,535 / 5,065 / 139,105 | 0 / 0 | 93.1% | 16,000,000 | pipe5 moved into pipe3 (run3 link) coords by camera-center sim3 (resid 0.5 cm); doors only, PSNR not re-rendered |
