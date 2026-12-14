@@ -1,0 +1,3 @@
+[17:46:04] joint: rerun (--rerun)
+[17:46:04] joint: previous folder -> joint_prev_20261214_174604
+[17:46:20] joint: failed joint init: C:\3DGS\final_v3_pipe\merged\parts\corridor12.ply and the section PLY (C:\3DGS\final_v3\merged\bounds_after_ft\corridor12.ply) missing

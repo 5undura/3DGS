@@ -1,0 +1,66 @@
+[09:44:57] link: plan doors usable as contacts 3/5 (sections in plan rooms: {'corr1_1': ['corridor12', 'room3', 'room4'], 'corr1_2': ['corridor12', 'room5', 'room6'], 'corr1_3': ['room5']})
+[09:44:57] link: reference room5, order ['room5', 'corridor12', 'room3', 'room4', 'room6'], 14 contacts
+[09:44:58] colmap feature_extractor
+[09:45:44] features corridor12 camera 1: 1053 images
+[09:45:45] colmap feature_extractor
+[09:46:33] features corridor12 camera 2: 1096 images
+[09:46:34] colmap feature_extractor
+[09:47:30] features room3 camera 1: 1326 images
+[09:47:30] colmap feature_extractor
+[09:48:14] features room4 camera 1: 984 images
+[09:48:15] colmap feature_extractor
+[09:49:17] features room5 camera 1: 1387 images
+[09:49:18] colmap feature_extractor
+[09:50:14] features room6 camera 1: 1346 images
+[09:50:33] pairs: 216,993 (within {'corridor12': 32858, 'room3': 20761, 'room4': 16223, 'room5': 23408, 'room6': 20280}, cross 14 contacts)
+[09:50:33] colmap matches_importer
+[09:57:56] colmap point_triangulator
+[10:01:43] colmap image_registrator
+[10:02:08] corridor12 (contacts) register round 1: 209 images
+[10:02:08] colmap point_triangulator
+[10:06:25] colmap image_registrator
+[10:06:52] corridor12 (contacts) register round 2: 433 images
+[10:06:52] colmap point_triangulator
+[10:12:02] colmap image_registrator
+[10:12:32] corridor12 (contacts) register round 3: 668 images
+[10:12:32] colmap point_triangulator
+[10:19:08] corridor12 init: contacts {"n": 668, "inliers": 367, "rot_med_deg": 0.411, "pos_med_cm": 2.38, "spread_m": 2.475} vs start {'scale': 0.9854, 'yaw_deg': 0.167, 'dxy': [0.386, 0.152]}
+[10:19:49] colmap point_triangulator
+[10:27:17] colmap image_registrator
+[10:27:55] room3 (contacts) register round 1: 284 images
+[10:27:55] colmap point_triangulator
+[10:37:50] colmap image_registrator
+[10:38:44] room3 (contacts) register round 2: 679 images
+[10:38:44] colmap point_triangulator
+[10:51:19] colmap image_registrator
+[10:52:01] room3 (contacts) register round 3: 920 images
+[10:52:01] colmap point_triangulator
+[11:04:53] room3 init: contacts {"n": 920, "inliers": 636, "rot_med_deg": 0.902, "pos_med_cm": 3.58, "spread_m": 1.069} vs start {'scale': 0.9723, 'yaw_deg': 0.232, 'dxy': [0.089, -0.028]}
+[11:05:45] colmap point_triangulator
+[11:14:26] colmap image_registrator
+[11:15:04] room4 (contacts) register round 1: 537 images
+[11:15:04] colmap point_triangulator
+[11:25:36] colmap image_registrator
+[11:26:25] room4 (contacts) register round 2: 960 images
+[11:26:25] colmap point_triangulator
+[11:38:39] colmap image_registrator
+[11:39:21] room4 (contacts) register round 3: 984 images
+[11:39:21] colmap point_triangulator
+[11:52:07] room4 init: contacts {"n": 984, "inliers": 781, "rot_med_deg": 0.668, "pos_med_cm": 2.37, "spread_m": 0.88} vs start {'scale': 1.0074, 'yaw_deg': 0.037, 'dxy': [0.013, 0.018]}
+[11:53:05] colmap point_triangulator
+[12:04:04] colmap image_registrator
+[12:04:44] room6 (contacts) register round 1: 199 images
+[12:04:44] colmap point_triangulator
+[12:16:38] colmap image_registrator
+[12:17:20] room6 (contacts) register round 2: 356 images
+[12:17:20] colmap point_triangulator
+[12:29:50] colmap image_registrator
+[12:30:31] room6 (contacts) register round 3: 478 images
+[12:30:31] colmap point_triangulator
+[12:43:36] room6 init: contacts {"n": 478, "inliers": 266, "rot_med_deg": 0.427, "pos_med_cm": 1.6, "spread_m": 0.759} vs start {'scale': 0.9898, 'yaw_deg': 1.153, 'dxy': [-0.112, 0.009]}
+[12:43:36] colmap point_triangulator
+[12:58:19] colmap bundle_adjuster
+[15:26:56] colmap point_triangulator
+[15:38:35] colmap bundle_adjuster
+[17:46:02] link done: 7,192 images, 2,641,463 points, reprojection {'building': 1.091954, 'corridor12': 1.089356, 'room3': 0.841403, 'room4': 0.97402, 'room5': 0.977089, 'room6': 0.934097}
+[17:46:04] link: done ref room5; vs start: corridor12 +0.07 deg x0.987, room3 +0.20 deg x0.975, room4 -0.10 deg x1.008, room6 +0.94 deg x0.991; 0 warnings

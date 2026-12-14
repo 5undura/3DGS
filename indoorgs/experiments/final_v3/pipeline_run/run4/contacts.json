@@ -1,0 +1,153 @@
+{
+ "ref": "room5",
+ "order": [
+  "room5",
+  "corridor12",
+  "room3",
+  "room4",
+  "room6"
+ ],
+ "unreached": [],
+ "contacts": [
+  {
+   "a": "corridor12",
+   "b": "room3",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "corridor12",
+   "b": "room3",
+   "xy": [
+    18.373,
+    13.164
+   ],
+   "kind": "cameras",
+   "n": 748
+  },
+  {
+   "a": "corridor12",
+   "b": "room4",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "corridor12",
+   "b": "room5",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "corridor12",
+   "b": "room5",
+   "xy": [
+    22.331,
+    15.195
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "corridor12",
+   "b": "room5",
+   "xy": [
+    23.526,
+    16.526
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "corridor12",
+   "b": "room6",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "room3",
+   "b": "room5",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "room3",
+   "b": "room5",
+   "xy": [
+    22.331,
+    15.195
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "room3",
+   "b": "room6",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "room4",
+   "b": "room5",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "room4",
+   "b": "room5",
+   "xy": [
+    22.331,
+    15.195
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "room4",
+   "b": "room6",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0
+  },
+  {
+   "a": "room5",
+   "b": "room6",
+   "xy": [
+    23.526,
+    16.526
+   ],
+   "kind": "door",
+   "n": 0
+  }
+ ]
+}

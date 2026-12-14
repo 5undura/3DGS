@@ -1,0 +1,194 @@
+{
+ "within": {
+  "corridor12": 32858,
+  "room3": 20761,
+  "room4": 16223,
+  "room5": 23408,
+  "room6": 20280
+ },
+ "cross": [
+  {
+   "a": "corridor12",
+   "b": "room3",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "corridor12",
+   "images_a": 111,
+   "images_b": 0
+  },
+  {
+   "a": "corridor12",
+   "b": "room3",
+   "xy": [
+    18.373,
+    13.164
+   ],
+   "kind": "cameras",
+   "n": 748,
+   "trusted": "corridor12",
+   "images_a": 140,
+   "images_b": 165
+  },
+  {
+   "a": "corridor12",
+   "b": "room4",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "corridor12",
+   "images_a": 111,
+   "images_b": 76
+  },
+  {
+   "a": "corridor12",
+   "b": "room5",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room5",
+   "images_a": 86,
+   "images_b": 237
+  },
+  {
+   "a": "corridor12",
+   "b": "room5",
+   "xy": [
+    22.331,
+    15.195
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room5",
+   "images_a": 80,
+   "images_b": 242
+  },
+  {
+   "a": "corridor12",
+   "b": "room5",
+   "xy": [
+    23.526,
+    16.526
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room5",
+   "images_a": 89,
+   "images_b": 200
+  },
+  {
+   "a": "corridor12",
+   "b": "room6",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "corridor12",
+   "images_a": 111,
+   "images_b": 63
+  },
+  {
+   "a": "room3",
+   "b": "room5",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room5",
+   "images_a": 86,
+   "images_b": 0
+  },
+  {
+   "a": "room3",
+   "b": "room5",
+   "xy": [
+    22.331,
+    15.195
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room5",
+   "images_a": 80,
+   "images_b": 43
+  },
+  {
+   "a": "room3",
+   "b": "room6",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room3",
+   "images_a": 0,
+   "images_b": 63
+  },
+  {
+   "a": "room4",
+   "b": "room5",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room5",
+   "images_a": 86,
+   "images_b": 76
+  },
+  {
+   "a": "room4",
+   "b": "room5",
+   "xy": [
+    22.331,
+    15.195
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room5",
+   "images_a": 80,
+   "images_b": 76
+  },
+  {
+   "a": "room4",
+   "b": "room6",
+   "xy": [
+    23.526,
+    14.887
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room4",
+   "images_a": 59,
+   "images_b": 63
+  },
+  {
+   "a": "room5",
+   "b": "room6",
+   "xy": [
+    23.526,
+    16.526
+   ],
+   "kind": "door",
+   "n": 0,
+   "trusted": "room5",
+   "images_a": 89,
+   "images_b": 82
+  }
+ ],
+ "total": 216993
+}

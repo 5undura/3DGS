@@ -1,0 +1,111 @@
+stages to run (1): */report
+[0/1 +00:00:00] [09:44:50] register: already done (skipped)
+[0/1 +00:00:00] [09:44:50] diagnose: already done (skipped)
+[0/1 +00:00:00] [09:44:50] train: already done (skipped)
+[0/1 +00:00:00] [09:44:50] fill: already done (skipped)
+[0/1 +00:00:00] [09:44:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [09:44:50] register: already done (skipped)
+[0/1 +00:00:00] [09:44:50] diagnose: already done (skipped)
+[0/1 +00:00:00] [09:44:50] train: already done (skipped)
+[0/1 +00:00:00] [09:44:50] fill: already done (skipped)
+[0/1 +00:00:00] [09:44:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [09:44:50] register: already done (skipped)
+[0/1 +00:00:00] [09:44:50] diagnose: already done (skipped)
+[0/1 +00:00:00] [09:44:50] train: already done (skipped)
+[0/1 +00:00:00] [09:44:50] fill: already done (skipped)
+[0/1 +00:00:00] [09:44:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [09:44:50] register: already done (skipped)
+[0/1 +00:00:00] [09:44:50] diagnose: already done (skipped)
+[0/1 +00:00:00] [09:44:50] train: already done (skipped)
+[0/1 +00:00:00] [09:44:50] fill: already done (skipped)
+[0/1 +00:00:00] [09:44:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [09:44:50] register: already done (skipped)
+[0/1 +00:00:00] [09:44:50] diagnose: already done (skipped)
+[0/1 +00:00:00] [09:44:50] train: already done (skipped)
+[0/1 +00:00:00] [09:44:50] fill: already done (skipped)
+[0/1 +00:00:00] [09:44:50] finetune: LichtFeld has no verified option to continue training with densification off and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped
+[0/1 +00:00:00] [09:44:50] link: rerun (--rerun)
+[0/1 +00:00:00] [09:44:50] link: previous result link -> link_prev_20261214_094450
+[0/1 +00:00:07] [09:44:57] link: plan doors usable as contacts 3/5 (sections in plan rooms: {'corr1_1': ['corridor12', 'room3', 'room4'], 'corr1_2': ['corridor12', 'room5', 'room6'], 'corr1_3': ['room5']})
+[0/1 +00:00:07] [09:44:57] link: reference room5, order ['room5', 'corridor12', 'room3', 'room4', 'room6'], 14 contacts
+[0/1 +00:00:08] [09:44:58] colmap feature_extractor
+[0/1 +00:00:53] [09:45:44] features corridor12 camera 1: 1053 images
+[0/1 +00:00:54] [09:45:45] colmap feature_extractor
+[0/1 +00:01:43] [09:46:33] features corridor12 camera 2: 1096 images
+[0/1 +00:01:44] [09:46:34] colmap feature_extractor
+[0/1 +00:02:39] [09:47:30] features room3 camera 1: 1326 images
+[0/1 +00:02:40] [09:47:30] colmap feature_extractor
+[0/1 +00:03:23] [09:48:14] features room4 camera 1: 984 images
+[0/1 +00:03:24] [09:48:15] colmap feature_extractor
+[0/1 +00:04:27] [09:49:17] features room5 camera 1: 1387 images
+[0/1 +00:04:28] [09:49:18] colmap feature_extractor
+[0/1 +00:05:23] [09:50:14] features room6 camera 1: 1346 images
+[0/1 +00:05:43] [09:50:33] pairs: 216,993 (within {'corridor12': 32858, 'room3': 20761, 'room4': 16223, 'room5': 23408, 'room6': 20280}, cross 14 contacts)
+[0/1 +00:05:43] [09:50:33] colmap matches_importer
+[0/1 +00:13:06] [09:57:56] colmap point_triangulator
+[0/1 +00:16:53] [10:01:43] colmap image_registrator
+[0/1 +00:17:18] [10:02:08] corridor12 (contacts) register round 1: 209 images
+[0/1 +00:17:18] [10:02:08] colmap point_triangulator
+[0/1 +00:21:35] [10:06:25] colmap image_registrator
+[0/1 +00:22:02] [10:06:52] corridor12 (contacts) register round 2: 433 images
+[0/1 +00:22:02] [10:06:52] colmap point_triangulator
+[0/1 +00:27:12] [10:12:02] colmap image_registrator
+[0/1 +00:27:41] [10:12:32] corridor12 (contacts) register round 3: 668 images
+[0/1 +00:27:41] [10:12:32] colmap point_triangulator
+[0/1 +00:34:17] [10:19:08] corridor12 init: contacts {"n": 668, "inliers": 367, "rot_med_deg": 0.411, "pos_med_cm": 2.38, "spread_m": 2.475} vs start {'scale': 0.9854, 'yaw_deg': 0.167, 'dxy': [0.386, 0.152]}
+[0/1 +00:34:59] [10:19:49] colmap point_triangulator
+[0/1 +00:42:27] [10:27:17] colmap image_registrator
+[0/1 +00:43:05] [10:27:55] room3 (contacts) register round 1: 284 images
+[0/1 +00:43:05] [10:27:55] colmap point_triangulator
+[0/1 +00:52:59] [10:37:50] colmap image_registrator
+[0/1 +00:53:53] [10:38:44] room3 (contacts) register round 2: 679 images
+[0/1 +00:53:53] [10:38:44] colmap point_triangulator
+[0/1 +01:06:28] [10:51:19] colmap image_registrator
+[0/1 +01:07:11] [10:52:01] room3 (contacts) register round 3: 920 images
+[0/1 +01:07:11] [10:52:01] colmap point_triangulator
+[0/1 +01:20:02] [11:04:53] room3 init: contacts {"n": 920, "inliers": 636, "rot_med_deg": 0.902, "pos_med_cm": 3.58, "spread_m": 1.069} vs start {'scale': 0.9723, 'yaw_deg': 0.232, 'dxy': [0.089, -0.028]}
+[0/1 +01:20:54] [11:05:45] colmap point_triangulator
+[0/1 +01:29:35] [11:14:26] colmap image_registrator
+[0/1 +01:30:14] [11:15:04] room4 (contacts) register round 1: 537 images
+[0/1 +01:30:14] [11:15:04] colmap point_triangulator
+[0/1 +01:40:46] [11:25:36] colmap image_registrator
+[0/1 +01:41:34] [11:26:25] room4 (contacts) register round 2: 960 images
+[0/1 +01:41:34] [11:26:25] colmap point_triangulator
+[0/1 +01:53:49] [11:38:39] colmap image_registrator
+[0/1 +01:54:30] [11:39:21] room4 (contacts) register round 3: 984 images
+[0/1 +01:54:30] [11:39:21] colmap point_triangulator
+[0/1 +02:07:16] [11:52:07] room4 init: contacts {"n": 984, "inliers": 781, "rot_med_deg": 0.668, "pos_med_cm": 2.37, "spread_m": 0.88} vs start {'scale': 1.0074, 'yaw_deg': 0.037, 'dxy': [0.013, 0.018]}
+[0/1 +02:08:15] [11:53:05] colmap point_triangulator
+[0/1 +02:19:13] [12:04:04] colmap image_registrator
+[0/1 +02:19:53] [12:04:44] room6 (contacts) register round 1: 199 images
+[0/1 +02:19:53] [12:04:44] colmap point_triangulator
+[0/1 +02:31:48] [12:16:38] colmap image_registrator
+[0/1 +02:32:29] [12:17:20] room6 (contacts) register round 2: 356 images
+[0/1 +02:32:29] [12:17:20] colmap point_triangulator
+[0/1 +02:44:59] [12:29:50] colmap image_registrator
+[0/1 +02:45:41] [12:30:31] room6 (contacts) register round 3: 478 images
+[0/1 +02:45:41] [12:30:31] colmap point_triangulator
+[0/1 +02:58:45] [12:43:36] room6 init: contacts {"n": 478, "inliers": 266, "rot_med_deg": 0.427, "pos_med_cm": 1.6, "spread_m": 0.759} vs start {'scale': 0.9898, 'yaw_deg': 1.153, 'dxy': [-0.112, 0.009]}
+[0/1 +02:58:46] [12:43:36] colmap point_triangulator
+[0/1 +03:13:28] [12:58:19] colmap bundle_adjuster
+[0/1 +05:42:06] [15:26:56] colmap point_triangulator
+[0/1 +05:53:45] [15:38:35] colmap bundle_adjuster
+[0/1 +08:01:12] [17:46:02] link done: 7,192 images, 2,641,463 points, reprojection {'building': 1.091954, 'corridor12': 1.089356, 'room3': 0.841403, 'room4': 0.97402, 'room5': 0.977089, 'room6': 0.934097}
+[0/1 +08:01:14] [17:46:04] link: done ref room5; vs start: corridor12 +0.07 deg x0.987, room3 +0.20 deg x0.975, room4 -0.10 deg x1.008, room6 +0.94 deg x0.991; 0 warnings
+[0/1 +08:01:14] [17:46:04] joint: rerun (--rerun)
+[0/1 +08:01:14] [17:46:04] joint: previous folder -> joint_prev_20261214_174604
+[0/1 +08:01:30] [17:46:20] joint: failed joint init: C:\3DGS\final_v3_pipe\merged\parts\corridor12.ply and the section PLY (C:\3DGS\final_v3\merged\bounds_after_ft\corridor12.ply) missing
+[0/1 +08:01:30] [17:46:20] qa: rerun (--rerun)
+[0/1 +08:01:30] [17:46:20] qa: previous result qa.json -> qa_prev_20261214_174620.json
+[0/1 +08:01:34] [17:46:25] qa: done merged/building.ply: 13,180,460 splats, semi-transparent 63.1%, 0 warnings
+[0/1 +08:01:34] [17:46:25] report: rerun (--rerun)
+[0/1 +08:01:34] [17:46:25] report: done C:\3DGS\final_v3_pipe\report.html
+
+section       extract   prior     poses     register  diagnose  walls     train     snap      cleanup   repair    fill      finetune  merge     link      joint     qa        report    
+corridor12    skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room3         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room4         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room5         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+room6         skipped   skipped   skipped   done      done      skipped   done      skipped   skipped   skipped   done      skipped                                                     
+*                                                                                                                                     done      done      -         done      -         
+result: FAILED (see logs/)

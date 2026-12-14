@@ -1,0 +1,3 @@
+[17:46:20] qa: rerun (--rerun)
+[17:46:20] qa: previous result qa.json -> qa_prev_20261214_174620.json
+[17:46:25] qa: done merged/building.ply: 13,180,460 splats, semi-transparent 63.1%, 0 warnings

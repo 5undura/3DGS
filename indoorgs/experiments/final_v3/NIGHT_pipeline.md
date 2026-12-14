@@ -1,5 +1,55 @@
 # indoorgs link · joint · qa 첫 실제 실행 (PC_CHECKLIST 5⅞, 12-13 밤)
 
+## 네 번째 실행 (12-14 09:44 → 17:46) — link 는 됨, joint 는 시작에서 실패
+**결론: dcda84d (도면 문은 그 방들 사이에만 + 정렬 검사·재시도) 로 `plan_doors` 기본값 (true) 에서도 link 가 맞게 끝남.
+room3 은 복도 기준 +0.13° / ×0.988 로 step2 (+0.06° / 0.987) 와 맞고, 세 번째 실행 (+0.13° / 0.989) 과도 같음.
+joint 는 `merged/parts` 가 없을 때 쓰는 구간 PLY (`merged/layout.json` 의 `ply`) 가 원본 프로젝트 경로
+(`C:\3DGS\final_v3\merged\bounds_after_ft\corridor12.ply`) 를 가리키고, 그 파일이 없어서 바로 실패. 고치지 않음 (지시대로).
+그래서 pipe3 (29.23) 와 비교할 joint 결과는 없음. qa 는 merge 결과 (`merged/building.ply`) 로 돌아 ok: true.**
+
+바꾼 것: `project.yaml` 의 `link:` 블록 (plan_doors: false) 지움 → 기본 true. `merged/parts` → `merged_skip/parts`.
+`indoorgs run C:\3DGS\final_v3_pipe --rerun link` (link 이후 모두 다시). 로그·json: `pipeline_run/run4/`.
+- 공간: 앞 link 의 `align_room*_contacts` (23 GB, 중간 파일), `db.db` (6.8 GB), `link_plandoors` (8 GB, 두 번째 실행) 지움. 결과 json 은 run2·run3 에 있음.
+
+### 도면 문
+- 로그: `link: plan doors usable as contacts 3/5 (sections in plan rooms: {'corr1_1': ['corridor12', 'room3', 'room4'], 'corr1_2': ['corridor12', 'room5', 'room6'], 'corr1_3': ['room5']})`
+- 접점 14개 = 도면 문 13 + 카메라 1 (corridor12–room3 (18.37, 13.16), 공유 점 1,885).
+- 도면 문 자리는 여전히 실제 문이 아님 ((23.53, 14.89) (22.33, 15.20) (23.53, 16.53)). 그래도 복도–방 쌍에는 공유 점이 있음
+  (corridor12–room4 3,062 / –room5 8,019·7,282·7,735 / –room6 389). 방끼리 7개와 corridor12–room3 도면 문 1개는 0~3 → 경고가 아니라 notes 8줄.
+- 기준 구간이 room5 로 바뀜 (order room5, corridor12, room3, room4, room6).
+
+### room3 attempts (`init_align.json`)
+- 시도 1개: `contacts` — 920장 등록, inliers 636, 회전 0.90°, 위치 3.58 cm, 퍼짐 1.07 m, **rejected: null** → **used: contacts**.
+  거부된 시도 없음 (재시도 사다리 안 돎). 접점 4개.
+- 다른 방도 모두 첫 시도 사용: corridor12 668장 (0.41°, 2.4 cm), room4 984장 (0.67°, 2.4 cm), room6 478장 (0.43°, 1.6 cm).
+
+### link vs step2 (복도 기준으로 바꿈: 방 − corridor12)
+로그 `vs start` 는 room5 기준 (corridor12 +0.07° ×0.987, room3 +0.20° ×0.975, room4 −0.10° ×1.008, room6 +0.94° ×0.991).
+
+| 방 | 네 번째 | 세 번째 | step2 |
+|---|---|---|---|
+| room3 | **+0.13° / 0.988** | +0.13° / 0.989 | +0.06° / 0.987 |
+| room4 | −0.17° / 1.021 | −0.19° / 1.022 | −0.19° / 1.021 |
+| room5 | −0.07° / 1.013 | +0.06° / 1.014 | +0.04° / 1.017 |
+| room6 | +0.87° / 1.004 | +0.81° / 1.003 | +0.76° / 1.002 |
+- 7,192 장, 점 2,641,463, 재투영 1.092 px (room3 0.841). 경고 0.
+- room5 yaw 만 부호가 다름 (0.13° 차이, 작음).
+
+### 시간·크기
+- link 8시간 2분 (특징 재사용; 매칭 09:50→10:02, 방 정렬 →12:43, 번들 조정 2회 12:58→17:46).
+- link 폴더 29 GB (img 20 GB 는 하드링크라 실제 새 공간 아님; db.db 6.8 GB, full 1.1 GB, building 1.1 GB). 세 번째 실행은 55 GB (align 중간 파일 23 GB 포함) → dcda84d 의 정리로 align 폴더가 남지 않음.
+
+### joint 실패
+```
+[17:46:04] joint: rerun (--rerun)
+[17:46:04] joint: previous folder -> joint_prev_20261214_174604
+[17:46:20] joint: failed joint init: C:\3DGS\final_v3_pipe\merged\parts\corridor12.ply and the section PLY (C:\3DGS\final_v3\merged\bounds_after_ft\corridor12.ply) missing
+```
+- `merged/layout.json` 은 원본 final_v3 에서 복사한 것이라 `ply` 경로가 원본 프로젝트를 가리킴. 원본에도 `merged/bounds_after_ft/` 는 없음 (지워진 중간 폴더).
+- 결과: `result: FAILED`. 이전 joint (pipe3) 는 `joint_prev_20261214_174604/` 로 옮겨져 그대로 있음.
+- qa: `merged/building.ply` 13,180,460, 반투명 63.1%, gates 모두 true, **ok: true** (link 경고 0 — weak 접점이 notes 로 바뀐 덕). joint 결과에 대한 qa 아님.
+- report 는 만들어짐 (`report.html`).
+
 ## 세 번째 실행 (12-13 19:19 → 12-14 03:21) — 끝까지 돎, joint10c 와 같은 수준
 **결론: 두 가지 고친 뒤 link → joint → qa → report 모두 끝 (exit 0). room3 이 step2 와 맞음 (+0.13°, ×0.989).
 joint 결과는 joint10c 와 PSNR 같은 수준 (+0.04 dB), 문 7곳 안개 −8%, 카메라 길 −20%.**
