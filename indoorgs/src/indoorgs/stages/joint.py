@@ -136,7 +136,15 @@ def build_init(pr, final: dict[str, np.ndarray], merge: dict[str, np.ndarray], o
         else:
             f = Path(lay[s.name].get("ply") or "")
             if not f.is_file():
-                raise FileNotFoundError(f"{parts / (s.name + '.ply')} and the section PLY ({f}) missing")
+                # layout.json copied from another project / merge intermediate deleted (final_v3 run 4:
+                # merged/bounds_after_ft/ gone) -> this project's own current section result
+                from .merge import section_ply
+                g = section_ply(pr, s, pr.section(s.name))
+                if not g.is_file():
+                    raise FileNotFoundError(f"{parts / (s.name + '.ply')}, layout ply ({f}) and section PLY ({g}) "
+                                            "missing")
+                log(f"joint init: layout.json ply {f} missing -> {g}")
+                f = g
             D = final[s.name]
             src[s.name] = "section_ply (unsplit)"
             log(f"joint init: no merged/parts/{s.name}.ply -> {f.name} (not split at the boundaries; joint training "

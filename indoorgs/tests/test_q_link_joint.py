@@ -463,3 +463,28 @@ def test_door_sides_from_plan_rooms(tmp_path):
             sfm_link.SectionInput("room", pr.section("room").data_clean, START_ROOM, room)]
     d = door_sides(pr, {"sections": {}}, secs)
     assert [x["id"] for x in d] == ["d1"] and d[0]["sides"] == [["corr"], ["room"]]
+
+
+def test_joint_fallback_when_layout_ply_missing(tmp_path, monkeypatch):
+    """layout.json "ply" points elsewhere (copied project) -> the section's own training result."""
+    from indoorgs.stages import joint as jmod
+    pr = make_two_sections(tmp_path / "p")
+    lay = json.loads(pr.layout_json.read_text())
+    for n in ("corr", "room"):
+        lay["sections"][n]["ply"] = str(tmp_path / "gone" / f"{n}.ply")
+        ply = plyio.make(2, plyio.brush_names(2))
+        ply.data["rot_0"] = 1.0
+        plyio.write(pr.section(n).train_run("brush", "default") / "splat.ply", ply)
+    pr.layout_json.write_text(json.dumps(lay))
+
+    def brush(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        out = Path(cmd[cmd.index("--export-path") + 1])
+        plyio.write(out / f"export_{cmd[cmd.index('--total-steps') + 1]}.ply", plyio.read(Path(cmd[1]) / "init.ply"))
+        return ToolResult(0, [])
+    monkeypatch.setattr("indoorgs.colmap.runner.run", brush)
+    monkeypatch.setattr(jmod.REGISTRY["brush"], "detect",
+                        lambda exe: type("I", (), {"found": True, "message": "", "missing_options": []})())
+    res = jmod.Joint().run(StageContext(pr, None, None, lambda m: None))
+    assert res.ok, res.message
+    assert plyio.read_header(pr.joint_ply).count == 4
