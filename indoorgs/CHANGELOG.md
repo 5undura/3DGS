@@ -39,6 +39,11 @@ corridors and rooms), two corridors and four rooms, about 7,200 frames from an O
 - Local web GUI (`indoorgs gui`), local connections only.
 - Short error messages; `--debug` shows the traceback.
 
+### Experiments
+- `experiments/interiorgs/walk.py`: plans a walking route through a 3DGS scene (InteriorGS compressed PLY or a plain
+  PLY), renders overlapping captures on the CPU, makes an IndoorGS project from them and scores the plan-free placement
+  against the true route. Scenes are not included (non-commercial research data, no redistribution).
+
 ### Known limits
 - One building validated. Phone video and other buildings are untested.
 - COLMAP bundle adjustment for link runs on the CPU (about 8 h for 7,200 frames).

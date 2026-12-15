@@ -80,6 +80,14 @@ How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[do
   (`scale.known_length`).
 - Not yet checked on a VR headset for frame rate at 15M splats.
 
+## Related work
+
+[InteriorGS](https://github.com/manycore-research/InteriorGS) is a dataset of 1,000 rendered indoor 3DGS scenes with
+labels and floor plans. It ships scenes, not a tool for capturing your own building, so it complements IndoorGS:
+`experiments/interiorgs/walk.py` renders overlapping walkthroughs from one of its scenes and scores IndoorGS's
+plan-free placement against the true camera route. The dataset is for non-commercial research only and may not be
+redistributed; download it yourself from Hugging Face after accepting its terms, and cite it if you publish results.
+
 ## Development
 
 ```
