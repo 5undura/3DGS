@@ -1,0 +1,182 @@
+"""Stage spec and execution order (CONTRACT.md section 5)."""
+from __future__ import annotations
+
+import datetime as dt
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Literal
+
+from ..project import Project, SectionPaths
+from ..config import Section
+
+
+@dataclass
+class StageResult:
+    ok: bool
+    message: str = ""
+    outputs: list[Path] = field(default_factory=list)
+    skipped: bool = False
+
+
+@dataclass
+class StageContext:
+    project: Project
+    section: Section | None          # None for project-scope stages
+    paths: SectionPaths | None
+    log: Callable[[str], None]
+    rerun: bool = False              # rerunning a finished stage via --rerun (train uses a new numbered folder)
+
+
+class Stage:
+    name: str = "?"
+    scope: Literal["section", "project"] = "section"
+    uses_gpu: bool = False
+
+    def applies(self, ctx: StageContext) -> bool:
+        """Whether this stage applies to this section (e.g. prior only with a space and a path)."""
+        return True
+
+    def outputs(self, ctx: StageContext) -> list[Path]:
+        raise NotImplementedError
+
+    def is_done(self, ctx: StageContext) -> bool:
+        outs = self.outputs(ctx)
+        return bool(outs) and all(p.exists() for p in outs)
+
+    def run(self, ctx: StageContext) -> StageResult:
+        raise NotImplementedError
+
+    def prev_targets(self, ctx: StageContext) -> list[Path]:
+        """Previous results moved to _prev_<time> on --rerun (default: outputs). [] for stages writing to a new
+        folder."""
+        return self.outputs(ctx)
+
+    # If True, when --rerun starts from an earlier stage, leftover prev_targets are moved to _prev_ even if this stage
+    # doesn't apply now
+    invalidate_when_skipped: bool = False
+
+
+class Cancelled(Exception):
+    """User cancelled the run (used only inside run_all)."""
+
+
+def move_prev(st: Stage, ctx: StageContext) -> None:
+    """Move previous results to <name>_prev_<time> before rerunning (never deletes)."""
+    from ..colmap.runner import move_aside
+    for p in st.prev_targets(ctx):
+        new = move_aside(p, "prev")
+        if new is not None:
+            ctx.log(f"{st.name}: previous result {p.name} -> {new.name}")
+
+
+def file_logger(path: Path, echo: Callable[[str], None] | None = print) -> Callable[[str], None]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def log(msg: str):
+        line = f"[{dt.datetime.now():%H:%M:%S}] {msg}"
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        if echo:
+            echo(line)
+    return log
+
+
+def all_stages() -> list[Stage]:
+    from . import extract, prior, poses, register, diagnose, walls, train, snap, fill, finetune, merge, link, joint, \
+        qa, report
+    return [extract.Extract(), prior.Prior(), poses.Poses(), register.Register(), diagnose.Diagnose(), walls.Walls(),
+            train.Train(), snap.Snap(), snap.Cleanup(), snap.Repair(), fill.Fill(), finetune.Finetune(),
+            merge.Merge(), link.Link(), joint.Joint(), qa.Qa(), report.Report()]
+
+
+def status(project: Project) -> list[tuple[str, str, str]]:
+    """List of (section, stage, state). state: done | todo | skip"""
+    rows = []
+    for st in all_stages():
+        targets = ([(s, p) for s, p in project.sections()] if st.scope == "section" else [(None, None)])
+        for sec, paths in targets:
+            ctx = StageContext(project, sec, paths, lambda m: None)
+            state = "skip" if not st.applies(ctx) else ("done" if st.is_done(ctx) else "todo")
+            rows.append((sec.name if sec else "*", st.name, state))
+    return rows
+
+
+def run_all(project: Project, only_section: str | None = None, until: str | None = None,
+            echo: Callable[[str], None] | None = print, rerun: str | None = None,
+            cancel: threading.Event | None = None) -> bool:
+    """Run stages in order per section, skipping finished ones. GPU stages run one at a time here, so sequential is
+    enough. On failure the section's remaining stages stop; other sections continue. True if all succeed.
+    rerun: rerun from this stage including finished ones (train -> new numbered folder, others -> previous results
+        moved to _prev_<time>).
+    cancel: when set, stop between stages and terminate the running external program (runner.run). False if
+        cancelled."""
+    from ..colmap import runner
+    stages = all_stages()
+    names = [s.name for s in stages]
+    for nm in (until, rerun):
+        if nm and nm not in names:
+            raise ValueError(f"unknown stage {nm} (available: {names})")
+    if until:
+        stages = stages[: names.index(until) + 1]
+    first_rerun = names.index(rerun) if rerun else len(names)
+    ok_all = True
+    last_log: list[Callable[[str], None]] = [file_logger(project.logs / "run.log", echo)]
+
+    def check_cancel():
+        if cancel is not None and cancel.is_set():
+            raise Cancelled
+
+    def run_one(st: Stage, ctx: StageContext) -> StageResult | None:
+        """None = skipped"""
+        last_log[0] = ctx.log
+        check_cancel()
+        if not st.applies(ctx):
+            # When an earlier stage is being rerun, old results of stages that don't apply now are stale too -> _prev_
+            # (e.g. rerunning register so it is no longer in floor plan coords would leave walls/ and data_seed for
+            # train to use)
+            if (names.index(st.name) >= first_rerun and getattr(st, "invalidate_when_skipped", False)
+                    and any(p.exists() for p in st.prev_targets(ctx))):
+                ctx.log(f"{st.name}: not applicable; old results stale after rerun of an earlier stage")
+                move_prev(st, ctx)
+            return None
+        ctx.rerun = names.index(st.name) >= first_rerun
+        if not ctx.rerun and st.is_done(ctx):
+            if st.scope == "section":
+                ctx.log(f"{st.name}: already done (skipped)")
+            return None
+        if ctx.rerun:
+            ctx.log(f"{st.name}: rerun (--rerun)")
+            if st.is_done(ctx):
+                move_prev(st, ctx)
+        if st.scope == "section":
+            ctx.log(f"{st.name}: start")      # parsed by cli.progress_echo, gui/server.py, gui/workspace.py, app.js
+        try:
+            res = st.run(ctx)
+        except NotImplementedError:
+            res = StageResult(False, f"{st.name}: not implemented yet")
+        ctx.log(f"{st.name}: {'done' if res.ok else 'failed'} {res.message}")  # parsed by gui (old logs: 끝 / 실패)
+        check_cancel()                      # external program stopped by cancel
+        return res
+
+    try:
+        with runner.cancel_scope(cancel):
+            for sec, paths in project.sections():
+                if only_section and sec.name != only_section:
+                    continue
+                for st in [s for s in stages if s.scope == "section"]:
+                    log = file_logger(project.logs / f"{sec.name}_{st.name}.log", echo)
+                    res = run_one(st, StageContext(project, sec, paths, log))
+                    if res is not None and not res.ok:
+                        ok_all = False
+                        break
+            if only_section is None and ok_all:
+                for st in [s for s in stages if s.scope == "project"]:
+                    log = file_logger(project.logs / f"project_{st.name}.log", echo)
+                    res = run_one(st, StageContext(project, None, None, log))
+                    if res is not None:
+                        ok_all &= res.ok
+    except Cancelled:
+        last_log[0]("cancelled: stopped by user (remaining stages continue on the next run)")
+        return False
+    return ok_all

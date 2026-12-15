@@ -13,7 +13,6 @@ txt models are read only (cameras/images/points3D). Always written as bin.
 """
 from __future__ import annotations
 
-import shutil
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path

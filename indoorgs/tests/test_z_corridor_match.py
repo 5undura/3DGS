@@ -86,6 +86,8 @@ def _walls(segs, z1=2.5, floor=None):
 
 import pytest
 
+pytest.importorskip("PIL", reason="experiments/room_place/corridor_match.py needs Pillow")
+
 
 @pytest.mark.parametrize("with_seam", [False, True])
 def test_corridor_match_end_to_end(tmp_path, with_seam):

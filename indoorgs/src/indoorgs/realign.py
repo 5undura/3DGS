@@ -24,7 +24,6 @@ To move into register.py, steps 2-4 would become one function such as `Register.
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 from typing import Callable
 
 from . import schemas

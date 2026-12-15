@@ -85,7 +85,8 @@ def cmd_check(a) -> int:
             extra += f" (verified version is {COLMAP_WANT}; pose_priors format may differ)"
         if not ppm:
             extra += " / pose_prior_mapper not found (floor plan position priors fall back to mapper)"
-    print(f"COLMAP   : {'ok' if has_colmap else 'missing'}  {t.colmap}{extra}")
+    unset = "(not set: add the path under tools: in project.yaml)"
+    print(f"COLMAP   : {'ok' if has_colmap else 'missing'}  {t.colmap or unset}{extra}")
     bad += not has_colmap
     for name, ad in REGISTRY.items():
         info = ad.detect(getattr(t, name))
@@ -93,7 +94,8 @@ def cmd_check(a) -> int:
         ver = f" (version {info.version})" if info.version else ""
         if name == "brush" and info.found and info.version and info.version != BRUSH_WANT:
             ver += f" (verified version is {BRUSH_WANT}; option names may differ)"
-        print(f"{name:9}: {mark}{ver}  {getattr(t, name)}  {info.message}")
+        path = getattr(t, name)
+        print(f"{name:9}: {mark}{ver}  {path or unset}" + (f"  {info.message}" if path else ""))
         if name == p.cfg.train.trainer and mark != "ok":
             bad += 1
     if p.cfg.train.preset not in REGISTRY[p.cfg.train.trainer].presets():
@@ -211,7 +213,7 @@ def main(argv=None) -> int:
     ap.add_argument("--version", action="version", version=f"indoorgs {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("init", help="create a project folder and project.yaml"); s.add_argument("folder"); s.set_defaults(f=cmd_init)
-    s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for tools (e.g. F:/Sample/tools), depth 4")
+    s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for tools (e.g. D:/tools), depth 4")
     s = sub.add_parser("check", help="check tools, videos and settings"); s.add_argument("folder"); s.set_defaults(f=cmd_check)
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for other candidates")
     s = sub.add_parser("status", help="section x stage progress"); s.add_argument("folder"); s.set_defaults(f=cmd_status)

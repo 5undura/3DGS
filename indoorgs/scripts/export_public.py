@@ -19,7 +19,7 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parents[1]
 
 INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENSE", "NOTICE", "README.md",
-           "CONTRACT.md", "pyproject.toml", ".gitignore",
+           "CONTRACT.md", "pyproject.toml", ".gitignore", ".github",
            "experiments/lingbot/flashinfer_shim"]   # runtime stub for LingBot on Windows (lingbot.py finds it here)
 DOCS = ["QUICKSTART.md", "CAPTURE.md", "TROUBLESHOOTING.md", "USAGE.md", "TECH_REPORT.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building

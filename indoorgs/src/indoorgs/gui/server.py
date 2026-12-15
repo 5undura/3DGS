@@ -50,7 +50,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import schemas
 from ..project import Project
-from ..stages.base import StageContext, all_stages, run_all, status
+from ..stages.base import all_stages, run_all, status
 from . import plan_import, post, workspace
 
 STATIC = Path(__file__).parent / "static"

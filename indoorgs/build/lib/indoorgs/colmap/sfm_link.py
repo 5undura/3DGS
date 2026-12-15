@@ -1,0 +1,700 @@
+"""Link section registrations at the SfM level and bundle-adjust the whole building (stage `link`).
+
+Generalized from experiments/final_v3/sfmjoint/sfm_link.py (5th scan, 5 sections, 7,192 images): with no manual
+offsets it found every room placement, including a room the automatic placement had 90 deg wrong, and the result
+beat the hand-tuned layout by +0.49 dB held-out PSNR (NIGHT_sfmjoint.md).
+
+Input: per-section registrations (images + sparse/0, PINHOLE after undistortion) and a start placement per section
+(merge's merged/layout.json; may be metres or tens of degrees off). Output: one COLMAP model in building coordinates
+holding every image (`<section>__<name>`), and a refined section -> building similarity per section.
+
+Steps (each leaves its result in the work folder; a rerun continues from the last finished step):
+ 1 contacts  where two sections meet: plan doors (if any) and places where their cameras come within
+             contact_m of each other in the start placement. A section that touches nothing gets "broad" pairs
+             (a thinned sample of all its images x a thinned sample of the placed sections).
+ 2 features  per section and camera: hard-linked image folder -> feature_extractor, DB camera fixed to the section
+             model's camera (the section DB features are in distorted coordinates, so they cannot be reused).
+ 3 pairs     within a section: images sharing >= 30 points in the section model (top covis_k each) + time
+             neighbours +-3 (natural name order). Between sections: images near each contact (trusted side
+             door_radius, the side being placed room_radius, both thinned) all x all. matches_importer.
+ 4 init      sections in breadth-first order from the reference: fixed poses of the placed sections near the
+             section's contacts -> point_triangulator -> image_registrator (3 rounds) -> sim3 from the registered
+             images (rotation vote, then least squares with outliers removed). Too few registered images: one retry
+             with broad pairs, else the start placement is kept ("weak").
+ 5 ba        every image at its placement -> point_triangulator -> bundle_adjuster (intrinsics fixed) ->
+             point_triangulator (more points) -> bundle_adjuster.
+ 6 gauge     the final model is fitted back to the reference section's start placement with its images, then each
+             section's final similarity is fitted from its images. Writes the building model and layout.json.
+
+COLMAP options are those that ran on COLMAP 4.2.1 (Windows CUDA build, 2026-12) in the experiment. On that build
+Ceres has no CUDA, so bundle_adjuster runs on the CPU (~2.5 h for 7,200 images); use_gpu has no effect there.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from .. import plyio
+from . import database, runner
+from . import model as cm
+from .seam_register import set_camera, thin
+
+SEP = "__"          # building image name = <section>__<section image name>
+MIN_TRACK_OBS = 20  # an image counts as registered with at least this many triangulated observations
+
+
+@dataclass
+class LinkOpts:
+    ref: str | None = None            # reference section (gauge); None = the one touching most others
+    contact_m: float = 2.5            # sections touch where cameras come this close (start placement, horizontal)
+    door_radius: float = 2.5          # trusted side: images within this of a contact
+    room_radius: float = 4.5          # side being placed (start may be 2~3 m off): images within this
+    max_cross_a: int = 150
+    max_cross_b: int = 250
+    covis_k: int = 12
+    min_covis: int = 30
+    time_neighbors: int = 3
+    fixed_radius: float = 8.0         # init: placed-section images within this of the section's contacts
+    max_image_size: int = 2000
+    min_reg: int = 10
+    broad_fallback: bool = True
+    ba_gpu: bool = False              # BundleAdjustmentCeres.use_gpu (no effect without a CUDA Ceres)
+    feature_gpu: bool = True
+    # initial alignment sanity (final_v3 run 1: room3 fitted on 24 images spread 0.14 m -> -46 deg, x0.61, passed)
+    min_spread_m: float = 0.5         # registered images must spread at least this (largest std of centres)
+    min_inlier_frac: float = 0.3
+    scale_range: tuple = (0.8, 1.25)  # vs start placement
+    keep_work: bool = False           # False: delete per-round alignment models and BA intermediates (46 GB on 5th)
+
+
+@dataclass
+class SectionInput:
+    name: str
+    data: Path                        # folder with images/ and sparse/0
+    start: np.ndarray                 # 4x4 section -> building start placement
+    model: cm.Model | None = field(default=None, repr=False)
+
+    def load(self) -> "SectionInput":
+        if self.model is None:
+            self.model = cm.read_model(self.data / "sparse" / "0")
+        return self
+
+
+# ---------------------------------------------------------------- geometry helpers
+def natural_key(name: str):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
+
+
+def poses(m: cm.Model, M: np.ndarray | None = None) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """name -> (R cam_from_world, camera centre), in building coordinates if M (section -> building) is given."""
+    out = {}
+    if M is not None:
+        s, R, t = plyio.similarity_parts(M)
+    for im in m.images.values():
+        Rc, tc = im.R, np.asarray(im.t, float)
+        if M is not None:
+            Rc = Rc @ R.T
+            tc = s * tc - Rc @ t
+        out[im.name] = (Rc, -Rc.T @ tc)
+    return out
+
+
+def _rot_err(Rall: np.ndarray, R: np.ndarray) -> np.ndarray:
+    return np.degrees(np.arccos(np.clip((np.einsum("nij,ij->n", Rall, R) - 1) / 2, -1, 1)))
+
+
+def fit_sim3(Rs_src, C_src, Rs_dst, C_dst, rot_tol: float = 3.0, pos_tol: float = 0.15, iters: int = 3):
+    """dst = s R src + t from per-image cam_from_world rotations and centres (same images in two frames).
+    Rotation: vote (the image rotation agreeing with most others within rot_tol; images registered on a repeated
+    door can be 90~180 deg off), chordal mean, then s, t by least squares; outliers (rotation or position) dropped
+    and refitted. Returns (4x4, record)."""
+    Rs_src, Rs_dst = np.asarray(Rs_src, float), np.asarray(Rs_dst, float)
+    C_src, C_dst = np.asarray(C_src, float), np.asarray(C_dst, float)
+    n = len(C_src)
+    if n < 3:
+        raise ValueError(f"fit_sim3: {n} images (need >= 3)")
+    Rall = np.einsum("nji,njk->nik", Rs_dst, Rs_src)
+    cand = np.arange(n) if n <= 400 else np.linspace(0, n - 1, 400).astype(int)
+    cnt = [int((_rot_err(Rall, Rall[c]) < rot_tol).sum()) for c in cand]
+    keep = _rot_err(Rall, Rall[cand[int(np.argmax(cnt))]]) < rot_tol
+    s, R, t = 1.0, np.eye(3), np.zeros(3)
+    rerr = perr = np.zeros(n)
+    for _ in range(iters + 2):
+        U, _, Vt = np.linalg.svd(Rall[keep].sum(0))
+        R = U @ np.diag([1, 1, np.linalg.det(U @ Vt)]) @ Vt
+        a, b = C_src[keep] @ R.T, C_dst[keep]
+        am, bm = a.mean(0), b.mean(0)
+        s = float(((a - am) * (b - bm)).sum() / max(((a - am) ** 2).sum(), 1e-12))
+        t = bm - s * am
+        rerr = _rot_err(Rall, R)
+        perr = np.linalg.norm(s * C_src @ R.T + t - C_dst, axis=1)
+        new = (rerr < rot_tol) & (perr < pos_tol)
+        if new.sum() < 6:
+            break
+        keep = new
+    M = np.eye(4)
+    M[:3, :3], M[:3, 3] = s * R, t
+    return M, {"n": int(n), "inliers": int(keep.sum()), "rot_med_deg": round(float(np.median(rerr[keep])), 3),
+               "pos_med_cm": round(100 * float(np.median(perr[keep])), 2),
+               "spread_m": round(float(np.std(C_dst[keep], 0).max()), 3)}
+
+
+def yaw_scale(M: np.ndarray) -> tuple[float, float, np.ndarray]:
+    s, R, t = plyio.similarity_parts(M)
+    return s, float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))), t
+
+
+def compare(M_new: np.ndarray, M_old: np.ndarray) -> dict:
+    s1, y1, t1 = yaw_scale(M_new)
+    s0, y0, t0 = yaw_scale(M_old)
+    dy = (y1 - y0 + 180) % 360 - 180
+    return {"scale": round(s1 / s0, 4), "yaw_deg": round(dy, 3), "dxy": [round(float(v), 3) for v in (t1 - t0)[:2]]}
+
+
+def move_model(m: cm.Model, M: np.ndarray) -> None:
+    """In place: section coordinates -> building coordinates (points X' = M X, poses R' = R R^T, t' = s t - R' t)."""
+    s, R, t = plyio.similarity_parts(M)
+    for im in m.images.values():
+        Rn = im.R @ R.T
+        im.q = plyio.mat_to_quat(Rn[None])[0]
+        im.t = s * np.asarray(im.t, float) - Rn @ t
+    for p in m.points.values():
+        p.xyz = s * R @ np.asarray(p.xyz, float) + t
+
+
+# ---------------------------------------------------------------- 1 contacts
+def _clusters(P: np.ndarray, radius: float) -> list[np.ndarray]:
+    """Group 2D points: cells of size radius, connected through the 8 neighbouring cells."""
+    if not len(P):
+        return []
+    cell = np.floor(P / radius).astype(np.int64)
+    members: dict[tuple[int, int], list[int]] = {}
+    for i, c in enumerate(map(tuple, cell)):
+        members.setdefault(c, []).append(i)
+    seen, out = set(), []
+    for c0 in members:
+        if c0 in seen:
+            continue
+        grp, q = [], deque([c0])
+        seen.add(c0)
+        while q:
+            c = q.popleft()
+            grp += members[c]
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nb = (c[0] + dx, c[1] + dy)
+                    if nb in members and nb not in seen:
+                        seen.add(nb)
+                        q.append(nb)
+        out.append(P[grp])
+    return out
+
+
+def find_contacts(cams: dict[str, np.ndarray], contact_m: float, doors: list | None = None,
+                  max_pts: int = 4000) -> list[dict]:
+    """cams: section -> (N, 3) camera centres in the start placement. Contacts between each pair of sections:
+    plan doors that both sections' cameras come near (within 2 x contact_m), and groups of places where their
+    cameras come within contact_m. [{a, b, xy, kind, n}]
+    doors: (x, y) (any pair of sections) or {"xy": (x, y), "sides": [[sections in one room], [in the other]]}: the
+    door is used only for a pair with one section on each side (final_v3: plan rooms not where the sections are ->
+    every pair got the same 4 corridor doors and room3 aligned -46 deg)."""
+    names = list(cams)
+    out = []
+    sub = {}
+    for n in names:
+        C = np.asarray(cams[n], float)[:, :2]
+        sub[n] = C if len(C) <= max_pts else C[np.linspace(0, len(C) - 1, max_pts).astype(int)]
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            A, B = sub[a], sub[b]
+            if not len(A) or not len(B):
+                continue
+            got = []
+            for d in doors or []:
+                if isinstance(d, dict):
+                    sa, sb = (set(x) for x in d["sides"])
+                    if not ((a in sa and b in sb) or (a in sb and b in sa)):
+                        continue
+                    d = d["xy"]
+                d = np.asarray(d, float)
+                da = np.min(np.hypot(*(A - d).T))
+                db_ = np.min(np.hypot(*(B - d).T))
+                if da <= 2 * contact_m and db_ <= 2 * contact_m:
+                    got.append({"a": a, "b": b, "xy": [round(float(d[0]), 3), round(float(d[1]), 3)], "kind": "door",
+                                "n": 0})
+            near = []
+            for k in range(0, len(A), 512):          # A points within contact_m of any B camera
+                blk = A[k:k + 512]
+                dd = np.sqrt(((blk[:, None, :] - B[None, :, :]) ** 2).sum(-1)).min(1)
+                near.append(blk[dd <= contact_m])
+            near = np.concatenate(near) if near else np.zeros((0, 2))
+            if len(near):
+                for G in _clusters(near, 2 * contact_m):
+                    c = G.mean(0)
+                    if any(np.hypot(*(np.array(g["xy"]) - c)) <= 2 * contact_m for g in got):
+                        continue                      # same place as a plan door
+                    got.append({"a": a, "b": b, "xy": [round(float(c[0]), 3), round(float(c[1]), 3)],
+                                "kind": "cameras", "n": int(len(G))})
+            out += got
+    return out
+
+
+def link_order(names: list[str], contacts: list[dict], ref: str | None = None) -> tuple[str, list[str], list[str]]:
+    """Reference (given, else the section with most contacts, ties -> first) and breadth-first order over the
+    contact graph. Sections not reached are appended (they get broad pairs). Returns (ref, order, unreached)."""
+    deg = {n: 0 for n in names}
+    adj = {n: set() for n in names}
+    for c in contacts:
+        deg[c["a"]] += 1
+        deg[c["b"]] += 1
+        adj[c["a"]].add(c["b"])
+        adj[c["b"]].add(c["a"])
+    if ref is None:
+        ref = max(names, key=lambda n: (deg[n], -names.index(n)))
+    elif ref not in names:
+        raise ValueError(f"link.ref {ref!r} is not a section ({names})")
+    order, seen, q = [], {ref}, deque([ref])
+    while q:
+        n = q.popleft()
+        order.append(n)
+        for m in sorted(adj[n], key=names.index):
+            if m not in seen:
+                seen.add(m)
+                q.append(m)
+    unreached = [n for n in names if n not in seen]
+    return ref, order + unreached, unreached
+
+
+# ---------------------------------------------------------------- 3 pairs
+def covis_pairs(m: cm.Model, names: set[str] | None, k: int, min_shared: int) -> set[tuple[str, str]]:
+    """Image pairs sharing >= min_shared 3D points in the model; for each image its top k partners."""
+    ims = [im for im in m.images.values() if names is None or im.name in names]
+    idx = {im.id: i for i, im in enumerate(ims)}
+    by_len: dict[int, list[np.ndarray]] = {}
+    for p in m.points.values():
+        tr = np.asarray(p.track)
+        if len(tr) < 2:
+            continue
+        u = np.unique([idx[int(i)] for i in tr[:, 0] if int(i) in idx])
+        if len(u) >= 2:
+            by_len.setdefault(len(u), []).append(u)
+    nI = len(ims)
+    keys, cnts = [], []
+    for L, rows in by_len.items():
+        A = np.array(rows, np.int64)
+        ii, jj = np.triu_indices(L, 1)
+        kk = (A[:, ii] * nI + A[:, jj]).ravel()
+        u, c = np.unique(kk, return_counts=True)
+        keys.append(u)
+        cnts.append(c)
+    if not keys:
+        return set()
+    kk = np.concatenate(keys)
+    cc = np.concatenate(cnts)
+    order = np.argsort(kk, kind="stable")
+    kk, cc = kk[order], cc[order]
+    first = np.r_[True, kk[1:] != kk[:-1]]
+    u = kk[first]
+    c = np.add.reduceat(cc, np.flatnonzero(first))
+    ok = c >= min_shared
+    u, c = u[ok], c[ok]
+    I, J = u // nI, u % nI
+    out = set()
+    for side_a, side_b in ((I, J), (J, I)):
+        o = np.lexsort((-c, side_a))
+        a_s, b_s = side_a[o], side_b[o]
+        start = np.r_[0, np.flatnonzero(a_s[1:] != a_s[:-1]) + 1]
+        for s0, s1 in zip(start, np.r_[start[1:], len(a_s)]):
+            for j in range(s0, min(s1, s0 + k)):
+                p, q = ims[int(a_s[j])].name, ims[int(b_s[j])].name
+                out.add((p, q) if p < q else (q, p))
+    return out
+
+
+def time_pairs(names: list[str], neighbors: int) -> set[tuple[str, str]]:
+    order = sorted(names, key=natural_key)
+    out = set()
+    for k in range(len(order)):
+        for d in range(1, neighbors + 1):
+            if k + d < len(order):
+                p, q = order[k], order[k + d]
+                out.add((p, q) if p < q else (q, p))
+    return out
+
+
+def near_images(P: dict[str, tuple[np.ndarray, np.ndarray]], xy, radius: float | None, max_n: int) -> list[str]:
+    """Images whose centre is within radius (None = all) of xy, thinned to max_n (one per 0.25 m x 8 headings)."""
+    names = [n for n in P if radius is None or np.hypot(P[n][1][0] - xy[0], P[n][1][1] - xy[1]) <= radius]
+    if not names:
+        return []
+    C = np.array([P[n][1] for n in names])
+    F = np.array([P[n][0].T @ np.array([0, 0, 1.0]) for n in names])
+    d = np.zeros(len(names)) if xy is None else np.hypot(C[:, 0] - xy[0], C[:, 1] - xy[1])
+    return [names[i] for i in thin(C, F, d, np.arange(len(names)), max_n)]
+
+
+def bname(sec: str, name: str) -> str:
+    return f"{sec}{SEP}{name}"
+
+
+def split_bname(n: str) -> tuple[str, str]:
+    s, rest = n.split(SEP, 1)
+    return s, rest
+
+
+# ---------------------------------------------------------------- runner
+class Colmap:
+    def __init__(self, exe: str, log_file: Path, log: Callable[[str], None]):
+        self.exe, self.log_file, self.log = exe, log_file, log
+
+    def __call__(self, *args) -> None:
+        cmd = [self.exe, *[str(a) for a in args]]
+        self.log(f"colmap {args[0]}")
+        r = runner.run(cmd, log_file=self.log_file)
+        if not r.ok:
+            raise RuntimeError(f"colmap {args[0]} failed (code {r.code}): {' / '.join(r.tail[-3:])}")
+
+    def analyzer_reproj(self, path: Path) -> float | None:
+        r = runner.run([self.exe, "model_analyzer", "--path", str(path)], log_file=self.log_file)
+        m = re.search(r"Mean reprojection error:\s*([\d.]+)", r.text)
+        return float(m.group(1)) if m else None
+
+
+def _link(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        return
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+TRI_ARGS = ["--refine_intrinsics", "0", "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0",
+            "--Mapper.ba_refine_principal_point", "0"]
+
+
+def _registered(im: cm.Image) -> bool:
+    pid = np.asarray(im.pid)
+    return bool(len(pid)) and int((pid >= 0).sum()) >= MIN_TRACK_OBS
+
+
+# ---------------------------------------------------------------- main
+def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
+         doors: list[tuple[float, float]] | None = None, log: Callable[[str], None] = print) -> dict:
+    """Run steps 1~6 in work (resumable). Returns the report; the building model is work/building/sparse/0 and the
+    report (with per-section matrices) work/link.json."""
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    col = Colmap(exe, work / "colmap.log", log)
+    S = {s.name: s.load() for s in sections}
+    names = list(S)
+    start = {n: np.asarray(S[n].start, float) for n in names}
+    P0 = {n: poses(S[n].model, start[n]) for n in names}
+
+    # 1 contacts
+    cp = work / "contacts.json"
+    if cp.exists():
+        C = json.loads(cp.read_text(encoding="utf-8"))
+    else:
+        cams = {n: np.array([c for _, c in P0[n].values()]) for n in names}
+        contacts = find_contacts(cams, opts.contact_m, doors)
+        ref, order, unreached = link_order(names, contacts, opts.ref)
+        C = {"ref": ref, "order": order, "unreached": unreached, "contacts": contacts}
+        cp.write_text(json.dumps(C, indent=1), encoding="utf-8")
+    ref, order = C["ref"], C["order"]
+    log(f"link: reference {ref}, order {order}, {len(C['contacts'])} contacts"
+        + (f", no contact (broad pairs): {C['unreached']}" if C["unreached"] else ""))
+
+    # 2 features
+    db = work / "db.db"
+    img_all = work / "img_all"
+    if not (work / "features.done").exists():
+        if db.exists():
+            db.unlink()
+        for n in names:
+            m = S[n].model
+            groups: dict[int, list[str]] = {}
+            for im in m.images.values():
+                groups.setdefault(im.camera_id, []).append(im.name)
+            for cid, ims in groups.items():
+                g = work / "img" / f"{n}_cam{cid}"
+                for nm in ims:
+                    _link(S[n].data / "images" / nm, g / bname(n, nm))
+                    _link(S[n].data / "images" / nm, img_all / bname(n, nm))
+                before = {v[1] for v in database.read_images(db).values()} if db.exists() else set()
+                cam = m.cameras[cid]
+                col("feature_extractor", "--database_path", db, "--image_path", g, "--ImageReader.single_camera", "1",
+                    "--ImageReader.camera_model", cm.CAM_NAMES[cam.model],
+                    "--FeatureExtraction.max_image_size", opts.max_image_size,
+                    "--FeatureExtraction.use_gpu", "1" if opts.feature_gpu else "0")
+                ids = database.read_images(db)
+                new = {ids[bname(n, nm)][1] for nm in ims if bname(n, nm) in ids} - before
+                if len(new) != 1:
+                    raise RuntimeError(f"{n} camera {cid}: expected one new DB camera, got {sorted(new)}")
+                set_camera(db, new.pop(), cam)
+                log(f"features {n} camera {cid}: {len(ims)} images")
+        (work / "features.done").write_text("ok")
+    ids = database.read_images(db)
+
+    def match(pairs: set[tuple[str, str]], tag: str) -> None:
+        f = work / f"pairs_{tag}.txt"
+        f.write_text("".join(f"{p} {q}\n" for p, q in sorted(pairs)), encoding="utf-8")
+        col("matches_importer", "--database_path", db, "--match_list_path", f, "--match_type", "pairs",
+            "--FeatureMatching.use_gpu", "1" if opts.feature_gpu else "0")
+
+    # 3 pairs
+    placed_before = {n: order[:i] for i, n in enumerate(order)}
+    if not (work / "matches.done").exists():
+        pairs: set[tuple[str, str]] = set()
+        stat = {"within": {}, "cross": []}
+        for n in names:
+            m = S[n].model
+            within = covis_pairs(m, None, opts.covis_k, opts.min_covis) | time_pairs(
+                [im.name for im in m.images.values()], opts.time_neighbors)
+            pairs |= {(bname(n, p), bname(n, q)) for p, q in within}
+            stat["within"][n] = len(within)
+        for c in C["contacts"]:
+            a, b = c["a"], c["b"]
+            # trusted side = placed earlier in the order
+            ta, tb = (a, b) if order.index(a) < order.index(b) else (b, a)
+            A = near_images(P0[ta], c["xy"], opts.door_radius, opts.max_cross_a)
+            B = near_images(P0[tb], c["xy"], opts.room_radius, opts.max_cross_b)
+            pairs |= {tuple(sorted((bname(ta, x), bname(tb, y)))) for x in A for y in B}
+            stat["cross"].append({**c, "trusted": ta, "images_a": len(A), "images_b": len(B)})
+        for n in C["unreached"]:
+            pairs |= broad_pairs(n, placed_before[n] or [x for x in names if x != n], P0, opts)
+        stat["total"] = len(pairs)
+        (work / "pairs_stat.json").write_text(json.dumps(stat, indent=1), encoding="utf-8")
+        log(f"pairs: {len(pairs):,} (within {stat['within']}, cross {len(stat['cross'])} contacts)")
+        match(pairs, "main")
+        (work / "matches.done").write_text("ok")
+
+    def write_init(path: Path, mats: dict[str, np.ndarray], include: Callable[[str, str], bool]) -> int:
+        cams, imgs = {}, {}
+        for n, M in mats.items():
+            m = S[n].model
+            sc, R, t = plyio.similarity_parts(M)
+            for im in m.images.values():
+                key = bname(n, im.name)
+                if key not in ids or not include(n, im.name):
+                    continue
+                iid, cid = ids[key]
+                if cid not in cams:
+                    c = m.cameras[im.camera_id]
+                    cams[cid] = cm.Camera(cid, c.model, c.width, c.height, np.asarray(c.params, float))
+                Rc = im.R @ R.T
+                imgs[iid] = cm.Image(iid, plyio.mat_to_quat(Rc[None])[0], sc * np.asarray(im.t, float) - Rc @ t, cid, key)
+        path.mkdir(parents=True, exist_ok=True)
+        cm.write_model(cm.Model(cams, imgs, {}), path)
+        return len(imgs)
+
+    # 4 init alignment
+    ip = work / "init_align.json"
+    IA = json.loads(ip.read_text(encoding="utf-8")) if ip.exists() else {}
+    cur = {ref: start[ref]}
+    for n in order[1:]:
+        if n in IA:
+            cur[n] = np.array(IA[n]["M"])
+            continue
+        rec = _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log)
+        IA[n] = rec
+        cur[n] = np.array(rec["M"])
+        ip.write_text(json.dumps(IA, indent=1), encoding="utf-8")
+
+    # 5 full BA
+    ba_args = ["--BundleAdjustment.refine_focal_length", "0", "--BundleAdjustment.refine_principal_point", "0",
+               "--BundleAdjustment.refine_extra_params", "0"] + (
+        ["--BundleAdjustmentCeres.use_gpu", "1"] if opts.ba_gpu else [])
+    F = work / "full"
+    if not (F / "ba2" / "images.bin").exists():
+        write_init(F / "init", cur, lambda s, nm: True)
+        for d in ("tri1", "ba1", "tri2", "ba2"):
+            (F / d).mkdir(parents=True, exist_ok=True)
+        col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "init",
+            "--output_path", F / "tri1", "--clear_points", "1", *TRI_ARGS)
+        col("bundle_adjuster", "--input_path", F / "tri1", "--output_path", F / "ba1", *ba_args)
+        col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "ba1",
+            "--output_path", F / "tri2", "--clear_points", "0", *TRI_ARGS)
+        col("bundle_adjuster", "--input_path", F / "tri2", "--output_path", F / "ba2", *ba_args)
+        if not opts.keep_work:
+            for d in ("init", "tri1", "ba1", "tri2"):
+                shutil.rmtree(F / d, ignore_errors=True)
+
+    # 6 gauge + report
+    J = cm.read_model(F / "ba2")
+    rep = gauge_and_report(J, S, start, ref, IA, C)
+    out_model = work / "building" / "sparse" / "0"
+    if out_model.exists():
+        shutil.rmtree(out_model)
+    cm.write_model(J, out_model)          # J moved into the gauge in place
+    try:
+        rep["reproj_px"] = {"building": col.analyzer_reproj(F / "ba2"),
+                            **{n: col.analyzer_reproj(S[n].data / "sparse" / "0") for n in names}}
+    except Exception as e:  # noqa: BLE001  (report only)
+        rep["reproj_px"] = {"error": str(e)}
+    (work / "link.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    log(f"link done: {len(J.images):,} images, {len(J.points):,} points, reprojection {rep['reproj_px']}")
+    return rep
+
+
+def broad_pairs(n: str, others: list[str], P0, opts: LinkOpts) -> set[tuple[str, str]]:
+    B = near_images(P0[n], None, None, opts.max_cross_b)
+    out = set()
+    for o in others:
+        A = near_images(P0[o], None, None, max(10, opts.max_cross_a // max(1, len(others))))
+        out |= {tuple(sorted((bname(o, x), bname(n, y)))) for x in A for y in B}
+    return out
+
+
+def judge_fit(f: dict | None, M: np.ndarray | None, start: np.ndarray, opts: LinkOpts) -> str | None:
+    """None = acceptable initial alignment, else the reason it is rejected."""
+    if f is None or M is None:
+        return "no fit"
+    if f["inliers"] < opts.min_reg:
+        return f"{f['inliers']} inliers < {opts.min_reg}"
+    if f["inliers"] < opts.min_inlier_frac * f["n"]:
+        return f"inliers {f['inliers']}/{f['n']} < {opts.min_inlier_frac:.0%}"
+    if f["spread_m"] < opts.min_spread_m:
+        return f"registered images spread {f['spread_m']} m < {opts.min_spread_m} m (a few images on one spot)"
+    sc = compare(M, start)["scale"]
+    lo, hi = opts.scale_range
+    if not lo <= sc <= hi:
+        return f"scale x{sc} vs start outside {lo}~{hi}"
+    return None
+
+
+def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log) -> dict:
+    """Initial alignment of section n to the placed sections. Tries, in order, until one passes judge_fit:
+    all contacts -> camera contacts only (if plan doors were among them) -> broad pairs. Else start ("weak")."""
+    db, img_all = work / "db.db", work / "img_all"
+    placed = [x for x in order[:order.index(n)] if x in cur]
+    mine = [c for c in C["contacts"] if n in (c["a"], c["b"]) and (c["b"] if c["a"] == n else c["a"]) in placed]
+    rec: dict = {"contacts": len(mine), "attempts": []}
+    own = poses(S[n].model)
+
+    def attempt(tag: str, contacts: list[dict] | None) -> tuple[np.ndarray | None, dict | None, int]:
+        w = work / f"align_{n}_{tag}"
+        if contacts:
+            pts = np.array([c["xy"] for c in contacts])
+
+            def near(s, nm):
+                Cc = poses(S[s].model, cur[s]).get(nm)
+                return Cc is not None and np.min(np.hypot(*(pts - Cc[1][:2]).T)) <= opts.fixed_radius
+        else:
+            def near(s, nm):
+                return True
+        write_init(w / "init", {s: cur[s] for s in placed}, near)
+        (w / "tri0").mkdir(parents=True, exist_ok=True)
+        col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", w / "init",
+            "--output_path", w / "tri0", "--clear_points", "1", *TRI_ARGS)
+        src, best, best_dir = w / "tri0", 0, None
+        for k in range(1, 4):
+            rd = w / f"reg{k}"
+            rd.mkdir(exist_ok=True)
+            try:
+                col("image_registrator", "--database_path", db, "--input_path", src, "--output_path", rd,
+                    "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0")
+            except RuntimeError as e:
+                log(f"{n}: image_registrator round {k} failed ({e})")
+                break
+            got = sum(1 for im in cm.read_model(rd).images.values()
+                      if im.name.startswith(n + SEP) and _registered(im))
+            log(f"{n} ({tag}) register round {k}: {got} images")
+            if got <= best:
+                break
+            best, best_dir = got, rd
+            td = w / f"tri{k}"
+            td.mkdir(exist_ok=True)
+            col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", rd,
+                "--output_path", td, "--clear_points", "1", *TRI_ARGS)
+            src = td
+        M = f = None
+        if best_dir is not None and best >= 3:
+            R1, C1, R2, C2 = [], [], [], []
+            for im in cm.read_model(best_dir).images.values():
+                if im.name.startswith(n + SEP) and _registered(im):
+                    o = own[split_bname(im.name)[1]]
+                    R1.append(o[0]); C1.append(o[1]); R2.append(im.R); C2.append(im.center)
+            try:
+                M, f = fit_sim3(R1, C1, R2, C2)
+            except ValueError:
+                pass
+        if not opts.keep_work:
+            shutil.rmtree(w, ignore_errors=True)       # models per round are ~1 GB each
+        return M, f, best
+
+    plan = []
+    if mine:
+        plan.append(("contacts", mine))
+        cams_only = [c for c in mine if c.get("kind") != "door"]
+        if cams_only and len(cams_only) < len(mine):
+            plan.append(("camera_contacts", cams_only))
+    if opts.broad_fallback or not mine:
+        plan.append(("broad", None))
+    broad_matched = not mine            # unreached sections got broad pairs in step 3
+    for tag, cts in plan:
+        if tag == "broad" and not broad_matched:
+            match(broad_pairs(n, placed, P0, opts), f"broad_{n}")
+            broad_matched = True
+        M, f, got = attempt(tag, cts)
+        why = judge_fit(f, M, start[n], opts)
+        rec["attempts"].append({"tag": tag, "registered": got, "fit": f, "rejected": why,
+                                "vs_start": None if M is None else compare(M, start[n])})
+        if why is None:
+            rec.update(M=M.tolist(), fit=f, registered=got, used=tag)
+            break
+        log(f"{n}: alignment with {tag} rejected ({why})")
+    if "M" not in rec:
+        rec["M"] = start[n].tolist()
+        rec["weak"] = True
+    rec["vs_start"] = compare(np.array(rec["M"]), start[n])
+    log(f"{n} init: {rec.get('used', 'start (weak)')} {json.dumps(rec.get('fit'))} vs start {rec['vs_start']}")
+    return rec
+
+
+def gauge_and_report(J: cm.Model, S: dict, start: dict, ref: str, IA: dict, C: dict) -> dict:
+    """Moves J (in place) so the reference section's images match its start placement, then fits each section's
+    final similarity. Report: per section matrix_4x4, vs_start, fit, weak, cross tracks per contact."""
+    Jp = {im.name: (im.R, im.center) for im in J.images.values()}
+    Pr = poses(S[ref].model, start[ref])
+    nm = [n for n in Jp if n.startswith(ref + SEP)]
+    G, gfit = fit_sim3([Jp[n][0] for n in nm], [Jp[n][1] for n in nm],
+                       [Pr[split_bname(n)[1]][0] for n in nm], [Pr[split_bname(n)[1]][1] for n in nm],
+                       rot_tol=1.0, pos_tol=0.05)
+    move_model(J, G)
+    Jp = {im.name: (im.R, im.center) for im in J.images.values()}
+    rep = {"version": 1, "ref": ref, "order": C["order"], "gauge_fit": gfit, "sections": {}, "contacts": C["contacts"]}
+    for n in S:
+        own = poses(S[n].model)
+        nm = [x for x in Jp if x.startswith(n + SEP)]
+        if n == ref:
+            Mf, ff = start[n], gfit
+        else:
+            Mf, ff = fit_sim3([own[split_bname(x)[1]][0] for x in nm], [own[split_bname(x)[1]][1] for x in nm],
+                              [Jp[x][0] for x in nm], [Jp[x][1] for x in nm], rot_tol=2.0, pos_tol=0.10)
+        rep["sections"][n] = {"matrix_4x4": [[round(float(v), 10) for v in r] for r in Mf],
+                              "start_matrix_4x4": [[round(float(v), 10) for v in r] for r in start[n]],
+                              "vs_start": compare(Mf, start[n]), "fit": ff, "images": len(nm),
+                              "weak_init": bool(IA.get(n, {}).get("weak", False)), "is_ref": n == ref}
+    # cross-section tracks near each contact (how strongly sections are tied)
+    sec_of = {im.id: split_bname(im.name)[0] for im in J.images.values()}
+    for c in rep["contacts"]:
+        c["tracks"] = 0
+    for p in J.points.values():
+        tr = np.asarray(p.track)
+        ss = {sec_of[int(i)] for i in tr[:, 0]}
+        if len(ss) < 2:
+            continue
+        for c in rep["contacts"]:
+            if c["a"] in ss and c["b"] in ss and np.hypot(p.xyz[0] - c["xy"][0], p.xyz[1] - c["xy"][1]) <= 2.5:
+                c["tracks"] += 1
+    return rep
