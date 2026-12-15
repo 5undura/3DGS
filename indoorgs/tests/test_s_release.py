@@ -71,7 +71,7 @@ def _proj(tmp_path, n_frames, mode="two_pass", keep=False, holdout=0.0):
 def test_estimate_counts_section_and_project_stages(tmp_path):
     pr = _proj(tmp_path, [1000, 500])
     e = preflight.estimate(pr, [("s0", "register"), ("s1", "register"), ("*", "link"), ("*", "joint")])
-    h = 3.5 * 1.5 + 1.1 * 1.5 + 0.07 * 1.5
+    h = 3.5 * (1.0 + 0.5 * 0.5) + 1.1 * 1.5 + 0.07 * 1.5      # register below 1,000 images: x (n / 1,000)
     assert abs(e.hours - h) < 1e-6
     assert abs(e.gb - (2.0 * 1.5 + 4.5 * 1.5 + 1.2 * 1.5)) < 1e-6
     assert e.free_gb is not None and any(ln.strip().startswith("link") for ln in e.lines)
@@ -149,5 +149,6 @@ def test_vram_env_override(monkeypatch):
     from indoorgs import gpu
     monkeypatch.setenv("INDOORGS_VRAM_GB", "8")
     assert gpu.detect_vram_gb() == 8 and gpu.joint_budget("32gb") == (3_000_000, "8gb")
+    assert gpu.resolve("12gb") == "8gb"            # the override wins over project.yaml for section caps too (12-16 PC)
     monkeypatch.setenv("INDOORGS_VRAM_GB", "12")
     assert gpu.joint_budget("auto") == (5_000_000, "12gb")

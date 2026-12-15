@@ -2357,7 +2357,7 @@ class Register(Stage):
                 moved[nm] = work / dst
         order = anchored.route_order(pri2, names)[0]
         keep = {frozenset((order[c["i"]], order[c["j"]])) for c in crosses}
-        ctx.log(f"route re-split (anchor time errors " + ", ".join(f"{s:+.1f}s" for s in tc.get("anchor_shift_s", []))
+        ctx.log("route re-split (anchor time errors " + ", ".join(f"{s:+.1f}s" for s in tc.get("anchor_shift_s", []))
                 + f") -> {PRIORS_RETIMED}, redo from graph with {len(keep)} opposite-direction pairs")
         w2 = work / "retime"
         w2.mkdir(parents=True, exist_ok=True)

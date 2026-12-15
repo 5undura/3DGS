@@ -88,6 +88,10 @@ class Opts:
     min_images: int = 6            # min inliers among attached B images
     max_resid: float = 0.05        # max inlier position residual RMS (m)
     max_change: float = 3.0        # max seam position change from the start placement (m)
+    # "near": seam images from the start placement (floor plan). "ends": no start placement (colmap/auto_place.py):
+    # images sampled with extra weight at both ends of each video, all A x B pairs, no start-placement checks
+    select: str = "near"
+    min_spread: float = MIN_SPREAD # min inlier camera spread (m); lower for "ends" (overlap is only a few metres)
 
 
 def section_source(name: str, paths) -> Source | None:
@@ -181,6 +185,28 @@ def make_pairs(CA, FA, CB, FB, dist: float) -> list[tuple[int, int, str]]:
 
 
 # ---------------------------------------------------------------- similarity
+def sample_ends(n: int, max_n: int, end_frac: float = 0.15) -> np.ndarray:
+    """Indices (capture order 0..n-1): a third of max_n from each end_frac of the video at both ends, the rest
+    evenly over the whole video. Consecutive videos usually overlap where one ends and the next starts."""
+    if n <= max_n:
+        return np.arange(n)
+    k = max(1, max_n // 3)
+    e = max(k, int(round(end_frac * n)))
+    head = np.linspace(0, e - 1, k).round()
+    tail = np.linspace(n - e, n - 1, k).round()
+    mid = np.linspace(0, n - 1, max(1, max_n - 2 * k)).round()
+    idx = np.unique(np.concatenate([head, tail, mid]).astype(int))
+    return idx
+
+
+def all_pairs(na: int, nb: int, k_seq: int = PAIR_K_AA) -> list[tuple[int, int, str]]:
+    """Every A x B pair + each image with its k_seq following images inside A and inside B (capture order)."""
+    out = [(i, j, "ab") for i in range(na) for j in range(nb)]
+    for tag, n in (("aa", na), ("bb", nb)):
+        out += [(i, j, tag) for i in range(n) for j in range(i + 1, min(n, i + 1 + k_seq))]
+    return out
+
+
 def _ang(Ra: np.ndarray, Rb: np.ndarray) -> np.ndarray:
     """Angle between rotations (deg). Ra (N,3,3), Rb (3,3) or (N,3,3)."""
     tr = np.einsum("nij,ij->n", Ra, Rb) if Rb.ndim == 2 else np.einsum("nij,nij->n", Ra, Rb)
@@ -322,7 +348,11 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     PA, PB = _apply(MA, CA), _apply(MB, CB)
     FA = RwA[:, :, 2] @ np.asarray(MA, float)[:3, :3].T
     FB = RwB[:, :, 2] @ np.asarray(MB, float)[:3, :3].T
-    ia, ib, how = pick_seam(PA, FA, PB, FB, opts, doors)
+    ends = opts.select == "ends"
+    if ends:
+        ia, ib, how = sample_ends(len(na), opts.max_images), sample_ends(len(nb), opts.max_images), "ends"
+    else:
+        ia, ib, how = pick_seam(PA, FA, PB, FB, opts, doors)
     rec.update(how=how, images_a=int(len(ia)), images_b=int(len(ib)))
     if len(ia) < opts.min_images or len(ib) < opts.min_images:
         return None, {**rec, "reason": f"too few seam images (A {len(ia)}, B {len(ib)}, min {opts.min_images}, "
@@ -338,7 +368,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
                                    "b": _sha(b.model_dir / "images.bin") if (b.model_dir / "images.bin").exists() else str(b.model_dir),
                                    "ia": [na[i] for i in ia], "ib": [nb[j] for j in ib],
                                    "cam": [[ma.cameras[c].params.tolist() for c in grpA], [mb.cameras[c].params.tolist() for c in grpB]],
-                                   "o": [opts.min_images, opts.max_resid], "x": [list(map(str, extract_args)),
+                                   "o": [opts.min_images, opts.max_resid, opts.select], "x": [list(map(str, extract_args)),
                                                                                   list(map(str, match_args))]},
                                   sort_keys=True).encode()).hexdigest()
     res_f = work / "result.json"
@@ -348,7 +378,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
             if old.get("key") == key and "rec" in old:
                 S = None if old.get("S") is None else np.asarray(old["S"], float)
                 r = dict(old["rec"])
-                if S is not None:
+                if S is not None and not ends:
                     r["vs_start"] = compare(S, np.linalg.inv(MA) @ MB, MA, CB[ib].mean(0))
                     S, r = _judge(S, r, opts)
                 r["cached"] = True
@@ -410,7 +440,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     a_ids = {na[i]: ids.get(f"a__{flat(na[i])}") for i in ia}
     b_ids = {nb[j]: ids.get(f"b__{flat(nb[j])}") for j in ib}
     pa, pb = PA[ia], PB[ib]
-    pairs = make_pairs(pa, FA[ia], pb, FB[ib], opts.dist)
+    pairs = all_pairs(len(ia), len(ib)) if ends else make_pairs(pa, FA[ia], pb, FB[ib], opts.dist)
     lines = []
     for i, j, kind in pairs:
         n1 = f"b__{flat(nb[ib[i]])}" if kind == "bb" else f"a__{flat(na[ia[i]])}"
@@ -534,7 +564,8 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     if S0 is not None:
         r["direct"]["vs_ba"] = compare(S0, S, MA, CB[ib].mean(0))
     _save(res_f, key, S, r)
-    r["vs_start"] = compare(S, np.linalg.inv(MA) @ MB, MA, CB[ib].mean(0))
+    if not ends:
+        r["vs_start"] = compare(S, np.linalg.inv(MA) @ MB, MA, CB[ib].mean(0))
     return _judge(S, r, opts)
 
 
@@ -578,8 +609,8 @@ def _judge(S: np.ndarray, r: dict, opts: Opts) -> tuple[np.ndarray | None, dict]
         why.append(f"inlier ratio {r['inlier_frac']} < 0.5")
     if r["resid_cm"]["rms"] > 100 * opts.max_resid:
         why.append(f"residual RMS {r['resid_cm']['rms']} cm > {100 * opts.max_resid:g}")
-    if r["spread_m"] < MIN_SPREAD:
-        why.append(f"camera spread {r['spread_m']} m < {MIN_SPREAD}")
+    if r["spread_m"] < opts.min_spread:
+        why.append(f"camera spread {r['spread_m']} m < {opts.min_spread}")
     if vs and vs["shift_m"] > opts.max_change:
         why.append(f"seam off start placement by {vs['shift_m']} m > {opts.max_change}")
     if vs and vs["rot_deg"] > MAX_CHANGE_DEG:

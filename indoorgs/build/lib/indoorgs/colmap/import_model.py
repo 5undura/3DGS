@@ -1,7 +1,7 @@
 """Import an existing registration (12-05, project.yaml sections[].import_model). Bring an existing COLMAP model into
 the section data/ without re-registering.
 
-Example: rooms 3~6 of scan 4 registered well with the old COLMAP pipeline (F:/Sample/4차/2_정합데이터/<N>b/data = images
+Example: rooms 3~6 of scan 4 registered well with the old COLMAP pipeline (<old run>/<N>b/data = images
 + sparse/0, undistorted PINHOLE). Layout is merged/layout.json (tools/layout_v4.json + section_keys, read by merge).
 
 Finding source (relative paths are from the project, {section} = section name):

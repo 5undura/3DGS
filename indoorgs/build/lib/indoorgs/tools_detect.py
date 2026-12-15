@@ -5,7 +5,7 @@ Search locations (collected in this order, then sorted by newest modification ti
   2. Common locations: C:/tools (everything within the depth limit), %LOCALAPPDATA%, %ProgramFiles%, %ProgramFiles(x86)%
      (these three are large: only direct subfolders whose name contains colmap/brush/lichtfeld);
      Linux/macOS: ~/tools (everything), /opt (keyword folders) and ~/.local/bin
-  3. Folders under given roots (e.g. F:/Sample/tools) up to depth 4
+  3. Folders under given roots (e.g. D:/tools) up to depth 4
 
 `indoorgs init --search <folder>` fills project.yaml with the top candidate;
 `indoorgs check` lists candidates other than the configured path.
@@ -154,7 +154,7 @@ def set_tool_line(text: str, name: str, path: str) -> str:
 
 
 def roots_from_config(paths) -> list[str]:
-    """Folder two levels above the configured tool path (F:/Sample/tools/colmap/COLMAP.bat -> F:/Sample/tools).
+    """Folder two levels above the configured tool path (D:/tools/colmap/COLMAP.bat -> D:/tools).
     LichtFeld sits deeper under build, so pass a parent like 'tools' with --search to be exact."""
     out: list[str] = []
     for p in paths:

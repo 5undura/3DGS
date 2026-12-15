@@ -710,6 +710,9 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
         if cams[n] is None:
             layout[n]["seam_image_align"] = {"applied": False, "reason": "no registration model"}
             continue
+        if str(layout[n].get("source", "")).startswith("auto_images"):
+            layout[n]["seam_image_align"] = {"applied": False, "reason": "already placed from images (auto_place)"}
+            continue
         cand = []
         for m in names[:i]:
             if cams[m] is None:
@@ -1871,17 +1874,34 @@ class Merge(Stage):
                     layout[n] = {"matrix": np.eye(4), "source": "floorplan", "plan_align": why}
             elif n in user_layout:
                 layout[n] = {"matrix": user_layout[n], "source": "layout.json", "input": user_layout[n].copy()}
-            elif len(names) == 1:
+            elif len(names) == 1 and (plan_any is not None or not pr.cfg.merge.auto_place):
                 layout[n] = {"matrix": np.eye(4), "source": "single"}
             elif plan_any is not None and pr.cfg.merge.room_hint:
                 M, hrec = room_hint_section(pr, *secmap[n], plan_any, ctx.log, h_cam=h_room)
                 if M is not None:
                     layout[n] = {"matrix": M, "source": "room_hint", "room_hint": hrec}
         lost = [n for n in names if n not in layout]
+        if lost and plan_any is None and pr.cfg.merge.auto_place and not user_layout:
+            from ..colmap import auto_place
+            mc0 = pr.cfg.merge
+            opts = seam_register.Opts(max_images=int(mc0.auto_place_images), min_images=int(mc0.seam_image_min),
+                                      max_resid=float(mc0.seam_image_max_resid))
+            srcs = {n: seam_register.section_source(n, secmap[n][1]) for n in lost}
+            placed = auto_place.place(lost, srcs, pr.cfg.tools.colmap, pr.merged, opts,
+                                      pr.cfg.register.route_free_camera_height, pr.cfg.register.extract_args,
+                                      pr.cfg.register.match_args, ctx.log)
+            for n, rec in placed.items():
+                layout[n] = rec
+                if rec.get("warning"):
+                    notes.append(f"{n}: {rec['warning']}")
+            if len(names) == 1 and names[0] not in layout:      # no model to level: keep it as it is
+                layout[names[0]] = {"matrix": np.eye(4), "source": "single"}
+            lost = [n for n in names if n not in layout]
         if lost:
             return StageResult(False, f"sections without placement {lost}: need plan registration (plan.json + "
-                                      "pose_prior_mapper), per-section matrix_4x4 in merged/layout.json, or a captured "
-                                      "room picked in the GUI (\"Which room is this video?\")")
+                                      "pose_prior_mapper), per-section matrix_4x4 in merged/layout.json, a captured "
+                                      "room picked in the GUI (\"Which room is this video?\"), or (no plan) a "
+                                      "registration model for automatic placement (merge.auto_place)")
         # room scale from splat camera height (merge.room_scale_splats), before the manual position
         if pr.cfg.merge.room_scale_splats and on_plan and any(
                 layout[n].get("source") == "room_hint" for n in names):

@@ -297,7 +297,7 @@ def build_html(project) -> str:
             nf = sum(1 for i in fit if i.get("source") in ("fit", "fit_scaled"))
             big = [i for i in fit if i.get("source") == "fit" and abs(i.get("shift_m") or 0) >= 0.05]
             txt = (f"{_e(s['name'])}: {nf} of {len(fit)} planes refit to registration points"
-                   + (f", planes off the floor plan by > 5 cm " + ", ".join(f"{_e(i['id'])} {i['shift_m'] * 100:+.0f}cm" for i in big)
+                   + (", planes off the floor plan by > 5 cm " + ", ".join(f"{_e(i['id'])} {i['shift_m'] * 100:+.0f}cm" for i in big)
                       if big else "")
                    + (f", {_num((pj.get('seed') or {}).get('n_added'))} seed points" if pj.get("seed") else "")
                    + (f", <b>scale warning</b>: {_e((pj.get('scale_check') or {}).get('message'))}"
@@ -444,7 +444,7 @@ def _photos_html(secs: list[dict]) -> str:
         att = [a for a in (rg.get("pass2_attempts") or []) if a.get("chosen")]
         loc = fold.where((att[0].get("fold") if att else None) or {})
         if rg.get("folded"):
-            li.append(f'<span class="warn">Folded</span>: ' + _e("; ".join(att[0].get("why") or []) if att else "")
+            li.append('<span class="warn">Folded</span>: ' + _e("; ".join(att[0].get("why") or []) if att else "")
                       + (f" — segment {_e(loc)}" if loc else "") + " → check that segment in 3D")
         elif loc:
             li.append(f"Segment far from route (not folded): {_e(loc)}")

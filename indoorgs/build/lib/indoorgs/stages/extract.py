@@ -338,6 +338,59 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
             "thin": thin, "args": asdict(a)}
 
 
+PHOTO_EXT = (".jpg", ".jpeg", ".png")
+
+
+def list_photos(folder: Path) -> list[Path]:
+    """Photos in a folder (not recursive), in file name order."""
+    return sorted((f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in PHOTO_EXT),
+                  key=lambda f: f.name.lower())
+
+
+def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], None] = print,
+                jpeg_quality: int = 95) -> dict:
+    """Photo folder -> frames/f_<5-digit>_<6-digit photo index>.jpg like pick_frames, done.json dict (fps 1: one photo
+    = one "second", so time-based code sees capture order). Photos are decoded with their EXIF orientation applied
+    (cv2), so every saved frame is upright; photos whose size differs from the most common size are left out (COLMAP
+    gets one camera per section). Thinned evenly by order to max_frames (0 = all)."""
+    import cv2
+    import numpy as np
+    files = list_photos(folder)
+    if not files:
+        raise ValueError(f"no .jpg/.jpeg/.png photos in {folder}")
+    sizes = {}
+    for f in files:
+        im = cv2.imdecode(np.fromfile(str(f), np.uint8), cv2.IMREAD_COLOR)
+        sizes[f] = None if im is None else im.shape[:2]
+    bad = [f.name for f, s in sizes.items() if s is None]
+    shapes = [s for s in sizes.values() if s is not None]
+    if not shapes:
+        raise ValueError(f"none of the {len(files)} photos could be read")
+    main = max(set(shapes), key=shapes.count)
+    keep = [f for f in files if sizes[f] == main]
+    other = len(files) - len(keep) - len(bad)
+    if bad:
+        log(f"photos not readable, left out: {len(bad)} (e.g. {bad[0]})")
+    if other:
+        log(f"photos with another size/orientation than {main[1]}x{main[0]} left out: {other} "
+            "(turn them all the same way, or put them in their own section)")
+    idx = list(range(len(keep)))
+    if max_frames and len(keep) > max_frames:
+        idx = sorted({int(round(v)) for v in np.linspace(0, len(keep) - 1, max_frames)})
+        log(f"{len(keep)} photos > extract.max_frames {max_frames}: kept {len(idx)} evenly by name order")
+    out.mkdir(parents=True, exist_ok=True)
+    for k, i in enumerate(idx, 1):
+        im = cv2.imdecode(np.fromfile(str(keep[i]), np.uint8), cv2.IMREAD_COLOR)
+        ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
+        if not ok:
+            raise ValueError(f"could not write {keep[i].name}")
+        buf.tofile(str(out / f"f_{k:05d}_{i:06d}.jpg"))
+    log(f"done: {len(idx)} photos from {folder}")
+    return {"version": 1, "source": "images", "folder": str(folder), "fps": 1.0, "total_frames": len(keep),
+            "count": len(idx), "size": [int(main[1]), int(main[0])], "left_out": {"unreadable": len(bad), "other_size": other},
+            "names": [keep[i].name for i in idx], "args": {"max_frames": max_frames}}
+
+
 class Extract(Stage):
     name = "extract"
 
@@ -366,6 +419,9 @@ class Extract(Stage):
         return done
 
     def run(self, ctx: StageContext) -> StageResult:
+        photos = getattr(ctx.section, "images", None)
+        if photos:
+            return self._run_photos(ctx, Path(photos))
         video = ctx.section.video
         if not Path(video).exists():
             return StageResult(False, f"video not found: {video}")
@@ -386,3 +442,18 @@ class Extract(Stage):
         schemas.write_json(ctx.paths.frames_done, done)
         return StageResult(True, f"{done['count']} kept / {done['total_frames']} frames ({done['fps']:.3f} fps)",
                            [ctx.paths.frames_done])
+
+    def _run_photos(self, ctx: StageContext, folder: Path) -> StageResult:
+        if not folder.is_dir():
+            return StageResult(False, f"photo folder not found: {folder}")
+        frames = ctx.paths.frames
+        if frames.exists() and any(frames.iterdir()):
+            old = move_aside(frames)
+            ctx.log(f"unfinished frames -> moved to {old.name}, retrying")
+        try:
+            done = pick_photos(folder, frames, ctx.project.cfg.extract.max_frames, ctx.log)
+        except Exception as ex:  # noqa: BLE001
+            old = move_aside(frames) if frames.exists() else None
+            return StageResult(False, f"photo import failed: {ex} (partial results {old.name if old else '-'})")
+        schemas.write_json(ctx.paths.frames_done, done)
+        return StageResult(True, f"{done['count']} photos kept / {done['total_frames']}", [ctx.paths.frames_done])

@@ -66,7 +66,10 @@ def profile_for(gb: int | None) -> str | None:
 
 
 def resolve(profile: str, vram_gb: int | None = None, detect=detect_vram_gb) -> str:
-    """Configured profile; "auto" -> from the detected GPU (8gb if none is found)."""
+    """Configured profile; "auto" -> from the detected GPU (8gb if none is found). INDOORGS_VRAM_GB wins over a
+    configured profile too (it is set on purpose to try a smaller GPU)."""
+    if os.environ.get("INDOORGS_VRAM_GB", "").strip() and profile_for(detect()) is not None:
+        return profile_for(detect())
     if profile != "auto":
         return profile if profile in PROFILES else FALLBACK
     return profile_for(vram_gb if vram_gb is not None else detect()) or FALLBACK

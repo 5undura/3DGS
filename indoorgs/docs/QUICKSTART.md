@@ -17,7 +17,9 @@ Put COLMAP and Brush anywhere. `C:\tools\...` or a folder on PATH is found autom
 ## 2. Install IndoorGS
 
 **Windows (no terminal)**: double-click `windows\install.bat`. It makes a private Python environment in
-`indoorgs\.venv` and installs everything there. Nothing is installed system-wide.
+`indoorgs\.venv` and installs everything there. Nothing is installed system-wide. To type the `indoorgs` commands
+below in a terminal afterwards, first run `indoorgs\.venv\Scripts\activate` (or call
+`indoorgs\.venv\Scripts\indoorgs.exe` directly). The double-click scripts in `windows\` need neither.
 
 **Terminal (Windows or Linux)**:
 ```
@@ -45,7 +47,8 @@ sections:
   - name: lobby
     images: D:/capture/lobby_photos   # jpg/png in walking order (file name order)
 ```
-Tool paths that were not found stay `null`. Fill them in by hand.
+Tool paths that were not found stay `null`. Fill them in by hand. Optional tools found on the PC (LichtFeld,
+LingBot) are filled in too; they are only used if you turn them on.
 
 **You do not need a floor plan.** One section is levelled and scaled on its own: floor at z = 0, size taken from an
 assumed camera height of 1.4 m (set `register: {route_free_camera_height: 1.6}` if you held it higher). With several
@@ -62,7 +65,8 @@ Photos taken in no particular order: add `register: {matcher: exhaustive}` (slow
 indoorgs check D:/scan/my_building
 ```
 Every line should say `ok`: COLMAP (version 4.2.1), Brush (0.3.0), each video or photo folder, and the GPU line. The GPU line shows
-the splat budget the final training will use.
+the splat budget the final training will use. `space (plan.json): missing` only means there is no floor plan,
+which is fine. Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
 
 ## 5. Run
 

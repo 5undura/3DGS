@@ -111,14 +111,6 @@ def drop_small(mask: np.ndarray, min_px: float, ppm: float | None = None) -> np.
     return keep[lab].astype(np.uint8)
 
 
-def long_lines(ink: np.ndarray, run_px: int) -> np.ndarray:
-    """Ink running >= run_px horizontally/vertically (wall lines)."""
-    r = max(3, run_px)
-    h = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (r, 1)))
-    v = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, r)))
-    return h | v
-
-
 def strip_text(ink: np.ndarray, ppm: float, run_m: float = 1.2) -> np.ndarray:
     """Remove text/arcs attached to walls: keep ink near long horizontal/vertical lines (run_m; dashed lines joined by
     a 3px close); of the remaining pieces keep only thin lines (short side <= 0.3m, long side >= 0.3m: short walls
@@ -424,6 +416,7 @@ def segment(img: np.ndarray, ppm: float, opts: SegOptions | None = None, prep: P
 
 
 def long_lines(ink: np.ndarray, run_px: int) -> np.ndarray:
+    """Ink running >= run_px horizontally/vertically (wall lines), as bool."""
     r = max(3, run_px)
     h = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (r, 1)))
     v = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, r)))

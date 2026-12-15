@@ -21,7 +21,7 @@ PKG = Path(__file__).resolve().parents[1]
 INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENSE", "NOTICE", "README.md",
            "CONTRACT.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".github",
            "experiments/lingbot/flashinfer_shim"]   # runtime stub for LingBot on Windows (lingbot.py finds it here)
-DOCS = ["QUICKSTART.md", "CAPTURE.md", "TROUBLESHOOTING.md", "USAGE.md", "TECH_REPORT.md", "img"]
+DOCS = ["QUICKSTART.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "USAGE.md", "TECH_REPORT.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "venv"}
 SKIP_SUFFIX = {".pyc", ".pyo"}

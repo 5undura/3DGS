@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import time
@@ -118,9 +119,11 @@ def cmd_check(a) -> int:
     from . import gpu
     vram = gpu.detect_vram_gb()
     used = gpu.resolve(p.cfg.gpu_profile, vram_gb=vram)
-    print(f"GPU      : {f'{vram} GB (nvidia-smi)' if vram else 'not detected (nvidia-smi missing)'}, "
-          f"profile {p.cfg.gpu_profile} -> {used}: section cap {gpu.PROFILES[used]['section']:,}, "
-          f"joint budget {gpu.joint_budget(p.cfg.gpu_profile)[0]:,} splats")
+    jb, jused = gpu.joint_budget(p.cfg.gpu_profile)
+    src = "INDOORGS_VRAM_GB" if os.environ.get("INDOORGS_VRAM_GB", "").strip() else "nvidia-smi"
+    print(f"GPU      : {f'{vram} GB ({src})' if vram else 'not detected (nvidia-smi missing)'}, "
+          f"gpu_profile {p.cfg.gpu_profile}: section cap {gpu.PROFILES[used]['section']:,} ({used}), "
+          f"joint budget {jb:,} splats ({jused}" + (", detected GPU wins" if jused != used else "") + ")")
     bad += check_lingbot(p)
     from . import tools_detect as td
     conf = {n: getattr(t, n) for n in td.TOOL_FILES}
@@ -217,6 +220,11 @@ def cmd_gui(a) -> int:
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):        # `indoorgs run ... > run.log`: write lines as they come
+        try:
+            stream.reconfigure(line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(prog="indoorgs", description="One-click 3DGS for indoor spaces")
     ap.add_argument("--debug", action="store_true", help="show the full Python traceback on errors")
     ap.add_argument("--version", action="version", version=f"indoorgs {__version__}")

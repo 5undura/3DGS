@@ -1,7 +1,9 @@
 """Before `indoorgs run`: rough time and disk estimate for the stages about to run, and a free-space check.
 
 Rates are from the 5th scan on an RTX 5090 (5 sections, 7,192 images; docs/TECH_REPORT.md 4-4) and are only a
-guide: smaller GPUs train slower, and COLMAP registration time grows faster than linearly with image count.
+guide: smaller GPUs train slower. COLMAP registration grows faster than linearly with image count: below 1,000 images
+per section it is scaled by (n / 1,000)^2 (12-16 PC check: 236 / 300 images took 7 / 9 min, the linear rate said 50 /
+63 min). Disk rates were checked against final_v3 the same day (docs/PC_VALIDATION.md 3).
 """
 from __future__ import annotations
 
@@ -12,14 +14,14 @@ from pathlib import Path
 GB = 1024 ** 3
 # per stage: hours and GB, per 1,000 images of the section (section stages) or of the whole project (link/joint)
 RATES = {
-    "extract": (0.1, 3.0),
+    "extract": (0.1, 3.0),           # 4K frames (~2.5 MB each); 1080p frames are ~10x smaller
     "register": (3.5, 2.0),          # COLMAP two-pass; register.mode external (LingBot) ~1 h
     "register_external": (1.0, 2.0),
     "walls": (0.05, 0.2),
-    "train": (0.35, 1.5),
-    "fill": (0.05, 0.5),
+    "train": (0.25, 1.2),
+    "fill": (0.05, 1.0),
     "finetune": (0.05, 1.0),
-    "merge": (0.02, 0.6),
+    "merge": (0.02, 0.3),
     "link": (1.1, 4.5),              # BA on the CPU; 29 GB for 7,200 images (46 GB with link.keep_work)
     "link_keep": (1.1, 6.5),
     "joint": (0.07, 1.2),            # 26 min / ~9 GB for 7,200 images on a 5090
@@ -64,6 +66,16 @@ def section_images(sec, paths, max_frames: int, root: Path = Path(".")) -> int:
         n = 0
     if n:
         return n
+    imp = getattr(sec, "import_model", None)
+    if imp:
+        d = Path(str(imp).replace("{section}", sec.name))
+        d = d if d.is_absolute() else Path(root) / d
+        try:
+            n = sum(1 for f in (d / "images").iterdir() if f.suffix.lower() in (".jpg", ".jpeg", ".png"))
+        except OSError:
+            n = 0
+        if n:
+            return n
     if getattr(sec, "images", None):
         from .stages.extract import list_photos
         n = len(list_photos(Path(sec.images))) if Path(sec.images).is_dir() else 0
@@ -102,6 +114,8 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
         if st == "joint" and getattr(cfg.joint, "holdout_frac", 0) > 0:
             h, g = 2 * h, 2 * g
         acc = per.setdefault(st, [0.0, 0.0])
+        if key.startswith("register") and sec != "*" and n < 1000:
+            h *= n / 1000                     # superlinear below 1,000 images (module docstring)
         acc[0] += h * n / 1000
         acc[1] += g * n / 1000
     for st, (h, g) in per.items():
