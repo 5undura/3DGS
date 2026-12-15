@@ -3,6 +3,8 @@
 촬영 영상 → 프레임 추출 → COLMAP 정합 → Brush 학습 → PLY 까지의 작업 스크립트.
 영상·프레임·PLY 같은 데이터는 저장소에 올리지 않고 클라우드(구글 드라이브 `3DGS` 폴더)에 보관함.
 
+**변천사 비교** — 3차 촬영부터 파이프라인 최종까지 주요 결과 18개를 같은 시점에서 찍은 그림: [`docs/HISTORY.md`](docs/HISTORY.md)
+
 ## 준비물
 - **COLMAP 4.x (CUDA 빌드)** — https://github.com/colmap/colmap/releases 의 Windows CUDA 빌드. CUDA 없는 빌드는 정합이 몇 배 느림
 - **LichtFeld Studio** — 소스 빌드 (`3_train/LICHTFELD_SETUP.md`), 또는 Brush
