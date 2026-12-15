@@ -1,0 +1,26 @@
+# External tool pins
+
+IndoorGS was built and measured with these exact builds. `indoorgs check` checks the version numbers; the SHA256
+below lets you check the download itself. Hashes were taken on 2026-12-16: the zips were downloaded again from the
+release pages, and each zip hash equals the `digest` GitHub shows for that release asset.
+
+| Name | Version | URL | File | SHA256 | License |
+|---|---|---|---|---|---|
+| COLMAP | 4.2.1 (Windows, CUDA) | https://github.com/colmap/colmap/releases/download/4.2.1/colmap-x64-windows-cuda.zip | `colmap-x64-windows-cuda.zip` (414,666,626 B) | `e9c5cbd84c2ea986d2e970a2473fc2d2e6b34a2cdcf5d3df2765c319a63af881` | BSD-3-Clause ("new BSD", `COPYING.txt`; dependencies have their own licenses) |
+| COLMAP | 4.2.1 (Windows, CUDA) | same zip | `bin/colmap.exe` inside it | `9418a14c93d4a5eec5eb33ebf48a917403b5faa7ab5d2232f23e50c206d9e427` | same |
+| Brush | 0.3.0 (Windows) | https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-x86_64-pc-windows-msvc.zip | `brush-app-x86_64-pc-windows-msvc.zip` (158,791,348 B) | `b68e3e9cf052d51bf3ee30776fa5a364de7f2ba13b58443128ff797bb7bcfcd6` | Apache-2.0 |
+| Brush | 0.3.0 (Windows) | same zip | `brush_app.exe` inside it | `37e46cbf808b9983dd15a5f9a25328dbe43e7e06d53c4f59fbeaeb10e3a5b34a` | same |
+
+The `colmap.exe` and `brush_app.exe` installed on the lab RTX 5090 PC (`C:\tools\colmap\bin`, `C:\tools\brush`) have
+the same hashes as the files in these zips.
+
+Other files on the same release pages (not used on Windows):
+- COLMAP 4.2.1 `colmap-x64-windows-nocuda.zip` `c493d88cb4a43f21afba42cb55bf786e5434a0420e73db0ba1454c5d8b3686ae`
+  (no GPU SIFT, much slower)
+- Brush 0.3.0 Linux `brush-app-x86_64-unknown-linux-gnu.tar.xz`
+  `4f0f9a8785d1951c62df26aae247c02c5bba32b00f40b06df4e1c9b867399e20`
+
+Check a download (PowerShell):
+```
+Get-FileHash .\colmap-x64-windows-cuda.zip -Algorithm SHA256
+```
