@@ -1,11 +1,13 @@
 """단계 0: 한 PLY 를 한 표 줄로: held-out PSNR (구간별 + 문/길 덩어리별) + 문 7곳 door_floaters + NaN + 반투명 + 스플랫 수.
 
-  python eval_all.py --name merge41 --ply C:/3DGS/final_v3/merged/building.ply --data C:/3DGS/final_v3/sfmjoint/eval_ref
-결과: C:/3DGS/final_v3/sfmjoint/eval/<name>/ (렌더, door 그림), 요약 json 은 repo sfmjoint/eval/<name>.json,
+  python eval_all.py --name merge41 --ply <project>/merged/building.ply --data <project>/sfmjoint/eval_ref
+결과: <project>/sfmjoint/eval/<name>/ (렌더, door 그림), 요약 json 은 repo sfmjoint/eval/<name>.json,
 표 줄은 repo sfmjoint/eval_table.md 에 덧붙임.
 렌더 = run_eval.ps1 방식 (Brush 머리말 사본을 init, 학습률 1e-12 1스텝, --eval-split-every 2 = build_eval_data 의 a 줄).
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+PROJ = _os.environ.get("INDOORGS_PROJECT") or _sys.exit("set INDOORGS_PROJECT to the final_v3 project folder")   # was a lab-PC path
 
 import argparse
 import json
@@ -19,7 +21,7 @@ import numpy as np
 HERE = Path(__file__).resolve()
 REPO = HERE.parents[3]
 BRUSH = "C:/tools/brush/brush_app.exe"
-PROJECT = Path("C:/3DGS/final_v3")
+PROJECT = Path(PROJ)
 WORK = PROJECT / "sfmjoint" / "eval"
 
 
@@ -122,7 +124,7 @@ def main() -> int:
     ap.add_argument("--note", default="")
     ap.add_argument("--skip-render", action="store_true")
     ap.add_argument("--split", type=Path, default=REPO / "experiments/final_v3/sfmjoint/eval_split.json")
-    ap.add_argument("--work-root", type=Path, default=WORK, help="렌더 폴더 (4차: C:/3DGS/v4_up/eval)")
+    ap.add_argument("--work-root", type=Path, default=WORK, help="렌더 폴더 (4차: <v4 work>/eval)")
     ap.add_argument("--out-dir", type=Path, default=REPO / "experiments/final_v3/sfmjoint", help="eval/<name>.json, eval_table.md 위치")
     ap.add_argument("--no-doors", action="store_true", help="door_floaters 안 함 (5차 문 상자 전용)")
     a = ap.parse_args()

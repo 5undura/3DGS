@@ -35,22 +35,33 @@ pip install -e ".[all]"
 ```
 indoorgs init D:/scan/my_building
 ```
-Open `D:/scan/my_building/project.yaml` and list one video per section:
+Open `D:/scan/my_building/project.yaml` and list one capture per section, either a video or a folder of photos:
 ```yaml
 sections:
   - name: corridor             # letters, digits, _ and -
     video: D:/capture/corridor.mp4
   - name: room_a
-    video: D:/capture/room_a.mp4
+    video: videos/room_a.mp4   # relative paths are relative to the project folder
+  - name: lobby
+    images: D:/capture/lobby_photos   # jpg/png in walking order (file name order)
 ```
 Tool paths that were not found stay `null`. Fill them in by hand.
+
+**You do not need a floor plan.** One section is levelled and scaled on its own: floor at z = 0, size taken from an
+assumed camera height of 1.4 m (set `register: {route_free_camera_height: 1.6}` if you held it higher). With several
+sections, each one is attached to an earlier one by matching photos near the start and end of both captures, so
+**let consecutive captures overlap** (start the next video where the last one ended). A section that cannot be
+attached is put beside the others with a warning in `report.html`; move it in the web UI ("Adjust Position").
+A floor plan (evacuation map photo, DXF, SVG) is optional and helps with look-alike corridors.
+
+Photos taken in no particular order: add `register: {matcher: exhaustive}` (slow above a few hundred photos).
 
 ## 4. Check
 
 ```
 indoorgs check D:/scan/my_building
 ```
-Every line should say `ok`: COLMAP (version 4.2.1), Brush (0.3.0), each video, and the GPU line. The GPU line shows
+Every line should say `ok`: COLMAP (version 4.2.1), Brush (0.3.0), each video or photo folder, and the GPU line. The GPU line shows
 the splat budget the final training will use.
 
 ## 5. Run

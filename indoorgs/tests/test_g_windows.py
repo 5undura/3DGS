@@ -81,5 +81,5 @@ def test_bat_commands_exist_in_cli():
     assert calls[0].open is True and calls[1].search == ["F:/a", "D:/b"] and calls[2].search == ["F:/a"]
     text = (WIN / "new_project.bat").read_text(encoding="ascii")
     assert re.search(r'init "%TARGET%" %SEARCHARG%', text) and "set SEARCHARG=--search %SEARCH%" in text
-    assert "F:\\Sample" not in text                                      # no personal folder in the shipped script
+    assert "F:" + "\\Sample" not in text                                    # no personal folder in the shipped script
     assert re.search(r'gui "%PROJ%" --open', (WIN / "IndoorGS.bat").read_text(encoding="ascii"))

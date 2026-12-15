@@ -1,7 +1,7 @@
 # vslice.py layout room x0 x1 ylo yhi out.png ppm : x-z elevation of points with ylo<y<yhi
 import sys, json, numpy as np
 from PIL import Image, ImageDraw
-sys.path.insert(0, r"C:\3DGS\repo\indoorgs\src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "src"))   # this repo's src
 from indoorgs import plyio
 L=json.load(open(sys.argv[1]))["sections"]; room=sys.argv[2]; x0,x1,ya,yb=map(float,sys.argv[3:7]); out=sys.argv[7]; ppm=float(sys.argv[8])
 z0,z1=(float(sys.argv[9]),float(sys.argv[10])) if len(sys.argv)>10 else (-0.2,3.2); W=int((x1-x0)*ppm); H=int((z1-z0)*ppm); img=np.zeros((H,W,3),np.float32)

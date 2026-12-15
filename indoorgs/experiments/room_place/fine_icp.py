@@ -7,7 +7,7 @@ import sys, json, argparse
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy import ndimage
-sys.path.insert(0, r"C:\3DGS\repo\indoorgs\src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "src"))   # this repo's src
 from indoorgs import plyio
 
 ap = argparse.ArgumentParser()

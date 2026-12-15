@@ -118,6 +118,14 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   "model_wall_deg", "room_edge_deg", "yaw_deg", "fit", "cameras_outside", "ambiguous" (2등 점수가 0.05 안), "candidates": [{yaw_deg, fit, cameras_outside,
   door_bonus, score, shift}], "register_mode"}`. 그 뒤 이음부 사진 맞춤. 찍은 방이 없으면 예전처럼 "배치가 없는 구간" 실패.
   scope.json 이 building.ply 보다 새것이면 merge 가 안 끝난 것 (손 위치와 같음).
+- 도면 없는 자동 배치 (12-15, `merge.auto_place` 기본 켬, `colmap/auto_place.py`): plan.json 이 없고 사용자 layout.json 도 없으면 구간마다
+  수평(`pair_verify.level_rotation`) + 카메라 높이 축척(`scale_cue.measure_floor`, `register.route_free_camera_height`; 바닥이 안 보이면 연속 카메라
+  간격 = 0.08 m 로 대충) + 바닥 z = 0 + 카메라 중앙 x = y = 0 (`section_frame`). 구간이 하나여도 적용 (source `auto_frame`, 모델이 없으면 `single`).
+  둘째 구간부터 project.yaml 순서로, 이미 놓인 구간(최근 것부터)에 이음부 사진 맞춤 "ends" 방식(`seam_register.Opts(select="ends")`: 시작 배치를 안 믿음,
+  각 영상의 처음·끝 15% 에서 1/3 씩 + 고르게, `merge.auto_place_images` 장, A x B 짝 전부, 시작 배치와 비교 없음, 카메라 퍼짐 하한 0.25 m) -> M = M_ref S
+  (source `auto_images`, 이 구간은 뒤 이음부 사진 맞춤을 건너뜀). 아무 데도 못 붙으면 다른 구간 옆(x 방향 2 m 띄움)에 두고 source `auto_beside` + `warning`
+  (layout.json notes, report). 작업 폴더 `merged/auto_place/<B>__<A>/`. `layout.json sections.<구간>`: `frame` `{"images", "scale_from", "scale",
+  "cam_height_model"?}`, `ref`, `seam` (align_pair 기록), `tried`.
 - merge 손 위치 (12-02, GUI "위치 손보기"): `sections/<구간>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
   (도면 좌표, GUI 가 0.1 m·1° 로 반올림해 씀) 이 있으면 구간 변환(plan_align·layout.json) **뒤**, 바닥 수평·이음부 맞춤 **앞**에
   x' = R(yaw)(x - pivot) + pivot + (dx, dy) 를 곱함 (`merge.manual_matrix`). 모두 0 이면 안 곱함. `layout.json sections.<구간>.manual`, source 에 `+manual`.
@@ -203,6 +211,11 @@ register 의 바깥 자세 기본 경로 = `sections/<s>/external`(직접 둔 �
 ```
 
 프레임 파일명은 `f_<순번 5자리>_<원본 프레임 번호 6자리>.jpg`. 시간(초) = 원본 프레임 번호 / fps.
+
+사진 폴더 (12-15, `sections[].images`, video 와 같이 쓰면 설정 오류): 파일 이름 순 jpg/jpeg/png 를 EXIF 방향대로 읽어 다시 jpg 로 저장
+(`f_<순번>_<사진 번호 6자리>.jpg`), 가장 많은 크기와 다른 사진·못 읽는 사진은 뺌, max_frames 넘으면 이름 순으로 고르게.
+`{"version": 1, "source": "images", "folder", "fps": 1.0, "total_frames": <쓸 수 있는 사진 수>, "count", "size": [w, h],
+"left_out": {"unreadable", "other_size"}, "names": [...], "args": {"max_frames"}}`. `video`·`images` 의 상대 경로는 프로젝트 폴더 기준 (12-15).
 
 최대 장수 (`extract.max_frames`, 기본 1100, 0 = 제한 없음 = 위 예시 그대로, 11-29): 영상을 두 번 읽음 (1번째 후보·프레임 간 움직임만, 2번째 고른 것만 저장, 순번은 이어짐).
 `args.max_frames` 와 함께 `"candidates"`(후보 수), `"forced_candidates"`, `"forced"`(남긴 강제 수), `"thin"` 이 붙음:
@@ -306,7 +319,7 @@ sequential(앞뒤 `seq_overlap`장, `quadratic_overlap 0`, 루프 검출 없음)
 3D 점끼리 거리 중앙 < `refine_max_offset_m`(0.6) 이면 남김(같은 곳), 아니면 삭제(닮은 다른 곳); 3D 점이 부족하면 에피폴라 오차 < `refine_epi_keep_px`(8) 일 때만 남김; 모델에 없는 사진의 짝은 삭제
 → `colmap/db_refine.db` → `refine_schedule`(80,40,20,10,4 px) 마다 `point_triangulator`(`--clear_points 1 --refine_intrinsics 0`, `Mapper.filter_max_reproj_error`·`tri_merge/complete_max_reproj_error` = 허용 px,
 `tri_create/continue_max_angle_error` 4·3·2°, `Mapper.ba_refine_focal_length/extra_params 0`) → `bundle_adjuster`(`BundleAdjustment.refine_focal_length/extra_params/principal_point 0`,
-`max_num_iterations 100`, `max_num_images_direct_sparse_cpu_solver 2000`) (`colmap/refine/it<k>_tri|ba`, 옵션은 팀원 PC 에서 돈 것 그대로)
+`max_num_iterations 100`, `max_num_images_direct_sparse_cpu_solver 2000`) (`colmap/refine/it<k>_tri|ba`, 옵션은 실제 영상에서 검증한 값 그대로)
 → 보정 전 모델 좌표로 닮음 변환(크게 움직인 카메라를 빼며 6번) → 같은 곳 짝 에피폴라 오차 중앙이 1.05배 + 0.1 px 넘게 늘거나 사진이 줄면 안 씀,
 아니면 `colmap/sparse_refined/0` 이 `model`. 완료 표시 `refine.done`(내용 = 설정 JSON). 설정이 바뀌면(또는 끄면) 보정 전 모델로 되돌리고 보정만 다시(또는 안 함), 실패하면 표시 없이
 보정 전 모델 (다음 실행에 보정만 다시). `mapper.done` 이 없어지면 `refine.done` 도 무효.
@@ -563,6 +576,8 @@ report 는 `eval_split: false` 이고 psnr 이 없으면 "없음 (사진 전부 
 ### fill/fill.json (fill이 씀)
 
 바닥·천장 면의 출처(`plan.json` 또는 점에서 추정), 추가한 바탕층 수, 임계값(반경 배수 3, 덮임 기준 1.0).
+바탕을 못 세우면(점이 적음, 바닥 못 찾음 등, 12-15) 실패하지 않고 학습 결과를 그대로 holes_backdrop.ply 로 씀:
+`{"version", "source", "model", "added": 0, "train", "skipped": "<이유>"}`.
 `walls`: `"off"` | `"fitted"` | `"legacy"` (실제로 쓴 벽 바탕층, `fill.walls` 가 fitted 여도 맞춘 면이 없으면 off).
 `"source"` = 입력 PLY 경로. `stages.fill.fill_valid`: fill_ply 가 있고 source 의 (실행 폴더, 파일 이름)이 지금 best_ply 와 같고 그보다 새것일 때만
 fill·finetune·merge 가 씀 (12-01: 정리를 끄면 정리한 것으로 만든 예전 fill 은 낡음 -> fill 이 다시 돌고 예전 것은 `_prev_`).

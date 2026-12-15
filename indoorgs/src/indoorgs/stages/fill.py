@@ -266,10 +266,18 @@ class Fill(Stage):
                                                  novel_frac=fc.wall_novel_frac,
                                                  kinds=("wall", "floor", "ceiling") if fc.wall_floor_ceiling
                                                  else ("wall",)))
-        except (ValueError, plyio.PlyError) as e:
+        except plyio.PlyError as e:
             return StageResult(False, f"fill failed: {e}")
+        except ValueError as e:
+            # the backdrop could not be estimated (few points, no floor, not a room-like scene): hole filling is an
+            # extra, so pass the trained splats through unchanged instead of stopping the whole run
+            ctx.log(f"warning: backdrop not built ({e}); passing the trained splats through unchanged")
+            out = plyio.read(src)
+            info = {"added": 0, "train": out.n, "skipped": str(e)}
         plyio.write(ctx.paths.fill_ply, out)
         schemas.write_json(ctx.paths.fill / "fill.json", {"version": 1, "source": str(src), "model": str(model), **{
             k: v for k, v in info.items()}, **({"wall_refit_splats": refit_recs} if refit_recs is not None else {})})
+        if info.get("skipped"):
+            return StageResult(True, f"no backdrop added ({info['skipped']}); trained splats kept", [ctx.paths.fill_ply])
         return StageResult(True, f"added {info['added']:,} backdrop splats (training {info['train']:,})",
                            [ctx.paths.fill_ply])

@@ -7,9 +7,9 @@
   --all-of         : 이 구간들은 문 거리와 상관없이 전부 넣음 (예: room3 + 문 근처 복도 프레임)
   --init           : init.ply 로 하드링크할 PLY (없으면 init.ply 안 만듦 = Brush 처음부터)
 
-예 (joint5): python build_joint_subset.py C:/3DGS/final_v3 C:/3DGS/final_v3/joint5/data
-      --init C:/3DGS/final_v3/merged_m34_skip/building.ply --near-doors 2.5
-      --bounds C:/3DGS/final_v3/merge_bounds.json --log experiments/final_v3/merge34/merge34.log
+예 (joint5): python build_joint_subset.py <project> <project>/joint5/data
+      --init <project>/merged_m34_skip/building.ply --near-doors 2.5
+      --bounds <project>/merge_bounds.json --log experiments/final_v3/merge34/merge34.log
 이미지는 하드링크(<구간>__<이름>), 원본은 안 건드림. 결과 폴더가 이미 있으면 거부.
 """
 from __future__ import annotations

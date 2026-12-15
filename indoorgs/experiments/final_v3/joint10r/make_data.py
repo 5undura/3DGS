@@ -1,7 +1,9 @@
 """joint10r: joint10 과 같은 설정 (처음부터, SfM 점 시작), 자세만 손 보정 배치 (merge16 = merged/layout.json) — 레이아웃 효과 분리용 대조.
 images/cameras/images.bin = joint9h/data (merge16 자세, held-out 뺌), points3D = 구간 data_clean 의 SfM 점을 layout 행렬로 옮긴 합 (트랙 없음, Brush 시작점용).
-  python make_data.py C:/3DGS/final_v3/joint9h/data C:/3DGS/final_v3/joint10r/data
+  python make_data.py <project>/joint9h/data <project>/joint10r/data
 """
+import os as _os, sys as _sys
+PROJ = _os.environ.get("INDOORGS_PROJECT") or _sys.exit("set INDOORGS_PROJECT to the final_v3 project folder")   # was a lab-PC path
 import json, os, sys
 from pathlib import Path
 import numpy as np
@@ -9,7 +11,7 @@ HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[3] / "src"))
 from indoorgs.colmap import model as cm
 
-P = Path("C:/3DGS/final_v3")
+P = Path(PROJ)
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
 if dst.exists():
     raise SystemExit(f"{dst} exists")

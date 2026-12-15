@@ -1,7 +1,7 @@
 # slice.py layout room x0 x1 y0 y1 z0 z1 out.png [px_per_m] [xform.json]  -> corridor gray/blue, room red; overlap = magenta
 import sys, json, numpy as np
 from PIL import Image, ImageDraw
-sys.path.insert(0, r"C:\3DGS\repo\indoorgs\src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "src"))   # this repo's src
 from indoorgs import plyio
 L=json.load(open(sys.argv[1]))["sections"]; room=sys.argv[2]
 x0,x1,y0,y1,z0,z1=map(float,sys.argv[3:9]); out=sys.argv[9]; ppm=float(sys.argv[10]) if len(sys.argv)>10 else 100

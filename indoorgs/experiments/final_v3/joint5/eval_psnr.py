@@ -1,5 +1,5 @@
 """Brush --eval-save-to-disk 렌더 (eval_<iter>/<구간>__<이름>.png) 와 원본 사진 (data/images) 의 구간별 PSNR.
-예: python eval_psnr.py C:/3DGS/final_v3/joint/ev_j1/out/eval_30001 C:/3DGS/final_v3/joint/data/images"""
+예: python eval_psnr.py <project>/joint/ev_j1/out/eval_30001 <project>/joint/data/images"""
 import sys, json
 from pathlib import Path
 import numpy as np

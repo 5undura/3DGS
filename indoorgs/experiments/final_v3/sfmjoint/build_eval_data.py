@@ -7,7 +7,7 @@ Brush 는 '--eval-split-every N' (이름순 i%N==0 -> eval) 밖에 없어서, �
   --poses ref                : 구간 data_clean 모델 + <root>/merged/layout.json (merge16 = merge41 기준 배치)
   --poses <sparse/0 폴더>    : 건물 좌표 합친 모델 (이미지 이름 '<구간>__<원래이름>'), 예: SfM 연결 + BA 결과
 이미지는 data_clean 에서 하드링크. 결과 폴더가 있으면 거부.
-  python build_eval_data.py C:/3DGS/final_v3 eval_split.json C:/3DGS/final_v3/sfmjoint/eval_ref --poses ref
+  python build_eval_data.py <project> eval_split.json <project>/sfmjoint/eval_ref --poses ref
 """
 from __future__ import annotations
 

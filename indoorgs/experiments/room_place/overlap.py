@@ -1,6 +1,6 @@
 # overlap.py <merged dir> [cell] : voxels (cell m) occupied by splats (opacity>0.1) of more than one section, from merged/parts
 import sys, numpy as np, glob, os
-sys.path.insert(0, r"C:\3DGS\repo\indoorgs\src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "src"))   # this repo's src
 from indoorgs import plyio
 d=sys.argv[1]; cell=float(sys.argv[2]) if len(sys.argv)>2 else 0.05
 keys={}; names=[]

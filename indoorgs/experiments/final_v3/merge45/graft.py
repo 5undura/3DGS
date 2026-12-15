@@ -1,9 +1,11 @@
 """merge45 (from merge44, paper boxes widened inward, z kept): joint7 NaN-free copy + boxes grafted from merge41.
 Inside each box: drop joint7 splats, take merge41 splats. Same 38-float layout in both."""
+import os as _os, sys as _sys
+PROJ = _os.environ.get("INDOORGS_PROJECT") or _sys.exit("set INDOORGS_PROJECT to the final_v3 project folder")   # was a lab-PC path
 import json, sys, numpy as np
-BASE='C:/3DGS/final_v3/joint7/joint7_nonan.ply'
-DONOR='C:/3DGS/final_v3/merged/building.ply'
-OUT='C:/3DGS/final_v3/merged_m45/building.ply'
+BASE=PROJ + '/joint7/joint7_nonan.ply'
+DONOR=PROJ + '/merged/building.ply'
+OUT=PROJ + '/merged_m45/building.ply'
 def box(n,x0,x1,y0,y1,z0,z1): return dict(name=n,x=[x0,x1],y=[y0,y1],z=[z0,z1])
 BOXES=[box('r4_door_leaf',21.95,22.45,12.95,13.84,0.05,1.78),
        box('r6_streak_ywall0',30.40,34.35,15.55,16.10,0.10,1.85)]

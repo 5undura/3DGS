@@ -1,7 +1,7 @@
 """pipe5 (run4 link, ref room5) -> pipe3 (run3 link, ref corridor12) 좌표: 같은 사진 카메라 중심으로 닮음 변환 맞추고 PLY 옮김."""
 import sys, json
 import numpy as np
-sys.path.insert(0, "C:/3DGS/repo/indoorgs/src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[4] / "src"))   # this repo's src
 from indoorgs.colmap.model import read_model
 from indoorgs import plyio
 

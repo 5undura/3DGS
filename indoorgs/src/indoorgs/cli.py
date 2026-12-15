@@ -102,6 +102,15 @@ def cmd_check(a) -> int:
         print(f"unknown preset: {p.cfg.train.preset} (available: {list(REGISTRY[p.cfg.train.trainer].presets())})")
         bad += 1
     for sec, _ in p.sections():
+        if getattr(sec, "import_model", None):
+            print(f"import {sec.name:11}: {sec.import_model} (registration imported, no video needed)")
+            continue
+        if getattr(sec, "images", None):
+            from .stages.extract import list_photos
+            n = len(list_photos(Path(sec.images))) if Path(sec.images).is_dir() else 0
+            bad += not n
+            print(f"photos {sec.name:11}: {f'{n} photos' if n else 'missing or empty'}  {sec.images}")
+            continue
         ok = Path(sec.video).exists()
         bad += not ok
         print(f"video {sec.name:12}: {'ok' if ok else 'missing'}  {sec.video}")
@@ -191,7 +200,7 @@ def cmd_run(a) -> int:
     if getattr(a, "rerun", None) is None:
         from . import preflight
         est = preflight.estimate(p, todo)
-        preflight.report(est)
+        preflight.report(est, forced=getattr(a, "no_disk_check", False))
         if not est.disk_ok and not getattr(a, "no_disk_check", False):
             return 3
     ok = run_all(p, only_section=a.section, until=a.until, echo=progress_echo(len(todo)), rerun=getattr(a, "rerun", None))

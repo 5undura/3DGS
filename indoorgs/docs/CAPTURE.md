@@ -8,8 +8,10 @@ corridors).
 
 - **One video per section**: a corridor, a room, or a short chain of small rooms. About 3–8 minutes each.
   IndoorGS keeps up to 1,100 sharp frames per video (`extract.max_frames`).
-- **Sections must overlap.** The link step joins sections where their cameras come close (within 2.5 m) and where
-  the same features are seen from both sides.
+- **Sections must overlap.** Without a floor plan, each section is attached to an earlier one by matching photos
+  from the first and last 15% of both captures, so start each video where the previous one ended and film the same
+  few metres again. The link step then joins sections where their cameras come close (within 2.5 m) and where the
+  same features are seen from both sides.
   - Film every doorway from both sections: walk up to the door, look through it, look back.
   - Start or end each room video in the corridor it opens to. This also tells the automatic placement which way
     the room faces.
@@ -19,10 +21,12 @@ corridors).
 ## Moving the camera
 
 - **Walk slowly** and turn slowly. Fast head turns blur frames and break the frame-to-frame chain.
-- **Keep the camera level** (a gimbal camera like the Osmo Pocket helps). Registration assumes level frames to fix
-  the roll of long straight corridors.
-- Hold it at a steady height. Scale is estimated from an assumed camera height of 1.4 m above the floor, unless you
-  measure one length (see below).
+- **Keep the camera level** (a gimbal camera like the Osmo Pocket helps; a phone held upright in both hands works
+  too). The up direction and the roll of long straight corridors come from level frames.
+- Hold it at a steady height. Scale is estimated from an assumed camera height of 1.4 m above the floor
+  (`register.route_free_camera_height`), unless you measure one length (see below). Keep some floor in view.
+- Phones: film in one orientation for the whole section (all landscape or all portrait). Photos of another size are
+  left out of the section.
 - Point at walls at an angle, not straight on. Include corners, door frames, signs, furniture: anything with
   texture.
 - Coming back through a place you already filmed is good. It closes loops and removes drift.
@@ -50,6 +54,8 @@ corridors).
 
 ## Camera settings
 
-- 4K or 1080p, 24–60 fps. Validation used 4K video from a gimbal camera (DJI Osmo Pocket 3).
+- 4K or 1080p, 24–60 fps. Validation used 4K video from a gimbal camera (DJI Osmo Pocket 3). Phone video and photo
+  folders go through the same pipeline but have only been tested on synthetic data so far.
+- Photos instead of video: about one photo per step, each overlapping the last by more than half.
 - Turn off digital stabilization modes that crop or warp the frame if your camera allows it. A gimbal is better.
 - Fixed white balance if possible.

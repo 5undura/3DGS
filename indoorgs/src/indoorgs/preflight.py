@@ -64,6 +64,10 @@ def section_images(sec, paths, max_frames: int, root: Path = Path(".")) -> int:
         n = 0
     if n:
         return n
+    if getattr(sec, "images", None):
+        from .stages.extract import list_photos
+        n = len(list_photos(Path(sec.images))) if Path(sec.images).is_dir() else 0
+        return min(n, limit) if n else limit
     vf = video_frames(getattr(sec, "video", "") or "", root)
     return min(vf, limit) if vf else limit
 
@@ -108,7 +112,7 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
     return e
 
 
-def report(e: Estimate, out=print) -> None:
+def report(e: Estimate, out=print, forced: bool = False) -> None:
     if not e.lines:
         return
     out(f"rough estimate (RTX 5090 rates; slower on smaller GPUs): ~{e.hours:.1f} h, ~{e.gb:.0f} GB new files")
@@ -117,5 +121,6 @@ def report(e: Estimate, out=print) -> None:
     if e.free_gb is not None:
         out(f"  free disk where the project is: {e.free_gb:.0f} GB")
     if not e.disk_ok:
-        out(f"not enough disk: need about {e.gb * MARGIN:.0f} GB (estimate + 15%), have {e.free_gb:.0f} GB. "
-            "Free space or move the project; or run with --no-disk-check to try anyway.")
+        need = f"need about {e.gb * MARGIN:.0f} GB (estimate + 15%), have {e.free_gb:.0f} GB"
+        out(f"warning: disk may run out ({need}); continuing because of --no-disk-check" if forced else
+            f"not enough disk: {need}. Free space or move the project; or run with --no-disk-check to try anyway.")

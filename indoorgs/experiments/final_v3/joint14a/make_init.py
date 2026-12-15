@@ -2,7 +2,7 @@
 Brush 에 초기 불투명도·크기 옵션이 없어서 (brush --help), Brush 자신이 SfM 점에서 만든 시작 스플랫을
 1스텝 (모든 학습률 1e-12, 성장·정리 끔) 으로 내보낸 PLY (= Brush 기본 초기화 그대로) 를 받아 opacity 만 logit(0.5)=0 으로 바꿈.
 위치·크기·색·회전은 Brush 기본값 그대로.
-  python make_init.py <brush_step1_export.ply> C:/3DGS/final_v3/joint10/data C:/3DGS/final_v3/joint14a/data
+  python make_init.py <brush_step1_export.ply> <project>/joint10/data <project>/joint14a/data
 """
 import json, os, sys
 from pathlib import Path

@@ -1,9 +1,15 @@
-import sys; sys.argv = ["x", r"C:/3DGS/final_v3/merged/layout.json", "own18", "bounds_draft.json"]
 """Draft per-room wall boundary rectangles before merging (merge.split_bounds).
 Each room: rectangle from its own floor footprint, each side snapped to the wall: the room's own wall face (peak of its
-opaque mid-height splats) and the neighbour's face beyond it; boundary = middle of the wall. Writes json + overlay npy."""
+opaque mid-height splats) and the neighbour's face beyond it; boundary = middle of the wall. Writes json + overlay npy.
+
+usage: python draft_bounds.py <merged/layout.json> <project>/sections [out.json] [names,comma]"""
 import sys, json, numpy as np
-exec(open("ownrun.py", encoding="utf-8").read().split("owner, lo, rec")[0])
+from pathlib import Path
+if len(sys.argv) < 3:
+    sys.exit(__doc__)
+OUT_JSON = sys.argv[3] if len(sys.argv) > 3 else "bounds_draft.json"
+sys.argv = ["ownrun.py", sys.argv[1], "unused", sys.argv[2]] + sys.argv[4:5]   # ownrun's argument order
+exec(open(Path(__file__).with_name("ownrun.py"), encoding="utf-8").read().split("owner, lo, rec")[0])
 owner, lo, rec = merge.partition_owner_map(names, pts, ops, cams, 0.05)
 F = merge.partition_owner_map.last["F"]; c = 0.05
 rooms = [n for n in names if n != rec["hub"]]
@@ -61,4 +67,4 @@ for a in S:
             if a != b and 0 < fb - fa < 1.2 and span > 0.5:
                 mid = round((fa + fb) / 2, 3); ra[K[sa]] = mid; rb[K[sb]] = mid
                 print("shared wall", a, sa, b, sb, mid)
-json.dump(out, open(sys.argv[3] if len(sys.argv) > 3 else "bounds_draft.json", "w"), indent=1)
+json.dump(out, open(OUT_JSON, "w"), indent=1)

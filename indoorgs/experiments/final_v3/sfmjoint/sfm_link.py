@@ -21,7 +21,7 @@
             -> 기준 배치(merge16 = merge41)와 문틀 위치 차 (cm), yaw 차, 시작 배치 대비 스케일, 구간 사이 트랙 수 (문마다),
             재투영 오차 (model_analyzer: 원래 구간 모델 vs 합친 모델). 위에서 본 그림.
 
-  python sfm_link.py --rooms room3 --work C:/3DGS/final_v3/sfmjoint/step1
+  python sfm_link.py --rooms room3 --work <project>/sfmjoint/step1
 """
 from __future__ import annotations
 
@@ -125,11 +125,11 @@ def mparts(M):
 def main() -> int:
     global LOG
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--project", type=Path, default=Path("C:/3DGS/final_v3"))
+    ap.add_argument("--project", type=Path, default=Path("<project>"))
     ap.add_argument("--ref", default="corridor12")
     ap.add_argument("--rooms", required=True)
     ap.add_argument("--work", type=Path, required=True)
-    ap.add_argument("--bounds", type=Path, default=Path("C:/3DGS/final_v3/merge_bounds.json"))
+    ap.add_argument("--bounds", type=Path, default=Path("<project>/merge_bounds.json"))
     ap.add_argument("--doorlog", type=Path, default=HERE.parents[1] / "merge34/merge34.log")
     ap.add_argument("--ref-radius", type=float, default=6.0)
     ap.add_argument("--door-radius", type=float, default=2.5)

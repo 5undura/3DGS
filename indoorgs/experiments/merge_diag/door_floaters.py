@@ -10,7 +10,7 @@
      노란 선 = 문 구멍 상자, 흰 점 = 카메라 길
 요약: <out>/door_floaters.json
 
-예: python door_floaters.py --merged C:/3DGS/final_v3/merged --project C:/3DGS/final_v3 --bounds C:/3DGS/final_v3/merge_bounds.json --log experiments/final_v3/merge34/merge34.log
+예: python door_floaters.py --merged <project>/merged --project <project> --bounds <project>/merge_bounds.json --log experiments/final_v3/merge34/merge34.log
 """
 from __future__ import annotations
 

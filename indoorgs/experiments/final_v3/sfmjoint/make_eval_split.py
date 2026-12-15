@@ -7,7 +7,7 @@
 카메라 위치는 기준 배치(merged/layout.json = merge16 = merge41) 건물 좌표.
 출력: eval_split.json {"sections": {구간: [원래 이미지 이름...]}, "chunks": [...], ...}
 
-  python make_eval_split.py C:/3DGS/final_v3 out.json --bounds C:/3DGS/final_v3/merge_bounds.json
+  python make_eval_split.py <project> out.json --bounds <project>/merge_bounds.json
          --log experiments/final_v3/merge34/merge34.log
 """
 from __future__ import annotations

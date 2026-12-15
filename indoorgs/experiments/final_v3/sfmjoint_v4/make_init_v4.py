@@ -3,11 +3,13 @@
 5차 joint10b 는 이미 합쳐 둔 merge34 (손 배치) 를 D_s 로 옮겼지만, 4차는 합친 스플랫이 없어서 구간 PLY 를 바로 M_final 로 옮김 (결과는 같은 것:
 SfM 배치 위의 구간별 단단한 스플랫). 위치 sRx+t, 회전 q_R*q, 스케일 +ln s, SH 회전 (plyio.transform; 4차는 회전이 커서 SH 도 돌림).
 opacity logit <= 15 (5차 joint9 과 같음). 데이터: <train>/images, sparse 는 sfm_export 결과에 init.ply 만 더함.
-  python make_init_v4.py C:/3DGS/v4_up/sfmlink C:/3DGS/v4_up/joint10b_v4/data
+  python make_init_v4.py <v4 work>/sfmlink <v4 work>/joint10b_v4/data
 대조 (손 배치, 5차 joint9h 에 해당): 세 번째 인자 hand -> layout_v4 손 보정 행렬로 옮김 + <data>/sparse/0 도 손 배치 자세로 만듦
 (이미지 이름·목록은 SfM 학습 폴더 <sfm_train> 과 같음, 점 = 구간 SfM 점을 손 행렬로 옮긴 것, 트랙 없음).
-  python make_init_v4.py C:/3DGS/v4_up/sfmlink C:/3DGS/v4_up/joint9h_v4/data hand C:/3DGS/v4_up/joint10b_v4/data
+  python make_init_v4.py <v4 work>/sfmlink <v4 work>/joint9h_v4/data hand <v4 work>/joint10b_v4/data
 """
+import os as _os, sys as _sys
+V4 = _os.environ.get("INDOORGS_V4_ROOT") or _sys.exit("set INDOORGS_V4_ROOT to the v4_up work folder")   # was a lab-PC path
 import json, sys
 from pathlib import Path
 import numpy as np
@@ -18,9 +20,9 @@ from indoorgs import plyio
 
 work, data = Path(sys.argv[1]), Path(sys.argv[2])
 HAND = len(sys.argv) > 3 and sys.argv[3] == "hand"
-PLY = Path("C:/3DGS/v4_up/ply")
+PLY = Path(V4 + "/ply")
 R = json.load(open(work / "result.json", encoding="utf-8"))
-LV = json.load(open("C:/3DGS/v4_up/proj/merged/layout.json", encoding="utf-8"))["sections"]
+LV = json.load(open(V4 + "/proj/merged/layout.json", encoding="utf-8"))["sections"]
 out = data / "init.ply"
 if out.exists():
     raise SystemExit(f"{out} exists")
@@ -49,7 +51,7 @@ if HAND:
     (data / "images").mkdir(parents=True, exist_ok=True)
     cams, imgs, pts, k = {}, {}, {}, 1
     for s in ["1", "2", "3", "4", "5", "6"]:
-        S = cm.read_model(Path("C:/3DGS/v4_up/src") / s / "sparse" / "0")
+        S = cm.read_model(Path(V4 + "/src") / s / "sparse" / "0")
         sc, Rm, t = plyio.similarity_parts(np.array(LV[s]["matrix_4x4"]))
         cid = len(cams) + 1
         c = list(S.cameras.values())[0]

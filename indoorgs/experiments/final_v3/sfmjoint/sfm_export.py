@@ -5,9 +5,11 @@
   <out_model>/sparse/0 : 모든 이미지 (held-out 포함) -> build_eval_data --poses 용
   <train>/images, <train>/sparse/0 : held-out (eval_split.json) 뺀 이미지, 점은 그대로 (트랙에서 뺀 이미지 제거)
 이미지는 data_clean 에서 하드링크. 폴더가 있으면 거부.
-  python sfm_export.py C:/3DGS/final_v3/sfmjoint/step2 C:/3DGS/final_v3/sfmjoint/step2/building C:/3DGS/final_v3/joint10/data
+  python sfm_export.py <project>/sfmjoint/step2 <project>/sfmjoint/step2/building <project>/joint10/data
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+PROJ = _os.environ.get("INDOORGS_PROJECT") or _sys.exit("set INDOORGS_PROJECT to the final_v3 project folder")   # was a lab-PC path
 
 import argparse
 import json
@@ -24,7 +26,7 @@ from indoorgs import plyio  # noqa: E402
 from indoorgs.colmap import model as cm  # noqa: E402
 from sfm_link import centers, fit_sim3  # noqa: E402
 
-PROJECT = Path("C:/3DGS/final_v3")
+PROJECT = Path(PROJ)
 
 
 def main() -> int:
@@ -34,7 +36,7 @@ def main() -> int:
     ap.add_argument("train", type=Path)
     ap.add_argument("--ref", default="corridor12")
     ap.add_argument("--split", type=Path, default=HERE.parent / "eval_split.json")
-    ap.add_argument("--project", type=Path, default=PROJECT, help="sections/<s>/data_clean + merged/layout.json 가 있는 폴더 (4차: C:/3DGS/v4_up/proj)")
+    ap.add_argument("--project", type=Path, default=PROJECT, help="sections/<s>/data_clean + merged/layout.json 가 있는 폴더 (4차: <v4 work>/proj)")
     a = ap.parse_args()
     P = a.project
     for p in (a.out_model, a.train):

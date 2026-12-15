@@ -1,6 +1,6 @@
 """joint9h: joint9 data 에서 held-out (sfmjoint/eval_split.json) 만 뺀 학습 폴더 (공정 비교용 대조).
 images 하드링크, sparse 는 뺀 이미지 + 트랙 정리, init.ply 하드링크 (joint9 와 같은 시작).
-  python make_data.py C:/3DGS/final_v3/joint9/data C:/3DGS/final_v3/joint9h/data
+  python make_data.py <project>/joint9/data <project>/joint9h/data
 """
 import json, os, sys
 from pathlib import Path

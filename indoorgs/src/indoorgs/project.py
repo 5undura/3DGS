@@ -91,6 +91,13 @@ class Project:
     def __init__(self, root: str | Path):
         self.root = Path(root).resolve()
         self.cfg = config_mod.load(self.config_path)
+        for sec in self.cfg.sections:          # relative video / photo paths are relative to the project folder
+            for attr in ("video", "images"):
+                v = getattr(sec, attr, None)
+                if v and not Path(v).is_absolute():
+                    here = self.root / v
+                    if here.exists() or not Path(v).exists():     # (old projects run from their own folder still work)
+                        setattr(sec, attr, str(here))
 
     @property
     def config_path(self) -> Path: return self.root / "project.yaml"

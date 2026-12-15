@@ -11,7 +11,7 @@
   E. 복도 일부 선택 (--ref-radius) 없음: 4차는 전체 5,432장이라 모든 구간 모든 이미지.
   F. 보고: 문틀 오차 대신 접점 중심 (카메라 높이, ±1 m) 오차 vs 손 보정, yaw·scale vs 손 보정·시작.
 단계·이어 하기·출력 이름은 sfm_link.py 와 같음 (select/features/pairs/init/ba/report).
-  python sfm_link_v4.py --src C:/3DGS/v4_up/src --work C:/3DGS/v4_up/sfmlink --ref 2
+  python sfm_link_v4.py --src <v4 work>/src --work <v4 work>/sfmlink --ref 2
 """
 from __future__ import annotations
 

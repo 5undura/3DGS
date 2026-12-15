@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to IndoorGS. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, minor
+versions may change the project.yaml format (the changes are listed here).
+
+## [0.1.0] - 2026-12-15
+
+First public release (alpha). Validated end to end on one building: an indoor basement floor (white walls, dark
+corridors and rooms), two corridors and four rooms, about 7,200 frames from an Osmo Pocket 3, on an RTX 5090.
+
+### Pipeline
+- Stages: extract, prior, poses, register, diagnose, walls, train, snap/cleanup/repair, fill, finetune, merge, link,
+  joint, qa, report. Finished stages are skipped on the next run; `indoorgs run --rerun <stage>` reruns from that stage
+  and keeps the previous results (`train` -> new `_2` folder, others -> `_prev_<time>`).
+- Registration with COLMAP 4.2.1, optional floor-plan position priors (`pose_prior_mapper`), revisit refinement and
+  fold detection.
+- Section training with Brush 0.3.0 (default) or LichtFeld Studio (optional, GPL, separate program).
+- Building assembly: floor-plan placement, seam registration, link (one SfM model for the whole building) and joint
+  (one whole-building training run).
+- QA gates (splat budget, translucency, NaN rows) and an HTML report.
+
+### Your own data
+- `sections[].images`: a folder of photos instead of a video (EXIF orientation applied, photos of another size left
+  out, thinned to `extract.max_frames`).
+- No floor plan: `merge.auto_place` levels each section, scales it from camera height and attaches later sections by
+  matching images near both ends of the captures (`seam_register` "ends" mode). Unattached sections are put beside
+  the others with a warning.
+- Relative `video` / `images` paths are relative to the project folder.
+- Hole filling no longer stops the run when the backdrop cannot be estimated; the trained splats pass through.
+
+### Usability
+- `indoorgs init` finds COLMAP, Brush and LichtFeld under `--search` folders or `INDOORGS_TOOLS` (Windows), and
+  common Linux names (`colmap`, `brush_app`).
+- `gpu_profile: auto` reads VRAM with nvidia-smi and picks section caps and the joint budget (8, 12, 16, 24 or 32 GB).
+  `INDOORGS_VRAM_GB` overrides detection. Only 8 GB section training and 32 GB joint are measured; other budgets are
+  estimates.
+- `indoorgs run` estimates time and disk before starting and stops when the disk is too small (`--no-disk-check`).
+- `indoorgs check` reports tools, versions, videos, GPU and LingBot.
+- Local web GUI (`indoorgs gui`), local connections only.
+- Short error messages; `--debug` shows the traceback.
+
+### Known limits
+- One building validated. Phone video and other buildings are untested.
+- COLMAP bundle adjustment for link runs on the CPU (about 8 h for 7,200 frames).
+- Brush crashes above about 16.7M splats; IndoorGS caps the init count and `--max-splats` below that.
+- About 85% of Brush splats are semi-transparent; the QA gate only warns above 92%.

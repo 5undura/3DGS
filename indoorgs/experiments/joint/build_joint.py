@@ -2,12 +2,12 @@
 
 예 (실습실 PC A, 원본은 읽기만, 결과는 새 폴더):
   python experiments/joint/build_joint.py ^
-    --layout C:/3DGS/merge_v6/merged/layout.json ^
-    --part c1:corridor1:C:/3DGS/merge_v3/sections/corridor1/data_clean ^
-    --part c2:corridor2:C:/3DGS/merge_v3/sections/corridor2/data_clean ^
-    --out C:/3DGS/joint_c12_src/data
+    --layout <work>/merge_v6/merged/layout.json ^
+    --part c1:corridor1:<work>/merge_v3/sections/corridor1/data_clean ^
+    --part c2:corridor2:<work>/merge_v3/sections/corridor2/data_clean ^
+    --out <work>/joint_c12_src/data
 --part 접두어:구간이름:data폴더 (images + sparse/0, PINHOLE). 구간 행렬은 layout.json sections[구간].matrix_4x4.
-그 다음 새 프로젝트에 sections: [{name: corridor12, import_model: "C:/3DGS/joint_c12_src/data"}] 로 학습.
+그 다음 새 프로젝트에 sections: [{name: corridor12, import_model: "<work>/joint_c12_src/data"}] 로 학습.
 --dry-run 이면 사진 복사 없이 모델·joint.json 만 (디스크 확인용).
 """
 from __future__ import annotations

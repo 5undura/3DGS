@@ -6,9 +6,9 @@ door_floaters.py 진단 (merge34): 문 구멍 상자 안 방 쪽 스플랫의 80
            + 불투명도 < max_opacity + 가장 가까운 카메라 중심까지 < cam_m
 문설주·문짝·바닥은 상자 밖(open_half, z_lo)이거나 카메라에서 멀어서 남음.
 
-예: python door_clean.py --ply C:/3DGS/final_v3/merged/building.ply --out C:/3DGS/final_v3/merged_m35/building.ply
-      --bounds C:/3DGS/final_v3/merge_bounds.json --log experiments/final_v3/merge34/merge34.log
-      --project C:/3DGS/final_v3 --layout C:/3DGS/final_v3/merged/layout.json
+예: python door_clean.py --ply <project>/merged/building.ply --out <project>/merged_m35/building.ply
+      --bounds <project>/merge_bounds.json --log experiments/final_v3/merge34/merge34.log
+      --project <project> --layout <project>/merged/layout.json
 """
 from __future__ import annotations
 

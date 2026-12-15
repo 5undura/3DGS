@@ -23,7 +23,7 @@ Three steps (only `match` needs the GPU / torch / romatch):
 Frames: everything is in the coordinates of the layout corridor_match used (layout_merge1.json in final_v3, before
 any manual_offset). Using a layout that already has a manual_offset applied would apply the offset twice.
 
-  python learned_reloc.py pairs --project C:/3DGS/final_v3 --room room6 --match-json match2/room6.json \
+  python learned_reloc.py pairs --project <project> --room room6 --match-json match2/room6.json \
       --layout layout_merge1.json --fake-shift 2.8 --out reloc/room6
   python learned_reloc.py match --pairs reloc/room6/pairs.json            (venv with torch + romatch)
   python learned_reloc.py solve --pairs reloc/room6/pairs.json [--write-manual]

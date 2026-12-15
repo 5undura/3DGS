@@ -41,6 +41,10 @@ class Section:
     # (no re-registration). video may be empty. Relative paths are project-relative, {section} = section name. Layout is
     # merged/layout.json (layout_v4 format + section_keys)
     import_model: str | None = None
+    # A folder of photos instead of a video (12-15): jpg/jpeg/png, taken in walking order (file name order). The
+    # extract stage copies them to frames/ (thinned evenly to extract.max_frames); photos whose size or orientation
+    # differs from the majority are left out (one camera per section). Unordered photos: register.matcher exhaustive
+    images: str | None = None
 
 
 @dataclass
@@ -641,6 +645,11 @@ class MergeCfg:
     seam_image_max_resid: float = 0.05     # pose residual RMS limit (m). Not used beyond it
     # seam position change limit vs. starting layout (m). Beyond it, treated as wrongly attached and not used
     seam_image_max_change: float = 3.0
+    # No floor plan (colmap/auto_place.py): place sections from images alone. Each section is levelled and scaled
+    # from camera height (register.route_free_camera_height), then attached to an earlier section by matching images
+    # near the ends of both videos. Sections that attach to nothing are put beside the others with a warning
+    auto_place: bool = True
+    auto_place_images: int = 60      # images sampled per section (a third at each end of the video)
 
 
 @dataclass
@@ -805,6 +814,10 @@ def parse(data: dict) -> ProjectConfig:
             sec.video = ""
         if not isinstance(sec.video, str):
             raise ConfigError(f"sections[{i}].video: video path (string, empty = placeholder section)")
+        if sec.images is not None and (not isinstance(sec.images, str) or not sec.images.strip()):
+            raise ConfigError(f"sections[{i}].images: photo folder path (string)")
+        if sec.images and sec.video:
+            raise ConfigError(f"sections[{i}]: set video or images, not both (one section = one capture)")
         if sec.import_model is not None and (not isinstance(sec.import_model, str) or not sec.import_model.strip()):
             raise ConfigError(f"sections[{i}].import_model: registration folder path (string)")
         names.add(sec.name)

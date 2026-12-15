@@ -10,7 +10,7 @@ merged/parts/<구간>.ply (split 뒤 남은 것, 건물 좌표) 를 위에서 �
      색: 방=파랑, 복도=주황, 다른 방=초록, 빈칸=빨강(벽 띠만)
 요약: <out>/shared_wall_diag.json
 
-학습 없음, CPU. 예: python shared_wall_diag.py --merged C:/3DGS/final_v3/merged --rooms room3,room4,room5,room6
+학습 없음, CPU. 예: python shared_wall_diag.py --merged <project>/merged --rooms room3,room4,room5,room6
 """
 from __future__ import annotations
 

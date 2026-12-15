@@ -16,7 +16,7 @@ def touch(p: Path, mtime: float | None = None) -> Path:
 
 
 def fake_tools(root: Path) -> dict[str, Path]:
-    """Layout similar to F:/Sample/tools."""
+    """Layout similar to D:/tools."""
     return {
         "colmap": touch(root / "colmap" / "COLMAP.bat", 2000),
         "colmap_old": touch(root / "colmap_old" / "colmap-x64" / "bin" / "colmap.exe", 1000),
@@ -74,7 +74,7 @@ def test_no_duplicates_when_roots_overlap(tmp_path):
 
 
 def test_yaml_path_roundtrip():
-    for p in [r"F:\Sample\tools\colmap\COLMAP.bat", "C:/Program Files/it's #1/brush_app.exe"]:
+    for p in [r"D:\my tools\colmap\COLMAP.bat", "C:/Program Files/it's #1/brush_app.exe"]:
         assert yaml.safe_load("a: " + td.yaml_path(p))["a"] == p.replace("\\", "/")
 
 

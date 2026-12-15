@@ -1,12 +1,16 @@
-"""run merge.partition_owner_map on a merged layout (as split_partition does) and print wall strings + save npz"""
+"""run merge.partition_owner_map on a merged layout (as split_partition does) and print wall strings + save npz
+
+usage: python ownrun.py <merged/layout.json> <out prefix> <project>/sections [corridor12,room3,room4,room5,room6]"""
 import sys, json, numpy as np
-sys.path.insert(0, r"C:\3DGS\repo\indoorgs\src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "src"))   # this repo's src
 from indoorgs import plyio, seams
 from indoorgs.fillcore import align
 from indoorgs.stages import merge
 from pathlib import Path
-lay = json.load(open(sys.argv[1], encoding="utf-8"))["sections"]; root = Path(r"C:\3DGS\final_v3\sections")
-names = ["corridor12", "room3", "room4", "room5", "room6"]
+if len(sys.argv) < 4:
+    sys.exit(__doc__)
+lay = json.load(open(sys.argv[1], encoding="utf-8"))["sections"]; root = Path(sys.argv[3])
+names = sys.argv[4].split(",") if len(sys.argv) > 4 else ["corridor12", "room3", "room4", "room5", "room6"]
 pts, ops, cams = {}, {}, {}
 for n in names:
     ply = root / n / "fill" / "holes_backdrop.ply"; M = np.array(lay[n]["matrix_4x4"] if "matrix_4x4" in lay[n] else lay[n]["matrix"])

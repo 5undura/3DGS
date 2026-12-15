@@ -6,6 +6,8 @@ merge50 = joint9 + merge41 상자 이식 (r4 문짝, r6 y0 벽 띠, r6 종이 6�
 상자 -> 구간: r4_* = room4, r6_* = room6.
   python graft.py
 """
+import os as _os, sys as _sys
+PROJ = _os.environ.get("INDOORGS_PROJECT") or _sys.exit("set INDOORGS_PROJECT to the final_v3 project folder")   # was a lab-PC path
 import json, re, sys
 from pathlib import Path
 import numpy as np
@@ -14,7 +16,7 @@ HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[3] / "src"))
 from indoorgs import plyio
 
-P = Path("C:/3DGS/final_v3")
+P = Path(PROJ)
 BASE = P / "joint10c/out/export_30000.ply"
 DONOR = P / "merged/building.ply"
 OUT = P / "joint10c_g/building.ply"

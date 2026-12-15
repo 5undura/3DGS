@@ -19,7 +19,7 @@ Output: <out>.json (per run: yaw, scale, shift, score, second-peak ratio, camera
 after). --write-manual writes sections/<room>/manual_offset.json (dx, dy, yaw, pivot; merge applies it before its
 own alignment). Scale is reported only (manual_offset has no scale).
 
-  python corridor_match.py --project C:/3DGS/final_v2_infill --room room3 --out room3_match
+  python corridor_match.py --project <project> --room room3 --out room3_match
 """
 from __future__ import annotations
 

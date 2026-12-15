@@ -9,7 +9,7 @@ corridor images (thinned), pairs = every B x every A (no position or heading lim
 Then the same COLMAP steps as merge (triangulate A at fixed poses, register B, bundle adjust, fit B -> A sim3).
 The start placement is only used for the "vs start" report (max_change off).
 
-  python global_seam.py --project C:/3DGS/final_v3 --room room4 --pairs-json <reloc>/room4/pairs.json --out <dir>
+  python global_seam.py --project <project> --room room4 --pairs-json <reloc>/room4/pairs.json --out <dir>
 Read-only on the project: writes only --out (COLMAP work + result.json). No manual_offset.
 """
 from __future__ import annotations

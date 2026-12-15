@@ -1,12 +1,14 @@
 # IndoorGS
 
-Turn indoor walkthrough videos — one video per corridor or room — into **one building-wide 3D Gaussian Splatting
-PLY**, with the sections placed and joined automatically. Built for hard indoor scenes: white walls, dark rooms,
+Turn indoor walkthrough videos or photo sets — one capture per corridor or room — into **one building-wide 3D
+Gaussian Splatting PLY**, with the sections placed and joined automatically. No floor plan, special camera or
+capture rig is required. Built for hard indoor scenes: white walls, dark rooms,
 look-alike corridors. Output is meant for VR (Unity) and web viewers.
 
 > **Status: alpha (0.1.0).** Validated end to end on one building (two separate captures, 5–6 sections,
 > ~7,200 images) on Windows with an RTX 5090 / 5070. Linux runs the test suite (fake tools) but has not done a
-> full real run. Expect rough edges and please report them.
+> full real run. Phone video, photo folders and projects without a floor plan are supported but so far tested only
+> on synthetic data. Expect rough edges and please report them.
 
 한국어: [docs/USAGE.md](docs/USAGE.md) · 기술보고서 [docs/TECH_REPORT.md](docs/TECH_REPORT.md) ·
 개발 과정 [docs/RND_HISTORY.md](docs/RND_HISTORY.md)
@@ -14,12 +16,14 @@ look-alike corridors. Output is meant for VR (Unity) and web viewers.
 ## What it does
 
 ```
-videos ─► extract ─► register (COLMAP) ─► diagnose ─► train per section (Brush)
+videos / photos ─► extract ─► register (COLMAP) ─► diagnose ─► train per section (Brush)
        ─► merge ─► link (joint SfM + bundle adjustment) ─► joint (train the whole building) ─► qa ─► report
 ```
 
 - **Robust registration for white walls**: two-pass COLMAP with pair verification, fold detection, revisit
   refinement and recovery of dropped frames. An optional floor plan and rough walking route act as weak priors.
+- **No floor plan needed**: each section is levelled, put on the floor (z = 0) and scaled from camera height; the
+  next section is attached to an earlier one by matching photos where the captures overlap.
 - **Automatic building assembly (link)**: matches images where sections meet (doorways), aligns each section with a
   checked similarity transform (retries when a fit looks wrong), and runs one bundle adjustment over all images.
   No manual placement.
@@ -82,7 +86,8 @@ How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[do
 pip install -e ".[all,dev]"
 PYTHONPATH=src python -m pytest -q          # ~760 tests with fake COLMAP / Brush, a few minutes
 ```
-File formats and stage contracts: [CONTRACT.md](CONTRACT.md).
+File formats and stage contracts: [CONTRACT.md](CONTRACT.md). How to report problems and send changes:
+[CONTRIBUTING.md](CONTRIBUTING.md). Release notes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

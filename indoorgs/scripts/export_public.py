@@ -19,14 +19,16 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parents[1]
 
 INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENSE", "NOTICE", "README.md",
-           "CONTRACT.md", "pyproject.toml", ".gitignore", ".github",
+           "CONTRACT.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".github",
            "experiments/lingbot/flashinfer_shim"]   # runtime stub for LingBot on Windows (lingbot.py finds it here)
 DOCS = ["QUICKSTART.md", "CAPTURE.md", "TROUBLESHOOTING.md", "USAGE.md", "TECH_REPORT.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "venv"}
 SKIP_SUFFIX = {".pyc", ".pyo"}
 # strings worth a look before publishing (local paths, people, the validation site)
-PERSONAL = [r"[A-Z]:\\\\?Sample", r"[A-Z]:[\\/]3DGS", r"[A-Z]:[\\/]Sample", r"hall_c12", r"지운", r"팀원",
+# (C:/3DGS/lingbot is LingBot's default search folder in lingbot.py, not a personal path; "지운" alone is also a verb)
+PERSONAL = [r"[A-Z]:\\\\?Sample", r"[A-Z]:[\\/]3DGS(?![\\/]lingbot)", r"[A-Z]:[\\/]Sample", r"hall_c12",
+            r"지운 (PC|승인)|\(지운:|지운:", r"팀원",
             r"중앙대", r"학생회관", r"@naver\.com", r"@gmail\.com"]
 
 
@@ -80,6 +82,8 @@ def scan(dst: Path) -> list[tuple[str, int, str]]:
     hits = []
     for f in sorted(dst.rglob("*")):
         if not f.is_file() or f.suffix in (".png", ".jpg", ".txt") and f.parent.name == "licenses":
+            continue
+        if f.name == Path(__file__).name:            # this script lists the patterns themselves
             continue
         try:
             for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):

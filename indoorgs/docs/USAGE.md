@@ -38,6 +38,13 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 저장하고 메모장을 닫으면 `indoorgs check` 결과가 나옵니다 (도구·영상 있음/없음, 자동으로 찾은 다른 후보).
 화면(아래 4절)에 영상 파일을 끌어다 놓아도 구간이 생깁니다 (영상은 프로젝트 `videos\` 에 복사, 원본은 그대로. 복사 없이 쓰려면 메뉴 > 고급 > 영상을 경로로 추가).
 
+**사진 폴더 (12-15)**: 영상 대신 `images: D:/capture/lobby_photos` (jpg/png, 걸은 순서 = 파일 이름 순). 크기·방향이 다른 사진은 빠짐 (전부 가로 또는 전부 세로로).
+순서 없이 찍은 사진이면 `register: {matcher: exhaustive}` (수백 장 넘으면 느림). `video`·`images` 의 상대 경로는 프로젝트 폴더 기준.
+
+**도면 없이 (12-15, `merge.auto_place` 기본 켬)**: 구간마다 수평·바닥 z = 0·카메라 높이(기본 1.4 m, `register.route_free_camera_height`)로 크기를 맞추고,
+둘째 구간부터 앞 구간에 영상 처음·끝 부분 사진을 맞춰 붙임. 그래서 **다음 영상은 앞 영상이 끝난 곳에서 시작해 몇 m 겹치게** 찍으면 됨.
+못 붙은 구간은 옆에 두고 report 에 경고 (화면 "Adjust Position" 으로 옮기기). 실제 영상으로는 아직 시험 전 (합성 데이터만).
+
 학습기 옵션 덧붙이기 (`train.extra_args`, 이름은 `--help` 로 확인한 것만): 예 `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — 같은 이름 기본 옵션(`--bg-mode=modulation`)은 빠지고 이게 씀.
 
 LichtFeld 설정 키 바꾸기 (`train.lichtfeld_overrides`, 12-05): 예 `train: {trainer: lichtfeld, lichtfeld_overrides: {opacity_decay: 0}}`.
@@ -132,8 +139,8 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
    sections:
      - {name: corridor1, video: D:/capture/5차/1.MP4}      # 복도 먼저 (이음부 맞춤 기준)
      - {name: corridor2, video: D:/capture/5차/2.MP4}
-     - {name: room3, import_model: "F:/Sample/4차/2_정합데이터/3b/data"}   # images + sparse/0 이 든 폴더 (영상 없어도 됨)
-     - {name: room4, import_model: "F:/Sample/4차/2_정합데이터/4b/data"}
+     - {name: room3, import_model: "D:/old_run/room3/data"}   # images + sparse/0 이 든 폴더 (영상 없어도 됨)
+     - {name: room4, import_model: "D:/old_run/room4/data"}
    ```
    extract·prior 를 건너뛰고 register 가 그 모델을 `sections\room3\data` 로 가져옴 (사진은 복사, 원본은 그대로. 디스크를 아끼려면 `register.import_hardlink: true`). 진단·학습·정리·채우기는 그대로,
    벽 단계는 도면 좌표가 아니라 건너뜀 (채우기는 점으로 바닥·천장).
@@ -251,7 +258,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
     lingbot_checkpoint: C:/3DGS/lingbot/checkpoints/base-streaming   # model_weights.pt + config.json
   register: {mode: external}
   ```
-  `indoorgs init` 이 `C:\3DGS\lingbot`(또는 `--search` 폴더 아래 lingbot*)에서 찾아 채우고, `indoorgs check` 가 python·torch+CUDA·가중치·flashinfer 대체 모듈을 점검.
+  `indoorgs init` 이 기본 위치 `C:\3DGS\lingbot`·`~/lingbot`(또는 `--search` 폴더 아래 lingbot*)에서 찾아 채우고, `indoorgs check` 가 python·torch+CUDA·가중치·flashinfer 대체 모듈을 점검.
   Windows 는 `--no-compile` + `experiments\lingbot\flashinfer_shim` 을 자동으로 씀. 1,100장: LingBot 약 5분 + 정합 약 40분 (RTX 5090, COLMAP 기본 약 3시간).
   **기본값은 여전히 `two_pass`** (라이선스·검증 남음). 직접 돌린 결과를 쓰려면 예전처럼 `external_poses`(그러면 poses 단계는 안 돎).
   다시 돌리기: `--rerun poses` (이전 출력은 `lingbot_prev_<시각>`). 시간 제한 `register.lingbot_timeout_min: 180`, 8 GB GPU 는 메모리가 모자랄 수 있음
@@ -350,7 +357,7 @@ merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
 - **Brush 반투명 경고**: 보고서에서 반투명 비율 80% 이상이면 VR 에서 벽이 비칠 수 있음 (Brush 기준선 복도 1 = 86.9%). LichtFeld `default` 는 49.4% → 가능하면 LichtFeld
 - **실패한 단계**: 출력 폴더가 `<이름>_failed_<시각>` 으로 옆에 치워지고 원본은 그대로. 로그를 보고 고친 뒤 다시 실행. 실패 폴더는 확인 후 직접 지워도 됨
 - **영상이 화면에서 재생 안 됨**: Osmo Pocket 3 의 HEVC(10bit)는 브라우저가 못 틀 수 있음. 처리에는 문제없고 아래 시간 막대 미리보기만 안 됨 (시간 막대로 시간 고르기는 됨). 미리보기용 H.264 사본:
-  (`F:\Sample\tools\ffmpeg_tool` 안의 ffmpeg.exe) `ffmpeg.exe -i 1.MP4 -vf scale=1920:-2 -c:v libx264 -crf 23 -an 1_preview.mp4` (원본은 그대로 두고 새 파일)
+  ffmpeg 로 `ffmpeg -i 1.MP4 -vf scale=1920:-2 -c:v libx264 -crf 23 -an 1_preview.mp4` (원본은 그대로 두고 새 파일)
 - **화면이 안 열림**: 검은 창의 주소를 브라우저에 직접 입력. 포트가 쓰이고 있으면 다른 IndoorGS 창을 닫기
 
 ## 촬영 팁 (복도 1 진단 결론)

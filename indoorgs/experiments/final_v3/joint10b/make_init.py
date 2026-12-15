@@ -2,8 +2,10 @@
 구간마다 D_s = M_sfm_s @ inv(M_ref_s) 로 옮겨 SfM 배치 (sfmjoint/step2 result.json M_final) 에 맞춤. 복도는 게이지라 D = I.
 위치 sR x + t, 회전 q_R*q, 스케일 + ln s, opacity logit <= 15 (joint9 과 같음). SH 회전은 무시 (방 회전 차이 < 0.8°).
 데이터: joint10/data 이미지·sparse 하드링크 + 이 init.ply.
-  python make_init.py C:/3DGS/final_v3/joint10/data C:/3DGS/final_v3/joint10b/data
+  python make_init.py <project>/joint10/data <project>/joint10b/data
 """
+import os as _os, sys as _sys
+PROJ = _os.environ.get("INDOORGS_PROJECT") or _sys.exit("set INDOORGS_PROJECT to the final_v3 project folder")   # was a lab-PC path
 import json, os, sys
 from pathlib import Path
 import numpy as np
@@ -11,7 +13,7 @@ HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[3] / "src"))
 from indoorgs import plyio
 
-P = Path("C:/3DGS/final_v3")
+P = Path(PROJ)
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
 if dst.exists():
     raise SystemExit(f"{dst} exists")
