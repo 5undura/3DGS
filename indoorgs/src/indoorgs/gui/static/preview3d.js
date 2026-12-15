@@ -44,12 +44,26 @@ export async function createPreview(wrap) {
     g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
     points = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.03, vertexColors: true }));
     scene.add(points);
-    g.computeBoundingBox();
-    if (n) frame(g.boundingBox);
+    if (n) frame(robustBox(pos, n));
     return n;
   }
+  // bounds of the 2nd..98th percentile per axis: merged results can hold a few floaters hundreds of units
+  // away, and framing the full bounding box pushed the scene past the far plane (blank Result view)
+  function robustBox(pos, n) {
+    const step = Math.max(1, Math.floor(n / 20000)), ax = [[], [], []];
+    for (let i = 0; i < n; i += step) for (let k = 0; k < 3; k++) { const v = pos[i * 3 + k]; if (Number.isFinite(v)) ax[k].push(v); }
+    const lo = [], hi = [];
+    for (let k = 0; k < 3; k++) {
+      const a = ax[k].sort((x, y) => x - y);
+      if (!a.length) return new THREE.Box3();
+      lo.push(a[Math.floor(a.length * 0.02)]); hi.push(a[Math.min(a.length - 1, Math.floor(a.length * 0.98))]);
+    }
+    return new THREE.Box3(new THREE.Vector3(...lo), new THREE.Vector3(...hi));
+  }
   function frame(box) {
-    const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3()), s = Math.max(box.getSize(new THREE.Vector3()).length(), 0.1);
+    camera.near = s / 2000; camera.far = Math.max(500, s * 20); camera.updateProjectionMatrix();
     controls.target.copy(c); camera.position.set(c.x - s * 0.6, c.y - s * 0.8, c.z + s * 0.7);
     controls.update(); first = false;
   }
