@@ -89,11 +89,11 @@ def test_init_fills_found_tools(tmp_path, monkeypatch, capsys):
     assert "found" in capsys.readouterr().out
 
 
-def test_init_without_tools_keeps_template(tmp_path, monkeypatch):
+def test_init_without_tools_leaves_paths_empty(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", "")
     assert cli.main(["init", str(tmp_path / "proj"), "--search", str(tmp_path / "empty")]) == 0
     data = yaml.safe_load((tmp_path / "proj" / "project.yaml").read_text(encoding="utf-8"))
-    assert data["tools"]["lichtfeld"] is None and data["tools"]["colmap"].endswith("COLMAP.bat")
+    assert data["tools"]["lichtfeld"] is None and data["tools"]["colmap"] is None and data["tools"]["brush"] is None
 
 
 def test_check_lists_other_candidates(tmp_path, monkeypatch, capsys):

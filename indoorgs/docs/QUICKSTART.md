@@ -1,0 +1,89 @@
+# IndoorGS quick start
+
+From videos to one building PLY. Korean guide with every option: [USAGE.md](USAGE.md).
+
+## 1. Install the tools
+
+| Tool | Version | Where |
+|---|---|---|
+| Python | 3.10+ | python.org (Windows: tick "Add python.exe to PATH") |
+| COLMAP | 4.2.1 (CUDA build) | github.com/colmap/colmap releases |
+| Brush | 0.3.0 | github.com/ArthurBrussee/brush releases (`brush_app.exe` / `brush_app`) |
+| NVIDIA driver | recent | `nvidia-smi` should work in a terminal |
+
+Put COLMAP and Brush anywhere. `C:\tools\...` or a folder on PATH is found automatically. Other folders: pass
+`--search <folder>`, or on Windows set the environment variable `INDOORGS_TOOLS` to that folder.
+
+## 2. Install IndoorGS
+
+**Windows (no terminal)**: double-click `windows\install.bat`. It makes a private Python environment in
+`indoorgs\.venv` and installs everything there. Nothing is installed system-wide.
+
+**Terminal (Windows or Linux)**:
+```
+cd indoorgs
+python -m venv .venv
+.venv\Scripts\activate          # Linux: source .venv/bin/activate
+pip install -e ".[all]"
+```
+
+## 3. Make a project
+
+**Windows**: double-click `windows\new_project.bat`, type a name, fill in the videos when Notepad opens.
+
+**Terminal**:
+```
+indoorgs init D:/scan/my_building
+```
+Open `D:/scan/my_building/project.yaml` and list one video per section:
+```yaml
+sections:
+  - name: corridor             # letters, digits, _ and -
+    video: D:/capture/corridor.mp4
+  - name: room_a
+    video: D:/capture/room_a.mp4
+```
+Tool paths that were not found stay `null`. Fill them in by hand.
+
+## 4. Check
+
+```
+indoorgs check D:/scan/my_building
+```
+Every line should say `ok`: COLMAP (version 4.2.1), Brush (0.3.0), each video, and the GPU line. The GPU line shows
+the splat budget the final training will use.
+
+## 5. Run
+
+```
+indoorgs run D:/scan/my_building
+```
+- It first prints a rough time and disk estimate. If free disk looks too small it stops; free space, or add
+  `--no-disk-check`.
+- Long. Use `--until train` to stop after per-section training, then run again later. Finished stages are
+  skipped, so after a crash or Ctrl+C just run the same command again.
+- One section only: `--section room_a`. Redo from a stage: `--rerun joint` (old results are kept).
+
+Or run it from the local web UI:
+```
+indoorgs gui D:/scan/my_building --open      # Windows: double-click windows\IndoorGS.bat
+```
+
+## 6. Results
+
+| File | What |
+|---|---|
+| `joint/building.ply` | **final** whole-building splats (Brush PLY; opens in SuperSplat, Unity splat plugins) |
+| `qa.json` | checks: `ok`, NaN rows, splat count vs budget, translucency, door fog, link warnings |
+| `report.html` | per-section image counts (extracted / registered / dropped and why), link placement, scores |
+| `link/link.json` | how much each section moved, shared 3D points per doorway |
+| `merged/building.ply` | the merge-only result (used if link or joint is turned off) |
+
+Want a quality score? Set `joint: {holdout_frac: 0.1}`. Contiguous stretches of 10% of the images are held out,
+trained without and scored. This doubles joint time.
+
+## 7. Next
+
+- Filming tips that make the link step work: [CAPTURE.md](CAPTURE.md)
+- Errors and fixes: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
+- All stages and files: [../CONTRACT.md](../CONTRACT.md), design and measurements: [TECH_REPORT.md](TECH_REPORT.md)

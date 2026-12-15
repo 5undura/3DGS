@@ -1,18 +1,18 @@
 # IndoorGS 사용법 (Windows)
 
 **요약**: `windows\install.bat` 한 번 → `windows\new_project.bat` 로 프로젝트 만들기 → `windows\IndoorGS.bat` 로 화면 열기 → 대피도 사진·영상을 화면에 끌어다 놓기 → 걸어간 길 그리기 → **만들기 ▶** → **완성본 보기**.
-터미널 없이 더블클릭만으로 됩니다. 아직 실제 촬영 데이터로 처음부터 끝까지 돌려 보지 않았습니다(→ [PC_CHECKLIST.md](PC_CHECKLIST.md)).
+터미널 없이 더블클릭만으로 됩니다. 실제 데이터 검증: 한 건물(4차·5차 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md).
 
 ## 1. 설치
 
 먼저 있어야 하는 것 (직접 설치. IndoorGS 는 시스템에 아무것도 설치하지 않음):
 - Python 3.10 이상 (설치할 때 "Add python.exe to PATH" 체크)
-- COLMAP 4.2.1 이상 Windows CUDA 빌드 (`COLMAP.bat`)
+- COLMAP 4.2.1 Windows CUDA 빌드 (`COLMAP.bat`). 검증된 버전은 4.2.1 뿐 (다른 버전은 옵션 이름이 다를 수 있어 `indoorgs check` 가 경고)
 - Brush 0.3.0 (`brush_app.exe`) — 기본 학습기
-- (선택) LichtFeld Studio v0.5.4.3 — 고화질. 빌드 방법: [3_train/LICHTFELD_SETUP.md](../../3_train/LICHTFELD_SETUP.md)
+- (선택) LichtFeld Studio v0.5.4.3 — 고화질, GPL, 별도 프로그램. 빌드 방법: https://github.com/MrNeRF/LichtFeld-Studio
 
 그다음 `indoorgs\windows\install.bat` 더블클릭.
-- 저장소 폴더에 `.venv` (이 도구 전용 Python 환경)를 만들고 IndoorGS 와 필요한 패키지(GUI, DXF, scipy)를 그 안에만 설치
+- `indoorgs\.venv` (이 도구 전용 Python 환경)를 만들고 IndoorGS 와 필요한 패키지(GUI, DXF, scipy)를 그 안에만 설치. 예전 설치(`저장소\.venv`)가 있으면 그것을 계속 씀
 - 다시 실행하면 `.venv` 는 그대로 두고 패키지만 갱신. 꼬이면 `.venv` 폴더를 지우고 다시 실행
 - `.venv` 는 git 에 안 올라감 (GitHub Desktop 변경 목록에도 안 보임)
 
@@ -20,7 +20,7 @@
 
 `windows\new_project.bat` 더블클릭 → 이름 입력 (예: `student_hall`).
 - 이름만 쓰면 `%USERPROFILE%\IndoorGS_projects\<이름>`, 전체 경로(`D:\scan\student_hall`)도 됨. **영문 경로 권장**
-- COLMAP·Brush·LichtFeld 를 자동으로 찾아 `project.yaml` 에 적음. 찾는 곳: PATH, `C:\tools`, `%LOCALAPPDATA%`·`Program Files` 의 도구 이름 폴더, bat 맨 위 `SEARCH` 폴더(기본 `F:\Sample\tools`, 깊이 4). 여러 개면 가장 최근 파일
+- COLMAP·Brush·LichtFeld 를 자동으로 찾아 `project.yaml` 에 적음. 찾는 곳: PATH, `C:\tools`, `%LOCALAPPDATA%`·`Program Files` 의 도구 이름 폴더, 환경 변수 `INDOORGS_TOOLS` 또는 bat 맨 위 `SEARCH` 폴더(깊이 4). 여러 개면 가장 최근 파일. 못 찾으면 `project.yaml` 에 `null` 로 남음
 - 도구가 다른 곳에 있으면 메모장으로 `new_project.bat` 을 열어 맨 위 `SEARCH`·`PROJECTS` 를 고치면 됨
 
 ## 3. 영상 넣기
@@ -30,9 +30,9 @@
 ```yaml
 sections:
   - name: corridor1          # 영문·숫자·_·- (폴더 이름이 됨)
-    video: F:/Sample/4차/up/1.MP4
+    video: D:/capture/corridor1.MP4
   - name: room_b117
-    video: F:/Sample/4차/up/2.MP4
+    video: D:/capture/room_b117.MP4
 train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 ```
 저장하고 메모장을 닫으면 `indoorgs check` 결과가 나옵니다 (도구·영상 있음/없음, 자동으로 찾은 다른 후보).
@@ -279,13 +279,12 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   남는 칸 때문에 목록 밖 사진 몇 장(`extra`)이 평가로 빠지거나 목록 사진 몇 장(`dropped`)이 빠질 수 있음 (보통 0~2장).
   Brush 는 PSNR 을 고정 목록만으로 평균 (`psnr_all` = 전부), LichtFeld 는 metrics.csv 평균이라 `extra` 가 섞임. 기준선과 비교할 때는 기준선도 같은 설정으로.
 
-### 첫 실제 실행: 기준선 먼저 (`examples\first_run\project.yaml`)
-처음엔 Brush 기준선(1920 / 300만 / SH2 / 30,000)만 돌리고 벽 기능(초기 점·붙이기·정리·재학습)은 끔 → `--until train` →
-eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷한지 확인. 그다음 한 칸씩 (한 번에 하나만 바꾸고 `3_train\README.md` 표에 기록):
-1. 기준선 (위 파일 그대로)
+### 학습 설정 실험 (선택)
+학습 설정을 바꿔 볼 때는 한 번에 하나만 바꾸고, 바꾸기 전 결과를 남겨 둔다. `train: {eval_split: true}` 로 PSNR 을 잰다.
+1. 기준선: `train: {trainer: brush, preset: default}` (1920 / 300만 / SH2 / 30,000)
 2. `walls: {seed: true}` — 흰 벽 면에 초기 점
-3. + `walls: {snap: true, flatten: true}`, `finetune: {enabled: true}` — 붙이고 납작하게 + 1000 반복 재학습 (Brush 만)
-4. `train: {trainer: lichtfeld}` + `walls: {seed: true}` (snap·finetune 끔) — LichtFeld MRNF (복도 1 최고 26.79 / 49.4%)
+3. `train: {trainer: lichtfeld}` — LichtFeld MRNF (GPL, 별도 설치)
+예시 설정: `examples\first_run\project.yaml`.
 비교 숫자: PSNR, 반투명 비율, **새 시점 비침 % (벽 / 바닥)** (보고서 표. 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 시점에서 본 맞춘 면 중 덮임 0.5 미만 넓이, 괄호 = 0.9 미만. 낮을수록 좋음. 도면 좌표 구간만). '벽 비침 (학습 시점)' 은 예전 값 — 겹친 반투명 스플랫이 학습 시점에서는 불투명해 보여 실제보다 낮게 나옴 (복도 1·2: 0.0% 인데 뷰어에서 비침). 이미 있는 PLY 는 `python experiments\seethrough\measure.py <ply> <planes.json> <data_clean>` (CPU, 그림 포함)
 **VR 시점 비침 % (12-04, 보고서 표 마지막 열)**: 걸어 다닌 길 둘레 눈높이 1.6·1.2 m 에서 벽을 정면으로·바닥을 아래로 본 광선 중 면 ±5 cm 안 스플랫만으로
 덮임 0.5 미만 (괄호 0.9 미만 + 가장 비치는 벽). 면 뒤 안개·바닥 아래 거울상이 가린 것은 '막힘'으로 안 셈 (VR 은 두 눈·움직임이 있어 깊이가 틀린 안개가 비쳐 보임).
@@ -294,7 +293,7 @@ eval.json·stats.json 이 복도 1 기록(PSNR 25.75, 반투명 86.9%)과 비슷
 ### 건물 전체 연결·학습 (12-12, 기본 켜짐: link → joint → qa)
 merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
 - **link**: merge 배치를 시작값으로, 구간이 만나는 곳(도면 문 + 카메라가 가까운 곳) 사진끼리 매칭하고 전체 BA. 손 보정 없이 배치를 다시 찾음 (5차: 90° 틀린 방 포함, 손 배치보다 held-out +0.49 dB). 결과 `link/link.json`. 7,200장 기준 약 8시간 (BA 가 CPU). 중간에 끊겨도 다시 실행하면 이어 함.
-- **joint**: 모든 사진을 건물 좌표로 한 번에 Brush 학습. 시작 스플랫 = `merged/parts` 를 link 보정만큼 옮긴 것. 결과 `joint/building.ply` (최종). 큰 GPU 필요 (5090: 1500만, 26분). `joint.holdout_frac: 0.1` 이면 먼저 연속 구간 10% 를 빼고 한 번 더 학습해 점수를 냄 (시간 2배).
+- **joint**: 모든 사진을 건물 좌표로 한 번에 Brush 학습. 시작 스플랫 = `merged/parts` 를 link 보정만큼 옮긴 것. 결과 `joint/building.ply` (최종). 스플랫 예산은 GPU 에 맞춤 (`gpu_profile: auto`, nvidia-smi: 32 GB 1500만(5090 26분 실측), 24 GB 1000만, 16 GB 700만, 12 GB 500만, 8 GB 300만 — 32 GB 외에는 추정값). `joint.max_splats` 로 직접 정할 수 있음. `joint.holdout_frac: 0.1` 이면 먼저 연속 구간 10% 를 빼고 한 번 더 학습해 점수를 냄 (시간 2배).
 - **qa**: 최종 PLY 검사 (NaN, 스플랫 수, 반투명 비율, 문 안개, link 경고) → `qa.json`. 경고만 함.
 끄기: `link: {enabled: false}`, `joint: {enabled: false}` (그러면 최종은 merged/building.ply).
 

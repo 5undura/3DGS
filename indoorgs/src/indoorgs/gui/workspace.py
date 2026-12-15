@@ -24,10 +24,10 @@ PLACEHOLDER = "video1"
 NEW_TEMPLATE = """\
 # IndoorGS project settings (created by the GUI). Format: indoorgs/CONTRACT.md
 tools:
-  colmap: C:/tools/colmap/COLMAP.bat
-  brush: C:/tools/brush/brush_app.exe
+  colmap: null               # path to COLMAP 4.2.1 (set it if auto-detection did not find it)
+  brush: null                # path to Brush 0.3.0
   lichtfeld: null
-gpu_profile: 8gb
+gpu_profile: auto
 sections:
   - name: video1             # placeholder: replaced when the first video is added
     video: ""
@@ -193,10 +193,9 @@ def new_project(folder: Path) -> Path:
     try:                                   # auto-detect tools (same way as cli init)
         from .. import tools_detect as td
         found = td.best(td.find_tools([]))
-        for name, line in (("colmap", "  colmap: C:/tools/colmap/COLMAP.bat"),
-                           ("brush", "  brush: C:/tools/brush/brush_app.exe"), ("lichtfeld", "  lichtfeld: null")):
+        for name in ("colmap", "brush", "lichtfeld"):
             if found.get(name):
-                text = text.replace(line, f"  {name}: {td.yaml_path(found[name])}", 1)
+                text = td.set_tool_line(text, name, found[name])
         from .. import lingbot as lb
         text = lb.add_to_yaml(text, lb.discover())
     except Exception:  # noqa: BLE001  (defaults if not found)

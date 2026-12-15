@@ -1,0 +1,55 @@
+# How to film for IndoorGS
+
+IndoorGS does not require a capture protocol, but these habits make registration and the automatic building link
+much more reliable. They come from what failed on the validation building (white walls, dark rooms, look-alike
+corridors).
+
+## Split the building into sections
+
+- **One video per section**: a corridor, a room, or a short chain of small rooms. About 3–8 minutes each.
+  IndoorGS keeps up to 1,100 sharp frames per video (`extract.max_frames`).
+- **Sections must overlap.** The link step joins sections where their cameras come close (within 2.5 m) and where
+  the same features are seen from both sides.
+  - Film every doorway from both sections: walk up to the door, look through it, look back.
+  - Start or end each room video in the corridor it opens to. This also tells the automatic placement which way
+    the room faces.
+- Keep one capture session per building. Do not mix videos filmed on different days with furniture moved, or with
+  different lighting, into one project.
+
+## Moving the camera
+
+- **Walk slowly** and turn slowly. Fast head turns blur frames and break the frame-to-frame chain.
+- **Keep the camera level** (a gimbal camera like the Osmo Pocket helps). Registration assumes level frames to fix
+  the roll of long straight corridors.
+- Hold it at a steady height. Scale is estimated from an assumed camera height of 1.4 m above the floor, unless you
+  measure one length (see below).
+- Point at walls at an angle, not straight on. Include corners, door frames, signs, furniture: anything with
+  texture.
+- Coming back through a place you already filmed is good. It closes loops and removes drift.
+
+## Light and scene
+
+- Lights on, exposure as constant as possible. Avoid filming straight into windows.
+- No people walking through, no moving doors during a take.
+- Glass, mirrors and shiny floors have not been tested and will likely produce ghost geometry.
+
+## Optional extras
+
+- **Floor plan** (evacuation map photo, DXF or SVG): used as a weak hint for room positions and doors. A photo of
+  a map is never treated as exact. Drag it into the web UI (`indoorgs gui`).
+- **Rough walking route**: drawn on the plan in the UI. Each frame gets a ±0.5 m hint that helps reject wrong
+  matches between look-alike corridors. Optional.
+- **One measured length** gives true scale. A corridor width or ceiling height measured with a tape is enough:
+  ```yaml
+  scale:
+    known_length:
+      - {kind: corridor_width, value_m: 2.41, section: corridor}
+      - {kind: ceiling_height, value_m: 2.65}
+  ```
+  Other kinds (`door_height`, `points`) and details: `src/indoorgs/colmap/known_length.py`.
+
+## Camera settings
+
+- 4K or 1080p, 24–60 fps. Validation used 4K video from a gimbal camera (DJI Osmo Pocket 3).
+- Turn off digital stabilization modes that crop or warp the frame if your camera allows it. A gimbal is better.
+- Fixed white balance if possible.

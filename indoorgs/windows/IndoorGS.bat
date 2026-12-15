@@ -1,10 +1,12 @@
 @echo off
 rem IndoorGS screen (double-click, or drag a project folder onto this file).
-rem Runs: <repo>\.venv\Scripts\indoorgs.exe gui <project> --open
+rem Runs: indoorgs\.venv\Scripts\indoorgs.exe gui <project> --open
 rem The screen is a local web page (127.0.0.1). Close this window to stop it.
 setlocal
+for %%I in ("%~dp0..") do set "PKG=%%~fI"
 for %%I in ("%~dp0..\..") do set "REPO=%%~fI"
-set "IG=%REPO%\.venv\Scripts\indoorgs.exe"
+set "IG=%PKG%\.venv\Scripts\indoorgs.exe"
+if not exist "%IG%" set "IG=%REPO%\.venv\Scripts\indoorgs.exe"
 if not exist "%IG%" goto :no_install
 
 set "PROJ=%~1"

@@ -17,6 +17,9 @@ from indoorgs.stages.merge import Merge
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
+# synth and these tests read the parent repo's tools/layout_v4.json; absent in the public export
+pytestmark = pytest.mark.skipif(not (REPO / "tools" / "layout_v4.json").is_file(),
+                                reason="needs the parent repo's tools/layout_v4.json")
 _spec = importlib.util.spec_from_file_location("il_synth", ROOT / "experiments" / "import_layout" / "synth.py")
 synth = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(synth)

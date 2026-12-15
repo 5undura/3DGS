@@ -1,12 +1,13 @@
 @echo off
 rem IndoorGS install (double-click).
-rem Makes a private Python environment <repo>\.venv next to the indoorgs folder
-rem and installs IndoorGS into it: pip install -e indoorgs[all]  (all = gui, space, fill).
+rem Makes a private Python environment indoorgs\.venv and installs IndoorGS into it:
+rem pip install -e indoorgs[all]  (all = gui, space, fill). An older install at <parent>\.venv is reused.
 rem Nothing is installed system-wide. Python itself must be installed by you.
 setlocal
 for %%I in ("%~dp0..") do set "PKG=%%~fI"
 for %%I in ("%PKG%\..") do set "REPO=%%~fI"
-set "VENV=%REPO%\.venv"
+set "VENV=%PKG%\.venv"
+if not exist "%VENV%\Scripts\python.exe" if exist "%REPO%\.venv\Scripts\python.exe" set "VENV=%REPO%\.venv"
 set "VPY=%VENV%\Scripts\python.exe"
 
 if not exist "%PKG%\pyproject.toml" goto :no_pkg
@@ -40,7 +41,7 @@ echo.
 echo Done. Next:
 echo   1. new_project.bat  - make a project folder
 echo   2. IndoorGS.bat     - open the screen; or drag a project folder onto it
-echo Guide: indoorgs\docs\USAGE.md
+echo Guide: docs\QUICKSTART.md (English), docs\USAGE.md (Korean)
 pause
 exit /b 0
 

@@ -1,48 +1,90 @@
 # IndoorGS
 
-실내 공간 영상을 버튼 한 번으로 한 건물 좌표의 3DGS(PLY)로 만드는 도구. 계획: [`docs/IndoorGS_PLAN.md`](../docs/IndoorGS_PLAN.md), 약속(폴더·파일 형식·함수 모양): [`CONTRACT.md`](CONTRACT.md).
+Turn indoor walkthrough videos — one video per corridor or room — into **one building-wide 3D Gaussian Splatting
+PLY**, with the sections placed and joined automatically. Built for hard indoor scenes: white walls, dark rooms,
+look-alike corridors. Output is meant for VR (Unity) and web viewers.
 
-**설치·사용법: [`docs/USAGE.md`](docs/USAGE.md)** (Windows, 더블클릭 `windows/install.bat` → `new_project.bat` → `IndoorGS.bat`).
-실제 PC 에서 확인할 것: [`docs/PC_CHECKLIST.md`](docs/PC_CHECKLIST.md).
-팀원(5070) 따라 하기: [`docs/TEAMMATE_5070.md`](docs/TEAMMATE_5070.md).
+> **Status: alpha (0.1.0).** Validated end to end on one building (two separate captures, 5–6 sections,
+> ~7,200 images) on Windows with an RTX 5090 / 5070. Linux runs the test suite (fake tools) but has not done a
+> full real run. Expect rough edges and please report them.
 
-지금 상태 (2026-11-27): **1차(A 코어·CLI, B 공간, C 보강·합치기, D GUI) + 2차(E 도면 불러오기·검사, F SH 회전·재실행·취소, G 설치·문서) 모두 합쳐짐.**
-- 추출 → 동선 위치 → 정합 → 진단 → 학습(Brush·LichtFeld) → 보강 → 합치기 → 보고서 단계가 모두 코드로 있음
-- 로컬 웹 화면 5개(프로젝트·공간·동선·실행·결과), DXF·SVG·도면 사진 불러오기, 실행 중지, 도구 자동 찾기(`init`·`check`), Windows 더블클릭 bat
-- 테스트 159개 통과 (리눅스, 가짜 COLMAP·학습기). **실제 촬영 데이터·Windows 도구로는 아직 끝까지 안 돌려 봄** → `docs/PC_CHECKLIST.md`
+한국어: [docs/USAGE.md](docs/USAGE.md) · 기술보고서 [docs/TECH_REPORT.md](docs/TECH_REPORT.md) ·
+개발 과정 [docs/RND_HISTORY.md](docs/RND_HISTORY.md)
 
-개발자용 (터미널):
+## What it does
+
 ```
-pip install -e ".[all,dev]"                       # 또는 windows/install.bat (.venv)
-indoorgs init D:/scan/student_hall --search F:/Sample/tools   # project.yaml, 도구 자동 찾기
-indoorgs check D:/scan/student_hall               # 도구·영상 점검, 다른 후보
-indoorgs status D:/scan/student_hall              # 구간 × 단계 표
-indoorgs run D:/scan/student_hall [--section room_b117] [--until register]
-indoorgs run D:/scan/student_hall --rerun train   # train 부터 다시: train/<학습기>_<프리셋>_2 새 폴더, 뒤 단계 결과는 _prev_<시각> 으로 보존
-indoorgs gui D:/scan/student_hall --open          # 로컬 웹 화면
-PYTHONPATH=src python -m pytest -q
+videos ─► extract ─► register (COLMAP) ─► diagnose ─► train per section (Brush)
+       ─► merge ─► link (joint SfM + bundle adjustment) ─► joint (train the whole building) ─► qa ─► report
 ```
 
-## 에이전트 작업 (1차, 병렬 — 끝나서 합쳐짐)
+- **Robust registration for white walls**: two-pass COLMAP with pair verification, fold detection, revisit
+  refinement and recovery of dropped frames. An optional floor plan and rough walking route act as weak priors.
+- **Automatic building assembly (link)**: matches images where sections meet (doorways), aligns each section with a
+  checked similarity transform (retries when a fit looks wrong), and runs one bundle adjustment over all images.
+  No manual placement.
+- **Whole-building training (joint)**: trains every image in building coordinates at once, starting from the
+  per-section results. This removes the door "curtains" and see-through walls that appear when separately trained
+  sections are merged.
+- **Quality check (qa)**: NaN/inf, splat budget, translucency, door fog, link warnings → `qa.json`.
+- **Resumable and safe**: finished stages are skipped; `--rerun <stage>` keeps previous results.
+- Local web UI (floor plan import from DXF/SVG/photo, route drawing, run, results), Windows double-click scripts.
 
-각 에이전트는 자기 파일만 고치고, 다른 모듈과는 CONTRACT.md 4절의 파일로만 주고받는다. 브랜치 `indoorgs`.
+Measured on the validation building (details in `docs/TECH_REPORT.md`):
 
-**A 코어·CLI** — `stages/extract.py, register.py, diagnose.py, train.py`, `trainers/`, `cli.py`
-- 저장소의 `1_extract/pick_best.py`, `2_register/register_all.ps1`, `tools/diagnose.py`, `3_train/*_eval.ps1` 를 파이썬 단계로 옮김
-- register: priors.json 이 있으면 COLMAP `pose_prior_mapper` (스키마·옵션은 COLMAP 4.2.1 `-h` 로 확인 후 고정), 실패 시 `mapper`
-- 완료 기준: 4차 복도 1 영상으로 `indoorgs run --until train` (preset fast) 이 끝까지 돌고 eval.json·stats.json 이 생김
+| | held-out PSNR | note |
+|---|---|---|
+| per-section training + merge (best tuned) | 27.99 | manual placement |
+| IndoorGS pipeline (link + joint, automatic) | 29.23 | same quality as the best hand-built result (29.19) |
+| second capture, no manual placement | +0.69 dB vs hand layout | +2.43 dB near doors |
 
-**B 공간 도구** — `pathing.py`, `stages/prior.py`, `space/` (새로)
-- `space/`: 박스 편집 데이터 모델(추가·이동·크기·회전·문 구멍), DXF·SVG 벽 선 → 방 다각형, 도면 사진 → 선 검출 초안(반자동)
-- 완료 기준: 박스 3개 + 문 2개를 코드로 만들어 plan.json 저장·읽기 왕복, DXF 예제 하나에서 방 다각형 추출
+## Requirements
 
-**C 보강·합치기** — `stages/fill.py, merge.py`
-- `tools/fill/fill_section.py`, `merge_holes.py` 를 함수로, 바닥·천장 높이는 plan.json 이 있으면 그 값
-- merge: 공간 정합 구간은 변환 없이 합치고 문 근처 미세 정렬, 없으면 layout.json, 도면 구간 둘 이상이면 촬영 범위(scope.json) 밖 중복 스플랫 자르기
-- 완료 기준: 4차 결과 PLY 두 구간을 `tools/layout_v4.json` 으로 합친 building.ply 가 기존 `place.py` 결과와 같음
+- Python 3.10+
+- NVIDIA GPU. Per-section training fits in 8 GB; the whole-building splat budget scales with memory
+  (`gpu_profile: auto`, 32 GB → 15M splats measured; smaller budgets are estimates).
+- [COLMAP](https://github.com/colmap/colmap) **4.2.1** (BSD) — the verified version
+- [Brush](https://github.com/ArthurBrussee/brush) **0.3.0** (Apache 2.0) — the default trainer
+- Disk: roughly 5–7 GB per 1,000 images (`indoorgs run` prints an estimate and checks free space first)
+- Time (RTX 5090, 5 sections / 7,200 images): registration 3–4 h per section, section training ~20 min each,
+  link ~8 h (COLMAP's bundle adjustment runs on the CPU), joint ~30 min.
 
-**D GUI** — `gui/` (새로), `stages/report.py`
-- 로컬 웹(FastAPI) 화면 4개: 프로젝트 / 공간(박스 편집 + 3D 미리보기, 브러시 동선, 영상 보며 고정점 찍기) / 실행 / 결과
-- 처음엔 `examples/demo` 를 가짜 데이터로 화면부터, 그다음 `stages.base.status`·`run_all` 연결
-- 완료 기준: demo 프로젝트에서 박스를 옮기고 동선을 그려 저장하면 plan.json·path.json 이 계약 형식으로 바뀜
-- 2차(E): 공간 화면 "도면 불러오기"(DXF·SVG·사진 → 초안 미리보기 → 바꾸기/추가하기, 원본은 `floorplan/source/`), 오른쪽 검사 목록(`/api/plan/validate`), 방을 옮기면 그 방 벽의 문이 따라감, 배경 정렬은 `source.image_align`
+Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map (CC BY-NC — non-commercial only,
+3.5–4.7× faster registration).
+
+## Quick start
+
+See **[docs/QUICKSTART.md](docs/QUICKSTART.md)**. In short:
+
+```
+pip install -e ".[all]"                    # Windows: double-click windows\install.bat
+indoorgs init D:/scan/my_building          # finds COLMAP / Brush, writes project.yaml
+# edit project.yaml: one entry per video under sections:
+indoorgs check D:/scan/my_building         # tools, videos, GPU
+indoorgs run D:/scan/my_building           # result: joint/building.ply, qa.json, report.html
+indoorgs gui D:/scan/my_building --open    # or use the local web UI
+```
+
+How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)**.
+
+## Limits
+
+- One validated building so far. Glass, mirrors, stairs and multiple floors are untested.
+- Sections must overlap at doorways (film through each door from both sides).
+- 82–88% of splats stay semi-transparent (Brush has no opacity regularization); visible fog near doors remains.
+- Scale comes from an assumed hand-held camera height (1.4 m) unless you give one measured length
+  (`scale.known_length`).
+- Not yet checked on a VR headset for frame rate at 15M splats.
+
+## Development
+
+```
+pip install -e ".[all,dev]"
+PYTHONPATH=src python -m pytest -q          # ~760 tests with fake COLMAP / Brush, a few minutes
+```
+File formats and stage contracts: [CONTRACT.md](CONTRACT.md).
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). COLMAP, Brush and the optional tools are separate
+programs under their own licenses; IndoorGS calls them and ships none of their code.

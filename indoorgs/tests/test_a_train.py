@@ -195,17 +195,18 @@ def test_eval_split_default_off_trains_all_photos(tmp_path, monkeypatch):
     assert ev["eval_split"] is False and ev["psnr"] is None
 
 
-def test_first_run_example_is_baseline():
-    """examples/first_run/project.yaml: Brush baseline unchanged; wall features, cleanup and retraining that affect training are off"""
+def test_first_run_example_is_a_default_multi_section_project():
+    """examples/first_run/project.yaml: loads, several sections, Brush default preset (baseline numbers unchanged),
+    link / joint / qa on, no personal paths, tools left for init to fill"""
     from indoorgs import config
-    from indoorgs.stages.finetune import fingerprint  # noqa: F401  (import check only)
-    c = config.load(Path(__file__).resolve().parents[1] / "examples" / "first_run" / "project.yaml")
-    assert (c.train.trainer, c.train.preset, c.train.eval_split) == ("brush", "default", True)
+    f = Path(__file__).resolve().parents[1] / "examples" / "first_run" / "project.yaml"
+    c = config.load(f)
+    assert (c.train.trainer, c.train.preset) == ("brush", "default") and len(c.sections) >= 2
     pr = REGISTRY["brush"].presets()["default"]
     assert (pr.width, pr.cap, pr.sh, pr.iters) == (1920, 3_000_000, 2, 30_000)
-    w = c.walls
-    assert (w.seed, w.snap, w.flatten, w.repair, w.remove_behind) == (False,) * 5
-    assert not c.cleanup.enabled and not c.finetune.enabled
+    assert c.link.enabled and c.joint.enabled and c.qa.enabled and c.gpu_profile == "auto"
+    assert c.tools.colmap is None and c.tools.brush is None
+    assert "Sample" not in f.read_text(encoding="utf-8")
 
 
 def test_train_extra_args_appended(tmp_path, monkeypatch):

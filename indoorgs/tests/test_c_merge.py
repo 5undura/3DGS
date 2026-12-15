@@ -12,7 +12,7 @@ from indoorgs.fillcore import align
 from indoorgs.project import Project
 from indoorgs.stages.base import StageContext
 from indoorgs.stages.merge import Merge, read_layout
-from test_c_plyio import load_tool, random_ply, rot, REPO
+from test_c_plyio import load_tool, random_ply, rot, REPO, needs_repo_tools
 
 
 def project(root: Path, names):
@@ -33,6 +33,7 @@ def put_train(pr, name, ply, fill=False):
     plyio.write(p.fill_ply if fill else p.train_run("brush", "default") / "splat.ply", ply)
 
 
+@needs_repo_tools
 def test_layout_v4_matches_existing_formula(tmp_path):
     """Done criterion: merge with sections 1 and 2 of tools/layout_v4.json = realign_layout.apply(M, P)
     (existing placement formula)."""
@@ -68,6 +69,7 @@ def test_layout_v4_matches_existing_formula(tmp_path):
     assert len(kept) == 1 and json.loads(kept[0].read_text(encoding="utf-8"))["1"] == v4["1"]
 
 
+@needs_repo_tools
 def test_layout_v4_unity_fix_noted(tmp_path):
     v4 = json.loads((REPO / "tools" / "layout_v4.json").read_text(encoding="utf-8"))
     v4["section_keys"] = {"r5": "5"}

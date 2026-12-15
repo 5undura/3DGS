@@ -1,9 +1,9 @@
-# 형식 예시 (영상 없음). 학생회관 지하 복도 1 + 33B117 을 박스로 대충 놓은 것 — 치수는 예시값
+# Format example (no videos): a corridor and one room drawn roughly as boxes. Sizes are examples.
 tools:
-  colmap: C:/tools/colmap/COLMAP.bat
-  brush: C:/tools/brush/brush_app.exe
+  colmap: null
+  brush: null
   lichtfeld: null
-gpu_profile: 8gb
+gpu_profile: auto
 sections:
   - name: corridor1
     video: D:/capture/1.MP4

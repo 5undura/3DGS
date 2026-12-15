@@ -45,7 +45,7 @@ def test_add_section_by_path_keeps_comments(client, proj, tmp_path):
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "video3"
     text = (proj / "project.yaml").read_text(encoding="utf-8")
-    assert text.startswith("# 형식 예시")                       # comments kept
+    assert text.startswith("# Format example")                       # comments kept
     cfg = config_mod.parse(yaml.safe_load(text))
     assert [s.name for s in cfg.sections] == ["corridor1", "room_b117", "video3"]
     assert cfg.sections[-1].video == v.as_posix()

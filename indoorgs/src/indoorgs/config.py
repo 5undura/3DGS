@@ -648,7 +648,8 @@ class LinkCfg:
     """SfM-level link + whole-building bundle adjustment (stages/link.py, colmap/sfm_link.py). Runs after merge with
     merge's placement as the start (2+ sections, tools.colmap). 5th scan (5 sections, 7,192 images): found every room
     placement without manual offsets (a room auto-placed 90 deg wrong included), +0.49 dB held-out PSNR over the
-    hand-tuned layout. Slow: bundle adjustment ran on the CPU (~2.5 h x 2 for 7,200 images)."""
+    hand-tuned layout. Slow: bundle adjustment ran on the CPU (COLMAP 4.2.1 Windows build, no CUDA Ceres): the whole link took
+    ~8 h for 7,200 images."""
     enabled: bool = True
     ref: str | None = None            # reference section (gauge); null = the section touching most others
     contact_m: float = 2.5            # sections touch where their cameras come this close (start placement)
@@ -679,15 +680,18 @@ class JointCfg:
     """Whole-building training (stages/joint.py) after link: every image in building coordinates, initial splats
     = merge's per-section results (merged/parts) moved by each section's link correction. 5th scan: SfM points alone
     as the start gave 98.7% semi-transparent splats and a dark smear (r6); starting from the section splats fixed it
-    (joint10b 26.48 vs 26.11 dB held-out, joint10c 29.19 all images). Needs a large GPU (5090: 15M splats, 26 min)."""
+    (joint10b 26.48 vs 26.11 dB held-out, joint10c 29.19 all images). Splat budget follows the GPU (gpu.joint_budget:
+    32 GB 15M, measured on a 5090 in 26 min; smaller GPUs get less)."""
     enabled: bool = True
     layout: str = "link"              # link (link/layout.json, falls back to merge if link is off/failed) | merge
     init: str = "parts"               # parts (merged/parts moved) | points (link model points; not recommended)
-    max_splats: int = 15_000_000      # raised to the initial count if lower (Brush crashes when cap < initial)
+    # null = GPU budget (gpu.joint_budget). Raised to the initial count if lower (Brush crashes when cap < initial)
+    max_splats: int | None = None
     iters: int = 30_000
     width: int = 1920
     sh: int = 2
-    max_init: int = 16_000_000        # initial splats above this: least opaque dropped (Brush dies above 16.77M)
+    # initial splats above this: least opaque dropped (Brush dies above 16.77M). null = same as the splat budget
+    max_init: int | None = None
     max_opacity_logit: float = 15.0   # clamp saturated initial opacity (joint7: NaN/inf from logits > 15)
     # held-out check (qa): train once more without contiguous trajectory chunks (frac of images) and score them.
     # 0 = off (one final training on all images). Every-8th frames overstate quality (neighbours nearly identical).
@@ -731,7 +735,7 @@ class ScaleCfg:
 class ProjectConfig:
     sections: list[Section]
     tools: Tools = field(default_factory=Tools)
-    gpu_profile: str = "8gb"         # 8gb | 12gb
+    gpu_profile: str = "auto"        # auto (nvidia-smi) | 8gb | 12gb | 16gb | 24gb | 32gb (gpu.py)
     extract: ExtractCfg = field(default_factory=ExtractCfg)
     register: RegisterCfg = field(default_factory=RegisterCfg)
     diagnose: DiagnoseCfg = field(default_factory=DiagnoseCfg)
@@ -751,7 +755,7 @@ class ProjectConfig:
 
 
 _ENUMS = {
-    ("gpu_profile",): {"8gb", "12gb"},
+    ("gpu_profile",): {"auto", "8gb", "12gb", "16gb", "24gb", "32gb"},
     ("register", "matcher"): {"sequential", "exhaustive"},
     ("register", "mapper"): {"incremental", "global"},
     ("register", "pass2_mapper"): {"incremental", "global"},
@@ -808,7 +812,7 @@ def parse(data: dict) -> ProjectConfig:
     cfg = ProjectConfig(
         sections=sections,
         tools=_build(Tools, data.get("tools"), "tools"),
-        gpu_profile=data.get("gpu_profile", "8gb"),
+        gpu_profile=data.get("gpu_profile", "auto"),
         extract=_build(ExtractCfg, data.get("extract"), "extract"),
         register=_build(RegisterCfg, data.get("register"), "register"),
         diagnose=_build(DiagnoseCfg, data.get("diagnose"), "diagnose"),

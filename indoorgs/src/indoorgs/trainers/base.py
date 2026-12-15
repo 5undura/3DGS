@@ -17,9 +17,10 @@ class Preset:
     note: str = ""
 
 
-# Caps per GPU memory. 12gb also defaults to 1920: 2560 gave no gain in the corridor 1 experiments (Brush and
-# LichtFeld)
-GPU_LIMITS = {"8gb": {"max_cap": 3_000_000}, "12gb": {"max_cap": 4_000_000}}
+# Caps per GPU memory (gpu.PROFILES "section"). Bigger GPUs also default to 1920: 2560 gave no gain in the corridor 1
+# experiments (Brush and LichtFeld)
+from .. import gpu as _gpu
+GPU_LIMITS = {k: {"max_cap": v["section"]} for k, v in _gpu.PROFILES.items()}
 
 
 @dataclass
@@ -110,4 +111,4 @@ class TrainerAdapter:
 
     @staticmethod
     def clamp_cap(preset: Preset, gpu: str) -> int:
-        return min(preset.cap, GPU_LIMITS.get(gpu, GPU_LIMITS["8gb"])["max_cap"])
+        return min(preset.cap, GPU_LIMITS[_gpu.resolve(gpu)]["max_cap"])

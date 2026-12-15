@@ -524,3 +524,40 @@ def test_joint_fallback_no_bounds_keeps_whole(tmp_path):
     from indoorgs.stages import joint as jmod
     pr = make_two_sections(tmp_path / "p")
     assert jmod.bounds_keep(pr, "room", tmp_path / "x.ply", np.eye(4)) is None
+
+
+def test_joint_budget_from_gpu_caps_init(tmp_path, monkeypatch):
+    """joint.max_splats unset: the GPU budget sets both the cap and the initial count (small GPUs do not crash)."""
+    from indoorgs import gpu
+    from indoorgs.stages import joint as jmod
+    from indoorgs.stages.link import Link
+    pr = make_two_sections(tmp_path / "p")
+    pr.cfg.joint.max_splats = None
+    monkeypatch.setattr("indoorgs.colmap.runner.run", fake_colmap(pr, []))
+    assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
+    parts = pr.merged / "parts"
+    parts.mkdir()
+    for n, op in (("corr", [3.0, -4.0]), ("room", [2.0, 1.0])):
+        ply = plyio.make(2, plyio.brush_names(2))
+        ply.data["rot_0"] = 1.0
+        ply.data["opacity"] = op
+        plyio.write(parts / f"{n}.ply", ply)
+    cmds = []
+
+    def brush(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        cmds.append(cmd)
+        out = Path(cmd[cmd.index("--export-path") + 1])
+        plyio.write(out / f"export_{cmd[cmd.index('--total-steps') + 1]}.ply", plyio.read(Path(cmd[1]) / "init.ply"))
+        return ToolResult(0, [])
+    monkeypatch.setattr("indoorgs.colmap.runner.run", brush)
+    monkeypatch.setattr(jmod.REGISTRY["brush"], "detect",
+                        lambda exe: type("I", (), {"found": True, "message": "", "missing_options": []})())
+    monkeypatch.setattr(gpu, "joint_budget", lambda profile: (3, "8gb"))
+    res = jmod.Joint().run(StageContext(pr, None, None, lambda m: None))
+    assert res.ok, res.message
+    rec = json.loads((pr.joint / "joint.json").read_text())
+    assert rec["gpu"] == {"profile": "8gb", "budget": 3, "max_splats": 3, "max_init": 3}
+    assert rec["init"]["count"] == 3 and rec["init"]["capped_dropped"] == 1
+    assert cmds[-1][cmds[-1].index("--max-splats") + 1] == "3"
+    assert sorted(plyio.read(pr.joint_ply).data["opacity"].tolist()) == [1.0, 2.0, 3.0]   # least opaque (-4) dropped

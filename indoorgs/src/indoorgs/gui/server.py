@@ -56,6 +56,7 @@ from . import plan_import, post, workspace
 STATIC = Path(__file__).parent / "static"
 LOG_NAME = re.compile(r"^[A-Za-z0-9_\-]+\.log$")
 CHUNK = 1 << 20
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
 
 
 def _within(path: Path, root: Path) -> bool:
@@ -152,6 +153,21 @@ def create_app(project_root: str | Path) -> FastAPI:
     holder = {"root": Path(project_root).resolve()}      # may change via File > Open
     Project(holder["root"])                      # settings errors surface right at startup
     app = FastAPI(title="IndoorGS")
+
+    @app.middleware("http")
+    async def _local_only(request: Request, call_next):
+        """Local tool: answer only requests addressed to this machine (blocks DNS rebinding) and refuse writes sent
+        from other web pages (cross-site Origin). TestClient's host "testserver" is allowed for the tests."""
+        host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        if host not in LOCAL_HOSTS:
+            return JSONResponse({"detail": "IndoorGS answers only on 127.0.0.1 / localhost"}, status_code=403)
+        origin = request.headers.get("origin")
+        if origin and request.method not in ("GET", "HEAD", "OPTIONS"):
+            from urllib.parse import urlparse
+            if (urlparse(origin).hostname or "").lower() not in LOCAL_HOSTS:
+                return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+        return await call_next(request)
+
     runner = Runner(holder["root"])
     app.state.runner = runner
 

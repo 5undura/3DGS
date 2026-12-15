@@ -1,4 +1,5 @@
-"""Brush 0.3.0 (reportedly Apache 2.0; verify before distribution). Default trainer.
+"""Brush 0.3.0 (Apache 2.0: LICENSE and Cargo.toml of github.com/ArthurBrussee/brush, checked 2026-12-15).
+Default trainer. IndoorGS runs it as a separate program and ships none of its code.
 
 Option names verified with brush_app.exe 0.3.0 --help (2026-11-27, 3_train/brush_eval.ps1).
 main branch renamed --total-steps to --total-train-iters -> caught by detect.
@@ -105,7 +106,7 @@ class Brush(TrainerAdapter):
     def evaluate(self, run_dir: Path, data_dir: Path, only: set[str] | None = None) -> dict | None:
         """Brush CLI reports no scores -> compare eval_<iter>/*.png left by --eval-save-to-disk with the source images
         (as in the repo's tools/eval_renders.py). Folder names per 3_train/brush_eval.ps1.
-        TODO(verify on PC): Brush 0.3.0 eval render folder/file names (eval_<iter>/<image name>.png)"""
+        Folder names verified on real runs (final_v3 joint holdout, 12-13): eval_<iter>/<image name>.png"""
         from .metrics import compare_dir
         dirs = [d for d in run_dir.glob("eval_*") if d.is_dir() and d.name.split("_")[-1].isdigit()]
         if not dirs:

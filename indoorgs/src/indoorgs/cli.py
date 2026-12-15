@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import __version__
 from . import config as config_mod
 from .project import Project
 from .stages.base import all_stages, run_all, status
@@ -14,6 +15,7 @@ from .colmap import runner
 from .trainers import REGISTRY
 
 COLMAP_WANT = "4.2.1"   # version verified for the pose_priors schema and pose_prior_mapper options
+BRUSH_WANT = "0.3.0"    # version whose --help option names are used (trainers/brush.py)
 
 
 def colmap_version(exe: str) -> tuple[str, bool]:
@@ -26,10 +28,10 @@ def colmap_version(exe: str) -> tuple[str, bool]:
 TEMPLATE = """\
 # IndoorGS project settings. Format: indoorgs/CONTRACT.md
 tools:
-  colmap: C:/tools/colmap/COLMAP.bat
-  brush: C:/tools/brush/brush_app.exe
-  lichtfeld: null            # path if built. Enables train.trainer: lichtfeld
-gpu_profile: 8gb             # 8gb / 12gb
+  colmap: null               # path to COLMAP 4.2.1 (COLMAP.bat on Windows, colmap on Linux)
+  brush: null                # path to Brush 0.3.0 (brush_app.exe / brush_app)
+  lichtfeld: null            # optional (GPL, separate program). Enables train.trainer: lichtfeld
+gpu_profile: auto            # auto (nvidia-smi) / 8gb / 12gb / 16gb / 24gb / 32gb
 sections:
   - name: section1           # letters, digits, _ and - (folder name)
     video: D:/capture/1.MP4
@@ -51,10 +53,9 @@ def cmd_init(a) -> int:
     from . import tools_detect as td   # tool auto-detection (PATH, C:/tools, --search folders)
     found = td.best(td.find_tools(getattr(a, "search", None) or []))
     text = TEMPLATE
-    for name, line in (("colmap", "  colmap: C:/tools/colmap/COLMAP.bat"), ("brush", "  brush: C:/tools/brush/brush_app.exe"),
-                       ("lichtfeld", "  lichtfeld: null")):
+    for name in ("colmap", "brush", "lichtfeld"):
         if found[name]:
-            text = text.replace(line, f"  {name}: {td.yaml_path(found[name])}", 1)
+            text = td.set_tool_line(text, name, found[name])
         print(f"{name:9}: {'found ' + found[name] if found[name] else 'not found (set it in project.yaml)'}")
     from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial): C:/3DGS/lingbot etc. + --search
     lbf = lb.discover(getattr(a, "search", None) or [])
@@ -78,6 +79,8 @@ def cmd_check(a) -> int:
     if has_colmap:
         ver, ppm = colmap_version(t.colmap)
         extra = f" version {ver or '?'}"
+        if not ver and not ppm:
+            extra += " (did not answer `help`: is this the COLMAP program?)"
         if ver and ver != COLMAP_WANT:
             extra += f" (verified version is {COLMAP_WANT}; pose_priors format may differ)"
         if not ppm:
@@ -88,6 +91,8 @@ def cmd_check(a) -> int:
         info = ad.detect(getattr(t, name))
         mark = "ok" if info.found and not info.missing_options else ("missing options" if info.found else "missing")
         ver = f" (version {info.version})" if info.version else ""
+        if name == "brush" and info.found and info.version and info.version != BRUSH_WANT:
+            ver += f" (verified version is {BRUSH_WANT}; option names may differ)"
         print(f"{name:9}: {mark}{ver}  {getattr(t, name)}  {info.message}")
         if name == p.cfg.train.trainer and mark != "ok":
             bad += 1
@@ -99,6 +104,12 @@ def cmd_check(a) -> int:
         bad += not ok
         print(f"video {sec.name:12}: {'ok' if ok else 'missing'}  {sec.video}")
     print(f"space (plan.json): {'ok' if p.has_space else 'missing (space features off)'}")
+    from . import gpu
+    vram = gpu.detect_vram_gb()
+    used = gpu.resolve(p.cfg.gpu_profile, vram_gb=vram)
+    print(f"GPU      : {f'{vram} GB (nvidia-smi)' if vram else 'not detected (nvidia-smi missing)'}, "
+          f"profile {p.cfg.gpu_profile} -> {used}: section cap {gpu.PROFILES[used]['section']:,}, "
+          f"joint budget {gpu.joint_budget(p.cfg.gpu_profile)[0]:,} splats")
     bad += check_lingbot(p)
     from . import tools_detect as td
     conf = {n: getattr(t, n) for n in td.TOOL_FILES}
@@ -175,6 +186,12 @@ def cmd_run(a) -> int:
         print("warning:", w)
     todo = _todo(p, a.section, a.until)
     print(f"stages to run ({len(todo)}): " + (", ".join(f"{s}/{st}" for s, st in todo) or "none"))
+    if getattr(a, "rerun", None) is None:
+        from . import preflight
+        est = preflight.estimate(p, todo)
+        preflight.report(est)
+        if not est.disk_ok and not getattr(a, "no_disk_check", False):
+            return 3
     ok = run_all(p, only_section=a.section, until=a.until, echo=progress_echo(len(todo)), rerun=getattr(a, "rerun", None))
     print()
     cmd_status(a)
@@ -190,6 +207,8 @@ def cmd_gui(a) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="indoorgs", description="One-click 3DGS for indoor spaces")
+    ap.add_argument("--debug", action="store_true", help="show the full Python traceback on errors")
+    ap.add_argument("--version", action="version", version=f"indoorgs {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("init", help="create a project folder and project.yaml"); s.add_argument("folder"); s.set_defaults(f=cmd_init)
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for tools (e.g. F:/Sample/tools), depth 4")
@@ -200,13 +219,26 @@ def main(argv=None) -> int:
     s.add_argument("folder"); s.add_argument("--section"); s.add_argument("--until", help="stop after this stage")
     s.add_argument("--rerun", metavar="STAGE", help="rerun from this stage, including finished ones "
                    "(previous results kept: train -> new _2 folder, others -> _prev_<time>)")
+    s.add_argument("--no-disk-check", action="store_true", help="run even if free disk looks too small")
     s.set_defaults(f=cmd_run)
     s = sub.add_parser("gui", help="local web UI (127.0.0.1)"); s.add_argument("folder"); s.add_argument("--port", type=int, default=8765); s.add_argument("--open", action="store_true", help="open browser"); s.set_defaults(f=cmd_gui)
     a = ap.parse_args(argv)
     try:
         return a.f(a)
     except (config_mod.ConfigError, FileNotFoundError, KeyError, ValueError) as e:
+        if a.debug:
+            raise
         print("error:", e, file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("stopped (Ctrl+C). Finished stages are kept; run the same command again to continue.", file=sys.stderr)
+        return 130
+    except Exception as e:  # noqa: BLE001  (unexpected: short message, details with --debug)
+        if a.debug:
+            raise
+        print(f"unexpected error: {type(e).__name__}: {e}", file=sys.stderr)
+        print("  stage logs: <project>/logs/. Run again with --debug for the full traceback, and include it when "
+              "reporting an issue.", file=sys.stderr)
         return 2
 
 

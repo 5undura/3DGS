@@ -12,7 +12,7 @@ Data (joint/data/)
   init.ply    joint.init parts: merged/parts/<section>.ply moved by D = M_link @ inv(M_merge) per section, opacity
               logit clamped to joint.max_opacity_logit (joint7: logits up to 1e9 -> NaN/inf; joint9: clamp 15 -> 0).
               Starting from SfM points instead (joint.init: points) gave 98.7% semi-transparent splats and a dark smear.
-Training: Brush, joint.width / sh / iters, --max-splats = max(joint.max_splats, initial count) (Brush crashes with a
+Training: Brush, joint.width / sh / iters, --max-splats = max(joint.max_splats or the GPU budget, initial count) (Brush crashes with a
 cap below the initial count: joint8). Result: joint/building.ply + joint/joint.json.
 Held-out check (joint.holdout_frac > 0): one more training first without contiguous trajectory chunks
 (trainers/chunksplit.py), scored on them -> joint/holdout.json (read by qa). Doubles the GPU time.
@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import plyio, schemas
+from .. import gpu, plyio, schemas
 from ..colmap import model as cm
 from ..colmap import runner, sfm_link
 from ..colmap.runner import move_aside
@@ -291,19 +291,25 @@ class Joint(Stage):
             model = combined_model(pr, final)
         data = pr.joint / "data"
         rec["images"] = build_data(pr, model, data)
+        budget, used = gpu.joint_budget(cfg.gpu_profile)
+        max_splats = jc.max_splats if jc.max_splats else budget
+        max_init = jc.max_init if jc.max_init else (max_splats if not jc.max_splats else 16_000_000)
+        rec["gpu"] = {"profile": used, "budget": budget, "max_splats": max_splats, "max_init": max_init}
+        ctx.log(f"joint: GPU profile {used} -> splat budget {max_splats:,}"
+                + ("" if jc.max_splats else " (set joint.max_splats to override)"))
         if jc.init == "parts":
             try:
                 rec["init"] = build_init(pr, final, mats_merge, data / "init.ply", jc.max_opacity_logit,
-                                         min(jc.max_init, BRUSH_MAX), ctx.log)
+                                         min(max_init, BRUSH_MAX), ctx.log)
             except (FileNotFoundError, KeyError) as e:
                 return StageResult(False, f"joint init: {e}")
-            cap = max(jc.max_splats, rec["init"]["count"])
+            cap = max(max_splats, rec["init"]["count"])
             if cap > BRUSH_MAX:
                 ctx.log(f"joint: max_splats {cap:,} > Brush limit {BRUSH_MAX:,} -> {BRUSH_MAX:,}")
                 cap = BRUSH_MAX
         else:
             rec["init"] = {"points": len(model.points)}
-            cap = jc.max_splats
+            cap = max_splats
         rec["max_splats"] = cap
         ctx.log(f"joint: {rec['images']:,} images ({src} placement), init {rec['init'].get('count', 'points')}")
 

@@ -9,6 +9,9 @@ import pytest
 from indoorgs import plyio
 
 REPO = Path(__file__).resolve().parents[2]
+# tools/ of the parent research repo (layout_v4.json, ply_stats.py, fill/merge_ply.py); absent in the public export
+needs_repo_tools = pytest.mark.skipif(not (REPO / "tools" / "layout_v4.json").is_file(),
+                                      reason="needs the parent repo's tools/ folder")
 
 
 def load_tool(name):
@@ -54,6 +57,7 @@ def test_brush_and_lichtfeld_same_content(tmp_path):
     assert rb.names[0] == "f_dc_0" and rl.names[0] == "x"
 
 
+@needs_repo_tools
 def test_merge_ply_tool_compat(tmp_path):
     """tools/fill/merge_ply.read reads the same values."""
     p = random_ply(plyio.lichtfeld_names(1), 50)
@@ -202,6 +206,7 @@ def test_mat_quat_roundtrip():
     np.testing.assert_allclose(plyio.mat_to_quat(plyio.quat_to_mat(q)), q, atol=1e-9)
 
 
+@needs_repo_tools
 def test_stats_matches_ply_stats_tool(tmp_path):
     p = random_ply(plyio.brush_names(2), 2000)
     p.data["scale_0"][:300] += 4                         # a few needles

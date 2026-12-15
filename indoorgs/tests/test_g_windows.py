@@ -43,12 +43,13 @@ def test_paths_match_repo():
     inst = (WIN / "install.bat").read_text(encoding="ascii")
     assert '("%~dp0..")' in inst and '("%PKG%\\..")' in inst
     assert _resolve("%~dp0..") == pkg and (pkg / "pyproject.toml").exists()
-    assert '"%PKG%[all]"' in inst and 'VENV=%REPO%\\.venv' in inst
+    assert '"%PKG%[all]"' in inst and 'VENV=%PKG%\\.venv' in inst     # new installs: indoorgs\.venv
+    assert 'VENV=%REPO%\\.venv' in inst                                  # an older <parent>\.venv is reused
     for n in ("IndoorGS.bat", "new_project.bat"):
         t = (WIN / n).read_text(encoding="ascii")
         m = re.search(r'for %%I in \("(%~dp0[^"]*)"\) do set "REPO=', t)
         assert m and _resolve(m.group(1)) == repo, n
-        assert "\\.venv\\Scripts\\indoorgs.exe" in t
+        assert '"IG=%PKG%\\.venv\\Scripts\\indoorgs.exe"' in t and '"IG=%REPO%\\.venv\\Scripts\\indoorgs.exe"' in t
     assert '"%~dp0IndoorGS.bat"' in (WIN / "new_project.bat").read_text(encoding="ascii")
 
 
@@ -79,5 +80,6 @@ def test_bat_commands_exist_in_cli():
             argparse.ArgumentParser.parse_args = orig
     assert calls[0].open is True and calls[1].search == ["F:/a", "D:/b"] and calls[2].search == ["F:/a"]
     text = (WIN / "new_project.bat").read_text(encoding="ascii")
-    assert re.search(r'init "%TARGET%" --search %SEARCH%', text)
+    assert re.search(r'init "%TARGET%" %SEARCHARG%', text) and "set SEARCHARG=--search %SEARCH%" in text
+    assert "F:\\Sample" not in text                                      # no personal folder in the shipped script
     assert re.search(r'gui "%PROJ%" --open', (WIN / "IndoorGS.bat").read_text(encoding="ascii"))

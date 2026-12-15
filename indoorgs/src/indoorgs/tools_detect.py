@@ -3,7 +3,8 @@
 Search locations (collected in this order, then sorted by newest modification time):
   1. PATH
   2. Common locations: C:/tools (everything within the depth limit), %LOCALAPPDATA%, %ProgramFiles%, %ProgramFiles(x86)%
-     (these three are large: only direct subfolders whose name contains colmap/brush/lichtfeld)
+     (these three are large: only direct subfolders whose name contains colmap/brush/lichtfeld);
+     Linux/macOS: ~/tools (everything), /opt (keyword folders) and ~/.local/bin
   3. Folders under given roots (e.g. F:/Sample/tools) up to depth 4
 
 `indoorgs init --search <folder>` fills project.yaml with the top candidate;
@@ -16,11 +17,11 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-# tool -> executable names (case-insensitive). Windows names first
+# tool -> executable names (case-insensitive). Windows names first, then Linux/macOS names
 TOOL_FILES: dict[str, tuple[str, ...]] = {
-    "colmap": ("COLMAP.bat", "colmap.exe"),
-    "brush": ("brush_app.exe",),
-    "lichtfeld": ("LichtFeld-Studio.exe",),
+    "colmap": ("COLMAP.bat", "colmap.exe", "colmap"),
+    "brush": ("brush_app.exe", "brush_app", "brush-app"),
+    "lichtfeld": ("LichtFeld-Studio.exe", "LichtFeld-Studio"),
 }
 KEYWORDS = {"colmap": "colmap", "brush": "brush", "lichtfeld": "lichtfeld"}
 MAX_DEPTH = 4
@@ -86,6 +87,9 @@ def common_roots(env: dict | None = None) -> list[tuple[Path, bool]]:
     for k in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
         if env.get(k):
             out.append((Path(env[k]), True))
+    if os.name != "nt" and env.get("HOME"):
+        home = Path(env["HOME"])
+        out += [(home / "tools", False), (Path("/opt"), True), (home / ".local" / "bin", False)]
     return out
 
 
@@ -141,6 +145,12 @@ def yaml_path(p: str) -> str:
     """Path for project.yaml: forward slashes, single-quoted (safe with spaces and #)."""
     s = p.replace("\\", "/")
     return "'" + s.replace("'", "''") + "'"
+
+
+def set_tool_line(text: str, name: str, path: str) -> str:
+    """Replace the `  <name>: ...` line under tools: in a project.yaml template with the found path."""
+    import re
+    return re.sub(rf"(?m)^  {name}: [^\n#]*?(\s*#.*)?$", lambda m: f"  {name}: {yaml_path(path)}", text, count=1)
 
 
 def roots_from_config(paths) -> list[str]:

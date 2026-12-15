@@ -162,7 +162,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 ### project.yaml
 
 [`examples/demo/project.yaml`](examples/demo/project.yaml) 참고. 필드와 기본값은 `config.py`의 데이터클래스가 기준이다.
-첫 실제 실행은 [`examples/first_run/project.yaml`](examples/first_run/project.yaml) (Brush 기준선, 학습에 영향 주는 벽 기능·정리·재학습 끔, 사다리 주석).
+여러 구간 프로젝트 예시는 [`examples/first_run/project.yaml`](examples/first_run/project.yaml).
 `scale: {auto: true, camera_height_sigma: 0.12, min_floor_points: 150}` (11-29): 도면 크기가 추정일 때 영상(카메라 높이)으로 최종 크기 고침.
 12-04 (N1·N5): `scale.known_length: []` (줄자 실측 `{kind: corridor_width|ceiling_height|door_height|points, value_m, section?, where?, model_m?,
 building_factor?}`, 비면 예전 그대로), `scale.consistency_tol: 0.02`, `train.eval_list: null` (`"auto"` | 이름 목록 | 목록 파일),
