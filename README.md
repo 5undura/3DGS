@@ -5,6 +5,8 @@
 
 **변천사 비교** — 3차 촬영부터 파이프라인 최종까지 주요 결과 18개를 같은 시점에서 찍은 그림: [`docs/HISTORY.md`](docs/HISTORY.md)
 
+**IndoorGS 화면** — 도면·3D·결과·단계·보고서 화면 18장: [`docs/UI.md`](docs/UI.md)
+
 ## 준비물
 - **COLMAP 4.x (CUDA 빌드)** — https://github.com/colmap/colmap/releases 의 Windows CUDA 빌드. CUDA 없는 빌드는 정합이 몇 배 느림
 - **LichtFeld Studio** — 소스 빌드 (`3_train/LICHTFELD_SETUP.md`), 또는 Brush
