@@ -6,6 +6,7 @@ project.yaml (joint.max_splats) if Brush runs out of memory, and please report w
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -25,7 +26,14 @@ _cache: dict[str, int | None] = {}
 
 
 def detect_vram_gb(run=subprocess.run) -> int | None:
-    """Total memory of the largest NVIDIA GPU in GB (nvidia-smi), None if unknown. Cached per process."""
+    """Total memory of the largest NVIDIA GPU in GB (nvidia-smi), None if unknown. Cached per process.
+    INDOORGS_VRAM_GB=<n> overrides it (to try a smaller GPU's budgets on a big one)."""
+    env = os.environ.get("INDOORGS_VRAM_GB", "").strip()
+    if env:
+        try:
+            return int(float(env))
+        except ValueError:
+            pass
     if "vram" in _cache:
         return _cache["vram"]
     gb = None

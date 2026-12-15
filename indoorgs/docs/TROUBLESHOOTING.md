@@ -38,7 +38,7 @@ same command with `--debug` to get the full traceback, and include it when you o
 | Symptom | Fix |
 |---|---|
 | Brush crashes at the start of joint (`dispatch group size ... 65535`) | The initial splat count exceeded what Brush can handle, or `--max-splats` was below it. IndoorGS caps both; if you set `joint.max_splats` by hand, keep it ≥ the init count and ≤ 16,000,000. |
-| Out of GPU memory in joint | Lower `joint.max_splats` (e.g. 3,000,000 for 8 GB, 5,000,000 for 12 GB) or set `gpu_profile` to your GPU size. Budgets below 32 GB are estimates; please report what works. |
+| Out of GPU memory in joint | Lower `joint.max_splats` (e.g. 3,000,000 for 8 GB, 5,000,000 for 12 GB) or set `gpu_profile` to your GPU size. Budgets below 32 GB are estimates; please report what works. To try a smaller GPU's budget on a big card, set `INDOORGS_VRAM_GB=8` (or 12, 16, 24) before `indoorgs run`. |
 | `qa.json` `ok: false` | See `gates`. `budget`: too many splats for VR; lower `joint.max_splats`. `translucent`: expected to be high with Brush (~85%); the gate warns above 92%. `health`: NaN rows; rerun joint. |
 | Fog / curtains in doorways | Known limit. Pruning splats with opacity < 0.1 cuts door fog ~40% at a small sharpness cost. |
 | Want a quality number | `joint: {holdout_frac: 0.1}` trains once more without 10% of the frames and scores them (`joint/holdout.json`). |

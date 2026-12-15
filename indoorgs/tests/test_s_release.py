@@ -143,3 +143,11 @@ def test_gui_answers_only_local_hosts(tmp_path):
     assert c.get("/api/project", headers={"host": "127.0.0.1:8765"}).status_code == 200
     r = c.post("/api/project/switch", json={"path": str(root)}, headers={"origin": "http://evil.example"})
     assert r.status_code == 403
+
+
+def test_vram_env_override(monkeypatch):
+    from indoorgs import gpu
+    monkeypatch.setenv("INDOORGS_VRAM_GB", "8")
+    assert gpu.detect_vram_gb() == 8 and gpu.joint_budget("32gb") == (3_000_000, "8gb")
+    monkeypatch.setenv("INDOORGS_VRAM_GB", "12")
+    assert gpu.joint_budget("auto") == (5_000_000, "12gb")
