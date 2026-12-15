@@ -115,3 +115,74 @@ VRAM 은 `nvidia-smi --query-gpu=memory.used --format=csv -l 5` (GPU 전체 사�
 | 12 GB | `12 GB ... joint budget 5,000,000` | 13.3M → 5,000,000 (8.3M 버림) | 5,000,000 (NaN 0) | 45.8% | - (holdout 꺼짐) | 11분 44초 | 11,496 MiB (11.2 GiB) | +7,689 MiB | 12 GB 아래 (통과) |
 
 결과: `C:\3DGS\vram_test\joint_vram8`, `joint_vram12` (`building.ply`), 로그 `run_8.log` `run_12.log` `vram_8.log` `vram_12.log`.
+
+## 2차: 도면 없는 실제 데이터로 자동 배치 (12-16, RTX 5090, indoorgs 3a1bec0)
+
+새 폴더 `C:\3DGS\sample_demo2` 에서만 작업 (원본 영상은 읽기만). 입력은 5차 `4.MP4` (59.94 fps) 를 OpenCV 로 잘라 만듦
+(`make_inputs.py`, 3분): 1920x1080, 한 프레임 건너 29.97 fps.
+
+| 항목 | 결과 |
+|---|---|
+| 1) 겹치는 두 조각 → 자동 배치 → joint | **통과** (끝까지 rc 0, 22분 23초) |
+| 2) 사진 폴더 입력 (`images:`) | **통과** (1분 56초) |
+| 3) 휴대폰 영상 | **건너뜀** (휴대폰 영상 없음. 드라이브·PC 에 있는 건 Osmo 영상뿐) |
+
+### 1) 겹치는 두 조각 (`proj`)
+
+- 입력: `part_a` = 0~45초, `part_b` = 35~80초 (10초 겹침), 각 1,349프레임. 설정 `extract.max_frames 300`,
+  `train.preset fast`, `joint.iters 5000`, 도면 없음 (`space (plan.json): missing`).
+- 시간 (전체 **22분 23초**, 종료 코드 0):
+
+| 단계 | part_a | part_b | 전체 |
+|---|---|---|---|
+| extract | 6초 (321 후보 → 300) | 8초 (298) | |
+| register | 8분 17초, 300/300 | 5분 18초, 298/298 | |
+| diagnose | 회전 튐 2, 3장 뺌 | 0장 뺌 | |
+| train (brush fast) | 49초, 349,156개 | 46초, 248,631개 | |
+| cleanup → fill → finetune | 10초 | 10초 | |
+| 자동 배치 + merge | | | 29초 (조각 맞춤 17초) → 401,792개 |
+| link | | | 5분 12초, 595장, 재투영 0.63 px, 경고 0 |
+| joint | | | 59초 → **932,578개**, 반투명 96.6% |
+
+- `merged/layout.json` 의 source:
+  - `part_a`: **`auto_frame`** (혼자 수평·크기 맞춤, `scale_from: camera height`, 모델 카메라 높이 4.729 → ×0.296)
+  - `part_b`: **`auto_images`** (`ref: part_a`, `how: ends`)
+- seam (part_b → part_a, 끝부분 사진 56장씩, 쌍 3,136): **inliers 56/56** (100%), **resid_cm rms 1.08 / 중앙 0.73 / 최대 6.11**,
+  각도 중앙 0.124° / 최대 0.734°. 직접 맞춤 단계는 54/56, rms 2.7 cm. `scale_b_to_a` 0.713.
+  로그: `part_b: attached to part_a from images (56 of 56 images, resid 1.08 cm)`.
+- link 가 자동 배치에서 거의 안 움직임: `part_b -0.14 deg x0.999` (contacts 298/298, 위치 중앙 2.1 cm).
+- 겹침 정리 (trajectory split): part_a 279,559 남김 / 27,316 버림, part_b 122,233 남김 / 72,697 버림.
+- 경고:
+  - qa: `semi-transparent 96.6% > 92% (see-through / shimmer risk up close)` → `qa.json` `ok: false` (translucent 관문만 실패).
+  - report.html: 두 구간 모두 반투명 94.6% / 96.2% `may see through in VR`.
+  - report.html 의 이미지 수 표에서 "Registered", "Recovered from neighbor frames" 가 정합이 끝났는데도 `not yet` 으로 나옴.
+  - report.html 에 joint 결과와 qa 경고가 따로 안 나옴 (Merge 줄에 `building.ply: present`, `scale: no plan-coordinate section` 만).
+- 최종 PLY: `proj\joint\building.ply` (141.8 MB). merge 결과 `proj\merged\building.ply` (61.1 MB, 401,792개). 프로젝트 2.6 GB.
+- 스크린샷: `C:\3DGS\sample_demo2\demo2_joint_supersplat.jpg` (SuperSplat, X -90° 돌려 바닥 수평).
+  방 안쪽 문·벽·바닥은 알아볼 수 있으나 5,000회라 흐리고, 문 앞에 뿌연 덩어리, 방 밖은 검게 비어 있음.
+
+### 2) 사진 폴더 입력 (`proj_photos`)
+
+- 입력: 4.MP4 0~45초에서 1초에 2장 → jpg 90장 (`C:\3DGS\sample_demo2\photos`, 1920, 품질 95).
+  `sections: [{name: photos, images: C:/3DGS/sample_demo2/photos}]`, 나머지 설정은 1) 과 같음. check: `photos photos : 90 photos`.
+- 시간 **1분 56초** (종료 코드 0): extract 1초 (90/90), register 1분 (90/90, mapper), train 43초 (151,804개, 93.4%),
+  cleanup -20.9% → fill 5,151개 추가 → finetune 8초.
+- 구간 1개라 link·joint 는 건너뜀 (`skipped`). merge: `photos: level frame, scale from camera height (x0.298593)`.
+- 결과: `proj_photos\merged\building.ply` **125,270개, 반투명 83.8%, 19.0 MB**, qa 경고 0, `result: ok`.
+
+### 검수 (Fable) 와 확인한 수치
+
+- 두 조각 사이 상대 배치는 믿을 만함 (seam 100%, rms 1.08 cm, link 후 0.14°).
+  절대 크기는 불확실: part_b 최종 크기는 0.296×0.713 = 0.211 인데 part_b 혼자 잰 카메라 높이 기준은 0.268.
+  같은 영상인데 바닥으로 잰 크기가 조각마다 약 27% 다름 (공통 좌표에서 part_b 카메라 높이 약 1.10 m, 가정 1.4 m).
+  `layout.json` 의 `scale.consistency` 는 비어 있고 이 차이를 알리는 경고는 없음.
+- joint 가 merge 보다 나쁨 (PLY 직접 계산):
+
+| | 스플랫 | 반투명 (<0.5) | 불투명도 중앙값 | 불투명 (≥0.5) 개수 |
+|---|---|---|---|---|
+| merged/building.ply | 401,792 | 91.1% | 0.168 | 35,823 |
+| joint/building.ply | 932,578 | 96.6% | 0.095 | 31,626 |
+
+  joint 5,000회가 스플랫을 2.3배로 늘리면서 불투명한 것은 줄어듦. qa 는 joint 결과만 봄 (merged 91.1% 는 92% 바로 아래).
+- qa.json 은 `ok: false` 인데 run 은 종료 코드 0, `result: ok`.
+- report.html 의 `Registered: not yet` 은 표시 문제 (일반 정합이라 register.json 에 `registered_before` 가 없음). Sections 표에는 300/298 로 맞게 나옴.
