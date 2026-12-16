@@ -74,6 +74,17 @@
   막히는 곳(에러, 경고, 손으로 고친 것)을 모두 적는 것이 주목적이다. PSNR·반투명 비율·시간도 기록. 결과는 docs/RESULT_PUBLIC.md.
 - 주의: 데이터·PLY 는 커밋하지 않는다. 다운로드 전에 데이터 페이지의 라이선스 문구를 RESULT 에 옮겨 적는다.
 
+### 10. 도면 없는 벽 검출 `walls.detect: auto` (클라우드, 12-17, ROADMAP Q3 / P3)
+- 상태: 대기 (우선순위 높음: flat_seed 를 도면 없는 데이터에도 쓰는 핵심)
+- 내용: 점에서 수평·수직(맨해튼) 벽·바닥·천장을 찾는다 (`walls/detect.py`). 카메라 높이로 미터 단위를 맞춘 틀에서 재맞춤·seed 하고 모델 좌표로 되돌린다.
+  planes.json `planes_source: detected`. 비침 지표·flat_seed 가 이 면으로 작동. snap/repair 는 여전히 도면 구간만. 합성 데이터만 검증됨.
+- 할 일 A (GPU 불필요, 먼저): corridor12 를 도면 없이 복사(plan.json 빼고 `walls: {detect: auto}`)해서 walls 단계만 돌린다.
+  검출 벽과 도면 구간의 맞춘 벽(기존 planes.json)을 위치(cm)·각도로 비교하고, `detect.rejected` 이유와 없는 벽을 벽으로 잡은 경우가 있는지 적는다.
+  room5 에도 walls 만 돌려 몇 면이 잡히는지 기록.
+- 할 일 B (A 가 괜찮을 때): room5 를 기준선 대 `walls.seed` + `train.flat_seed` 로 학습(같은 Brush seed). `experiments/seethrough/measure.py` 로
+  같은 검출 면에 대해 새 시점 비침 벽/바닥, VR <0.5, PSNR, SSIM, 반투명, 시간. 목표는 corridor12 의 19.4 → 3.1% 같은 감소.
+- 결과: docs/RESULT_DETECT.md.
+
 ## PC 제안 (PC 가 추가)
 
 ### P1. sor 완화: flat_seed + sor_beta 2.0 (Fable, 12-17)
