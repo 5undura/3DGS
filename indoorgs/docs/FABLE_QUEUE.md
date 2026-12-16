@@ -21,14 +21,14 @@
 ## 큐
 
 ### 1. 학습 입력 옵션 비교 (exposure / sor / flat_seed)
-- 상태: 대기
+- 상태: 완료 (PC, 12-17) → docs/RESULT_PREP.md. flat_seed 확정, sor 는 비침 감소 + PSNR −0.19 dB, exposure 보류
 - 할 일: 직전 PC 프롬프트와 같다. 5차 구간 2개 × {기준선, exposure, sor, flat_seed}. eval_list auto. 결과는 docs/RESULT_PREP.md.
 - 먼저 할 것(CPU, 몇 분): `python experiments\prep\measure_exposure.py <구간 data_clean>` 을 각 구간에,
   `link` 모델 데이터 폴더(joint/data 와 같은 구성)에도 돌려 노출 차이(stops)를 기록한다. 0.1 stop 미만이면 exposure 실험은
   PSNR 차이가 거의 없을 것으로 예상한다.
 
 ### 2. joint.exposure (건물 전체)
-- 상태: 대기 (1번 결과가 나쁘지 않을 때)
+- 상태: 보류 (클라우드가 exposure 를 고친 뒤 다시 연다: 밝기만 보정하는 모드, 병렬 처리, 1920 으로 줄여 쓰기)
 - 할 일: 기존 link 결과를 재사용해 새 폴더에서 joint 를 `joint.exposure: true` 로 1회 돌린다. joint10c 와 held-out PSNR,
   반투명 비율, 구간 경계 밝기 이음새(눈으로 확인)를 비교한다.
 
@@ -40,6 +40,20 @@
 ### 4. InteriorGS 합성 검증
 - 상태: 사용자 대기 (Hugging Face 무료 계정 약관 동의 + read 토큰)
 - 할 일: experiments/interiorgs/walk.py 의 plan → render → init → run → score 순서. 결과는 docs/RESULT_INTERIORGS.md.
+
+### 5. flat_seed + sor 조합 (PC 가 RESULT_PREP 에서 제안)
+- 상태: 대기
+- 할 일: 같은 Brush seed 2개로 flat_seed 단독과 flat_seed+sor 를 함께 돌린다. 효과가 겹치면 flat_seed 만 채택한다.
+
+### 6. flat_seed 눈 확인
+- 상태: 대기
+- 할 일: SuperSplat(또는 다른 뷰어)에서 기준선과 flat_seed 의 복도 벽을 정면·근접으로 본다. 벽 색·질감이 맞는지,
+  얼룩이나 평평한 판이 보이는지 확인하고 스크린샷 소감을 적는다. 스크린샷 파일은 커밋하지 않아도 된다.
+
+### 7. eval_list auto 수정 확인 (클라우드, 12-17)
+- 상태: 대기
+- 내용: 프레임 번호에 공통 간격이 있으면(room5 는 홀수만 남음) 그 간격 기준으로 고르게 바꿨다. 간격이 1 이면 예전 규칙 그대로다.
+- 할 일: room5 에서 `eval_list: auto` 로 평가 사진이 잡히는지만 확인한다(학습은 필요 없음, train 시작 로그까지만).
 
 ## PC 제안 (PC 가 추가)
 

@@ -20,7 +20,8 @@ copies). Poses and 3D points unchanged (only names in images.bin change; points3
 train.eval_list:
   null (default)  as before (every 8th registered image = eval images may differ between runs)
   "auto"       images whose frame index (index in extract file name f_<index5>_<source6>.jpg = number within the
-               frames folder) is a multiple of eval_every. Runs from the same frames folder evaluate on the same
+               frames folder) is a multiple of eval_every. If the indices share a stride > 1 (e.g. only odd frames
+               kept), every eval_every-th kept frame instead (12-17: room5 had only odd frames, so auto picked none). Runs from the same frames folder evaluate on the same
                images regardless of registered count (only unregistered ones drop out).
                Without an index in the name, the last group of digits in the name is used.
   [name, ...]  list of image names (any extension) or "file.txt" (one name per line, # comments)
@@ -32,6 +33,8 @@ import os
 import re
 import shutil
 from pathlib import Path
+
+import numpy as np
 
 from ..colmap import model as cm
 
@@ -67,12 +70,14 @@ def read_list(spec, base: Path | None = None) -> list[str]:
 def pick_eval(names: list[str], spec, every: int, base: Path | None = None) -> set[str]:
     """Eval images among registered image names (original names). spec = "auto" | list | file path."""
     if spec == "auto":
-        out = set()
-        for n in names:
-            i = frame_index(n)
-            if i is not None and i % every == 0:
-                out.add(n)
-        return out
+        idx = {n: frame_index(n) for n in names}
+        nums = sorted({i for i in idx.values() if i is not None})
+        # frames kept at a regular stride (e.g. only odd numbers left after extract thinning): pick every `every`-th
+        # kept frame, i % (every * stride) == first % (every * stride). Stride 1 keeps the old rule (i % every == 0).
+        stride = int(np.gcd.reduce(np.diff(nums))) if len(nums) > 2 else 1
+        period = every * max(stride, 1)
+        off = nums[0] % period if stride > 1 else 0
+        return {n for n, i in idx.items() if i is not None and i % period == off}
     want = {_stem(x) for x in read_list(spec, base)}
     return {n for n in names if _stem(n) in want}
 
