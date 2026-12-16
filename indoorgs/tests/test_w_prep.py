@@ -75,9 +75,9 @@ def test_exposure_evens_out_brightness(tmp_path):
     g[4:] = [1.6, 1.5, 1.4]                                        # second half brighter and warmer
     m, files, _ = scene(gains=g)
     write_data(tmp_path / "d", m, files)
-    rec = prep.build(tmp_path / "d", tmp_path / "o", {"exposure": True})
+    rec = prep.build(tmp_path / "d", tmp_path / "o", {"exposure": True, "exposure_mode": "rgb"})
     e = rec["exposure"]
-    assert e["applied"] and e["corrected"] == 8
+    assert e["applied"] and e["corrected"] == 8 and e["mode"] == "rgb"
     est = np.array([e["gains"][n] for n in sorted(files)])
     assert np.allclose(est[4:] / est[:4].mean(0), [1.6, 1.5, 1.4], rtol=0.04)
 
@@ -91,6 +91,35 @@ def test_exposure_evens_out_brightness(tmp_path):
     x, y = m.images[1].xy[0].astype(int)
     assert np.abs(raw[y, x] - a).max() > 15                        # it was not before
     assert json.loads((tmp_path / "o" / "prep.json").read_text())["source_model"]
+
+
+def test_exposure_luma_keeps_color(tmp_path):
+    g = np.ones((8, 3))
+    g[4:] = [1.6, 1.5, 1.4]
+    m, files, _ = scene(gains=g)
+    write_data(tmp_path / "d", m, files)
+    e = prep.build(tmp_path / "d", tmp_path / "o", {"exposure": True})["exposure"]     # luma is the default
+    assert e["mode"] == "luma"
+    est = np.array([e["gains"][n] for n in sorted(files)])
+    assert np.ptp(est, axis=1).max() < 1e-6                        # one gain per image: no color shift
+    assert np.allclose(est[4:, 0] / est[:4, 0].mean(), np.exp(np.log([1.6, 1.5, 1.4]).mean()), rtol=0.04)
+
+
+def test_max_size_rescales_images_and_model(tmp_path):
+    m, files, _ = scene()
+    write_data(tmp_path / "d", m, files)
+    rec = prep.build(tmp_path / "d", tmp_path / "o", {"exposure": True, "max_size": 48})
+    assert rec["resized"] == {"1": [48, 32]}
+    img = cv2.imread(str(tmp_path / "o" / "images" / "f_00001_000000.jpg"))
+    assert img.shape[:2] == (32, 48)
+    m2 = cm.read_model(tmp_path / "o" / "sparse" / "0")
+    c = m2.cameras[1]
+    assert (c.width, c.height) == (48, 32) and np.allclose(c.params, [25, 25, 24, 16])
+    assert np.allclose(m2.images[1].xy, m.images[1].xy / 2)
+    # SIMPLE_RADIAL: f, cx, cy scaled, k untouched
+    mm = cm.Model({1: cm.Camera(1, 2, 100, 50, np.array([80.0, 50, 25, 0.1]))}, {}, {})
+    prep.rescale_model(mm, prep.target_sizes(mm, 50))
+    assert np.allclose(mm.cameras[1].params, [40, 25, 12.5, 0.1]) and mm.cameras[1].width == 50
 
 
 def test_exposure_leaves_even_images_linked(tmp_path):
@@ -168,6 +197,8 @@ def test_config_checks():
         config.parse({"sections": [{"name": "a", "video": "a.mp4"}], "train": {"flat_seed_opacity": 1.0}})
     with pytest.raises(config.ConfigError):
         config.parse({"sections": [{"name": "a", "video": "a.mp4"}], "train": {"exposure": "yes"}})
+    with pytest.raises(config.ConfigError):
+        config.parse({"sections": [{"name": "a", "video": "a.mp4"}], "joint": {"exposure_mode": "hsv"}})
 
 
 def test_train_stage_trains_on_data_prep(tmp_path, monkeypatch):

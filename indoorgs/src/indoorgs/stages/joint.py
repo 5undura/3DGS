@@ -295,7 +295,8 @@ class Joint(Stage):
             raw = pr.joint / "data_raw"
             rec["images"] = build_data(pr, model, raw)
             try:
-                rec["prep"] = prep.summary(prep.build(raw, data, {"exposure": True}, log=ctx.log))
+                rec["prep"] = prep.summary(prep.build(raw, data, {"exposure": True, "exposure_mode": jc.exposure_mode,
+                                                         "max_size": jc.width}, log=ctx.log))
             except (OSError, ValueError) as e:
                 return StageResult(False, f"joint.exposure: {e}")
         else:

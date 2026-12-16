@@ -339,6 +339,9 @@ class TrainCfg:
     # On -> data_prep/ (images + model) is built from the chosen folder and trained on instead.
     # exposure: per-image per-channel gain from SfM tracks (auto exposure / white balance drift between frames)
     exposure: bool = False
+    # luma: one gain per image (brightness only; default) | rgb: one per color channel (also white balance, but a
+    # clipped channel tinted corridor12's walls yellow, docs/RESULT_PREP.md)
+    exposure_mode: str = "luma"
     # sor: drop SfM points far from their K neighbours (mean distance > mean + sor_beta std); wall seeds are kept
     sor: bool = False
     sor_k: int = 5
@@ -720,8 +723,10 @@ class JointCfg:
     holdout_chunks: int = 3
     extra_args: list[str] = field(default_factory=list)
     # per-image exposure gains from the joint model's tracks (trainers/prep.py); with the link model the tracks cross
-    # sections, so brightness differences between captures are evened out too
+    # sections, so brightness differences between captures are evened out too. Corrected images are written at
+    # joint.width (longer side; Brush trains at that size anyway), so the copy is ~1/4 of 4K on disk
     exposure: bool = False
+    exposure_mode: str = "luma"       # luma | rgb (see train.exposure_mode)
 
 
 @dataclass
@@ -1067,6 +1072,9 @@ def _check_n1_n5(cfg: ProjectConfig) -> None:
     tc = cfg.train
     if not all(isinstance(v, bool) for v in (tc.exposure, tc.sor, tc.flat_seed, cfg.joint.exposure)):
         raise ConfigError("train.exposure / sor / flat_seed and joint.exposure: true or false")
+    for k, v in (("train.exposure_mode", tc.exposure_mode), ("joint.exposure_mode", cfg.joint.exposure_mode)):
+        if v not in ("luma", "rgb"):
+            raise ConfigError(f"{k}: luma or rgb")
     if isinstance(tc.sor_k, bool) or not isinstance(tc.sor_k, int) or tc.sor_k < 1 \
             or isinstance(tc.sor_beta, bool) or not isinstance(tc.sor_beta, (int, float)) or tc.sor_beta <= 0:
         raise ConfigError(f"train.sor_k = {tc.sor_k!r} (integer >= 1), sor_beta = {tc.sor_beta!r} (> 0)")

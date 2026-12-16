@@ -40,8 +40,10 @@ corridors and rooms), two corridors and four rooms, about 7,200 frames from an O
 - Short error messages; `--debug` shows the traceback.
 
 ### Training input (off by default)
-- `train.exposure` / `joint.exposure`: per-image, per-channel exposure gains solved from SfM tracks, applied to a copy
-  of the images before training (idea from LighthouseGS, which learns it inside training).
+- `train.exposure` / `joint.exposure`: per-image exposure gains solved from SfM tracks, applied to a copy
+  of the images before training (idea from LighthouseGS, which learns it inside training). `exposure_mode: luma`
+  (default, brightness only) or `rgb` (per channel; tinted walls yellow on one test section). Images are read and
+  written in threads; joint writes them at `joint.width` and rescales the cameras to match.
 - `train.sor`: statistical outlier removal of SfM points (K 5, mean + 1.3 std, from IndoorGS CVPR 2025).
 - `train.flat_seed`: wall seed points start as flat, nearly opaque Gaussians in an `init.ply` that Brush reads.
 

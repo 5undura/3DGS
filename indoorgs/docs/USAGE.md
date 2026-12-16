@@ -291,7 +291,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 1. 기준선: `train: {trainer: brush, preset: default}` (1920 / 300만 / SH2 / 30,000)
 2. `walls: {seed: true}` — 흰 벽 면에 초기 점
 3. `train: {trainer: lichtfeld}` — LichtFeld MRNF (GPL, 별도 설치)
-4. `train: {exposure: true}` — 사진마다 밝기·색 보정 (SfM 점 색이 사진끼리 같도록 채널별 이득을 맞춤, `trainers/prep.py`). 건물 전체는 `joint: {exposure: true}`
+4. `train: {exposure: true}` — 사진마다 밝기 보정 (SfM 점 색이 사진끼리 같도록 이득을 맞춤, `trainers/prep.py`). 기본은 밝기만(`exposure_mode: luma`), 색까지는 `rgb` (corridor12 에서 벽이 노랗게 됨). 건물 전체는 `joint: {exposure: true}` (1920 으로 줄여 저장)
 5. `train: {sor: true}` — 이웃에서 멀리 떨어진 SfM 점 제거 (K 5, 평균 + 1.3 표준편차). 벽 seed 점은 남김
 6. `train: {flat_seed: true}` (`walls.seed` 와 함께) — 벽 seed 점을 처음부터 납작하고 거의 불투명한 가우시안으로 시작 (`init.ply`, Brush 가 읽음)
 4~6 은 `data_prep/` 를 만들어 거기서 학습한다 (`prep.json` 에 기록, 설정이 같으면 다시 안 만듦). 결과 `stats.json` 의 `prep`.

@@ -8,6 +8,9 @@ trainer reads, with up to three changes. All off by default (train.exposure, tra
              mean log is 0 and clipped to [1/2, 2]. Images whose gains are all within 2 % keep a link to the original;
              the rest are written corrected (same name and format). LighthouseGS (WACV 2026) learns the same per-image
              affine color inside training and loses 2.2 dB without it; Brush has no such option, so it is done here.
+             exposure_mode luma (default) keeps one gain per image (geometric mean of the channels): per-channel
+             gains clipped at 1/2 tinted corridor12's white walls yellow (docs/RESULT_PREP.md). max_size writes the
+             images at that longer side (joint: joint.width) and rescales cameras and 2D points to match.
 2. sor       statistical outlier removal of SfM points (IndoorGS, CVPR 2025: K = 5 neighbours, mean distance
              > mean + 1.3 std -> removed). Points without a track (wall seeds) are never removed.
 3. flat_seed wall seed points (points without a track, written by walls.seed into data_seed) start as flat, nearly
@@ -32,7 +35,7 @@ import numpy as np
 from ..colmap import model as cm
 
 MARK = "prep.json"
-VERSION = 1
+VERSION = 2
 GAIN_MIN, GAIN_MAX = 0.5, 2.0
 KEEP_TOL = 0.02                 # |log gain| below this in every channel -> original image linked
 SAMPLES = 300                   # observations used per image
@@ -75,14 +78,38 @@ def _read(path: Path, reduce: int = 2):
 
 
 # ---------------------------------------------------------------- 1. exposure
+def _workers() -> int:
+    return max(1, min(8, os.cpu_count() or 1))
+
+
+def _patches(path: Path, xy: np.ndarray, reduce: int):
+    """3x3 mean 8-bit RGB at xy (full-resolution pixel coords) and a mask of patches inside [DARK, BRIGHT]."""
+    img = _read(path, reduce)
+    if img is None:
+        return None
+    h, w = img.shape[:2]
+    xy = xy / reduce
+    u = np.clip(np.round(xy[:, 0] - 0.5).astype(int), 1, w - 2)
+    v = np.clip(np.round(xy[:, 1] - 0.5).astype(int), 1, h - 2)
+    patch = np.zeros((len(xy), 3))
+    ok = np.ones(len(xy), bool)
+    for dv in (-1, 0, 1):
+        for du in (-1, 0, 1):
+            px = img[v + dv, u + du][:, ::-1].astype(float)          # BGR -> RGB
+            ok &= (px.min(1) >= DARK) & (px.max(1) <= BRIGHT)
+            patch += px
+    return patch / 9.0, ok
+
+
 def sample_observations(model: cm.Model, image_dir: Path, samples: int = SAMPLES, reduce: int = 2, seed: int = 0):
     """-> (image index (M,), point index (M,), linear RGB (M, 3), image names in name order). Points seen in >= 2
-    images only; 3x3 mean at the observation; pixels with any channel near black or white dropped."""
+    images only; 3x3 mean at the observation; pixels with any channel near black or white dropped. Images are read
+    in threads (cv2 decodes without the GIL)."""
+    from concurrent.futures import ThreadPoolExecutor
     rng = np.random.default_rng(seed)
     multi = {pid for pid, p in model.points.items() if len(p.track) >= 2}
     ims = sorted(model.images.values(), key=lambda im: im.name)
-    pidx: dict[int, int] = {}
-    I, P, V = [], [], []
+    jobs = []
     for k, im in enumerate(ims):
         ok = np.array([int(q) in multi for q in im.pid], bool) if len(im.pid) else np.zeros(0, bool)
         sel = np.flatnonzero(ok)
@@ -90,25 +117,18 @@ def sample_observations(model: cm.Model, image_dir: Path, samples: int = SAMPLES
             continue
         if len(sel) > samples:
             sel = np.sort(rng.choice(sel, samples, replace=False))
-        img = _read(image_dir / im.name, reduce)
-        if img is None:
+        jobs.append((k, im, sel))
+    with ThreadPoolExecutor(_workers()) as ex:
+        res = list(ex.map(lambda j: _patches(image_dir / j[1].name, j[1].xy[j[2]], reduce), jobs))
+    pidx: dict[int, int] = {}
+    I, P, V = [], [], []
+    for (k, im, sel), r in zip(jobs, res, strict=True):
+        if r is None:
             continue
-        h, w = img.shape[:2]
-        xy = im.xy[sel] / reduce
-        u = np.clip(np.round(xy[:, 0] - 0.5).astype(int), 1, w - 2)
-        v = np.clip(np.round(xy[:, 1] - 0.5).astype(int), 1, h - 2)
-        patch = np.zeros((len(sel), 3))
-        lo = np.ones(len(sel), bool)
-        for dv in (-1, 0, 1):
-            for du in (-1, 0, 1):
-                px = img[v + dv, u + du][:, ::-1].astype(float)          # BGR -> RGB
-                lo &= (px.min(1) >= DARK) & (px.max(1) <= BRIGHT)
-                patch += px
-        patch /= 9.0
-        for j in np.flatnonzero(lo):
-            q = int(im.pid[sel[j]])
+        patch, good = r
+        for j in np.flatnonzero(good):
             I.append(k)
-            P.append(pidx.setdefault(q, len(pidx)))
+            P.append(pidx.setdefault(int(im.pid[sel[j]]), len(pidx)))
             V.append(_srgb_to_lin(patch[j]))
     return (np.array(I, np.int64), np.array(P, np.int64), np.array(V, float).reshape(-1, 3),
             [im.name for im in ims])
@@ -165,34 +185,102 @@ def _write_image(path: Path, img) -> None:
     buf.tofile(str(path))
 
 
-def exposure(model: cm.Model, src_images: Path, dst_images: Path, log=lambda m: None) -> dict:
+def _emit(src: Path, dst: Path, gain, size) -> bool:
+    """dst = src with gain (linear RGB divisor or None) and resized to size (w, h) or None; link when neither.
+    -> True when written."""
+    if gain is None and size is None:
+        _link(src, dst)
+        return False
+    import cv2
+    img = _read(src, 1)
+    if img is None:
+        raise ValueError(f"could not read {src}")
+    if size is not None and (img.shape[1], img.shape[0]) != tuple(size):
+        img = cv2.resize(img, tuple(size), interpolation=cv2.INTER_AREA)
+    if gain is not None:
+        img = apply_gain(img, gain)
+    _write_image(dst, img)
+    return True
+
+
+def _emit_all(jobs, log=lambda m: None) -> int:
+    """jobs: [(src, dst, gain, size)] in threads -> number written."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(_workers()) as ex:
+        return sum(ex.map(lambda j: _emit(*j), jobs))
+
+
+def target_sizes(model: cm.Model, max_size: int | None) -> dict[int, tuple[int, int]]:
+    """camera id -> (w, h) for cameras whose longer side is above max_size (aspect kept)."""
+    out = {}
+    if not max_size:
+        return out
+    for c in model.cameras.values():
+        big = max(c.width, c.height)
+        if big > max_size:
+            s = max_size / big
+            out[c.id] = (max(1, round(c.width * s)), max(1, round(c.height * s)))
+    return out
+
+
+# camera models whose first 3 params are f, cx, cy (others: fx, fy, cx, cy); distortion terms are unitless
+_ONE_FOCAL = {0, 2, 3, 8, 9}
+
+
+def rescale_model(model: cm.Model, sizes: dict[int, tuple[int, int]]) -> None:
+    """Cameras in sizes get the new width/height and scaled focal/principal point; their images' 2D points scaled
+    (COLMAP pixel corner at 0, so a plain scale is exact)."""
+    for cid, (w, h) in sizes.items():
+        c = model.cameras[cid]
+        sx, sy = w / c.width, h / c.height
+        p = np.array(c.params, float)
+        if c.model in _ONE_FOCAL:
+            p[0] *= sx
+            p[1] *= sx
+            p[2] *= sy
+        else:
+            p[0] *= sx
+            p[1] *= sy
+            p[2] *= sx
+            p[3] *= sy
+        c.params, c.width, c.height = p, w, h
+        for im in model.images.values():
+            if im.camera_id == cid and len(im.xy):
+                im.xy = im.xy * np.array([sx, sy])
+
+
+def exposure(model: cm.Model, src_images: Path, dst_images: Path, log=lambda m: None, mode: str = "luma",
+             sizes: dict | None = None) -> dict:
+    """mode luma: one gain per image (geometric mean of the channel gains; no color change). rgb: one per channel
+    (also evens out white balance, but a clipped channel tints the image: corridor12 yellow walls, RESULT_PREP).
+    sizes: camera id -> (w, h) to write at (rescale_model is the caller's job)."""
+    sizes = sizes or {}
     I, P, V, names = sample_observations(model, src_images)
+    cam_of = {im.name: im.camera_id for im in model.images.values()}
     if len(I) < 50:
         log(f"exposure: only {len(I)} usable observations -> images unchanged")
-        for n in names:
-            _link(src_images / n, dst_images / n)
+        _emit_all([(src_images / n, dst_images / n, None, sizes.get(cam_of[n])) for n in names])
         return {"applied": False, "observations": len(I)}
     g = solve_gains(I, P, V, len(names))
+    if mode == "luma":
+        g = np.repeat(np.exp(np.log(g).mean(1, keepdims=True)), 3, axis=1)
     raw = g.copy()
     g = np.clip(g, GAIN_MIN, GAIN_MAX)
     stops = np.log2(g.mean(1))
+    jobs = []
     changed = 0
     for n, gi in zip(names, g, strict=True):
-        if np.all(np.abs(np.log(gi)) < KEEP_TOL):
-            _link(src_images / n, dst_images / n)
-            continue
-        img = _read(src_images / n, 1)
-        if img is None:
-            raise ValueError(f"could not read {src_images / n}")
-        _write_image(dst_images / n, apply_gain(img, gi))
-        changed += 1
-    rec = {"applied": True, "observations": len(I), "points": int(P.max() + 1), "images": len(names),
+        keep = bool(np.all(np.abs(np.log(gi)) < KEEP_TOL))
+        changed += not keep
+        jobs.append((src_images / n, dst_images / n, None if keep else gi, sizes.get(cam_of[n])))
+    _emit_all(jobs)
+    rec = {"applied": True, "mode": mode, "observations": len(I), "points": int(P.max() + 1), "images": len(names),
            "corrected": changed, "clipped": int((raw != g).any(1).sum()),
            "stops": {"p5": round(float(np.percentile(stops, 5)), 3), "median": round(float(np.median(stops)), 3),
                      "p95": round(float(np.percentile(stops, 95)), 3)},
            "gains": {n: [round(float(v), 4) for v in gi] for n, gi in zip(names, g, strict=True)}}
-    log(f"exposure: {len(names)} images, {len(I):,} observations of {rec['points']:,} points; brightness p5/median/p95 "
-        f"{rec['stops']['p5']:+.2f}/{rec['stops']['median']:+.2f}/{rec['stops']['p95']:+.2f} stops; "
+    log(f"exposure ({mode}): {len(names)} images, {len(I):,} observations of {rec['points']:,} points; brightness "
+        f"p5/median/p95 {rec['stops']['p5']:+.2f}/{rec['stops']['median']:+.2f}/{rec['stops']['p95']:+.2f} stops; "
         f"{changed} images corrected, {rec['clipped']} clipped to [{GAIN_MIN}, {GAIN_MAX}]")
     return rec
 
@@ -303,7 +391,7 @@ def wanted(opts: dict) -> bool:
 
 def build(data_dir: Path, out_dir: Path, opts: dict, log=lambda m: None) -> dict:
     """data_dir (images/ + sparse/0) -> out_dir with the changes in opts:
-    {"exposure": bool, "sor": bool, "sor_k": int, "sor_beta": float, "flat_seed": bool, "seed_spacing": float,
+    {"exposure": bool, "exposure_mode": "luma"|"rgb", "max_size": int|None, "sor": bool, "sor_k": int, "sor_beta": float, "flat_seed": bool, "seed_spacing": float,
      "flat_seed_opacity": float}. Reuses out_dir if prep.json matches. Returns prep.json content."""
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     ident = {"version": VERSION, "source": str(data_dir.resolve()), "options": opts,
@@ -324,11 +412,16 @@ def build(data_dir: Path, out_dir: Path, opts: dict, log=lambda m: None) -> dict
     m = cm.read_model(data_dir / "sparse" / "0")
     rec = dict(ident)
     src_images = data_dir / "images"
+    sizes = target_sizes(m, opts.get("max_size"))
     if opts.get("exposure"):
-        rec["exposure"] = exposure(m, src_images, tmp / "images", log)
+        rec["exposure"] = exposure(m, src_images, tmp / "images", log, opts.get("exposure_mode", "luma"), sizes)
     else:
-        for im in m.images.values():
-            _link(src_images / im.name, tmp / "images" / im.name)
+        _emit_all([(src_images / im.name, tmp / "images" / im.name, None, sizes.get(im.camera_id))
+                   for im in m.images.values()])
+    if sizes:
+        rescale_model(m, sizes)
+        rec["resized"] = {str(k): list(v) for k, v in sizes.items()}
+        log(f"images written at longer side {opts.get('max_size')} ({len(sizes)} cameras rescaled)")
     if opts.get("sor"):
         m, rec["sor"] = sor(m, int(opts.get("sor_k", 5)), float(opts.get("sor_beta", 1.3)), log)
     cm.write_model(m, tmp / "sparse" / "0")

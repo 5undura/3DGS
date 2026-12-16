@@ -220,7 +220,7 @@ class Train(Stage):
             return StageResult(False, f"no training input: {data_dir}/sparse/0 (run register first)")
 
         tc = cfg.train
-        popts = {"exposure": tc.exposure, "sor": tc.sor, "sor_k": tc.sor_k, "sor_beta": tc.sor_beta,
+        popts = {"exposure": tc.exposure, "exposure_mode": tc.exposure_mode, "sor": tc.sor, "sor_k": tc.sor_k, "sor_beta": tc.sor_beta,
                  "flat_seed": tc.flat_seed and data_dir == p.data_seed, "seed_spacing": cfg.walls.seed_spacing,
                  "flat_seed_opacity": tc.flat_seed_opacity}
         if tc.flat_seed and data_dir != p.data_seed:

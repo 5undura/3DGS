@@ -177,9 +177,10 @@ building_factor?}`, 비면 예전 그대로), `scale.consistency_tol: 0.02`, `tr
 `walls.vr_seethrough: true`, `walls.vr_band: 0.05`.
 12-16: `train.exposure: false`, `train.sor: false` (`sor_k: 5`, `sor_beta: 1.3`), `train.flat_seed: false` (`flat_seed_opacity: 0.9`),
 `joint.exposure: false`. 하나라도 켜면 `sections/<s>/data_prep/` (images + sparse/0 + 선택 init.ply + `prep.json`
-`{version, source, options, source_model, exposure?: {applied, observations, points, images, corrected, clipped, stops, gains},
+`{version, source, options, source_model, resized?: {camera id: [w, h]}, exposure?: {applied, mode, observations, points, images, corrected, clipped, stops, gains},
 sor?: {k, beta, tracked, removed}, flat_seed?: {points, seeds, spacing, thin, opacity}}`) 에서 학습, stats.json `prep` (gains 뺀 요약).
-joint.exposure 는 `joint/data_raw` → `joint/data` (같은 prep.json), joint.json `prep`.
+joint.exposure 는 `joint/data_raw` → `joint/data` (같은 prep.json, 긴 변 joint.width 로 줄여 씀: cameras·2D 점도 같은 비율), joint.json `prep`.
+12-17: `train.exposure_mode` / `joint.exposure_mode`: `luma` (기본, 사진당 이득 1개) | `rgb` (채널별). prep.json version 2.
 `register` 12-01 추가 (실제 영상 복도 1·2 고침): `verify_unknown: loose`, `verify_loose_gap: 12`, `verify_unknown_max_m: 0`, `refine_revisits: true`, `refine_max_offset_m: 0.6`,
 `refine_epi_keep_px: 8`, `refine_schedule: [80, 40, 20, 10, 4]`, `fold_retries: null`(자동, 예전 2), `fold_far_sigma: 3`.
 `diagnose: {revisit_check: true, revisit_min_gap: 30, revisit_warn_px: 5, revisit_warn_m: 0.08}` (새 항목, `DiagnoseCfg`).
