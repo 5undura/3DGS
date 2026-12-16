@@ -47,7 +47,7 @@
 - 할 일: experiments/interiorgs/walk.py 의 plan → render → init → run → score 순서. 결과는 docs/RESULT_INTERIORGS.md.
 
 ### 5. flat_seed + sor 조합 (PC 가 RESULT_PREP 에서 제안)
-- 상태: 진행 (PC, 12-17 02:13) — corridor12, Brush seed 1: flat_seed / flat_seed+sor, seed 2: flat_seed+sor (seed 42 flat_seed 는 기존 결과)
+- 상태: 완료 (PC, 12-17 02:50) → docs/RESULT_PREP.md '조합' 절. 효과 더해짐(VR<0.5 벽 10.4→8.1%) 이나 PSNR −0.21 dB. flat_seed 기본 켬 후보(큐 6 뒤 확정), sor 기본 끔
 - 할 일: 같은 Brush seed 2개로 flat_seed 단독과 flat_seed+sor 를 함께 돌린다. 효과가 겹치면 flat_seed 만 채택한다.
 
 ### 6. flat_seed 눈 확인
@@ -75,5 +75,17 @@
 - 주의: 데이터·PLY 는 커밋하지 않는다. 다운로드 전에 데이터 페이지의 라이선스 문구를 RESULT 에 옮겨 적는다.
 
 ## PC 제안 (PC 가 추가)
+
+### P1. sor 완화: flat_seed + sor_beta 2.0 (Fable, 12-17)
+- 상태: 대기 (큐 3 뒤)
+- 할 일: corridor12, seed 1. 판정: PSNR ≥ 25.80 이고 VR <0.5 벽 ≤ 9% 면 flat_seed 와 함께 기본 켬 후보, 아니면 sor 는 끔으로 닫는다.
+
+### P2. 공짜 진단 (Fable, 12-17, GPU 불필요)
+- 상태: 대기
+- 할 일: sor 의 이미지별 PSNR 차이(어느 사진에서 잃는지), 제거된 5,654점의 위치(벽 평면·카메라 경로까지 거리). vr_seethrough 의 fog-behind %·offset_m·최악 평면을 결과 표에 추가.
+
+### P3. prep.flat_seed 일반화 (Fable, 12-17, 클라우드 코드 작업 제안)
+- 상태: 대기 (로드맵 Q3 와 함께)
+- 할 일: thin·spacing 을 장면 스케일 상대값으로, 법선은 seed 8이웃 PCA 대신 walls 평면 법선을 직접. 도면 없는 방에서도 SfM 좌표에서 평면 검출(카메라 up + RANSAC). 고친 뒤 PC 가 room5 기준선 2회 + flat_seed 2회.
 
 ## 완료 기록
