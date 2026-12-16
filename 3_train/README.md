@@ -301,3 +301,6 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | flat_seed 불투명도 `C:\3DGS\exp_prep\v6_fso097` corridor12 | flat_seed_opacity 0.97 | 3,000,000 | 73.5% | 25.82 | 12분 30초 | 비침 2.9/1.9%, VR 9.2/4.0%. 0.9 유지. `docs/RESULT_PREP.md` |
 | 12-17 | sor 완화 `C:\3DGS\exp_prep\v7_fs_sorb2_s1` corridor12 | flat_seed + sor_beta 2.0 `--seed 1` (2,881점 제거) | 3,000,000 | 70.0% | 25.60 | 12분 10초 | 비침 2.5/0.9%, VR 9.1/3.0%. PSNR 회복 안 됨 → sor 닫음. `docs/RESULT_PREP.md` |
 | 12-17 | exposure luma `C:\3DGS\exp_prep\v8_exposure_luma` corridor12 | train.exposure (luma, 병렬) | 3,000,000 | 67.4% | 25.16 (원본 대비 24.69) | 20분 11초 (prep 5분) | 비침 13.3/9.7%, VR 25.6/20.6%. prep 37→5분, PSNR −1.2 dB 그대로 → 기본 끔. `docs/RESULT_PREP.md` |
+| 12-17 | 모양 대조군 `C:\3DGS\exp_prep\v9_fs_round` corridor12 | flat_seed_thin 0.08 (둥근 seed) | 3,000,000 | 78.1% | 25.67 | 15분 4초 | 비침 4.1/3.1%, VR 12.5/7.8%. 비침 감소 대부분 유지, 화질·반투명 대가 큼 → 납작 유지. `docs/RESULT_PREP.md` |
+| 12-17 | 재측정(평가 사진 버그 고친 뒤) `v8_exposure_luma` | exposure luma | 3,000,000 | 67.5% | 25.30 (원본 대비 24.81) | 15분 42초 | 위 v8 줄 정정. 기준선 대비 −1.05 dB. `docs/RESULT_PREP.md` |
+| 12-17 | 재측정(평가 사진 버그 고친 뒤) `v7_fs_sorb2_s1` | flat_seed + sor_beta 2.0 `--seed 1` | 3,000,000 | 70.5% | 25.69 | 15분 19초 | 위 v7 줄 정정. 비침 1.6/1.4%, VR 8.7/3.7%. sor 닫음 그대로. `docs/RESULT_PREP.md` |
