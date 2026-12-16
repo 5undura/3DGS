@@ -70,6 +70,9 @@ class RegisterCfg:
     # matches_importer. Changing them redoes features from scratch (db.db is moved aside)
     extract_args: list[str] = field(default_factory=list)
     match_args: list[str] = field(default_factory=list)
+    # Extra options for the pass-2 incremental mapper (mapper / pose_prior_mapper only, not global_mapper), e.g.
+    # ["--Mapper.ba_global_frames_ratio", 1.3] to run fewer global BAs. Empty = COLMAP defaults (as before)
+    mapper_args: list[str] = field(default_factory=list)
     seq_overlap: int = 20             # sequential: match with this many frames before/after
     loop_detection: bool = True       # sequential: link when passing the same place again (needs a vocabulary tree)
     # vocabulary tree file (if missing COLMAP downloads it; offline -> retry without loop detection)
@@ -893,7 +896,7 @@ def parse(data: dict) -> ProjectConfig:
     if not (isinstance(jc.holdout_frac, (int, float)) and 0 <= jc.holdout_frac < 0.5) or not isinstance(
             jc.holdout_chunks, int) or jc.holdout_chunks < 1 or not isinstance(jc.extra_args, list):
         raise ConfigError("joint: holdout_frac in [0, 0.5), holdout_chunks integer >= 1, extra_args a list")
-    for k in ("extract_args", "match_args"):
+    for k in ("extract_args", "match_args", "mapper_args"):
         v = getattr(cfg.register, k)
         if not isinstance(v, list) or not all(isinstance(a, (str, int, float)) for a in v):
             raise ConfigError(f"register.{k}: list of options and values in order (e.g. [\"--option\", \"value\"])")

@@ -1016,6 +1016,7 @@ class Register(Stage):
         seed_arg = [] if seed is None else [OPT_MAPPER_SEED, str(seed)]
         for k, cmd in enumerate(chain):
             extra = PRIOR_MAPPER_EXTRA if cmd == CMD_PRIOR_MAPPER else []
+            extra = [*extra, *map(str, rc.mapper_args)]          # register.mapper_args (default none)
             r = colmap(cmd, "--database_path", dbv, "--image_path", p.frames, "--output_path", sparse, *extra, *seed_arg)
             if r.ok and _has_models(sparse):
                 return cmd
