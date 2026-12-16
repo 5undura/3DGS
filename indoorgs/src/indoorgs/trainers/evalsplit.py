@@ -71,6 +71,9 @@ def pick_eval(names: list[str], spec, every: int, base: Path | None = None) -> s
     """Eval images among registered image names (original names). spec = "auto" | list | file path."""
     if spec == "auto":
         idx = {n: frame_index(n) for n in names}
+        known = [i for i in idx.values() if i is not None]
+        if len(set(known)) < len(known):     # numbers do not tell images apart (IMG_0001_v2 ...): name order rank
+            idx = {n: r for r, n in enumerate(sorted(names))}
         nums = sorted({i for i in idx.values() if i is not None})
         # frames kept at a regular stride (e.g. only odd numbers left after extract thinning): pick every `every`-th
         # kept frame, i % (every * stride) == phase. stride = most common gap, phase = most common i % stride, so a

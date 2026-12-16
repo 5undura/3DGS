@@ -241,3 +241,26 @@ def test_finetune_ignores_top_level_init_ply(tmp_path):
 
 def test_read_missing_or_rotated(tmp_path):
     assert prep._read(tmp_path / "nope.jpg", 1) is None
+
+
+def test_tmp_folder_without_marker_is_refused(tmp_path):
+    m, files, _ = scene()
+    write_data(tmp_path / "d", m, files)
+    (tmp_path / "o_tmp").mkdir()
+    with pytest.raises(FileExistsError):
+        prep.build(tmp_path / "d", tmp_path / "o", {"sor": True})
+    (tmp_path / "o_tmp" / prep.TMP_MARK).write_text("")
+    prep.build(tmp_path / "d", tmp_path / "o", {"sor": True})
+    assert not (tmp_path / "o_tmp").exists() and not (tmp_path / "o" / prep.TMP_MARK).exists()
+
+
+def test_no_brightness_tie_across_sections():
+    # images 0, 1 share points (1 is 2x brighter); image 2 has no observations: only the neighbour tie sets its gain
+    P = np.tile(np.arange(20), 2)
+    I = np.repeat([0, 1], 20)
+    V = np.full((40, 3), 0.2)
+    V[20:] *= 2
+    tied = prep.solve_gains(I, P, V, 3)
+    cut = prep.solve_gains(I, P, V, 3, cuts=[False, True])      # image 2 starts another section
+    assert abs(np.log(tied[2, 0] / tied[1, 0])) < 0.05
+    assert abs(np.log(cut[2, 0] / cut[1, 0])) > 0.3

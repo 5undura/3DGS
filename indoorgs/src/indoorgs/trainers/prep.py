@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -35,6 +36,7 @@ import numpy as np
 from ..colmap import model as cm
 
 MARK = "prep.json"
+TMP_MARK = ".prep_tmp"
 VERSION = 2
 GAIN_MIN, GAIN_MAX = 0.5, 2.0
 KEEP_TOL = 0.02                 # |log gain| below this in every channel -> original image linked
@@ -155,7 +157,8 @@ def sample_observations(model: cm.Model, image_dir: Path, samples: int = SAMPLES
             [im.name for im in ims])
 
 
-def solve_gains(I, P, V, n_images: int, prior_w: float = PRIOR_W, smooth_w: float = SMOOTH_W) -> np.ndarray:
+def solve_gains(I, P, V, n_images: int, prior_w: float = PRIOR_W, smooth_w: float = SMOOTH_W,
+                cuts=None) -> np.ndarray:
     """log(V) = x_i + y_p  ->  gains exp(x) (n_images, 3): the image's brightness relative to the mean.
     Images without observations get gains from the neighbour/prior terms only."""
     from scipy.sparse import coo_matrix, vstack
@@ -171,6 +174,8 @@ def solve_gains(I, P, V, n_images: int, prior_w: float = PRIOR_W, smooth_w: floa
     A_pri = coo_matrix((np.full(n_images, prior_w), (np.arange(n_images), np.arange(n_images))),
                        shape=(n_images, n_images + n_pts))
     k = np.arange(n_images - 1)
+    if cuts is not None:                     # no neighbour tie across these name-order boundaries (joint sections)
+        k = k[~np.asarray(cuts, bool)]
     A_sm = coo_matrix((np.r_[np.full(len(k), smooth_w), np.full(len(k), -smooth_w)], (np.r_[k, k], np.r_[k, k + 1])),
                       shape=(len(k), n_images + n_pts))
     for c in range(3):
@@ -286,7 +291,9 @@ def exposure(model: cm.Model, src_images: Path, dst_images: Path, log=lambda m: 
         log(f"exposure: only {len(I)} usable observations -> images unchanged")
         _emit_all([(src_images / n, dst_images / n, None, sizes.get(cam_of[n])) for n in names])
         return {"applied": False, "observations": len(I)}
-    g = solve_gains(I, P, V, len(names))
+    pre = [re.match(r"^(.*?)f_\d+_\d+$", Path(n).stem) for n in names]
+    pre = [m.group(1) if m else "" for m in pre]                # joint names c1_f_...: section prefix
+    g = solve_gains(I, P, V, len(names), cuts=[a != b for a, b in zip(pre[:-1], pre[1:], strict=True)])
     if mode == "luma":
         g = np.repeat(np.exp(np.log(g).mean(1, keepdims=True)), 3, axis=1)
     raw = g.copy()
@@ -432,8 +439,11 @@ def build(data_dir: Path, out_dir: Path, opts: dict, log=lambda m: None) -> dict
         _rmtree(out_dir)
     tmp = out_dir.with_name(out_dir.name + "_tmp")
     if tmp.exists():
+        if not (tmp / TMP_MARK).exists():
+            raise FileExistsError(f"{tmp} exists but was not made by this step; check it by hand")
         _rmtree(tmp)
     (tmp / "images").mkdir(parents=True)
+    (tmp / TMP_MARK).write_text("half-built training input (trainers/prep.py); safe to delete\n", encoding="utf-8")
     m = cm.read_model(data_dir / "sparse" / "0")
     rec = dict(ident)
     src_images = data_dir / "images"
@@ -459,5 +469,6 @@ def build(data_dir: Path, out_dir: Path, opts: dict, log=lambda m: None) -> dict
         log(f"flat_seed: {rec['flat_seed']['seeds']:,} wall seeds as flat Gaussians (opacity "
             f"{rec['flat_seed']['opacity']}) of {rec['flat_seed']['points']:,} points -> init.ply")
     (tmp / MARK).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    (tmp / TMP_MARK).unlink()
     tmp.rename(out_dir)
     return rec
