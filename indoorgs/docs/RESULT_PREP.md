@@ -185,6 +185,8 @@ Brush seed 42, 같은 조건. 수준마다 1회.
 
 ## sor 완화 sor_beta 2.0 (12-17, 복도, P1) — sor 닫음
 
+> **주의 (12-17 07:05):** 이 절의 실행은 eval_list auto 버그(FABLE_QUEUE P11-1)로 평가 사진이 다른 실행과 35/268 장만 같다. 고친 코드로 다시 돌리는 중이며 결과가 나오면 표를 바꾼다.
+
 flat_seed + sor, Brush seed 1. sor_beta 2.0 은 2,881점 제거(1.3 은 5,654점).
 
 | 변형 | PSNR | SSIM | 반투명 | 새 시점 비침 벽/바닥 | VR <0.5 벽/바닥 | VR <0.9 벽/바닥 | 시간 |
@@ -199,6 +201,8 @@ flat_seed + sor, Brush seed 1. sor_beta 2.0 은 2,881점 제거(1.3 은 5,654점
   sor 2.0 쪽 이미지별 비교는 렌더 이름 매칭이 35장만 되어 따로 확인이 필요하다(스크립트 `C:\3DGS\exp_prep\diag\sor_where.py`).
 
 ## exposure luma 재측정 (12-17, 복도, 큐 8)
+
+> **주의 (12-17 07:05):** 이 절의 실행은 eval_list auto 버그(FABLE_QUEUE P11-1)로 평가 사진이 다른 실행과 35/268 장만 같다. 고친 코드로 다시 돌리는 중이며 결과가 나오면 표를 바꾼다.
 
 클라우드가 고친 exposure(기본 `exposure_mode: luma` 밝기만 보정, 읽기·쓰기 병렬, 5340340 이후). Brush seed 42, 같은 조건.
 
