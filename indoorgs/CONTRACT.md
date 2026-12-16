@@ -176,7 +176,8 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 building_factor?}`, 비면 예전 그대로), `scale.consistency_tol: 0.02`, `train.eval_list: null` (`"auto"` | 이름 목록 | 목록 파일),
 `walls.vr_seethrough: true`, `walls.vr_band: 0.05`.
 12-16: `train.exposure: false`, `train.sor: false` (`sor_k: 5`, `sor_beta: 1.3`), `train.flat_seed: false` (`flat_seed_opacity: 0.9`),
-`joint.exposure: false`. 하나라도 켜면 `sections/<s>/data_prep/` (images + sparse/0 + 선택 init.ply + `prep.json`
+`joint.exposure: false`. 12-16: `walls.detect: "off"` (`"auto"` = 도면이 없거나 도면 좌표가 아닌 구간은 모델에서 벽·바닥·천장을 찾아
+(`walls/detect.py`) planes.json·data_seed·비침 % 를 도면 구간처럼 만듦. snap·repair·fill walls 는 도면 구간만). 하나라도 켜면 `sections/<s>/data_prep/` (images + sparse/0 + 선택 init.ply + `prep.json`
 `{version, source, options, source_model, resized?: {camera id: [w, h]}, exposure?: {applied, mode, observations, points, images, corrected, clipped, stops, gains},
 sor?: {k, beta, tracked, removed}, flat_seed?: {points, seeds, spacing, thin, opacity}}`) 에서 학습, stats.json `prep` (gains 뺀 요약).
 joint.exposure 는 `joint/data_raw` → `joint/data` (같은 prep.json, 긴 변 joint.width 로 줄여 씀: cameras·2D 점도 같은 비율), joint.json `prep`.
@@ -467,6 +468,12 @@ register.json `{"mode": "import", "mapper": "import", "pair_verify": null, "alig
   planes.json `depth_seed` `{n_added, cap, cells_on_plane, cells_off_plane, cells_few_frames, cells_dense_skipped, capped_away, too_far, planes, horizontal, reason?}`.
   train은 `data_seed` > `data_clean` > `data` 순으로 읽되, `data_seed`는 walls 가 이 구간에 적용(`walls.enabled`, 도면 좌표)되고 `walls.seed`·`walls.depth_seed` 중 하나가 켜져 있고
   `source_identity`(`{"n_images", "images_bin_sha1"}`, 만든 원본 모델)가 지금 `data_clean`(없으면 `data`) 모델과 같을 때만 쓴다.
+- 검출 면 (`walls.detect: auto`, 도면 없음/도면 좌표 아님): planes.json `planes_source: "detected"`, `rooms: []`, `rooms_source: "detected"`,
+  `frame` `{matrix_4x4 (모델 -> 수평·미터 좌표, 바닥 z=0, 벽이 x·y 축), m_per_unit, note}`, `detect` (검출 기록: 남긴 벽·뺀 후보와 이유, 바닥·천장, 기울기 보정),
+  `detected_planes` (맞추기 전), `fit` (`source` `fit` 또는 `detected` = 다시 맞추기 실패, 안 씀), `plan_align.apply: false`. `planes` 는 **모델 좌표**
+  (바닥·천장은 `polygon` 없이 사각형 + 빈 칸 `holes`). 다시 맞추기·초기 점은 frame 안에서 하고 되돌림. train `flat_seed` 크기는 모델 단위로 바꿔 씀
+  (`prep.json` options `seed_spacing`·`seed_thin`). 비침 % 는 PLY 를 frame 으로 옮겨 잼 (`wall_seethrough.frame: "detected"`).
+  depth_seed 는 아직 안 함. planes.json 출처(도면/검출)가 지금 구간과 다르면 walls 는 다시 돌고 data_seed 는 안 씀.
 - snap·repair 는 맞춘 면(`fit`/`infer`)만 쓴다 (도면 그대로인 면은 실제 위치를 모름). repair 는 기본 꺼짐 (`walls.repair`, snap 필요).
   `walls.snap`·`walls.flatten` 은 기본 끔, 적은 값 그대로 (11-29 전에는 finetune+brush+seed 면 자동으로 켰음).
   repair 는 카메라가 있으면 학습 카메라 광선 덮임(면 뒤 0.5 m 까지)으로 구멍을 다시 확인한다 (`repair.json` `faces[].covered_by_rays_m2`). `--rerun` 이 앞 단계부터면 walls·snap·repair 는 적용 안 돼도 이전 결과를 `_prev_`로 옮긴다.

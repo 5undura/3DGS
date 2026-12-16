@@ -227,7 +227,15 @@ def main(argv=None):
     C = np.array([im.center for im in ims])
     Rs = np.array([im.R for im in ims])
     log(f"PLY {ply.n:,}개, {why}, 사진 {len(ims)} ({mdir})")
+    fr = json.loads(Path(a.planes).read_text(encoding="utf-8")).get("frame")
+    if fr and not a.layout:      # walls.detect planes: measure in the metric detection frame (planes.json frame)
+        M = np.asarray(fr["matrix_4x4"], float)
+        planes, C, Rs = transform(planes, C, Rs, M)
+        ply = plyio.transform(ply, M)
+        log(f"검출 면 (planes_source detected): PLY·면·카메라를 미터 좌표로 옮김 (1 단위 = {fr.get('m_per_unit', 0):.4g} m)")
     if a.layout:
+        if fr:
+            ap.error("검출 면(frame)은 --layout 없이 구간 PLY 로만 잼")
         if not a.section:
             ap.error("--layout 에는 --section 도")
         M = layout_matrix(Path(a.layout), a.section)

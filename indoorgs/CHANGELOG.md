@@ -3,6 +3,20 @@
 All notable changes to IndoorGS. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, minor
 versions may change the project.yaml format (the changes are listed here).
 
+## [Unreleased]
+
+### Plan-free walls (off by default)
+- `walls.detect: auto` (default `off`): sections without a floor plan, or not registered in plan coordinates, find
+  walls, floor and ceiling in the model itself (`walls/detect.py`): level from the gimbal camera axes and the floor,
+  metric from camera height (`register.route_free_camera_height`), dominant wall directions from local point normals,
+  walls kept only with enough points, length and height, with cameras on one side and no farther wall right behind
+  (furniture fronts are dropped), door gaps with points seen behind them left open. Missing a wall is preferred to
+  inventing one. No floor found = nothing detected.
+- Such sections get `walls/planes.json` (`"planes_source": "detected"`, `frame` = model -> metric frame), `data_seed`,
+  `train.flat_seed` (sizes converted to model units) and the see-through % in `stats.json`, like plan sections.
+  snap, repair, fill walls and cleanup plane protection stay plan-only. Plan sections are unchanged.
+- `experiments/seethrough/measure.py` measures detected planes in their metric frame.
+
 ## [0.1.0] - 2026-12-15
 
 First public release (alpha). Validated end to end on one building: an indoor basement floor (white walls, dark

@@ -220,13 +220,19 @@ class Train(Stage):
             return StageResult(False, f"no training input: {data_dir}/sparse/0 (run register first)")
 
         tc = cfg.train
+        from ..trainers import prep
         popts = {"exposure": tc.exposure, "exposure_mode": tc.exposure_mode, "sor": tc.sor, "sor_k": tc.sor_k, "sor_beta": tc.sor_beta,
                  "flat_seed": tc.flat_seed and data_dir == p.data_seed, "seed_spacing": cfg.walls.seed_spacing,
                  "flat_seed_opacity": tc.flat_seed_opacity}
+        if popts["flat_seed"]:
+            from .walls import seed_units
+            u = seed_units(ctx)            # detected planes: seeds live in model units, not metres
+            if u != 1.0:
+                popts["seed_spacing"] = cfg.walls.seed_spacing * u
+                popts["seed_thin"] = prep.FLAT_THIN * u
         if tc.flat_seed and data_dir != p.data_seed:
             ctx.log("train.flat_seed: not training on data_seed (no wall seeds) -> off for this section")
         prep_rec = None
-        from ..trainers import prep
         if prep.wanted(popts):
             try:
                 prep_rec = prep.build(data_dir, p.root / "data_prep", popts, log=ctx.log)
