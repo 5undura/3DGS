@@ -128,7 +128,7 @@
 - 10 [S, 결과 불변, 남음] `prep.py:198` apply_gain → cv2.LUT(34→2 ms), `prep.py:137,153-158` np.isin 일괄화, `stages/bounds_masks.py:17-26,139+` 순수 파이썬 PNG 쓰기 → cv2.imencode+스레드(2,149장 3분 37초, split_bounds_finetune 켰을 때만).
 
 ### P9. test_cli::test_init_with_inputs_and_run_needs_tools 가 도구 깔린 PC 에서 실패 (PC, 12-17 04:10)
-- 상태: 대기 — 클라우드(ffc9453 에서 추가한 테스트)
+- 상태: 완료 (클라우드, 12-17: no_machine_tools 적용)
 - 내용: `run` 이 2(도구 없음)로 멈추길 기대하는데 이 PC 에서는 init 이 C:/tools 의 COLMAP·Brush 를 찾아 넣어 추출까지 가서 1 로 끝남. P4 ★2 와 같은 종류. tests/test_g_tools_detect.py 의 `no_machine_tools(monkeypatch)` 를 쓰면 된다.
 
 ### P4. 저장소 검토 1회차 (Fable, 12-17 03:10, 읽기 전용, 테스트 687 통과/9 실패)

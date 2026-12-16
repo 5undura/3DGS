@@ -15,7 +15,9 @@ def test_init_and_status(tmp_path, capsys):
     assert "section1" in capsys.readouterr().out
 
 
-def test_init_with_inputs_and_run_needs_tools(tmp_path, capsys):
+def test_init_with_inputs_and_run_needs_tools(tmp_path, capsys, monkeypatch):
+    from test_g_tools_detect import no_machine_tools
+    no_machine_tools(monkeypatch)                            # a PC with COLMAP/Brush installed would find them
     (tmp_path / "lobby photos").mkdir()
     (tmp_path / "hall.MP4").write_bytes(b"")
     root = tmp_path / "p"
