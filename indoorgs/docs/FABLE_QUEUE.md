@@ -111,7 +111,7 @@
 - 할 일: thin·spacing 을 장면 스케일 상대값으로, 법선은 seed 8이웃 PCA 대신 walls 평면 법선을 직접. 도면 없는 방에서도 SfM 좌표에서 평면 검출(카메라 up + RANSAC). 고친 뒤 PC 가 room5 기준선 2회 + flat_seed 2회.
 
 ### P5. 모양 대조군: flat_seed 불투명도 0.9, thin = spacing (Fable, 12-17)
-- 상태: 대기 (build 에 thin 옵션이 없으면 한 줄 추가 필요)
+- 상태: 진행 (PC, 12-17 06:45) — `train.flat_seed_thin` 옵션 추가(기본 null = 0.005 m, 결과 불변). v9_fs_round: thin 0.08, seed 42
 - 판정: VR <0.5 벽 ≤ 12% 면 납작함·PCA 법선 불필요 → P3 일반화가 단순해짐. ≥ 20% 면 모양이 핵심 → walls 평면 법선 직접 사용. 사이면 seed 1 로 1회 더.
 
 ### P6. 0.97 seed 1 재현 (Fable, 12-17)
