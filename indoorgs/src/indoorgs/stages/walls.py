@@ -20,6 +20,11 @@ Second half of why the floor plan is set before registration: if registration is
    of fitted planes (fit/infer/fit_scaled) or depth floor/ceiling (colmap/depth_planes.json), one per cell where
    SfM/plane seeds are sparse (depth_cues.seed_from_depth), added to data_seed. Count and reason in planes.json
    depth_seed.
+5) walls.detect: auto (12-16, default off): sections with no plan or not in plan coords get planes from the model
+   itself (walls/detect.py: level + camera-height metric frame, Manhattan walls, floor, ceiling). Refit and seeding
+   run in that metric frame and are moved back; planes.json keeps planes in model coords with "planes_source":
+   "detected" and "frame" (model -> metric frame, m_per_unit). data_seed, seed_usable and seethrough_stats work as
+   for plan sections; snap/repair/fill walls/cleanup plane protection stay plan-only (walls_apply).
 Snapping to walls after training: stages/snap.py.
 """
 from __future__ import annotations
@@ -42,7 +47,44 @@ def source_dir(ctx: StageContext) -> Path:
 
 
 def walls_apply(ctx: StageContext) -> bool:
+    """Plan-coords wall features (snap, repair, fill walls, cleanup protection). Detected planes: walls_mode."""
     return ctx.project.cfg.walls.enabled and ctx.project.has_space and model_in_plan_coords(ctx)
+
+
+DETECTED = "detected"
+DETECT_SEARCH = 0.10      # m, refit band around detected planes (they already sit on the points)
+
+
+def walls_mode(ctx: StageContext) -> str | None:
+    """"plan" (plan coords, as before), "detect" (walls.detect: auto and no plan/plan coords) or None."""
+    wc = ctx.project.cfg.walls
+    if not wc.enabled:
+        return None
+    if walls_apply(ctx):
+        return "plan"
+    return "detect" if getattr(wc, "detect", "off") == "auto" else None
+
+
+def planes_source(d: dict) -> str:
+    return d.get("planes_source", "plan")
+
+
+def _source_matches(ctx: StageContext, d: dict) -> bool:
+    mode = walls_mode(ctx)
+    return mode is not None and (planes_source(d) == DETECTED) == (mode == "detect")
+
+
+def seed_units(ctx: StageContext) -> float:
+    """Model units per metre of the seeds in data_seed (1 for plan coords; detected: 1 / frame m_per_unit), so metric
+    seed sizes (train.flat_seed) can be converted."""
+    try:
+        d = schemas.read_json(ctx.paths.planes_json)
+    except Exception:  # noqa: BLE001
+        return 1.0
+    if planes_source(d) != DETECTED:
+        return 1.0
+    mpu = float((d.get("frame") or {}).get("m_per_unit") or 1.0)
+    return 1.0 / mpu if mpu > 0 else 1.0
 
 
 def model_identity(model_dir: Path) -> dict | None:
@@ -76,16 +118,20 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
     p = ctx.paths
     if not (p.data_seed / "sparse" / "0").exists():
         return False, "no data_seed"
-    if not walls_apply(ctx):
-        return False, "wall feature not applied to this section (walls.enabled off or not plan coords)"
+    if walls_mode(ctx) is None:
+        return False, ("wall feature not applied to this section (walls.enabled off, or not plan coords and "
+                       "walls.detect off)")
     if not (ctx.project.cfg.walls.seed or ctx.project.cfg.walls.depth_seed):
         return False, "walls.seed and depth_seed off"
     if not p.planes_json.exists():
         return False, "walls/planes.json missing"
     try:
-        rec = schemas.read_json(p.planes_json).get("source_identity")
+        d = schemas.read_json(p.planes_json)
+        rec = d.get("source_identity")
     except Exception as e:  # noqa: BLE001
         return False, f"failed to read planes.json: {e}"
+    if not _source_matches(ctx, d):
+        return False, f"planes.json is from {planes_source(d)} planes but this section is now {walls_mode(ctx)}"
     now = model_identity(source_dir(ctx) / "sparse" / "0")
     if not rec or rec != now:
         return False, "data_seed source model differs from current data_clean (diagnose/register rerun?)"
@@ -100,9 +146,11 @@ def seethrough_stats(ctx: StageContext, ply_path: Path) -> dict | None:
     walls/vrview.vr_seethrough): of rays looking at walls head-on/floor down from eye heights 1.6/1.2 m around the
     path, fraction with coverage < 0.5 / < 0.9 within plane ±walls.vr_band, fraction hidden by fog behind/mirror below
     floor, worst plane. Only for plan-coords sections whose walls/planes.json came from the current model (else None).
-    Failures never stop training."""
+    Detected planes (walls.detect): PLY, planes and cameras are moved into the metric detection frame first
+    ("frame": "detected"). Failures never stop training."""
     p = ctx.paths
-    if not walls_apply(ctx) or not p.planes_json.exists():
+    mode = walls_mode(ctx)
+    if mode is None or not p.planes_json.exists():
         return None
     from ..walls import repair
     from .snap import fitted_planes, load_planes
@@ -112,17 +160,25 @@ def seethrough_stats(ctx: StageContext, ply_path: Path) -> dict | None:
         if d.get("source_identity") != model_identity(src / "sparse" / "0"):
             ctx.log("wall see-through % skipped: planes.json model differs from current data_clean")
             return None
+        if not _source_matches(ctx, d):
+            return None
         planes = fitted_planes(all_planes, fit)
         if not planes:
             return None
         m = cmodel.read_model(src / "sparse" / "0")
-        ims = list(m.images.values())
-        cams = np.array([im.center for im in ims]) if ims else None
         from .. import plyio
         ply = plyio.read(ply_path)
+        if mode == "detect":           # metric frame: thresholds (cells, eye heights) are in metres, z up
+            from ..walls import detect
+            F = np.asarray(d["frame"]["matrix_4x4"], float)
+            planes, ply, m = detect.to_frame(planes, F), plyio.transform(ply, F), detect.transform_model(m, F)
+        ims = list(m.images.values())
+        cams = np.array([im.center for im in ims]) if ims else None
         r = repair.wall_seethrough(ply, planes, cams)
         out = {"walls_pct": r["walls_pct"], "all_pct": r["all_pct"], "cell": r["cell"], "min_cover": r["min_cover"],
                "faces": r["faces"], "seconds": r["seconds"]}
+        if mode == "detect":
+            out["frame"] = DETECTED
         if cams is not None:
             try:
                 views = repair.novel_views(cams, np.array([im.R for im in ims]), planes)
@@ -148,7 +204,16 @@ class Walls(Stage):
     invalidate_when_skipped = True
 
     def applies(self, ctx: StageContext) -> bool:
-        return walls_apply(ctx)
+        return walls_mode(ctx) is not None
+
+    def is_done(self, ctx: StageContext) -> bool:
+        """Outputs exist and planes.json came from the current mode (plan vs detected)."""
+        if not super().is_done(ctx):
+            return False
+        try:
+            return _source_matches(ctx, schemas.read_json(ctx.paths.planes_json))
+        except Exception:  # noqa: BLE001
+            return False
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         p = ctx.paths
@@ -168,6 +233,8 @@ class Walls(Stage):
         if not (src / "sparse" / "0").exists():
             return StageResult(False, "no COLMAP model in data_clean/ or data/ (run diagnose first)")
         m = cmodel.read_model(src / "sparse" / "0")
+        if walls_mode(ctx) == "detect":
+            return self._run_detect(ctx, m, src)
         from ..colmap.scale_cue import plan_for_section
         plan, kz = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
         if kz:
@@ -271,6 +338,75 @@ class Walls(Stage):
                 return StageResult(False, f"seeding failed: {e} (partial output {old.name if old else '-'})")
             out["seed"] = sinfo
             msg += f", {len(sxyz):,} seed points added (existing {len(m.points):,})"
+        schemas.write_json(p.planes_json, out)
+        return StageResult(True, msg, self.outputs(ctx))
+
+    def _run_detect(self, ctx: StageContext, m, src: Path) -> StageResult:
+        """walls.detect: auto. Planes from the model itself (walls/detect.py); refit and seed in the metric frame."""
+        from ..walls import detect, refine, seed
+
+        p, wc = ctx.paths, ctx.project.cfg.walls
+        cam_h = ctx.project.cfg.register.route_free_camera_height
+        ctx.log(f"no floor plan coords: detecting planes from the model (walls.detect: auto, camera height {cam_h} m)")
+        planes_m, rep = detect.detect_planes(m, cam_h, log=ctx.log)
+        frame_planes = rep.pop("frame_planes", [])
+        xyz = np.array([pt.xyz for pt in m.points.values()]) if m.points else np.zeros((0, 3))
+        w = np.array([len(pt.track) for pt in m.points.values()], float) if m.points else None
+        out = {"version": schemas.VERSION, "planes_source": DETECTED, "rooms": [], "rooms_source": DETECTED,
+               "source_model": src.name, "source_identity": model_identity(src / "sparse" / "0"),
+               "planes": [], "fit": [], "detect": rep,
+               "plan_align": {"apply": False, "message": "detected planes (no floor plan)"}}
+        fitted_f, info, F = [], [], None
+        if "frame_4x4" in rep:
+            F = np.asarray(rep["frame_4x4"], float)
+            out["frame"] = {"matrix_4x4": rep["frame_4x4"], "m_per_unit": rep["m_per_unit"],
+                            "note": "model -> metric level frame (z up, floor z = 0); planes are in model coords"}
+        if frame_planes:
+            Fi = detect.invert(F)
+            xyz_f = detect.apply(F, xyz)
+            centers = detect.apply(F, np.array([im.center for im in m.images.values()]))
+            fitted_f, info = refine.refine_planes(frame_planes, xyz_f, weights=w, search=DETECT_SEARCH,
+                                                  centers=centers, scale_search=False)
+            for i in info:
+                if i.get("source") == "plan":       # not confirmed by the refit: kept for display, never used
+                    i["source"] = DETECTED
+            out.update(planes=[wp.plane_to_json(q) for q in detect.to_frame(fitted_f, Fi)],
+                       detected_planes=[wp.plane_to_json(q) for q in planes_m], fit=info, search_m=DETECT_SEARCH,
+                       points_flatness_before=refine.flatness(xyz_f, frame_planes),
+                       points_flatness_after=refine.flatness(xyz_f, fitted_f))
+        n_fit = sum(1 for i in info if i.get("source") == "fit")
+        msg = f"{len(fitted_f)} detected planes ({n_fit} fitted)" if fitted_f else \
+            f"no planes detected: {rep.get('reason') or rep.get('walls_reason') or 'nothing passed the checks'}"
+        ctx.log(msg)
+        if wc.seed or wc.depth_seed:
+            seed_dir = p.data_seed
+            if seed_dir.exists():
+                ctx.log(f"incomplete data_seed moved to {move_aside(seed_dir).name}")
+            trusted = [q for q, i in zip(fitted_f, info) if i.get("source") in seed_sources(wc)]
+            try:
+                if not wc.seed:
+                    sxyz, srgb, sinfo = np.zeros((0, 3)), np.zeros((0, 3), np.uint8), {"n_added": 0,
+                                                                                        "reason": "walls.seed off"}
+                elif trusted:
+                    sxyz_f, srgb, sinfo = seed.seed_points(trusted, detect.transform_model(m, F), src / "images",
+                                                           spacing=wc.seed_spacing)
+                    sxyz = detect.apply(detect.invert(F), sxyz_f)
+                else:
+                    sxyz, srgb, sinfo = np.zeros((0, 3)), np.zeros((0, 3), np.uint8), {"n_added": 0,
+                                                                                        "reason": "no fitted planes"}
+                sinfo["planes"] = [q.id for q in trusted]
+                if wc.depth_seed:
+                    ctx.log("walls.depth_seed: not supported for detected planes yet (0 depth points)")
+                    out["depth_seed"] = {"n_added": 0, "reason": "detected planes"}
+                seed.write_seeded_model(m, sxyz, srgb, seed_dir / "sparse" / "0_tmp")
+                link_images(src / "images", seed_dir / "images")
+                (seed_dir / "sparse" / "0_tmp").rename(seed_dir / "sparse" / "0")
+            except Exception as e:  # noqa: BLE001
+                old = move_aside(seed_dir)
+                return StageResult(False, f"seeding failed: {e} (partial output {old.name if old else '-'})")
+            out["seed"] = sinfo
+            msg += f", {len(sxyz):,} seed points added (existing {len(m.points):,})"
+        p.walls.mkdir(parents=True, exist_ok=True)
         schemas.write_json(p.planes_json, out)
         return StageResult(True, msg, self.outputs(ctx))
 

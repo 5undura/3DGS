@@ -374,7 +374,10 @@ def _quat_from_normal(n: np.ndarray) -> np.ndarray:
     return mat_to_quat(np.stack([x, y, n], 2))
 
 
-def flat_seed_ply(model: cm.Model, path: Path, spacing: float, opacity: float, thin: float = 0.005,
+FLAT_THIN = 0.005      # m, seed thickness along the normal
+
+
+def flat_seed_ply(model: cm.Model, path: Path, spacing: float, opacity: float, thin: float = FLAT_THIN,
                   seed: int = 0) -> dict:
     from .. import plyio
     rng = np.random.default_rng(seed)
@@ -465,7 +468,8 @@ def build(data_dir: Path, out_dir: Path, opts: dict, log=lambda m: None) -> dict
             _link(f, tmp / f.name)
     if opts.get("flat_seed"):
         rec["flat_seed"] = flat_seed_ply(m, tmp / "init.ply", float(opts.get("seed_spacing", 0.08)),
-                                         float(opts.get("flat_seed_opacity", 0.9)))
+                                         float(opts.get("flat_seed_opacity", 0.9)),
+                                         float(opts.get("seed_thin", FLAT_THIN)))
         log(f"flat_seed: {rec['flat_seed']['seeds']:,} wall seeds as flat Gaussians (opacity "
             f"{rec['flat_seed']['opacity']}) of {rec['flat_seed']['points']:,} points -> init.ply")
     (tmp / MARK).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")

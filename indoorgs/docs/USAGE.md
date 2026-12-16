@@ -294,6 +294,9 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 4. `train: {exposure: true}` — 사진마다 밝기 보정 (SfM 점 색이 사진끼리 같도록 이득을 맞춤, `trainers/prep.py`). 기본은 밝기만(`exposure_mode: luma`), 색까지는 `rgb` (corridor12 에서 벽이 노랗게 됨). 건물 전체는 `joint: {exposure: true}` (1920 으로 줄여 저장)
 5. `train: {sor: true}` — 이웃에서 멀리 떨어진 SfM 점 제거 (K 5, 평균 + 1.3 표준편차). 벽 seed 점은 남김
 6. `train: {flat_seed: true}` (`walls.seed` 와 함께) — 벽 seed 점을 처음부터 납작하고 거의 불투명한 가우시안으로 시작 (`init.ply`, Brush 가 읽음)
+7. `walls: {detect: auto}` (12-16, 실험용, 기본 끔) — 도면이 없는 구간도 모델에서 벽·바닥·천장을 찾아 초기 점·비침 % 를 만듦 (`walls/detect.py`).
+   먼저 로그의 "detected N walls … rejected …" 와 `walls\planes.json` `detect` 를 확인 (가구 앞면이 벽으로 잡히면 안 됨). 6 과 함께 쓰면 비교가 쉬움.
+   이미 있는 PLY 의 비침 % 도 `measure.py <ply> walls\planes.json data_clean` 으로 같은 면에서 잴 수 있음 (frame 자동 적용)
 4~6 은 `data_prep/` 를 만들어 거기서 학습한다 (`prep.json` 에 기록, 설정이 같으면 다시 안 만듦). 결과 `stats.json` 의 `prep`.
 예시 설정: `examples\first_run\project.yaml`.
 비교 숫자: PSNR, 반투명 비율, **새 시점 비침 % (벽 / 바닥)** (보고서 표. 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 시점에서 본 맞춘 면 중 덮임 0.5 미만 넓이, 괄호 = 0.9 미만. 낮을수록 좋음. 도면 좌표 구간만). '벽 비침 (학습 시점)' 은 예전 값 — 겹친 반투명 스플랫이 학습 시점에서는 불투명해 보여 실제보다 낮게 나옴 (복도 1·2: 0.0% 인데 뷰어에서 비침). 이미 있는 PLY 는 `python experiments\seethrough\measure.py <ply> <planes.json> <data_clean>` (CPU, 그림 포함)

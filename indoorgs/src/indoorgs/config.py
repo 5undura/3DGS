@@ -456,8 +456,13 @@ class WallsCfg:
     depth_seed_max_frac: float = 0.2
     depth_seed_plane_tol: float = 0.04
     depth_seed_min_frames: int = 2
+    # Plan-free planes (12-16, walls/detect.py): "auto" = sections without a floor plan or plan coords detect walls,
+    # floor and ceiling from the model (level + camera-height scale, Manhattan walls) and get planes.json, data_seed
+    # and see-through % like plan sections (snap/repair stay plan-only). "off" (default until measured on real data)
+    detect: str = "off"
 
 
+WALLS_DETECT = ("off", "auto")
 CLEANUP_STEPS = ("floaters", "huge", "needles", "sh")   # same names as walls/cleanup.STEPS
 
 
@@ -919,6 +924,8 @@ def parse(data: dict) -> ProjectConfig:
             for v in (wd.depth_seed_cell, wd.depth_seed_max_frac, wd.depth_seed_plane_tol)):
         raise ConfigError("walls.depth_seed*: depth_seed is true/false, min_sfm·min_frames are integers >= 1, "
                           "cell·max_frac·plane_tol are numbers > 0")
+    if wd.detect not in WALLS_DETECT:
+        raise ConfigError(f"walls.detect = {wd.detect!r}: one of {list(WALLS_DETECT)}")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0 (no limit) or an integer >= 50")
