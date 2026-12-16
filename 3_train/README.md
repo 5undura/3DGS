@@ -299,3 +299,4 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | prep 조합 `C:\3DGS\exp_prep\v5_fs_sor_s2` corridor12 | flat_seed + sor `--seed 2` | 3,000,000 | 69.7% | 25.65 | 12분 10초 | 비침 1.9/1.0%, VR 8.4/3.1%. sor 기본 끔 유지. `docs/RESULT_PREP.md` |
 | 12-17 | flat_seed 불투명도 `C:\3DGS\exp_prep\v6_fso06` corridor12 | flat_seed_opacity 0.6 | 3,000,000 | 67.9% | 25.86 | 12분 35초 | 비침 4.5/2.3%, VR 13.0/6.9%. SSIM .8865 = 기준선. `docs/RESULT_PREP.md` |
 | 12-17 | flat_seed 불투명도 `C:\3DGS\exp_prep\v6_fso097` corridor12 | flat_seed_opacity 0.97 | 3,000,000 | 73.5% | 25.82 | 12분 30초 | 비침 2.9/1.9%, VR 9.2/4.0%. 0.9 유지. `docs/RESULT_PREP.md` |
+| 12-17 | sor 완화 `C:\3DGS\exp_prep\v7_fs_sorb2_s1` corridor12 | flat_seed + sor_beta 2.0 `--seed 1` (2,881점 제거) | 3,000,000 | 70.0% | 25.60 | 12분 10초 | 비침 2.5/0.9%, VR 9.1/3.0%. PSNR 회복 안 됨 → sor 닫음. `docs/RESULT_PREP.md` |
