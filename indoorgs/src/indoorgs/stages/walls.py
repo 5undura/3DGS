@@ -348,7 +348,10 @@ class Walls(Stage):
         p, wc = ctx.paths, ctx.project.cfg.walls
         cam_h = ctx.project.cfg.register.route_free_camera_height
         ctx.log(f"no floor plan coords: detecting planes from the model (walls.detect: auto, camera height {cam_h} m)")
-        planes_m, rep = detect.detect_planes(m, cam_h, log=ctx.log)
+        opts = detect.DetectOpts(**wc.detect_opts)
+        if wc.detect_opts:
+            ctx.log(f"detect thresholds changed: {wc.detect_opts}")
+        planes_m, rep = detect.detect_planes(m, cam_h, opts, log=ctx.log)
         frame_planes = rep.pop("frame_planes", [])
         xyz = np.array([pt.xyz for pt in m.points.values()]) if m.points else np.zeros((0, 3))
         w = np.array([len(pt.track) for pt in m.points.values()], float) if m.points else None

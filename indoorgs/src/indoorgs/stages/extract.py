@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import schemas
-from ..colmap.runner import move_aside, overlaps
+from ..colmap.runner import move_aside
 from .base import Stage, StageContext, StageResult
 
 
@@ -457,7 +457,10 @@ class Extract(Stage):
         if not folder.is_dir():
             return StageResult(False, f"photo folder not found: {folder}")
         frames = ctx.paths.frames
-        if overlaps(folder, frames):
+        # only the photo folder being the frames folder or inside it is a problem (this stage replaces frames); a
+        # project inside the photo folder is fine (photos are listed without subfolders)
+        rf, rp = frames.resolve(), folder.resolve()
+        if rp == rf or rp.is_relative_to(rf):
             return StageResult(False, f"photo folder {folder} is (inside) the work folder {frames}, which this stage "
                                       "replaces; put the photos elsewhere and point sections[].images there")
         if frames.exists() and any(frames.iterdir()):

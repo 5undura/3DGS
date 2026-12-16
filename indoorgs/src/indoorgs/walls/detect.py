@@ -24,7 +24,8 @@ Walls (vertical planes)
   4. Door openings: gaps >= hole_min along a kept wall with points seen behind it become full-height holes.
   5. Wall ends snap to a perpendicular kept wall within snap_end.
 Floor / ceiling
-  z from measure_floor (ceiling only if its peak was found). Extent: 0.25 m grid of floor/ceiling inliers + camera
+  Floor z from measure_floor; the frame is then rescaled so the median camera height above it is the assumed one.
+  Ceiling: _ceiling (absolute-height peak, >= ceil_min_cam x camera height, covering >= ceil_min_area of the floor). Extent: 0.25 m grid of floor/ceiling inliers + camera
   footprint, closed and hole-filled, cleared behind kept walls, keeping components with cameras. Stored as the bounding
   rectangle plus holes for empty cells (polygon=None: Plane.polygon assumes plan xy, which model coords are not).
 
@@ -65,10 +66,14 @@ class DetectOpts:
     axis_min_frac: float = 0.3      # dominant yaw must hold this fraction of wall normals
     min_points: int = 60
     min_len: float = 1.0            # m
-    min_height_frac: float = 0.35   # vertical spread / room height (0.5 dropped 11 of 27 corridor candidates on white walls, RESULT_DETECT)
-    top_frac: float = 0.6           # inliers must reach this fraction of room height
-    min_top: float = 1.9            # m, and at least this high (desks, cabinets)
-    min_room_height: float = 2.1    # m, a lower 'ceiling' peak is furniture tops
+    # spread / top use every point in the wall's +-tol band (not only normal-filtered ones); H = floor to found ceiling,
+    # else p95 height of the wall-height points (P10, RESULT_DETECT: 0.5 / 0.6 / 1.9 m dropped real white walls)
+    min_height_frac: float = 0.3    # vertical spread / H
+    top_frac: float = 0.5           # band must reach this fraction of H
+    top_cam: float = 1.3            # and this x median camera height, capped at 0.8 H under a found ceiling (1.15 let
+                                    # a 1.8 m wardrobe through with no ceiling; PC compares 1.15, queue 10 A3)
+    ceil_min_cam: float = 1.4       # ceiling peak at least this x median camera height above the floor
+    ceil_min_area: float = 0.3      # and covering this fraction of the floor's 0.25 m cells
     max_gap: float = 1.5            # m, split a wall at longer gaps
     hole_min: float = 0.6           # m, door gap
     hole_behind: float = 0.3        # m behind the wall counts as 'seen through'
@@ -264,7 +269,8 @@ def _wall_b_range(p: Plane, axis: int) -> tuple[float, float]:
 
 
 def detect_walls(X: np.ndarray, nrm: np.ndarray, flat: np.ndarray, pi: np.ndarray, ci: np.ndarray, C: np.ndarray,
-                 floor_z: float, height: float, o: DetectOpts, behind_pts: np.ndarray) -> tuple[list[dict], list[dict]]:
+                 floor_z: float, height: float, o: DetectOpts, behind_pts: np.ndarray,
+                 cam_h: float | None = None, ceiling: bool = False) -> tuple[list[dict], list[dict]]:
     """Candidates in the (yaw-aligned) frame -> (kept, rejected) records with 'plane'. pi/ci: track pairs (point
     index into X, camera index into C)."""
     order = np.argsort(pi, kind="stable")
@@ -272,6 +278,9 @@ def detect_walls(X: np.ndarray, nrm: np.ndarray, flat: np.ndarray, pi: np.ndarra
     starts = np.searchsorted(pi_s, np.arange(len(X) + 1))
     horiz = np.abs(nrm[:, 2]) < math.sin(math.radians(o.horiz_deg))
     cos_ax = math.cos(math.radians(o.axis_tol_deg))
+    cam_h = float(np.median(C[:, 2]) - floor_z) if cam_h is None else cam_h
+    # under a found ceiling the band cannot reach it (points stop 0.1 m below), so a low ceiling caps the camera rule
+    top_min = max(o.top_frac * height, min(o.top_cam * cam_h, 0.8 * height) if ceiling else o.top_cam * cam_h)
     cands = []
     for axis in (0, 1):
         b = 1 - axis
@@ -292,10 +301,13 @@ def detect_walls(X: np.ndarray, nrm: np.ndarray, flat: np.ndarray, pi: np.ndarra
                     Q = P[inb]
                     rec = {"axis": "xy"[axis], "side": s, "pos_m": round(c, 4), "b0": round(b0, 3),
                            "b1": round(b1, 3), "n": int(len(Q))}
+                    near = np.zeros(0, int)
                     if len(Q):
                         b0, b1 = float(Q[:, b].min()), float(Q[:, b].max())
                         rec.update(b0=round(b0, 3), b1=round(b1, 3))
-                        zl, zh = np.percentile(Q[:, 2], [5, 95]) - floor_z
+                        # every point in the band (white walls: few points pass the normal filter, mostly low)
+                        near = np.flatnonzero((np.abs(X[:, axis] - c) < o.tol) & (X[:, b] >= b0) & (X[:, b] <= b1))
+                        zl, zh = np.percentile((X[near] if len(near) else Q)[:, 2], [5, 95]) - floor_z
                         rec.update(z_lo=round(float(zl), 3), z_hi=round(float(zh), 3))
                     if len(Q) < o.min_points:
                         rec["reason"] = "too few points"
@@ -303,12 +315,11 @@ def detect_walls(X: np.ndarray, nrm: np.ndarray, flat: np.ndarray, pi: np.ndarra
                         rec["reason"] = f"too short ({b1 - b0:.2f} m)"
                     elif zh - zl < o.min_height_frac * height:
                         rec["reason"] = f"too low spread ({zh - zl:.2f} of {height:.2f} m)"
-                    elif zh < max(o.top_frac * height, o.min_top):
+                    elif zh < top_min:
                         rec["reason"] = f"does not reach the upper wall (top {zh:.2f} m)"
                     else:
                         # a wall face cannot be seen from behind: observations of all its points (not just
                         # side-filtered ones) from cameras behind it mean it is not a wall
-                        near = np.flatnonzero((np.abs(X[:, axis] - c) < o.tol) & (X[:, b] >= b0) & (X[:, b] <= b1))
                         cams = np.concatenate([ci_s[starts[j]:starts[j + 1]] for j in near]) if len(near) else \
                             np.zeros(0, int)
                         if len(cams):
@@ -576,6 +587,39 @@ def _sharpen_yaw(X: np.ndarray, nrm: np.ndarray, o: DetectOpts, span_deg: float 
     return best
 
 
+def _ceiling(X, C, tl, floor_z, meas, cam_h, o: DetectOpts) -> tuple[float | None, dict]:
+    """Ceiling = highest absolute-height peak (2 cm bins, after levelling) between ceil_min_cam x camera height and
+    4 x camera height above the floor, covering >= ceil_min_area of the floor's 0.25 m cells; else measure_floor's
+    camera-relative peak under the same tests. (P10-1: the camera-relative histogram blurs with camera height and the
+    fixed 2.1 m floor dropped real 2.07 m ceilings in frame metres.)"""
+    from ..colmap.scale_cue import BIN, _peak
+    keep = tl >= o.min_track
+    P = X[keep]
+    zr = P[:, 2] - floor_z
+    def cells(m):
+        return {tuple(v) for v in np.floor(P[m, :2] / GRID).astype(int)}
+    n_floor = len(cells(np.abs(zr) <= 3 * BIN))
+    cands = []
+    c = _peak(zr, 1.2 * cam_h, 4.0 * cam_h, lowest=False)    # window wider than the test: edge peaks
+    if c is not None:
+        cands.append(("absolute height", c))
+    if meas.get("ceiling_z") is not None:
+        cands.append(("camera relative", float(meas["ceiling_z"]) - floor_z))
+    info: dict = {"found": False, "tried": []}
+    for how, c in cands:
+        area = len(cells(np.abs(zr - c) <= 3 * BIN)) / max(n_floor, 1)
+        t = {"from": how, "height_m": round(c, 3), "area_frac": round(area, 3)}
+        if c < o.ceil_min_cam * cam_h:
+            t["reason"] = f"below {o.ceil_min_cam} x camera height"
+        elif area < o.ceil_min_area:
+            t["reason"] = f"covers {area:.0%} of the floor cells (< {o.ceil_min_area:.0%})"
+        info["tried"].append(t)
+        if "reason" not in t:
+            info.update(found=True, height_m=round(c, 3), source=how)
+            return floor_z + c, info
+    return None, info
+
+
 def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | None = None,
                   log=lambda s: None) -> tuple[list[Plane], dict]:
     """COLMAP model (any unit/orientation) -> (planes in model coords, report)."""
@@ -614,18 +658,32 @@ def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | N
         rep["reason"] = "no floor found: unit unknown, nothing detected"
         return [], rep
     floor_z = float(meas["floor_z"])
-    ceil_z = meas.get("ceiling_z")
-    ceil_z = float(ceil_z) if ceil_z is not None else None
-    if ceil_z is not None and ceil_z - floor_z < o.min_room_height:
-        rep["ceiling_rejected"] = f"{ceil_z - floor_z:.2f} m above the floor (< {o.min_room_height} m)"
-        ceil_z = None
+    # scale from the median camera height above this floor (the floor peak follows the cameras nearest each floor
+    # point, so it leans to where the floor is best seen; P10-3)
+    hc = C[:, 2] - floor_z
+    h_med = float(np.median(hc))
+    rep["cam_height_frame"] = {"median": round(h_med, 4), "p10": round(float(np.percentile(hc, 10)), 4),
+                               "p90": round(float(np.percentile(hc, 90)), 4)}
+    if h_med > 0 and 0.5 < cam_height / h_med < 2.0 and abs(cam_height / h_med - 1) > 1e-3:
+        g = cam_height / h_med
+        F = np.diag([g, g, g, 1.0]) @ F
+        C, X_all, floor_z, s = C * g, X_all * g, floor_z * g, s * g
+        rep.update(frame_4x4=F.tolist(), m_per_unit=s)
+        rep["cam_height_frame"]["rescale"] = round(g, 5)
+    ceil_z, rep["ceiling"] = _ceiling(X_all, C, tl, floor_z, meas, cam_height, o)
     if frec.get("yaw") is None or frec["yaw"].get("yaw_deg") is None:
         rep["walls_reason"] = (frec.get("yaw") or {}).get("reason", "no wall normals")
     # wall candidate points
     from scipy.spatial import cKDTree
     d_cam, _ = cKDTree(C[:, :2]).query(X_all[:, :2])
     top = ceil_z if ceil_z is not None else floor_z + 2.0 * cam_height
-    height = top - floor_z
+    good = (tl >= o.min_track) & (d_cam < MAX_R)
+    if ceil_z is not None:
+        height = ceil_z - floor_z
+    else:                                # no ceiling: where the wall-height points end
+        zr = X_all[good, 2] - floor_z
+        zr = zr[(zr > 0.1) & (zr < top - floor_z)]
+        height = float(np.percentile(zr, 95)) if len(zr) >= 20 else top - floor_z
     rep["height_m"] = round(height, 3)
     good = (tl >= o.min_track) & (d_cam < MAX_R)
     wsel = np.flatnonzero(good & (X_all[:, 2] > floor_z + 0.1) & (X_all[:, 2] < top - 0.1))
@@ -637,7 +695,8 @@ def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | N
         pi, ci = _track_pairs([pts[j] for j in wsel], row)
         nrm, pl = _normals(X, o.k, _view_dirs(X, pi, ci, C))
         kept, rejected = detect_walls(X, nrm, pl < o.planarity, pi, ci, C, floor_z, height, o,
-                                      X_all[good & (X_all[:, 2] > floor_z + 0.1)])
+                                      X_all[good & (X_all[:, 2] > floor_z + 0.1)], cam_height,
+                                      ceil_z is not None)
     walls = [r["plane"] for r in kept]
     fp = footprint(X_all[good], C, floor_z, ceil_z, walls, o.floor_band)
     horiz = horizontal_planes(fp, floor_z, ceil_z) if fp is not None else []

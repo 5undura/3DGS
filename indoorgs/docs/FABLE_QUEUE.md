@@ -139,7 +139,14 @@
 - 내용: `run` 이 2(도구 없음)로 멈추길 기대하는데 이 PC 에서는 init 이 C:/tools 의 COLMAP·Brush 를 찾아 넣어 추출까지 가서 1 로 끝남. P4 ★2 와 같은 종류. tests/test_g_tools_detect.py 의 `no_machine_tools(monkeypatch)` 를 쓰면 된다.
 
 ### P10. walls.detect 고칠 곳 (Fable 검수, 12-17 06:00, RESULT_DETECT 'Fable 검수' 절) — 클라우드 코드 작업
-- 상태: 대기 (클라우드). 고치면 PC 가 실험 A(CPU) → B(GPU) 를 돌린다
+- 상태: 1~4 완료 (클라우드, 12-17). 5~8 남음. → PC 실험 A3 (아래)
+  - 1: `detect._ceiling` — 수평 맞춘 뒤 절대 높이 봉우리(1.2~4 × 카메라 높이 창, 가장 높은 것), ≥ 1.4 × 카메라 중앙 높이이고 바닥 0.25 m 칸의 30% 이상을 덮어야 채택, 못 하면 measure_floor 의 카메라 상대 봉우리를 같은 기준으로. `min_room_height` 삭제. report `ceiling.tried`.
+  - 2: spread/top 의 z 통계 = 면 ±tol 띠 전체 점. H = 천장 높이, 없으면 벽 높이대 점 p95. `min_height_frac 0.3`, top ≥ max(0.5 H, top_cam × 카메라 중앙 높이).
+    **top_cam 은 1.3 (Fable 안 1.15 아님)**: 천장을 못 찾은 합성 방에서 1.15 면 1.8 m 옷장이 벽이 됐다(test_clutter_only_invents_nothing). 천장을 찾으면 0.8 H 로 상한(2.0 m 천장 방 시험 통과). `min_top` 삭제.
+  - 3: 바닥을 찾은 뒤 카메라 중앙 높이 = 가정값이 되게 틀을 다시 비율 조정(0.5~2 배 안). report `cam_height_frame` {median, p10, p90, rescale}. merge 쪽은 그대로.
+  - 4: `walls.detect_opts: {이름: 값}` → DetectOpts (모르는 이름·음수는 설정 오류), 로그 "detect thresholds changed".
+- 실험 A3 (CPU, 1분 × 8): corridor12·room5 × `route_free_camera_height` 1.21 / 1.4 / 1.68, 그리고 1.4 에서 `walls: {detect_opts: {top_cam: 1.15}}` 두 구간.
+  표는 A2 와 같게 + `ceiling`(tried 포함), `cam_height_frame`, `height_m`. 통과 기준은 아래 'PC 실험 A' 그대로.
 - 1 [S] 바닥·천장을 수평 맞춘 뒤 절대 z 히스토그램 봉우리로(`walls/detect.py:599-621`; `scale_cue._peak(z, 1.5, 5.6, False)` 로 두 구간 2.06 확인). 천장 수용은 `min_room_height 2.1` 대신 ≥ 1.4 × 카메라 중앙 높이 + 면적 ≥ 바닥의 30%.
 - 2 [S] spread/top 판정 상대값(`detect.py:68-70,298-307,627`): z 통계는 법선 필터 점이 아니라 평면 ±tol 띠 전체(311 줄 `near` 와 같은 집합), 분모는 찾은 천장 → 없으면 벽 높이대 점 p95. 후보 기본값 `min_height_frac 0.3`, top ≥ max(0.5 H, 1.15 × 카메라 중앙 높이). 실측 벽 3 → 7.
 - 3 [S] 카메라 높이를 중앙값으로(`colmap/scale_cue.py:117`, `colmap/auto_place.py:45-48`): `median(C z) − floor_z`, p10~p90 을 report 에. merge room_hint 도 같은 함수를 써서 detect 전용 함수로 먼저.
@@ -153,7 +160,7 @@
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
 ### P11. 저장소 검토 3회차: 최근 24시간 변경분 견고성 (Fable, 12-17 07:00)
-- 상태: 1·2·3 완료 (PC, 12-17 07:20, 테스트 724 통과, 새 테스트 2개는 고치기 전 코드에서 실패 확인). 4·5 대기(클라우드)
+- 상태: 1·2·3 완료 (PC, 12-17 07:20, 테스트 724 통과, 새 테스트 2개는 고치기 전 코드에서 실패 확인). 4·5 완료 (클라우드, 12-17): 4 는 사진 폴더 = frames 이거나 그 안일 때만 거부, 5 는 점 < 4 면 ValueError(stage 실패 메시지). 없는 사진 파일은 FileNotFoundError 가 OSError 라 이미 stage 실패 메시지로 나옴
 - 1 [높음, 확인] `eval_list: auto` 가 c1_/c2_ 접두사 이름에서 평가 고정을 잃음 — `trainers/evalsplit.py:73-76` (0e7169a). 접두사를 버린 번호가 c1·c2 사이에 겹쳐 "번호 충돌 → 이름순" 으로 넘어갔다.
   **영향: 12-17 03:30 이후 PC 실행(v7 sor_beta 2.0, v8 exposure luma, v9 round)은 평가 사진이 이전 실행과 35/268 장만 같다.** → 충돌 판정을 (접두사, 번호) 쌍으로 고침. 고친 코드는 corridor12 에서 예전 268장과 똑같이 고른다. v7·v8·v9 는 다시 돌린다.
 - 2 [중간, 확인] 평가 사진이 자리 부족으로 빠지면(eval_dropped ≥ 1) `remove_images` 가 track 없는 벽 seed 점을 전부 지움 — `colmap/model.py:272`. 기준선만 seed 를 잃어 비교가 치우친다. → 원래 track 이 없던 점은 유지. (exp_prep 실행은 모두 dropped 0 이라 아직 영향 없음)

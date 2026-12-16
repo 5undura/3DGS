@@ -269,3 +269,11 @@ def test_no_brightness_tie_across_sections():
     V4 = np.full((80, 3), 0.2)
     g4 = prep.solve_gains(I4, P4, V4, 6, cuts=[False, True, False, False, False])
     assert g4.shape == (6, 3) and np.isfinite(g4).all()
+
+
+def test_flat_seed_with_no_points_is_a_clear_error(tmp_path):
+    from indoorgs.colmap import model as cm
+    from indoorgs.trainers import prep
+    m = cm.Model({}, {}, {})
+    with pytest.raises(ValueError, match="flat_seed"):
+        prep.flat_seed_ply(m, tmp_path / "init.ply", 0.08, 0.9)

@@ -387,6 +387,8 @@ def flat_seed_ply(model: cm.Model, path: Path, spacing: float, opacity: float, t
     rgb = np.array([p.rgb for p in pts], float).reshape(-1, 3) / 255.0
     is_seed = np.array([len(p.track) == 0 for p in pts], bool)
     n = len(pts)
+    if n < 4:
+        raise ValueError(f"flat_seed: the model has {n} points (needs at least 4 for neighbour sizes)")
     ply = plyio.make(n, plyio.brush_names(0))
     d = ply.data
     d["x"], d["y"], d["z"] = xyz.T

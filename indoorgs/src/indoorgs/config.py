@@ -466,6 +466,9 @@ class WallsCfg:
     # floor and ceiling from the model (level + camera-height scale, Manhattan walls) and get planes.json, data_seed
     # and see-through % like plan sections (snap/repair stay plan-only). "off" (default until measured on real data)
     detect: str = "off"
+    # detection thresholds, e.g. {top_cam: 1.15, min_len: 0.8}: any field of walls/detect.py DetectOpts (names and
+    # defaults are listed there); unknown names are an error
+    detect_opts: dict = field(default_factory=dict)
 
 
 WALLS_DETECT = ("off", "auto")
@@ -932,6 +935,19 @@ def parse(data: dict) -> ProjectConfig:
                           "cell·max_frac·plane_tol are numbers > 0")
     if wd.detect not in WALLS_DETECT:
         raise ConfigError(f"walls.detect = {wd.detect!r}: one of {list(WALLS_DETECT)}")
+    if not isinstance(wd.detect_opts, dict):
+        raise ConfigError(f"walls.detect_opts = {wd.detect_opts!r}: a mapping of DetectOpts names to values")
+    if wd.detect_opts:
+        from .walls.detect import DetectOpts
+        known = {f.name: f.default for f in fields(DetectOpts)}
+        for k, v in wd.detect_opts.items():
+            if k not in known:
+                raise ConfigError(f"walls.detect_opts.{k}: unknown (one of {sorted(known)})")
+            want = type(known[k])
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or (want is int and not isinstance(v, int)) \
+                    or v < 0:
+                raise ConfigError(f"walls.detect_opts.{k} = {v!r}: a number >= 0"
+                                  + (" (integer)" if want is int else ""))
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0 (no limit) or an integer >= 50")

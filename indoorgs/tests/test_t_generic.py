@@ -308,3 +308,23 @@ def test_stranger_video_project_runs_to_the_end(tmp_path, monkeypatch):
 def test_stranger_photo_project_runs_to_the_end(tmp_path, monkeypatch):
     pr = _stranger_run(tmp_path, monkeypatch, photos=True)
     assert schemas.read_json(pr.section("room").frames_done)["count"] == 25
+
+
+def test_photo_folder_containing_the_project_is_allowed(tmp_path):
+    """Photos in a folder and the project inside it (P11-4): allowed. Photos inside the frames folder: refused."""
+    from indoorgs.stages.base import StageContext
+    from indoorgs.stages.extract import Extract
+    _photos(tmp_path / "shoot")
+    root = tmp_path / "shoot" / "proj"
+    root.mkdir()
+    (root / "project.yaml").write_text(f"sections:\n  - {{name: room, images: '{(tmp_path / 'shoot').as_posix()}'}}\n",
+                                       encoding="utf-8")
+    pr = Project(root)
+    sec, p = pr.sections()[0]
+    res = Extract().run(StageContext(pr, sec, p, lambda s: None))
+    assert res.ok, res.message
+    inside = p.frames / "raw"
+    _photos(inside)
+    sec.images = str(inside)
+    res = Extract().run(StageContext(pr, sec, p, lambda s: None))
+    assert not res.ok and "inside" in res.message

@@ -108,7 +108,7 @@ def _make(parts, path, E, rng, noise=0.01, junk=0.03, cam_tilt=0.0):
     return cm.Model({1: cm.Camera(1, 1, 64, 48, np.array([50.0, 50, 32, 24]))}, images, pts)
 
 
-def box_room(rng, clutter=True):
+def box_room(rng, clutter=True, H=H):
     """6 x 4 m room, wardrobe (1.6 m wide, 2.3 m tall) in front of the north wall, desk at the south wall."""
     cab = (1.0, 2.6, 3.5, 4.0, 2.3)
     hide = (lambda u, v: (u > 3.4) & (u < 5.0) & (v < 2.3)) if clutter else None   # north wall runs 6 -> 0
@@ -388,3 +388,38 @@ def test_flat_seed_thin_option(tmp_path):
     ply = plyio.read(tmp_path / "init.ply")
     assert rec["thin"] == pytest.approx(0.1)
     assert np.exp(ply.data["scale_2"]).max() == pytest.approx(0.1, rel=1e-4)
+
+
+def test_low_ceiling_found_and_walls_kept():
+    """2.0 m ceiling (1.43 x camera height): the old fixed 2.1 m floor dropped it (RESULT_DETECT A2: 2.07 m in room5);
+    absolute-height peak + area test keeps it, and the walls are judged against it."""
+    rng = np.random.default_rng(5)
+    parts, path, truth = box_room(rng, clutter=False, H=2.0)
+    m = _make(parts, path, TRANSFORMS[1], rng)
+    planes, rep = detect.detect_planes(m, 1.4)
+    assert rep["ceiling"]["found"] and abs(rep["ceiling"]["height_m"] - 2.0) < 0.03, rep["ceiling"]
+    assert rep["height_m"] == pytest.approx(2.0, abs=0.03)
+    assert abs(rep["cam_height_frame"]["median"] - 1.4) < 0.02
+    assert len([q for q in planes if q.kind == "wall"]) == 4, rep["rejected"]
+
+
+def test_detect_opts_config_and_stage(tmp_path, monkeypatch):
+    from indoorgs import config
+    base = {"sections": [{"name": "a", "video": "x"}]}
+    assert config.parse({**base, "walls": {"detect_opts": {"top_cam": 1.15, "min_points": 40}}}).walls.detect_opts \
+        == {"top_cam": 1.15, "min_points": 40}
+    for bad, msg in (({"nope": 1}, "unknown"), ({"min_points": 1.5}, "integer"), ({"tol": -1}, ">= 0"),
+                     ({"tol": True}, "number")):
+        with pytest.raises(config.ConfigError, match=msg):
+            config.parse({**base, "walls": {"detect_opts": bad}})
+    _, ctx, logs = _setup(tmp_path, "walls: {detect: auto, detect_opts: {min_len: 9.0}}\n")
+    seen = {}
+    real = detect.detect_planes
+
+    def spy(m, cam_h, opts=None, log=lambda s: None):
+        seen["opts"] = opts
+        return real(m, cam_h, opts, log)
+    monkeypatch.setattr(detect, "detect_planes", spy)
+    walls_stage.Walls().run(ctx)
+    assert seen["opts"].min_len == 9.0
+    assert any("detect thresholds changed" in s for s in logs)
