@@ -203,6 +203,12 @@ def read_model(folder: Path) -> Model:
     return Model(_read_cameras_bin(d / "cameras.bin"), _read_images_bin(d / "images.bin"), pts, frames, rigs)
 
 
+def read_images(folder: Path) -> dict[int, Image]:
+    """Images only (skips points3D.bin, which is most of the bytes of a large model)."""
+    d, ext = find_model(folder)
+    return _read_txt(d)[1] if ext == "txt" else _read_images_bin(d / "images.bin")
+
+
 def count_images(folder: Path) -> int:
     """Number of registered images (reads only the first 8 bytes of images.bin)."""
     d, ext = find_model(folder)

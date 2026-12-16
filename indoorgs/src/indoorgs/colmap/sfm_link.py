@@ -585,9 +585,10 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
         w = work / f"align_{n}_{tag}"
         if contacts:
             pts = np.array([c["xy"] for c in contacts])
+            placed_poses = {s: poses(S[s].model, cur[s]) for s in placed}      # once, not per image
 
             def near(s, nm):
-                Cc = poses(S[s].model, cur[s]).get(nm)
+                Cc = placed_poses[s].get(nm)
                 return Cc is not None and np.min(np.hypot(*(pts - Cc[1][:2]).T)) <= opts.fixed_radius
         else:
             def near(s, nm):
@@ -606,12 +607,14 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
             except RuntimeError as e:
                 log(f"{n}: image_registrator round {k} failed ({e})")
                 break
-            got = sum(1 for im in cm.read_model(rd).images.values()
+            got = sum(1 for im in cm.read_images(rd).values()
                       if im.name.startswith(n + SEP) and _registered(im))
             log(f"{n} ({tag}) register round {k}: {got} images")
             if got <= best:
                 break
             best, best_dir = got, rd
+            if k == 3:                  # last round: its triangulation would never be read (~10 min per section)
+                break
             td = w / f"tri{k}"
             td.mkdir(exist_ok=True)
             col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", rd,
@@ -620,7 +623,7 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
         M = f = None
         if best_dir is not None and best >= 3:
             R1, C1, R2, C2 = [], [], [], []
-            for im in cm.read_model(best_dir).images.values():
+            for im in cm.read_images(best_dir).values():
                 if im.name.startswith(n + SEP) and _registered(im):
                     o = own[split_bname(im.name)[1]]
                     R1.append(o[0]); C1.append(o[1]); R2.append(im.R); C2.append(im.center)
