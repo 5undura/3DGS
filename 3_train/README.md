@@ -294,6 +294,6 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | prep A/B 잡음 폭 `C:\3DGS\exp_prep\v0_seed2` corridor12 | 기준선 반복 `--seed 2` | 3,000,000 | 68.2% | 25.86 | 13분 22초 | 비침 19.6/12.4%, VR 30.0/25.3%. `docs/RESULT_PREP.md` |
 | 12-17 | prep A/B 잡음 폭 `C:\3DGS\exp_prep\v0_seed3` corridor12 | 기준선 반복 `--seed 3` | 3,000,000 | 68.4% | 25.85 | 13분 21초 | 비침 22.8/15.8%, VR 32.8/28.8%. 4회 평균 25.856±0.020, 비침 19.4±2.5/13.4±1.7. `docs/RESULT_PREP.md` |
 | 12-17 | prep A/B 잡음 폭 `C:\3DGS\exp_prep\v4_init_ctrl` corridor12 | init.ply 대조군 (seed 점도 Brush식 초기화, flat_seed 와 seed 행만 다름) | 3,000,000 | 68.6% | 25.85 | 13분 13초 | 비침 20.3/14.5% = 기준선 범위 → init.ply 경로 교란 아님. `docs/RESULT_PREP.md` |
-| 12-17 | prep 조합 `C:DGS\exp_prep\v3_fs_s1` corridor12 | flat_seed `--seed 1` | 3,000,000 | 72.5% | 25.84 | 12분 29초 | 비침 3.2/2.5%, VR 10.5/4.6%. `docs/RESULT_PREP.md` |
-| 12-17 | prep 조합 `C:DGS\exp_prep\v5_fs_sor_s1` corridor12 | flat_seed + sor `--seed 1` | 3,000,000 | 69.3% | 25.63 | 12분 11초 | 비침 1.7/0.7%, VR 7.9/2.7%. sor 효과 더해짐, PSNR −0.2. `docs/RESULT_PREP.md` |
-| 12-17 | prep 조합 `C:DGS\exp_prep\v5_fs_sor_s2` corridor12 | flat_seed + sor `--seed 2` | 3,000,000 | 69.7% | 25.65 | 12분 10초 | 비침 1.9/1.0%, VR 8.4/3.1%. sor 기본 끔 유지. `docs/RESULT_PREP.md` |
+| 12-17 | prep 조합 `C:\3DGS\exp_prep\v3_fs_s1` corridor12 | flat_seed `--seed 1` | 3,000,000 | 72.5% | 25.84 | 12분 29초 | 비침 3.2/2.5%, VR 10.5/4.6%. `docs/RESULT_PREP.md` |
+| 12-17 | prep 조합 `C:\3DGS\exp_prep\v5_fs_sor_s1` corridor12 | flat_seed + sor `--seed 1` | 3,000,000 | 69.3% | 25.63 | 12분 11초 | 비침 1.7/0.7%, VR 7.9/2.7%. sor 효과 더해짐, PSNR −0.2. `docs/RESULT_PREP.md` |
+| 12-17 | prep 조합 `C:\3DGS\exp_prep\v5_fs_sor_s2` corridor12 | flat_seed + sor `--seed 2` | 3,000,000 | 69.7% | 25.65 | 12분 10초 | 비침 1.9/1.0%, VR 8.4/3.1%. sor 기본 끔 유지. `docs/RESULT_PREP.md` |
