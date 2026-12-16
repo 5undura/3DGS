@@ -88,7 +88,7 @@ indoorgs gui D:/scan/my_building --open      # Windows: double-click windows\Ind
 
 | File | What |
 |---|---|
-| `joint/building.ply` | **final** whole-building splats (Brush PLY; opens in SuperSplat, Unity splat plugins) |
+| `joint/building.ply` | **final** whole-building splats (Brush PLY; opens in SuperSplat, Unity splat plugins). With one section link/joint do not run: the final file is `merged/building.ply` (`indoorgs run` prints the path at the end) |
 | `qa.json` | checks: `ok`, NaN rows, splat count vs budget, translucency, door fog, link warnings |
 | `report.html` | per-section image counts (extracted / registered / dropped and why), link placement, scores |
 | `link/link.json` | how much each section moved, shared 3D points per doorway |

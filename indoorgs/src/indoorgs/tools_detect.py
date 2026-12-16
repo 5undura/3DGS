@@ -80,9 +80,10 @@ def _cand(tool: str, p: Path, source: str) -> Candidate | None:
 
 def common_roots(env: dict | None = None) -> list[tuple[Path, bool]]:
     """List of (folder, keyword filter). Keyword filter = only direct subfolders containing a tool name are entered."""
+    explicit = env is not None   # a given env is used as is (tests pass {"PATH": ""}: no real C:/tools)
     env = os.environ if env is None else env
     out: list[tuple[Path, bool]] = []
-    if os.name == "nt" or env.get("SystemDrive"):
+    if env.get("SystemDrive") or (os.name == "nt" and not explicit):
         out.append((Path(env.get("SystemDrive", "C:") + "/tools"), False))
     for k in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
         if env.get(k):

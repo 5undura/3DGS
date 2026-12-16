@@ -210,6 +210,9 @@ def cmd_run(a) -> int:
     print()
     cmd_status(a)
     print("result:", "ok" if ok else "FAILED (see logs/)")
+    final = p.final_ply()        # one section: merged/building.ply (link/joint run only with 2+ sections)
+    if final.exists():
+        print("final PLY:", final)
     return 0 if ok else 1
 
 

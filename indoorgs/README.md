@@ -65,7 +65,7 @@ pip install -e ".[all]"                    # Windows: double-click windows\insta
 indoorgs init D:/scan/my_building          # finds COLMAP / Brush, writes project.yaml
 # edit project.yaml: one entry per video under sections:
 indoorgs check D:/scan/my_building         # tools, videos, GPU
-indoorgs run D:/scan/my_building           # result: joint/building.ply, qa.json, report.html
+indoorgs run D:/scan/my_building           # result: joint/building.ply (one section: merged/building.ply), qa.json, report.html
 indoorgs gui D:/scan/my_building --open    # or use the local web UI
 ```
 
