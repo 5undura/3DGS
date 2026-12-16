@@ -77,7 +77,7 @@
 ## PC 제안 (PC 가 추가)
 
 ### P1. sor 완화: flat_seed + sor_beta 2.0 (Fable, 12-17)
-- 상태: 대기 (큐 3 뒤)
+- 상태: 진행 (PC, 12-17 03:50) — 큐 8(exposure)은 사진을 새로 써야 해서 디스크(9 GB)를 정리한 뒤 진행
 - 할 일: corridor12, seed 1. 판정: PSNR ≥ 25.80 이고 VR <0.5 벽 ≤ 9% 면 flat_seed 와 함께 기본 켬 후보, 아니면 sor 는 끔으로 닫는다.
 
 ### P2. 공짜 진단 (Fable, 12-17, GPU 불필요)
