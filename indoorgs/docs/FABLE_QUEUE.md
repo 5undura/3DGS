@@ -106,7 +106,7 @@
 ### P8. 저장소 검토 2회차: 성능 (Fable, 12-17 04:00, 읽기 전용)
 시간은 거의 전부 COLMAP 에서 나간다. 복도 정합 3~4시간 중 2차 pose_prior_mapper 2~3시간, link 8시간 중 전체 BA 2회 4시간 35분·초기 정렬 3시간. 파이썬 단계는 각 30초 안팎.
 - 상태: ★S 수정 완료 (PC, 12-17 04:10, 결과 불변): link 초기 정렬 마지막 라운드의 버려지는 삼각측량 생략(12-14 로그 기준 약 48분), near() 의 자세 계산을 사진마다가 아니라 한 번만, 등록 장수만 셀 때 points3D 안 읽음(`cm.read_images`). 테스트 703 통과(아래 test_cli 1개는 별건)
-- 1 [M] 2차 mapper 가 COLMAP 기본값 — `stages/register.py:1019,221`. `register.mapper_args` 통과 옵션(기본 빈 목록) 추가 후 `--Mapper.ba_global_frames_ratio 1.3 --Mapper.ba_global_points_ratio 1.3`, `ba_global_max_refinements 2` 를 같은 db_verified 사본에서 pose_prior_mapper 만 다시 돌려 시간·등록 수·접힘·자세 차 비교. 기대 −40~60%(가설).
+- 1 [M] (진행 (PC, 12-17 04:30): `register.mapper_args` 추가(ba58572, 기본 없음). C:/3DGS/exp_map 에서 복도 1 프레임 1,053장 사진 입력으로 base 대 ba_global_frames/points_ratio 1.3, --until register) 2차 mapper 가 COLMAP 기본값 — `stages/register.py:1019,221`. `register.mapper_args` 통과 옵션(기본 빈 목록) 추가 후 `--Mapper.ba_global_frames_ratio 1.3 --Mapper.ba_global_points_ratio 1.3`, `ba_global_max_refinements 2` 를 같은 db_verified 사본에서 pose_prior_mapper 만 다시 돌려 시간·등록 수·접힘·자세 차 비교. 기대 −40~60%(가설).
 - 2 [S, 결과 바뀜] link 전체 BA 두 번 다 100회 상한까지(BA1 8,849초 0.704→0.695 px, BA2 7,543초 0.702→0.701 px, NO_CONVERGENCE) — `colmap/sfm_link.py:514-527`. `--BundleAdjustmentCeres.function_tolerance 1e-6` 또는 BA2 10회. link.keep_work 로 tri1 남기고 bundle_adjuster 만 비교.
 - 4 [M] 초기 정렬 1라운드에서 judge_fit 통과하면 멈추기, 계속할 때 `--clear_points 0` — `sfm_link.py:600-640`. 기대 1~1.5시간.
 - 5 [S 설정 실험] 특징 `max_image_size 2000`, `max_num_features 4096` (link 는 2000 px 로 잘 돎). 흰 벽 등록 수 감소 위험.
