@@ -138,6 +138,20 @@
 - 상태: 완료 (클라우드, 12-17: no_machine_tools 적용)
 - 내용: `run` 이 2(도구 없음)로 멈추길 기대하는데 이 PC 에서는 init 이 C:/tools 의 COLMAP·Brush 를 찾아 넣어 추출까지 가서 1 로 끝남. P4 ★2 와 같은 종류. tests/test_g_tools_detect.py 의 `no_machine_tools(monkeypatch)` 를 쓰면 된다.
 
+### P10. walls.detect 고칠 곳 (Fable 검수, 12-17 06:00, RESULT_DETECT 'Fable 검수' 절) — 클라우드 코드 작업
+- 상태: 대기 (클라우드). 고치면 PC 가 실험 A(CPU) → B(GPU) 를 돌린다
+- 1 [S] 바닥·천장을 수평 맞춘 뒤 절대 z 히스토그램 봉우리로(`walls/detect.py:599-621`; `scale_cue._peak(z, 1.5, 5.6, False)` 로 두 구간 2.06 확인). 천장 수용은 `min_room_height 2.1` 대신 ≥ 1.4 × 카메라 중앙 높이 + 면적 ≥ 바닥의 30%.
+- 2 [S] spread/top 판정 상대값(`detect.py:68-70,298-307,627`): z 통계는 법선 필터 점이 아니라 평면 ±tol 띠 전체(311 줄 `near` 와 같은 집합), 분모는 찾은 천장 → 없으면 벽 높이대 점 p95. 후보 기본값 `min_height_frac 0.3`, top ≥ max(0.5 H, 1.15 × 카메라 중앙 높이). 실측 벽 3 → 7.
+- 3 [S] 카메라 높이를 중앙값으로(`colmap/scale_cue.py:117`, `colmap/auto_place.py:45-48`): `median(C z) − floor_z`, p10~p90 을 report 에. merge room_hint 도 같은 함수를 써서 detect 전용 함수로 먼저.
+- 4 [S] 문턱 옵션 노출: `stages/walls.py:351` 이 detect_planes 에 opts 를 안 넘김 → `walls.detect_opts` dict → `DetectOpts`.
+- 5 [M] 미터 상수(MAX_R, GRID, DOOR_SCAN, min_len, min_top, max_gap, front_max, snap_end, hole_min; `detect.py:50-52,66-79`)를 카메라 높이 배수로 + 천장/h 비(정상 1.6~2.1) 교차 검사 경고.
+- 6 [M] NMS 가 검증 전에 점을 지움(`detect.py:233`) → 실패 후보는 자기 구간 inlier 만.
+- 7 [M] 얇은 칸막이: `near` 가 면 방향 구분 없이 ±tol 전부(`detect.py:311-318`) → 10 cm 이하 벽은 양면 모두 "seen from behind".
+- 8 [L] 무늬 없는 방(room5): SfM 점 대신 기준선 학습 스플랫의 불투명 가우시안으로 검출하는 2패스, 또는 바닥·천장 경계에 맨해튼 선. 1~4 뒤에도 room5 가 2벽 이하면.
+- PC 실험 A (수정 뒤, CPU 1분 × 6): corridor12·room5 에 `register.route_free_camera_height` 1.21 / 1.4 / 1.68 로 walls 만. 통과: 세 값에서 벽 집합 같음(±5 cm, 길이 합 ±10%), corridor12 에 y≈11.33(15 m+)·13.83(8 m+)·15.53, 천장 corridor12 ≈1.79·room5 ≈6.67 단위.
+- PC 실험 B (A 통과 뒤, GPU 1회): corridor12 를 검출 면으로 walls.seed + flat_seed 학습, 비침은 final_v3 도면 면으로 측정. 벽 비침 ≤ 6% 이고 PSNR 손실 ≤ 0.1 dB 면 도면 없는 경로 채택 → room5 로.
+- 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
+
 ### P4. 저장소 검토 1회차 (Fable, 12-17 03:10, 읽기 전용, 테스트 687 통과/9 실패)
 보안: shell=True·os.system 없음, GUI 는 127.0.0.1+Origin+경로 검사. 큰 문제 없음. 나머지 발견(크기 S/M/L):
 - 상태: ★2·★3 완료 (PC, 12-17 03:25, 테스트 698 통과). 6·8·11·12 완료 (클라우드, 12-17: init --video/--images, run 이 도구부터 확인, build/ 추적 해제, shim 을 패키지 안으로, 숫자가 겹치는 이름은 이름 순, _tmp 표시 확인, 구간 경계에서 밝기 이웃 항 끊음). 4(EXIF 보존 부분)·10 완료 (클라우드: JPEG 그대로 복사, 시간·디스크 추정을 해상도·GPU 에 맞춤). ★1 완료 (클라우드: 모델 단위를 카메라 간격으로 먼저 대략 맞춘 뒤 바닥 탐색, 0.05·30배 테스트; auto_place·merge·placement 공통). 나머지 대기
