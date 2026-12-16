@@ -43,7 +43,7 @@
 - 할 일: experiments/interiorgs/walk.py 의 plan → render → init → run → score 순서. 결과는 docs/RESULT_INTERIORGS.md.
 
 ### 5. flat_seed + sor 조합 (PC 가 RESULT_PREP 에서 제안)
-- 상태: 대기
+- 상태: 진행 (PC, 12-17 02:13) — corridor12, Brush seed 1: flat_seed / flat_seed+sor, seed 2: flat_seed+sor (seed 42 flat_seed 는 기존 결과)
 - 할 일: 같은 Brush seed 2개로 flat_seed 단독과 flat_seed+sor 를 함께 돌린다. 효과가 겹치면 flat_seed 만 채택한다.
 
 ### 6. flat_seed 눈 확인
@@ -52,7 +52,7 @@
   얼룩이나 평평한 판이 보이는지 확인하고 스크린샷 소감을 적는다. 스크린샷 파일은 커밋하지 않아도 된다.
 
 ### 7. eval_list auto 수정 확인 (클라우드, 12-17)
-- 상태: 대기
+- 상태: 완료 (PC, 12-17 02:40) — room5 data_clean 1,399장 → 175장 선택(첫 장 f_00001, 16 간격; final_v3 수동 목록은 174장). corridor12 는 268장으로 예전과 같음. pick_eval 을 직접 불러 확인(학습은 GPU 사용 중이라 생략)
 - 내용: 프레임 번호에 공통 간격이 있으면(room5 는 홀수만 남음) 그 간격 기준으로 고르게 바꿨다. 간격이 1 이면 예전 규칙 그대로다.
 - 할 일: room5 에서 `eval_list: auto` 로 평가 사진이 잡히는지만 확인한다(학습은 필요 없음, train 시작 로그까지만).
 
