@@ -290,3 +290,7 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-16 | prep A/B `C:\3DGS\exp_prep\<변형>` room5 | 0 기준선 (data_clean, eval 목록 고정) | 1,781,347 | 96.9% | 32.79 | 8분 22초 | eval_list auto = 0장(홀수 프레임) → 목록 파일. `docs/RESULT_PREP.md` |
 | 12-16 | prep A/B `C:\3DGS\exp_prep\<변형>` room5 | 1 `train.exposure: true` | 1,790,403 | 96.4% | 32.44 (원본 기준 30.30) | 29분 55초 (prep 22분) | 1,370장 보정. `docs/RESULT_PREP.md` |
 | 12-16 | prep A/B `C:\3DGS\exp_prep\<변형>` room5 | 2 `train.sor: true` | 1,769,176 | 96.7% | 32.78 | 8분 6초 | 8,735점 제거. `docs/RESULT_PREP.md` |
+| 12-17 | prep A/B 잡음 폭 `C:\3DGS\exp_prep\v0_seed1` corridor12 | 기준선 반복 `--seed 1` | 3,000,000 | 68.1% | 25.88 | 13분 13초 | 비침 17.1/12.0%, VR 28.5/26.1%. `docs/RESULT_PREP.md` |
+| 12-17 | prep A/B 잡음 폭 `C:\3DGS\exp_prep\v0_seed2` corridor12 | 기준선 반복 `--seed 2` | 3,000,000 | 68.2% | 25.86 | 13분 22초 | 비침 19.6/12.4%, VR 30.0/25.3%. `docs/RESULT_PREP.md` |
+| 12-17 | prep A/B 잡음 폭 `C:\3DGS\exp_prep\v0_seed3` corridor12 | 기준선 반복 `--seed 3` | 3,000,000 | 68.4% | 25.85 | 13분 21초 | 비침 22.8/15.8%, VR 32.8/28.8%. 4회 평균 25.856±0.020, 비침 19.4±2.5/13.4±1.7. `docs/RESULT_PREP.md` |
+| 12-17 | prep A/B 잡음 폭 `C:\3DGS\exp_prep\v4_init_ctrl` corridor12 | init.ply 대조군 (seed 점도 Brush식 초기화, flat_seed 와 seed 행만 다름) | 3,000,000 | 68.6% | 25.85 | 13분 13초 | 비침 20.3/14.5% = 기준선 범위 → init.ply 경로 교란 아님. `docs/RESULT_PREP.md` |
