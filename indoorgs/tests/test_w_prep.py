@@ -264,3 +264,8 @@ def test_no_brightness_tie_across_sections():
     cut = prep.solve_gains(I, P, V, 3, cuts=[False, True])      # image 2 starts another section
     assert abs(np.log(tied[2, 0] / tied[1, 0])) < 0.05
     assert abs(np.log(cut[2, 0] / cut[1, 0])) > 0.3
+    # a cut before the last pair (rows must be renumbered; corridor12 c1_/c2_ failed here, queue 8)
+    P4, I4 = np.tile(np.arange(20), 4), np.repeat(np.arange(4), 20)
+    V4 = np.full((80, 3), 0.2)
+    g4 = prep.solve_gains(I4, P4, V4, 6, cuts=[False, True, False, False, False])
+    assert g4.shape == (6, 3) and np.isfinite(g4).all()

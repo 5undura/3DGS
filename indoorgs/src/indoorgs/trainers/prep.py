@@ -176,7 +176,8 @@ def solve_gains(I, P, V, n_images: int, prior_w: float = PRIOR_W, smooth_w: floa
     k = np.arange(n_images - 1)
     if cuts is not None:                     # no neighbour tie across these name-order boundaries (joint sections)
         k = k[~np.asarray(cuts, bool)]
-    A_sm = coo_matrix((np.r_[np.full(len(k), smooth_w), np.full(len(k), -smooth_w)], (np.r_[k, k], np.r_[k, k + 1])),
+    r = np.arange(len(k))                    # one row per kept neighbour pair
+    A_sm = coo_matrix((np.r_[np.full(len(k), smooth_w), np.full(len(k), -smooth_w)], (np.r_[r, r], np.r_[k, k + 1])),
                       shape=(len(k), n_images + n_pts))
     for c in range(3):
         b_obs = np.log(np.maximum(V[:, c], 1e-4))
