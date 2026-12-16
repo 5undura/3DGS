@@ -79,7 +79,7 @@
 - 주의: 데이터·PLY 는 커밋하지 않는다. 다운로드 전에 데이터 페이지의 라이선스 문구를 RESULT 에 옮겨 적는다.
 
 ### 10. 도면 없는 벽 검출 `walls.detect: auto` (클라우드, 12-17, ROADMAP Q3 / P3)
-- 상태: 대기 (우선순위 높음: flat_seed 를 도면 없는 데이터에도 쓰는 핵심)
+- 상태: A 완료 (PC, 12-17 05:35) → docs/RESULT_DETECT.md. corridor12 벽 3개 검출(도면 벽 8개 중 2개 cm 수준으로 맞음, 1개는 도면에 없는 x=19.5 면), 천장 못 찾음, 스케일 1.156 m/단위로 16% 틀림(카메라 높이 1.4 m 가정). room5 벽 0개(후보 8개 모두 too short, 단위 0.309 m). B 는 벽이 없어 보류
 - 내용: 점에서 수평·수직(맨해튼) 벽·바닥·천장을 찾는다 (`walls/detect.py`). 카메라 높이로 미터 단위를 맞춘 틀에서 재맞춤·seed 하고 모델 좌표로 되돌린다.
   planes.json `planes_source: detected`. 비침 지표·flat_seed 가 이 면으로 작동. snap/repair 는 여전히 도면 구간만. 합성 데이터만 검증됨.
 - 할 일 A (GPU 불필요, 먼저): corridor12 를 도면 없이 복사(plan.json 빼고 `walls: {detect: auto}`)해서 walls 단계만 돌린다.
