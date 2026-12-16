@@ -290,7 +290,16 @@ class Joint(Stage):
         else:
             model = combined_model(pr, final)
         data = pr.joint / "data"
-        rec["images"] = build_data(pr, model, data)
+        if jc.exposure:                 # trainers/prep.py: per-image gains from the joint model's tracks
+            from ..trainers import prep
+            raw = pr.joint / "data_raw"
+            rec["images"] = build_data(pr, model, raw)
+            try:
+                rec["prep"] = prep.summary(prep.build(raw, data, {"exposure": True}, log=ctx.log))
+            except (OSError, ValueError) as e:
+                return StageResult(False, f"joint.exposure: {e}")
+        else:
+            rec["images"] = build_data(pr, model, data)
         budget, used = gpu.joint_budget(cfg.gpu_profile)
         max_splats = jc.max_splats if jc.max_splats else budget
         max_init = jc.max_init if jc.max_init else (max_splats if not jc.max_splats else 16_000_000)

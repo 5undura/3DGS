@@ -335,6 +335,18 @@ class TrainCfg:
     # --config=. trainers/lichtfeld.py build_config
     lichtfeld_overrides: dict = field(default_factory=dict)
     lichtfeld_template: str | None = None
+    # Training input changes (12-16, trainers/prep.py, docs/RELATED_WORK.md). Off = trains on the data folder as before.
+    # On -> data_prep/ (images + model) is built from the chosen folder and trained on instead.
+    # exposure: per-image per-channel gain from SfM tracks (auto exposure / white balance drift between frames)
+    exposure: bool = False
+    # sor: drop SfM points far from their K neighbours (mean distance > mean + sor_beta std); wall seeds are kept
+    sor: bool = False
+    sor_k: int = 5
+    sor_beta: float = 1.3
+    # flat_seed: wall seed points (data_seed) start as flat, nearly opaque Gaussians in init.ply (Brush reads it,
+    # docs/BRUSH_INIT_CHECK.md). Only when training on data_seed; other points start as Brush would start them
+    flat_seed: bool = False
+    flat_seed_opacity: float = 0.9
 
 
 @dataclass
@@ -707,6 +719,9 @@ class JointCfg:
     holdout_frac: float = 0.0
     holdout_chunks: int = 3
     extra_args: list[str] = field(default_factory=list)
+    # per-image exposure gains from the joint model's tracks (trainers/prep.py); with the link model the tracks cross
+    # sections, so brightness differences between captures are evened out too
+    exposure: bool = False
 
 
 @dataclass
@@ -1049,6 +1064,15 @@ def _check_n1_n5(cfg: ProjectConfig) -> None:
     if not (el is None or el == "auto" or (isinstance(el, str) and el.strip())
             or (isinstance(el, list) and el and all(isinstance(x, str) and x for x in el))):
         raise ConfigError(f"train.eval_list = {el!r}: null, \"auto\", a list of image names, or a list file path")
+    tc = cfg.train
+    if not all(isinstance(v, bool) for v in (tc.exposure, tc.sor, tc.flat_seed, cfg.joint.exposure)):
+        raise ConfigError("train.exposure / sor / flat_seed and joint.exposure: true or false")
+    if isinstance(tc.sor_k, bool) or not isinstance(tc.sor_k, int) or tc.sor_k < 1 \
+            or isinstance(tc.sor_beta, bool) or not isinstance(tc.sor_beta, (int, float)) or tc.sor_beta <= 0:
+        raise ConfigError(f"train.sor_k = {tc.sor_k!r} (integer >= 1), sor_beta = {tc.sor_beta!r} (> 0)")
+    fo = tc.flat_seed_opacity
+    if isinstance(fo, bool) or not isinstance(fo, (int, float)) or not 0.05 <= fo <= 0.99:
+        raise ConfigError(f"train.flat_seed_opacity = {fo!r}: 0.05 ~ 0.99")
     lo, lt = cfg.train.lichtfeld_overrides, cfg.train.lichtfeld_template
     if not isinstance(lo, dict) or not all(isinstance(k, str) and k and not isinstance(v, dict) for k, v in lo.items()):
         raise ConfigError(f"train.lichtfeld_overrides = {lo!r}: {{key: value}} table (e.g. {{opacity_decay: 0}})")

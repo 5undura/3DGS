@@ -166,3 +166,34 @@ def test_score_finds_scale_and_section_offset(tmp_path):
     assert s2["own_fit_median_m"] < 0.01 and abs(s2["scale_ratio"] - 1) < 0.01
     assert walk.main(["score", "--out", str(out), "--project", str(root)]) == 0
     assert json.loads((out / "score.json").read_text())["sections"]["s2"]["registered"].count("/") == 1
+
+
+def test_geometry_metric():
+    rng = np.random.default_rng(0)
+    gt = np.c_[rng.uniform(0, 4, 20000), rng.uniform(0, 4, 20000), rng.uniform(0, 2.5, 20000)]
+    route = np.array([[2.0, 2.0, 1.4]])
+    same = walk.geometry(gt + rng.normal(0, 0.005, gt.shape), gt, route)
+    assert same["f1"] > 0.99 and same["chamfer_l1_m"] < 0.02
+    off = walk.geometry(gt + [0.1, 0, 0], gt, route)                     # everything 10 cm off
+    assert off["f1"] < 0.3 and off["accuracy_m"] > 0.05
+    half = walk.geometry(gt[gt[:, 0] < 2], gt, route)                     # half the scene missing
+    assert half["precision"] > 0.99 and half["recall"] < 0.6
+    far = np.vstack([gt, gt + [30.0, 0, 0]])                               # far away parts are not scored
+    assert walk.geometry(far, gt, route)["pred_points"] == same["pred_points"]
+
+
+def test_score_geometry_with_final_ply(tmp_path):
+    out, w = _plan(tmp_path, sections=2)
+    root = _fake_project(tmp_path, w)
+    fit = walk.score(walk.collect(root, w), w)["fit"]
+    gt = sgply.load(w["scene"])                                            # final PLY = the scene in building coords
+    B = np.linalg.inv(np.c_[np.r_[fit["s"] * np.array(fit["R"]), [[0, 0, 0]]], np.r_[fit["t"], 1]])
+    ply = plyio.make(gt.n, plyio.brush_names(0))
+    for k in ply.names:
+        ply.data[k] = gt.data[k]
+    xyz = gt.xyz @ B[:3, :3].T + B[:3, 3]
+    ply.data["x"], ply.data["y"], ply.data["z"] = xyz.T
+    plyio.write(tmp_path / "final.ply", ply)
+    assert walk.main(["score", "--out", str(out), "--project", str(root), "--ply", str(tmp_path / "final.ply")]) == 0
+    g = json.loads((out / "score.json").read_text())["geometry"]
+    assert g["f1"] > 0.99 and g["chamfer_l1_m"] < 0.01

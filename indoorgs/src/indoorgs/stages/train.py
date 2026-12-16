@@ -219,6 +219,21 @@ class Train(Stage):
         if not (data_dir / "sparse" / "0").exists():
             return StageResult(False, f"no training input: {data_dir}/sparse/0 (run register first)")
 
+        tc = cfg.train
+        popts = {"exposure": tc.exposure, "sor": tc.sor, "sor_k": tc.sor_k, "sor_beta": tc.sor_beta,
+                 "flat_seed": tc.flat_seed and data_dir == p.data_seed, "seed_spacing": cfg.walls.seed_spacing,
+                 "flat_seed_opacity": tc.flat_seed_opacity}
+        if tc.flat_seed and data_dir != p.data_seed:
+            ctx.log("train.flat_seed: not training on data_seed (no wall seeds) -> off for this section")
+        prep_rec = None
+        from ..trainers import prep
+        if prep.wanted(popts):
+            try:
+                prep_rec = prep.build(data_dir, p.root / "data_prep", popts, log=ctx.log)
+            except (OSError, ValueError) as e:
+                return StageResult(False, f"training input preparation (train.exposure/sor/flat_seed): {e}")
+            data_dir = p.root / "data_prep"
+
         es = cfg.train.eval_split
         split = None
         if es and cfg.train.eval_list is not None:    # pinned eval images (evalsplit.py): train on renamed links
@@ -282,6 +297,8 @@ class Train(Stage):
                         f"floor {vr.get('floor_pct_9')}%)")
         if lfo is not None:
             stats["lichtfeld_overrides"] = lfo
+        if prep_rec is not None:
+            stats["prep"] = prep.summary(prep_rec)
         schemas.write_json(run / "stats.json", stats)
         only = None
         if split is not None:

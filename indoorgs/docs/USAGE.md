@@ -291,6 +291,10 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 1. 기준선: `train: {trainer: brush, preset: default}` (1920 / 300만 / SH2 / 30,000)
 2. `walls: {seed: true}` — 흰 벽 면에 초기 점
 3. `train: {trainer: lichtfeld}` — LichtFeld MRNF (GPL, 별도 설치)
+4. `train: {exposure: true}` — 사진마다 밝기·색 보정 (SfM 점 색이 사진끼리 같도록 채널별 이득을 맞춤, `trainers/prep.py`). 건물 전체는 `joint: {exposure: true}`
+5. `train: {sor: true}` — 이웃에서 멀리 떨어진 SfM 점 제거 (K 5, 평균 + 1.3 표준편차). 벽 seed 점은 남김
+6. `train: {flat_seed: true}` (`walls.seed` 와 함께) — 벽 seed 점을 처음부터 납작하고 거의 불투명한 가우시안으로 시작 (`init.ply`, Brush 가 읽음)
+4~6 은 `data_prep/` 를 만들어 거기서 학습한다 (`prep.json` 에 기록, 설정이 같으면 다시 안 만듦). 결과 `stats.json` 의 `prep`.
 예시 설정: `examples\first_run\project.yaml`.
 비교 숫자: PSNR, 반투명 비율, **새 시점 비침 % (벽 / 바닥)** (보고서 표. 학습 카메라를 옆 ±0.5 m·위아래 ±0.3 m·좌우 ±30도·아래로 돌린 시점에서 본 맞춘 면 중 덮임 0.5 미만 넓이, 괄호 = 0.9 미만. 낮을수록 좋음. 도면 좌표 구간만). '벽 비침 (학습 시점)' 은 예전 값 — 겹친 반투명 스플랫이 학습 시점에서는 불투명해 보여 실제보다 낮게 나옴 (복도 1·2: 0.0% 인데 뷰어에서 비침). 이미 있는 PLY 는 `python experiments\seethrough\measure.py <ply> <planes.json> <data_clean>` (CPU, 그림 포함)
 **VR 시점 비침 % (12-04, 보고서 표 마지막 열)**: 걸어 다닌 길 둘레 눈높이 1.6·1.2 m 에서 벽을 정면으로·바닥을 아래로 본 광선 중 면 ±5 cm 안 스플랫만으로

@@ -39,10 +39,17 @@ corridors and rooms), two corridors and four rooms, about 7,200 frames from an O
 - Local web GUI (`indoorgs gui`), local connections only.
 - Short error messages; `--debug` shows the traceback.
 
+### Training input (off by default)
+- `train.exposure` / `joint.exposure`: per-image, per-channel exposure gains solved from SfM tracks, applied to a copy
+  of the images before training (idea from LighthouseGS, which learns it inside training).
+- `train.sor`: statistical outlier removal of SfM points (K 5, mean + 1.3 std, from IndoorGS CVPR 2025).
+- `train.flat_seed`: wall seed points start as flat, nearly opaque Gaussians in an `init.ply` that Brush reads.
+
 ### Experiments
 - `experiments/interiorgs/walk.py`: plans a walking route through a 3DGS scene (InteriorGS compressed PLY or a plain
   PLY), renders overlapping captures on the CPU, makes an IndoorGS project from them and scores the plan-free placement
-  against the true route. Scenes are not included (non-commercial research data, no redistribution).
+  against the true route, plus geometry (Chamfer-L1, F1 at 5 cm) of the final PLY against the scene. Scenes are not
+  included (non-commercial research data, no redistribution).
 
 ### Known limits
 - One building validated. Phone video and other buildings are untested.

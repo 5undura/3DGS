@@ -33,7 +33,10 @@ corridors).
 
 ## Light and scene
 
-- Lights on, exposure as constant as possible. Avoid filming straight into windows.
+- Lights on. **Lock exposure and white balance** (AE/AWB lock, or manual ISO and shutter) for the whole capture, and
+  use the same settings for every section. Auto exposure that changes between frames or sections shows up as
+  brightness seams; `train.exposure` / `joint.exposure` can even out what is left, but locking it is better.
+  Avoid filming straight into windows.
 - No people walking through, no moving doors during a take.
 - Glass, mirrors and shiny floors have not been tested and will likely produce ghost geometry.
 

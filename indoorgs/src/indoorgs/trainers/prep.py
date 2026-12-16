@@ -1,0 +1,345 @@
+"""Training input preparation (12-16, docs/RELATED_WORK.md): data folder (images/ + sparse/0) -> a new folder the
+trainer reads, with up to three changes. All off by default (train.exposure, train.sor, train.flat_seed; joint.exposure).
+
+1. exposure  per image and color channel one gain, from SfM tracks: a 3D point seen in several images should have one
+             color, so  log(pixel) = log(gain_i) + log(color_p)  is solved by least squares (linear light, pixels
+             near black or white left out, one robust round dropping residuals > 3 MAD). Weak prior gain = 1 and,
+             in name order, neighbour frames alike (video auto exposure drifts slowly). Gains are normalised so their
+             mean log is 0 and clipped to [1/2, 2]. Images whose gains are all within 2 % keep a link to the original;
+             the rest are written corrected (same name and format). LighthouseGS (WACV 2026) learns the same per-image
+             affine color inside training and loses 2.2 dB without it; Brush has no such option, so it is done here.
+2. sor       statistical outlier removal of SfM points (IndoorGS, CVPR 2025: K = 5 neighbours, mean distance
+             > mean + 1.3 std -> removed). Points without a track (wall seeds) are never removed.
+3. flat_seed wall seed points (points without a track, written by walls.seed into data_seed) start as flat, nearly
+             opaque Gaussians in an init.ply that Brush reads instead of points3D (docs/BRUSH_INIT_CHECK.md): thin
+             axis along the local normal (PCA of 8 neighbours), in-plane size = spacing, opacity flat_seed_opacity.
+             The other points get what Brush would give them (half the mean distance to the 2 nearest, clipped to
+             [1e-3, 0.1 x median extent], random rotation, opacity uniform 0.1 ~ 0.25 sigmoid), so only the seeds
+             differ. Brush still prunes and grows them like any other splat (no per-group control).
+
+The output folder carries prep.json (source, options, source model identity, results). It is rebuilt when any of
+those change; a folder without prep.json is never deleted.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from pathlib import Path
+
+import numpy as np
+
+from ..colmap import model as cm
+
+MARK = "prep.json"
+VERSION = 1
+GAIN_MIN, GAIN_MAX = 0.5, 2.0
+KEEP_TOL = 0.02                 # |log gain| below this in every channel -> original image linked
+SAMPLES = 300                   # observations used per image
+PRIOR_W = 0.01                  # gain = 1 prior (weak: images with observations follow the data)
+SMOOTH_W = 0.1                  # neighbour frames (name order) alike (for images with few observations)
+DARK, BRIGHT = 6, 249           # 8-bit pixel range used
+
+
+def model_identity(sparse: Path) -> dict:
+    d, _ = cm.find_model(sparse)
+    return {f.name: [f.stat().st_size, int(f.stat().st_mtime)] for f in sorted(d.iterdir()) if f.is_file()}
+
+
+def _link(src: Path, dst: Path) -> str:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(src, dst)
+        return "hardlink"
+    except OSError:
+        shutil.copy2(src, dst)
+        return "copy"
+
+
+def _srgb_to_lin(v):
+    v = np.asarray(v, float) / 255.0
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def _lin_to_srgb8(x):
+    x = np.clip(x, 0, 1)
+    v = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055)
+    return np.clip(np.round(v * 255), 0, 255).astype(np.uint8)
+
+
+def _read(path: Path, reduce: int = 2):
+    import cv2
+    flag = {1: cv2.IMREAD_COLOR, 2: cv2.IMREAD_REDUCED_COLOR_2, 4: cv2.IMREAD_REDUCED_COLOR_4}[reduce]
+    buf = np.fromfile(str(path), np.uint8)
+    return cv2.imdecode(buf, flag) if buf.size else None
+
+
+# ---------------------------------------------------------------- 1. exposure
+def sample_observations(model: cm.Model, image_dir: Path, samples: int = SAMPLES, reduce: int = 2, seed: int = 0):
+    """-> (image index (M,), point index (M,), linear RGB (M, 3), image names in name order). Points seen in >= 2
+    images only; 3x3 mean at the observation; pixels with any channel near black or white dropped."""
+    rng = np.random.default_rng(seed)
+    multi = {pid for pid, p in model.points.items() if len(p.track) >= 2}
+    ims = sorted(model.images.values(), key=lambda im: im.name)
+    pidx: dict[int, int] = {}
+    I, P, V = [], [], []
+    for k, im in enumerate(ims):
+        ok = np.array([int(q) in multi for q in im.pid], bool) if len(im.pid) else np.zeros(0, bool)
+        sel = np.flatnonzero(ok)
+        if not len(sel):
+            continue
+        if len(sel) > samples:
+            sel = np.sort(rng.choice(sel, samples, replace=False))
+        img = _read(image_dir / im.name, reduce)
+        if img is None:
+            continue
+        h, w = img.shape[:2]
+        xy = im.xy[sel] / reduce
+        u = np.clip(np.round(xy[:, 0] - 0.5).astype(int), 1, w - 2)
+        v = np.clip(np.round(xy[:, 1] - 0.5).astype(int), 1, h - 2)
+        patch = np.zeros((len(sel), 3))
+        lo = np.ones(len(sel), bool)
+        for dv in (-1, 0, 1):
+            for du in (-1, 0, 1):
+                px = img[v + dv, u + du][:, ::-1].astype(float)          # BGR -> RGB
+                lo &= (px.min(1) >= DARK) & (px.max(1) <= BRIGHT)
+                patch += px
+        patch /= 9.0
+        for j in np.flatnonzero(lo):
+            q = int(im.pid[sel[j]])
+            I.append(k)
+            P.append(pidx.setdefault(q, len(pidx)))
+            V.append(_srgb_to_lin(patch[j]))
+    return (np.array(I, np.int64), np.array(P, np.int64), np.array(V, float).reshape(-1, 3),
+            [im.name for im in ims])
+
+
+def solve_gains(I, P, V, n_images: int, prior_w: float = PRIOR_W, smooth_w: float = SMOOTH_W) -> np.ndarray:
+    """log(V) = x_i + y_p  ->  gains exp(x) (n_images, 3): the image's brightness relative to the mean.
+    Images without observations get gains from the neighbour/prior terms only."""
+    from scipy.sparse import coo_matrix, vstack
+    from scipy.sparse.linalg import lsqr
+    n_pts = int(P.max()) + 1 if len(P) else 0
+    m = len(I)
+    out = np.zeros((n_images, 3))
+    if m == 0:
+        return np.ones((n_images, 3))
+    rows = np.r_[np.arange(m), np.arange(m)]
+    cols = np.r_[I, n_images + P]
+    A_obs = coo_matrix((np.ones(2 * m), (rows, cols)), shape=(m, n_images + n_pts))
+    A_pri = coo_matrix((np.full(n_images, prior_w), (np.arange(n_images), np.arange(n_images))),
+                       shape=(n_images, n_images + n_pts))
+    k = np.arange(n_images - 1)
+    A_sm = coo_matrix((np.r_[np.full(len(k), smooth_w), np.full(len(k), -smooth_w)], (np.r_[k, k], np.r_[k, k + 1])),
+                      shape=(len(k), n_images + n_pts))
+    for c in range(3):
+        b_obs = np.log(np.maximum(V[:, c], 1e-4))
+        keep = np.ones(m, bool)
+        for _ in range(2):
+            W = coo_matrix((keep.astype(float), (np.arange(m), np.arange(m))), shape=(m, m))
+            A = vstack([W @ A_obs, A_pri, A_sm]).tocsr()
+            b = np.r_[b_obs * keep, np.zeros(n_images + len(k))]
+            x = lsqr(A, b, atol=1e-8, btol=1e-8, iter_lim=5000)[0]
+            r = np.abs(x[I] + x[n_images + P] - b_obs)
+            mad = np.median(r[keep]) + 1e-9
+            keep = r <= max(3 * 1.4826 * mad, 0.05)          # 5 % floor: exact data has mad ~ 0
+        out[:, c] = x[:n_images]
+    seen = np.bincount(I, minlength=n_images) > 0
+    out -= out[seen].mean(0) if seen.any() else 0.0
+    return np.exp(out)
+
+
+def apply_gain(img_bgr: np.ndarray, gain_rgb) -> np.ndarray:
+    lin = _srgb_to_lin(img_bgr[:, :, ::-1])
+    return _lin_to_srgb8(lin / np.asarray(gain_rgb, float))[:, :, ::-1]
+
+
+def _write_image(path: Path, img) -> None:
+    import cv2
+    ext = path.suffix.lower()
+    params = [cv2.IMWRITE_JPEG_QUALITY, 95] if ext in (".jpg", ".jpeg") else []
+    ok, buf = cv2.imencode(ext if ext else ".png", img, params)
+    if not ok:
+        raise ValueError(f"could not encode {path.name}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    buf.tofile(str(path))
+
+
+def exposure(model: cm.Model, src_images: Path, dst_images: Path, log=lambda m: None) -> dict:
+    I, P, V, names = sample_observations(model, src_images)
+    if len(I) < 50:
+        log(f"exposure: only {len(I)} usable observations -> images unchanged")
+        for n in names:
+            _link(src_images / n, dst_images / n)
+        return {"applied": False, "observations": len(I)}
+    g = solve_gains(I, P, V, len(names))
+    raw = g.copy()
+    g = np.clip(g, GAIN_MIN, GAIN_MAX)
+    stops = np.log2(g.mean(1))
+    changed = 0
+    for n, gi in zip(names, g, strict=True):
+        if np.all(np.abs(np.log(gi)) < KEEP_TOL):
+            _link(src_images / n, dst_images / n)
+            continue
+        img = _read(src_images / n, 1)
+        if img is None:
+            raise ValueError(f"could not read {src_images / n}")
+        _write_image(dst_images / n, apply_gain(img, gi))
+        changed += 1
+    rec = {"applied": True, "observations": len(I), "points": int(P.max() + 1), "images": len(names),
+           "corrected": changed, "clipped": int((raw != g).any(1).sum()),
+           "stops": {"p5": round(float(np.percentile(stops, 5)), 3), "median": round(float(np.median(stops)), 3),
+                     "p95": round(float(np.percentile(stops, 95)), 3)},
+           "gains": {n: [round(float(v), 4) for v in gi] for n, gi in zip(names, g, strict=True)}}
+    log(f"exposure: {len(names)} images, {len(I):,} observations of {rec['points']:,} points; brightness p5/median/p95 "
+        f"{rec['stops']['p5']:+.2f}/{rec['stops']['median']:+.2f}/{rec['stops']['p95']:+.2f} stops; "
+        f"{changed} images corrected, {rec['clipped']} clipped to [{GAIN_MIN}, {GAIN_MAX}]")
+    return rec
+
+
+# ---------------------------------------------------------------- 2. sor
+def sor_keep(xyz: np.ndarray, k: int = 5, beta: float = 1.3) -> np.ndarray:
+    from scipy.spatial import cKDTree
+    if len(xyz) <= k:
+        return np.ones(len(xyz), bool)
+    d, _ = cKDTree(xyz).query(xyz, k + 1)
+    md = d[:, 1:].mean(1)
+    return md <= md.mean() + beta * md.std()
+
+
+def sor(model: cm.Model, k: int, beta: float, log=lambda m: None) -> tuple[cm.Model, dict]:
+    ids = [pid for pid, p in model.points.items() if len(p.track)]
+    xyz = np.array([model.points[i].xyz for i in ids]).reshape(-1, 3)
+    keep = sor_keep(xyz, k, beta)
+    drop = {ids[j] for j in np.flatnonzero(~keep)}
+    pts = {pid: p for pid, p in model.points.items() if pid not in drop}
+    for im in model.images.values():
+        if len(im.pid):
+            gone = np.isin(im.pid, np.fromiter(drop, np.int64, len(drop))) if drop else np.zeros(len(im.pid), bool)
+            im.pid = np.where(gone, -1, im.pid)
+    rec = {"k": k, "beta": beta, "tracked": len(ids), "removed": len(drop)}
+    log(f"sor: {len(drop):,} of {len(ids):,} SfM points removed (K {k}, mean + {beta} std)")
+    return cm.Model(model.cameras, model.images, pts, model.frames, model.rigs_bytes), rec
+
+
+# ---------------------------------------------------------------- 3. flat seed
+SH_C0 = 0.28209479177387814
+
+
+def _brush_like_scale(xyz: np.ndarray) -> np.ndarray:
+    from scipy.spatial import cKDTree
+    lo, hi = np.percentile(xyz, [12.5, 87.5], axis=0)              # bounds_from_pos(0.75)
+    median_size = float(np.median(hi - lo))
+    d, _ = cKDTree(xyz).query(xyz, 3)
+    s = np.clip(0.5 * d[:, 1:].mean(1), 1e-3, max(median_size * 0.1, 1e-3))
+    return np.log(s)
+
+
+def _normals(P: np.ndarray, k: int = 8) -> np.ndarray:
+    from scipy.spatial import cKDTree
+    _, nb = cKDTree(P).query(P, min(k, len(P)))
+    Q = P[nb] - P[nb].mean(1, keepdims=True)
+    _, _, vt = np.linalg.svd(Q, full_matrices=False)
+    return vt[:, -1, :]
+
+
+def _quat_from_normal(n: np.ndarray) -> np.ndarray:
+    """Rotation whose local z axis is n (w, x, y, z)."""
+    from ..plyio import mat_to_quat
+    n = n / np.linalg.norm(n, axis=1, keepdims=True)
+    a = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0, 0]], [[0, 1.0, 0]])
+    x = np.cross(a, n)
+    x /= np.linalg.norm(x, axis=1, keepdims=True)
+    y = np.cross(n, x)
+    return mat_to_quat(np.stack([x, y, n], 2))
+
+
+def flat_seed_ply(model: cm.Model, path: Path, spacing: float, opacity: float, thin: float = 0.005,
+                  seed: int = 0) -> dict:
+    from .. import plyio
+    rng = np.random.default_rng(seed)
+    pts = list(model.points.values())
+    xyz = np.array([p.xyz for p in pts], float).reshape(-1, 3)
+    rgb = np.array([p.rgb for p in pts], float).reshape(-1, 3) / 255.0
+    is_seed = np.array([len(p.track) == 0 for p in pts], bool)
+    n = len(pts)
+    ply = plyio.make(n, plyio.brush_names(0))
+    d = ply.data
+    d["x"], d["y"], d["z"] = xyz.T
+    for c in range(3):
+        d[f"f_dc_{c}"] = (rgb[:, c] - 0.5) / SH_C0
+    sc = np.repeat(_brush_like_scale(xyz)[:, None], 3, 1)
+    q = rng.normal(size=(n, 4))
+    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    lo, hi = np.log(0.1 / 0.9), np.log(0.25 / 0.75)
+    op = rng.uniform(lo, hi, n)
+    if is_seed.sum() >= 3:
+        S = xyz[is_seed]
+        q[is_seed] = _quat_from_normal(_normals(S))
+        sc[is_seed] = np.log([spacing, spacing, thin])
+        op[is_seed] = np.log(opacity / (1 - opacity))
+    for i in range(3):
+        d[f"scale_{i}"] = sc[:, i]
+    for i in range(4):
+        d[f"rot_{i}"] = q[:, i]
+    d["opacity"] = op
+    plyio.write(path, ply)
+    return {"points": n, "seeds": int(is_seed.sum()), "spacing": spacing, "thin": thin, "opacity": opacity}
+
+
+# ---------------------------------------------------------------- folder
+def summary(rec: dict) -> dict:
+    """prep.json without per-image gains (for stats.json / joint.json)."""
+    out = {"options": rec.get("options")}
+    for k in ("exposure", "sor", "flat_seed"):
+        if k in rec:
+            out[k] = {a: b for a, b in rec[k].items() if a != "gains"}
+    return out
+
+
+def wanted(opts: dict) -> bool:
+    return bool(opts.get("exposure") or opts.get("sor") or opts.get("flat_seed"))
+
+
+def build(data_dir: Path, out_dir: Path, opts: dict, log=lambda m: None) -> dict:
+    """data_dir (images/ + sparse/0) -> out_dir with the changes in opts:
+    {"exposure": bool, "sor": bool, "sor_k": int, "sor_beta": float, "flat_seed": bool, "seed_spacing": float,
+     "flat_seed_opacity": float}. Reuses out_dir if prep.json matches. Returns prep.json content."""
+    data_dir, out_dir = Path(data_dir), Path(out_dir)
+    ident = {"version": VERSION, "source": str(data_dir.resolve()), "options": opts,
+             "source_model": model_identity(data_dir / "sparse" / "0")}
+    if out_dir.exists():
+        mark = out_dir / MARK
+        if not mark.exists():
+            raise FileExistsError(f"{out_dir} exists but has no {MARK}; check it by hand")
+        old = json.loads(mark.read_text(encoding="utf-8"))
+        if all(old.get(k) == v for k, v in ident.items()) and (out_dir / "sparse" / "0").exists():
+            log(f"training input {out_dir.name} up to date (prep.json)")
+            return old
+        shutil.rmtree(out_dir)
+    tmp = out_dir.with_name(out_dir.name + "_tmp")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    (tmp / "images").mkdir(parents=True)
+    m = cm.read_model(data_dir / "sparse" / "0")
+    rec = dict(ident)
+    src_images = data_dir / "images"
+    if opts.get("exposure"):
+        rec["exposure"] = exposure(m, src_images, tmp / "images", log)
+    else:
+        for im in m.images.values():
+            _link(src_images / im.name, tmp / "images" / im.name)
+    if opts.get("sor"):
+        m, rec["sor"] = sor(m, int(opts.get("sor_k", 5)), float(opts.get("sor_beta", 1.3)), log)
+    cm.write_model(m, tmp / "sparse" / "0")
+    for f in data_dir.iterdir():                     # top-level files (init.ply from finetune etc.)
+        if f.is_file() and f.name != MARK and not (opts.get("flat_seed") and f.suffix.lower() == ".ply"):
+            _link(f, tmp / f.name)
+    if opts.get("flat_seed"):
+        rec["flat_seed"] = flat_seed_ply(m, tmp / "init.ply", float(opts.get("seed_spacing", 0.08)),
+                                         float(opts.get("flat_seed_opacity", 0.9)))
+        log(f"flat_seed: {rec['flat_seed']['seeds']:,} wall seeds as flat Gaussians (opacity "
+            f"{rec['flat_seed']['opacity']}) of {rec['flat_seed']['points']:,} points -> init.ply")
+    (tmp / MARK).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.rename(out_dir)
+    return rec

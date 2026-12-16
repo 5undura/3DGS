@@ -18,7 +18,8 @@ dataset in publications. Download it yourself after accepting the terms; do not 
       camera centers after IndoorGS merge (section model x layout.json matrix) vs. the true route: one similarity for
       the whole building (scale error, tilt, median error). Per capture: lined up by the reference capture (the one with
       the most registered frames), how far off it lands (offset, yaw, scale ratio), and own_fit (its own best fit:
-      reconstruction error, not placement). <O>/score.json
+      reconstruction error, not placement). If the project has a final PLY (or --ply): geometry of its opaque splats
+      against the scene's (Chamfer-L1, F1 at 5 cm) after the same building fit. <O>/score.json
 
 Ground truth in walk.json: frames[i] = {"C": camera center (scene coords), "R": rows right, down, forward}
 (COLMAP world-to-camera rotation), camera height above the floor = --cam-height (IndoorGS assumes 1.4 m).
@@ -426,7 +427,43 @@ def score(pairs: dict, walk: dict) -> dict:
                               "yaw_deg": round(abs((_yaw(Ri) - _yaw(Rr) + 180) % 360 - 180), 2),
                               "scale_ratio": round(float(si / sr), 4),
                               "own_fit_median_m": round(float(np.median(own)), 3)}
+    res["fit"] = {"s": float(s), "R": R.tolist(), "t": t.tolist()}      # building -> scene coordinates
     return res
+
+
+GEO_THR = 0.05          # F1 distance (m), as in IndoorGS / MonoSDF evaluations
+GEO_MAX = 200_000       # points per side (random subsample)
+GEO_NEAR = 3.0          # scene splats farther than this (horizontally) from the registered route are not scored (m)
+
+
+def _opaque_xyz(ply, min_opacity: float = 0.5) -> np.ndarray:
+    return ply.xyz[ply.opacity() >= min_opacity]
+
+
+def geometry(pred: np.ndarray, gt: np.ndarray, route: np.ndarray, thr: float = GEO_THR, near: float = GEO_NEAR,
+             max_n: int = GEO_MAX, seed: int = 0) -> dict:
+    """Splat centers (scene coordinates) vs. the scene's splat centers, both cut to within `near` m of the route
+    (horizontal) and to the scene's height range. Accuracy = mean distance pred -> gt, completeness = gt -> pred,
+    Chamfer-L1 = their mean, F1 at thr."""
+    from scipy.spatial import cKDTree
+    rng = np.random.default_rng(seed)
+    tree = cKDTree(route[:, :2])
+    zlo, zhi = np.percentile(gt[:, 2], [0.5, 99.5])
+
+    def cut(P):
+        P = P[(P[:, 2] >= zlo - 0.2) & (P[:, 2] <= zhi + 0.2)]
+        P = P[tree.query(P[:, :2])[0] <= near]
+        return P[rng.choice(len(P), max_n, replace=False)] if len(P) > max_n else P
+    A, B = cut(pred), cut(gt)
+    if not len(A) or not len(B):
+        return {"pred_points": len(A), "gt_points": len(B)}
+    da = cKDTree(B).query(A)[0]
+    db = cKDTree(A).query(B)[0]
+    prec, rec = float((da < thr).mean()), float((db < thr).mean())
+    return {"pred_points": len(A), "gt_points": len(B), "accuracy_m": round(float(da.mean()), 4),
+            "completeness_m": round(float(db.mean()), 4), "chamfer_l1_m": round(float((da.mean() + db.mean()) / 2), 4),
+            "precision": round(prec, 4), "recall": round(rec, 4),
+            "f1": round(2 * prec * rec / max(prec + rec, 1e-12), 4), "threshold_m": thr}
 
 
 def cmd_score(a) -> int:
@@ -437,6 +474,18 @@ def cmd_score(a) -> int:
         print("no placed section with a camera model (run indoorgs up to merge first)")
         return 1
     res = score(pairs, walk)
+    ply_path = Path(a.ply) if a.ply else None
+    if ply_path is None and not a.no_geometry:
+        from indoorgs.project import Project
+        f = Project(Path(a.project)).final_ply()
+        ply_path = f if f.exists() else None
+    if ply_path is not None and not a.no_geometry:
+        f = res["fit"]
+        P = _opaque_xyz(sgply.load(ply_path))
+        P = f["s"] * P @ np.array(f["R"]).T + np.array(f["t"])
+        gt = _opaque_xyz(sgply.load(walk["scene"]))
+        route = np.concatenate([p[1] for p in pairs.values()])
+        res["geometry"] = {"ply": str(ply_path), **geometry(P, gt, route)}
     (out / "score.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     b = res["building"]
     print(f"registered {res['frames_registered']}/{res['frames_total']} frames; building scale error "
@@ -446,6 +495,11 @@ def cmd_score(a) -> int:
     for n, r in res["sections"].items():
         print(f"{n:8s} {r['registered']:>10s}  {r['offset_m']:8.2f}  {r['median_error_m']:8.2f}  {r['yaw_deg']:7.1f}"
               f"  {r['scale_ratio']:11.3f}  {r['own_fit_median_m']:9.2f}")
+    g = res.get("geometry")
+    if g and "f1" in g:
+        print(f"geometry (opaque splats, within {GEO_NEAR:g} m of the route): Chamfer-L1 {g['chamfer_l1_m'] * 100:.1f} cm "
+              f"(accuracy {g['accuracy_m'] * 100:.1f}, completeness {g['completeness_m'] * 100:.1f}), "
+              f"F1@{GEO_THR * 100:.0f}cm {g['f1']:.3f}")
     return 0
 
 
@@ -473,6 +527,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("score")
     s.add_argument("--out", required=True)
     s.add_argument("--project", required=True)
+    s.add_argument("--ply", default=None, help="PLY to score for geometry (default: the project's final PLY)")
+    s.add_argument("--no-geometry", action="store_true", help="placement only")
     a = ap.parse_args(argv)
     return {"plan": cmd_plan, "render": cmd_render, "init": cmd_init, "score": cmd_score}[a.cmd](a)
 
