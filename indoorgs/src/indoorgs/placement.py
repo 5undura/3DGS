@@ -295,7 +295,7 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
     Cl, Xl = C @ Q.T, X @ Q.T
     rec: dict = {"rooms": list(ids), "level": bool(level)}
     if scale is None:
-        meas = scale_cue.measure_floor(Cl, Xl, track_len, h_cam)
+        meas = scale_cue.measure_floor_any_unit(Cl, Xl, track_len, h_cam)
         if meas.get("ok") and meas.get("cam_height", 0) > 0:
             s = h_cam / float(meas["cam_height"])
             floor = float(meas["floor_z"])

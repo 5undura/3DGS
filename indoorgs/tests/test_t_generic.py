@@ -48,6 +48,16 @@ def test_section_frame_levels_and_scales_from_camera_height():
     assert abs((T @ [0, 0, 0, 1])[2]) < 0.03                     # floor point at z = 0
 
 
+def test_section_frame_any_model_unit():
+    for scale in (0.05, 30.0):                                   # COLMAP units far from metres
+        E = tv.sim3(scale, 20.0, 5.0, (1.0, 2.0, -3.0))
+        M, rec = auto_place.section_frame(_model(E), 1.4)
+        assert rec["scale_from"] == "camera height", (scale, rec)
+        T = M @ E
+        assert abs(np.cbrt(np.linalg.det(T[:3, :3])) - 1) < 0.02, scale
+        assert abs((T @ [0, 0, 0, 1])[2]) < 0.03
+
+
 def test_section_frame_without_floor_uses_camera_step():
     E = tv.sim3(2.5, 10.0, 0.0, (0, 0, 0))
     M, rec = auto_place.section_frame(_model(E, floor=False), 1.4)

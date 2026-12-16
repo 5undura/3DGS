@@ -451,7 +451,7 @@ def plan_camera_height(models_paths, log=lambda m: None) -> tuple[float | None, 
         pts = list(model.points.values())
         X = np.array([q.xyz for q in pts])
         tl = np.array([len(q.track) for q in pts])
-        meas = scale_cue.measure_floor(C, X, tl, 1.0)
+        meas = scale_cue.measure_floor_any_unit(C, X, tl, 1.0)
         if meas.get("ok") and meas.get("cam_height", 0) > 0:
             hs.append(float(meas["cam_height"]))
             rec[name] = round(float(meas["cam_height"]), 4)

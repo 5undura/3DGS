@@ -23,9 +23,9 @@ import numpy as np
 
 from . import model as cmodel, seam_register
 from .pair_verify import level_rotation
-from .scale_cue import measure_floor
+from .scale_cue import STEP_GUESS, measure_floor_any_unit
 
-FALLBACK_STEP = 0.08     # m between consecutive kept frames when no floor is visible (rough)
+FALLBACK_STEP = STEP_GUESS     # m between consecutive kept frames when no floor is visible (rough)
 GAP = 2.0                # m between unattached sections placed side by side
 WORK = "auto_place"
 MIN_SPREAD_ENDS = 0.25   # m: the overlap between two videos is often only a few metres of walking
@@ -42,14 +42,12 @@ def section_frame(m: cmodel.Model, cam_height: float = 1.4) -> tuple[np.ndarray,
     pts = list(m.points.values())
     X = np.array([p.xyz for p in pts]) @ Q.T if pts else np.zeros((0, 3))
     tl = np.array([len(p.track) for p in pts]) if pts else None
-    meas = measure_floor(Cl, X, tl, cam_height)
+    meas = measure_floor_any_unit(Cl, X, tl, cam_height)       # COLMAP units are arbitrary
     if meas.get("ok") and meas["cam_height"] > 0:
         s, floor = cam_height / meas["cam_height"], meas["floor_z"]
         rec.update(scale_from="camera height", cam_height_model=round(meas["cam_height"], 5))
     else:
-        step = np.linalg.norm(np.diff(Cl, axis=0), axis=1)
-        step = step[step > 0]
-        s = FALLBACK_STEP / float(np.median(step)) if len(step) else 1.0
+        s = meas.get("unit_guess", 1.0)                         # FALLBACK_STEP m per camera step
         floor = float(np.median(Cl[:, 2])) - cam_height / s
         rec.update(scale_from=f"camera step (no floor: {meas.get('reason', '-')})")
     M = np.eye(4)

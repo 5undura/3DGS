@@ -125,6 +125,28 @@ def measure_floor(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = N
     return out
 
 
+STEP_GUESS = 0.08       # m between consecutive kept frames (slow walk at the extract defaults), for unit_free
+
+
+def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
+                           h_guess: float = 1.4) -> dict:
+    """measure_floor for models in arbitrary units (no floor plan fit): the search works in metres (2 cm bins, 8 m
+    radius), so measure on a copy scaled by the median camera step (STEP_GUESS m) and scale the lengths back.
+    Adds "unit_guess" (the factor used)."""
+    C, X = np.asarray(C, float), np.asarray(X, float)
+    step = np.linalg.norm(np.diff(C, axis=0), axis=1) if len(C) > 1 else np.zeros(0)
+    step = step[step > 0]
+    s0 = STEP_GUESS / float(np.median(step)) if len(step) else 1.0
+    out = measure_floor(C * s0, X * s0, track_len, h_guess)
+    for k in ("floor_z", "cam_height", "ceiling_z", "room_height"):
+        if out.get(k) is not None:
+            out[k] = out[k] / s0
+    if out.get("cam_height_chunks"):
+        out["cam_height_chunks"] = [round(v / s0, 6) for v in out["cam_height_chunks"]]
+    out["unit_guess"] = s0
+    return out
+
+
 def measure_model(model, h_guess: float = 1.4) -> dict:
     """cmodel.Model -> measure_floor (cameras in name order = capture order)."""
     ims = sorted(model.images.values(), key=lambda im: im.name)
