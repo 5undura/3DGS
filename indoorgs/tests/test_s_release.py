@@ -68,7 +68,8 @@ def _proj(tmp_path, n_frames, mode="two_pass", keep=False, holdout=0.0):
     return SimpleNamespace(cfg=cfg, root=tmp_path, sections=lambda: secs)
 
 
-def test_estimate_counts_section_and_project_stages(tmp_path):
+def test_estimate_counts_section_and_project_stages(tmp_path, monkeypatch):
+    monkeypatch.setenv("INDOORGS_VRAM_GB", "32")                    # the 5090 the rates come from
     pr = _proj(tmp_path, [1000, 500])
     e = preflight.estimate(pr, [("s0", "register"), ("s1", "register"), ("*", "link"), ("*", "joint")])
     h = 3.5 * (1.0 + 0.5 * 0.5) + 1.1 * 1.5 + 0.07 * 1.5      # register below 1,000 images: x (n / 1,000)
@@ -77,6 +78,24 @@ def test_estimate_counts_section_and_project_stages(tmp_path):
     assert e.free_gb is not None and any(ln.strip().startswith("link") for ln in e.lines)
     ext = preflight.estimate(_proj(tmp_path / "b", [1000], mode="external"), [("s0", "register")])
     assert abs(ext.hours - 1.0) < 1e-6
+
+
+def test_estimate_scales_with_frame_size_and_gpu(tmp_path, monkeypatch):
+    import cv2
+    import numpy as np
+    monkeypatch.setenv("INDOORGS_VRAM_GB", "8")
+    pr = _proj(tmp_path, [1000])
+    for f in (tmp_path / "s0" / "frames").iterdir():               # 1080p frames
+        f.unlink()
+    for k in range(1000):
+        if k == 0:
+            cv2.imwrite(str(tmp_path / "s0" / "frames" / "f_00000.jpg"), np.zeros((1080, 1920, 3), np.uint8))
+        else:
+            (tmp_path / "s0" / "frames" / f"f_{k:05d}.jpg").write_bytes(b"x")
+    e = preflight.estimate(pr, [("s0", "register"), ("s0", "train")])
+    assert abs(e.gb - (2.0 + 1.2) * 0.25) < 1e-6                     # 1/4 of 4K
+    assert abs(e.hours - (3.5 + 0.25 * 2.5)) < 1e-6                  # training x2.5 on an 8 GB card
+    assert "8.0 GB GPU" in e.note or "8 GB GPU" in e.note
 
 
 def test_disk_gate():
