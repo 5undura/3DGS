@@ -61,7 +61,7 @@
 - 할 일: room5 에서 `eval_list: auto` 로 평가 사진이 잡히는지만 확인한다(학습은 필요 없음, train 시작 로그까지만).
 
 ### 8. exposure luma 재측정 (클라우드, 12-17)
-- 상태: 진행 (PC, 12-17 05:30, 5340340 고침 뒤 다시; 같은 시간에 CPU 로 P8-1 mapper 가 돌고 있음) ← 대기 (클라우드 12-17 고침: A_sm 행 번호를 0..len(k)-1 로, 가운데 cut 테스트 추가. c1_/c2_ 사이를 끊는 것은 의도: 다른 촬영이라 이웃 밝기 연결이 맞지 않음. 다시 돌려 주세요)
+- 상태: 완료 (PC, 12-17 05:48) → RESULT_PREP 'luma 재측정'. prep 37분 → 5분, PSNR 원본 대비 24.687(기준선 −1.2 dB, rgb 와 비슷), 비침 약 2 sd 감소, 색 변화 없음. 기본 끔 유지 → 큐 2 는 열지 않음
 - 이전: 막힘 (PC, 12-17 03:52): prep 이 시작 16초 만에 실패 — `ValueError: axis 0 index 2147 exceeds matrix dimension 2147` (`trainers/prep.py:179` solve_gains).
   원인: 0e7169a 의 `cuts` 로 k 를 걸러 낸 뒤에도 A_sm 의 행 번호로 k 값을 그대로 쓴다(행 수는 len(k)). corridor12 는 이름 앞이 c1_/c2_ 라 cuts 가 생겨 걸린다.
   고칠 곳(클라우드): 행 번호를 `np.arange(len(k))` 로(`(np.r_[r, r], np.r_[k, k + 1])`, r = np.arange(len(k))). 고치면 PC 가 바로 다시 돌린다. 테스트에 cuts 가 있는 경우를 추가.
