@@ -661,6 +661,10 @@ class Register(Stage):
                 bool(schemas.read_json(info_path).get("pass2_priors", True)) != bool(rc.pass2_priors):
             ctx.log(f"pass-2 prior use changed (pass2_priors -> {rc.pass2_priors}) -> redo from pass 2")
             mapper_done.unlink()
+        # register.mapper_args changed -> redo from pass 2 (old register.json without the key = none)
+        if verify and mapper_done.exists() and                 schemas.read_json(info_path).get("mapper_args", []) != list(map(str, rc.mapper_args)):
+            ctx.log("register.mapper_args changed -> redo from pass 2")
+            mapper_done.unlink()
         if anch and mapper_done.exists() and schemas.read_json(info_path).get("anchored_settings") != _anch_settings(rc):
             ctx.log("route-anchored settings changed -> redo from pose graph (matching kept)")
             mapper_done.unlink()
@@ -980,7 +984,8 @@ class Register(Stage):
     @staticmethod
     def _pass2_tags(rc) -> dict:
         """Pass-2 settings written to register.json (change -> redo from pass 2)."""
-        return {"pass1_stride": rc.pass1_stride, "pass2_mapper": rc.pass2_mapper, "pass2_priors": rc.pass2_priors}
+        return {"pass1_stride": rc.pass1_stride, "pass2_mapper": rc.pass2_mapper, "pass2_priors": rc.pass2_priors,
+                "mapper_args": list(map(str, rc.mapper_args))}
 
     def _pass2_chain(self, ctx) -> list[str]:
         """Pass-2 incremental order (next on failure). With gimbal_level off, plain mapper results have unknown up

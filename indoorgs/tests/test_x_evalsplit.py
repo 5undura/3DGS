@@ -67,6 +67,26 @@ def test_stable_across_registrations():
     assert len(old_a & old_b) < 0.5 * len(old_b)
 
 
+def test_prefixed_captures_keep_index_rule():
+    """c1_/c2_ captures in one section share frame numbers: still the index rule, stable when one image drops out
+    (12-17: the collision fallback to name order changed corridor12's eval set, only 35 of 268 kept)."""
+    a = [f"c{c}_f_{i:05d}_{i * 50:06d}.jpg" for c in (1, 2) for i in range(1, 120)]
+    b = a[:5] + a[6:]
+    sa, sb = evalsplit.pick_eval(a, "auto", EVERY), evalsplit.pick_eval(b, "auto", EVERY)
+    assert all(evalsplit.frame_index(n) % EVERY == 0 for n in sa)
+    assert sb == sa - {a[5]} and len(sa) == 2 * (119 // EVERY)
+
+
+def test_seed_points_survive_eval_drop():
+    """Points without a track (wall seeds in data_seed) are kept when images are removed."""
+    from a_fixtures import make_model as mm
+    m = mm(12)
+    seed = cm.Point3D(10 ** 6, np.array([0.0, 1.0, 1.0]), np.array([200, 200, 200]), 0.0, np.zeros((0, 2), np.int64))
+    m.points[seed.id] = seed
+    new, n = cm.remove_images(m, {m.images[1].name, m.images[2].name})
+    assert n == 2 and seed.id in new.points
+
+
 def test_list_file(tmp_path):
     (tmp_path / "eval.txt").write_text("# eval\nf_00002_000020\nf_00005_000050.jpg\n", encoding="utf-8")
     names = [f"f_{i:05d}_{i * 10:06d}.jpg" for i in range(1, 10)]

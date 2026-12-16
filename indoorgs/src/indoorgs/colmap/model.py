@@ -260,6 +260,7 @@ def write_model(model: Model, out: Path) -> None:
 def remove_images(model: Model, names: set[str]) -> tuple[Model, int]:
     """New model with images removed (aims to match COLMAP image_deleter).
     - delete images, delete their observations from 3D point tracks, delete points left with fewer than 2 observations
+      (points that had no track at all, e.g. wall seeds, are kept)
     - point3D_id of other images pointing to deleted points becomes -1
     - delete those images (data_id) from frames.bin, delete empty frames
     Returns (new model, number of images removed)"""
@@ -269,7 +270,7 @@ def remove_images(model: Model, names: set[str]) -> tuple[Model, int]:
     points, dead = {}, set()
     for pid, p in model.points.items():
         tr = p.track[~np.isin(p.track[:, 0], list(drop))] if drop and len(p.track) else p.track
-        if len(tr) < 2:
+        if len(p.track) and len(tr) < 2:     # points with no track to begin with (wall seeds) are kept
             dead.add(pid)
             continue
         points[pid] = Point3D(p.id, p.xyz, p.rgb, p.error, tr)

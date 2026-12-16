@@ -152,6 +152,16 @@
 - PC 실험 B (A 통과 뒤, GPU 1회): corridor12 를 검출 면으로 walls.seed + flat_seed 학습, 비침은 final_v3 도면 면으로 측정. 벽 비침 ≤ 6% 이고 PSNR 손실 ≤ 0.1 dB 면 도면 없는 경로 채택 → room5 로.
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
+### P11. 저장소 검토 3회차: 최근 24시간 변경분 견고성 (Fable, 12-17 07:00)
+- 상태: 1·2·3 완료 (PC, 12-17 07:20, 테스트 724 통과, 새 테스트 2개는 고치기 전 코드에서 실패 확인). 4·5 대기(클라우드)
+- 1 [높음, 확인] `eval_list: auto` 가 c1_/c2_ 접두사 이름에서 평가 고정을 잃음 — `trainers/evalsplit.py:73-76` (0e7169a). 접두사를 버린 번호가 c1·c2 사이에 겹쳐 "번호 충돌 → 이름순" 으로 넘어갔다.
+  **영향: 12-17 03:30 이후 PC 실행(v7 sor_beta 2.0, v8 exposure luma, v9 round)은 평가 사진이 이전 실행과 35/268 장만 같다.** → 충돌 판정을 (접두사, 번호) 쌍으로 고침. 고친 코드는 corridor12 에서 예전 268장과 똑같이 고른다. v7·v8·v9 는 다시 돌린다.
+- 2 [중간, 확인] 평가 사진이 자리 부족으로 빠지면(eval_dropped ≥ 1) `remove_images` 가 track 없는 벽 seed 점을 전부 지움 — `colmap/model.py:272`. 기준선만 seed 를 잃어 비교가 치우친다. → 원래 track 이 없던 점은 유지. (exp_prep 실행은 모두 dropped 0 이라 아직 영향 없음)
+- 3 [중간, 추론] `register.mapper_args` 를 바꿔도 mapper.done 이 유효로 남아 예전 결과 재사용 — `stages/register.py:578-580,981`. → register.json 태그에 넣고 바뀌면 2차부터 다시.
+  남은 것: pass 1 실패 뒤 대체 mapper(`:918`)·plain 경로(`:2482`)·global 에는 mapper_args 가 안 가고 경고도 없음.
+- 4 [낮음] 사진 폴더가 작업 폴더의 상위이면 extract 가 거부(`stages/extract.py:460`, `colmap/runner.py` overlaps 가 양방향 포함을 겹침으로 봄; 메시지도 반대로 읽힘). → `folder == frames or folder.is_relative_to(frames)` 만 막기.
+- 5 [낮음, 확인] prep 극단 입력: 점 0개 + flat_seed 는 `prep.py:350` IndexError 가 traceback 으로(train.py:240 은 OSError/ValueError 만 잡음), 모델에 있는데 파일이 없는 사진은 exposure/sor 켜면 FileNotFoundError.
+
 ### P4. 저장소 검토 1회차 (Fable, 12-17 03:10, 읽기 전용, 테스트 687 통과/9 실패)
 보안: shell=True·os.system 없음, GUI 는 127.0.0.1+Origin+경로 검사. 큰 문제 없음. 나머지 발견(크기 S/M/L):
 - 상태: ★2·★3 완료 (PC, 12-17 03:25, 테스트 698 통과). 6·8·11·12 완료 (클라우드, 12-17: init --video/--images, run 이 도구부터 확인, build/ 추적 해제, shim 을 패키지 안으로, 숫자가 겹치는 이름은 이름 순, _tmp 표시 확인, 구간 경계에서 밝기 이웃 항 끊음). 4(EXIF 보존 부분)·10 완료 (클라우드: JPEG 그대로 복사, 시간·디스크 추정을 해상도·GPU 에 맞춤). ★1 완료 (클라우드: 모델 단위를 카메라 간격으로 먼저 대략 맞춘 뒤 바닥 탐색, 0.05·30배 테스트; auto_place·merge·placement 공통). 나머지 대기

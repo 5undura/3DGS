@@ -40,7 +40,7 @@ from ..colmap import model as cm
 
 PREFIX_FMT = "s{:05d}_"
 MARK = "split.json"
-_F_RE = re.compile(r"^(?:[A-Za-z0-9]+_)?f_(\d+)_(\d+)$")   # leading prefix (joint training c1_ etc.) ignored
+_F_RE = re.compile(r"^(?:([A-Za-z0-9]+)_)?f_(\d+)_(\d+)$")   # leading prefix (joint training c1_ etc.) ignored for the index
 
 
 def frame_index(name: str) -> int | None:
@@ -48,9 +48,16 @@ def frame_index(name: str) -> int | None:
     stem = Path(name).stem
     m = _F_RE.match(stem)
     if m:
-        return int(m.group(1))
+        return int(m.group(2))
     nums = re.findall(r"\d+", stem)
     return int(nums[-1]) if nums else None
+
+
+def _frame_key(name: str):
+    """(prefix, index) for f_ names, so c1_f_00008 and c2_f_00008 (two captures in one section) are different
+    images with the same frame index; (None, index) otherwise."""
+    m = _F_RE.match(Path(name).stem)
+    return (m.group(1), int(m.group(2))) if m else (None, frame_index(name))
 
 
 def _stem(name: str) -> str:
@@ -71,8 +78,9 @@ def pick_eval(names: list[str], spec, every: int, base: Path | None = None) -> s
     """Eval images among registered image names (original names). spec = "auto" | list | file path."""
     if spec == "auto":
         idx = {n: frame_index(n) for n in names}
-        known = [i for i in idx.values() if i is not None]
-        if len(set(known)) < len(known):     # numbers do not tell images apart (IMG_0001_v2 ...): name order rank
+        keys = [k for n in names if (k := _frame_key(n))[1] is not None]
+        if len(set(keys)) < len(keys):       # numbers do not tell images apart (IMG_0001_v2 ...): name order rank
+            # (prefix, index) pairs: c1_/c2_ captures sharing frame numbers keep the index rule (12-17 review)
             idx = {n: r for r, n in enumerate(sorted(names))}
         nums = sorted({i for i in idx.values() if i is not None})
         # frames kept at a regular stride (e.g. only odd numbers left after extract thinning): pick every `every`-th
