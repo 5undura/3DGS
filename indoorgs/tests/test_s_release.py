@@ -143,6 +143,25 @@ def test_gui_answers_only_local_hosts(tmp_path):
     assert c.get("/api/project", headers={"host": "127.0.0.1:8765"}).status_code == 200
     r = c.post("/api/project/switch", json={"path": str(root)}, headers={"origin": "http://evil.example"})
     assert r.status_code == 403
+    r = c.post("/api/project/switch", json={"path": str(root)},
+               headers={"host": "127.0.0.1:8765", "origin": "http://127.0.0.1:3000"})       # another local app
+    assert r.status_code == 403
+    assert c.get("/api/report?rebuild=1", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert c.get("/api/project", headers={"sec-fetch-site": "same-origin"}).status_code == 200
+
+
+def test_bat_tool_refuses_cmd_metacharacters(tmp_path):
+    from indoorgs.colmap import runner
+    r = runner.run(["C:/COLMAP/COLMAP.bat", "feature_extractor", "--image_path", "F:/R&D/images"])
+    assert r.code == 2 and "R&D" in r.tail[0]
+    assert runner.bat_unsafe(["/usr/bin/colmap", "--image_path", "/data/R&D"]) is None
+
+
+def test_input_inside_work_folder_is_not_moved(tmp_path):
+    from indoorgs.colmap.runner import overlaps
+    assert overlaps(tmp_path / "s" / "frames", tmp_path / "s" / "frames" / "x")
+    assert overlaps(tmp_path / "s" / "frames", tmp_path / "s" / "frames")
+    assert not overlaps(tmp_path / "photos", tmp_path / "s" / "frames")
 
 
 def test_vram_env_override(monkeypatch):

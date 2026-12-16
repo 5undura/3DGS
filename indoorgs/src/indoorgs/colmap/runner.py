@@ -112,6 +112,10 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
     ev = _cancel
     if ev is not None and ev.is_set():
         return ToolResult(-15, ["not run: cancelled"], cancelled=True)
+    bad = bat_unsafe(cmd)
+    if bad is not None:
+        return ToolResult(2, [f"not run: {Path(cmd[0]).name} goes through cmd.exe, which would misread one of "
+                              f"& | < > ^ % ! \" in {bad!r}. Rename that folder (or point the tool path to colmap.exe)"])
     tail: collections.deque[str] = collections.deque(maxlen=keep)
     f = None
     if log_file is not None:
@@ -169,6 +173,27 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
     finally:
         if f:
             f.close()
+
+
+def overlaps(a: Path, b: Path) -> bool:
+    """a and b are the same folder or one is inside the other (resolved). Used before moving a work folder aside
+    so a user's input folder placed there is never moved."""
+    a, b = Path(a).resolve(), Path(b).resolve()
+    return a == b or a.is_relative_to(b) or b.is_relative_to(a)
+
+
+# cmd.exe metacharacters: a .bat/.cmd always runs through cmd.exe, and list2cmdline does not escape these
+_BAT_UNSAFE = set('&|<>^%!"\n\r')
+
+
+def bat_unsafe(cmd: list[str]) -> str | None:
+    """First argument cmd.exe would misread when cmd[0] is a .bat/.cmd (COLMAP.bat on Windows), else None."""
+    if not str(cmd[0]).lower().endswith((".bat", ".cmd")):
+        return None
+    for c in cmd[1:]:
+        if any(ch in _BAT_UNSAFE for ch in str(c)):
+            return str(c)
+    return None
 
 
 def stamp() -> str:

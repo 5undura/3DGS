@@ -147,7 +147,7 @@ import numpy as np
 
 from .. import schemas
 from ..colmap import anchored, database, fold, model as cmodel, pair_verify, revisit, runner, strata
-from ..colmap.runner import move_aside
+from ..colmap.runner import move_aside, overlaps
 from .base import Stage, StageContext, StageResult
 
 # ---- COLMAP command·option names (checked against 4.2.1 source) ----
@@ -819,9 +819,14 @@ class Register(Stage):
         from ..colmap import import_model as im
         p = ctx.paths
         p.colmap.mkdir(parents=True, exist_ok=True)
+        spec = import_spec(ctx)
+        src = Path(str(spec).replace("{section}", ctx.section.name))
+        src = src if src.is_absolute() else ctx.project.root / src
+        if p.data.exists() and overlaps(src, p.data):
+            return StageResult(False, f"import_model {src} is (inside) the work folder {p.data}, which this stage "
+                                      "replaces; move it elsewhere and point import_model there")
         if p.data.exists():
             ctx.log(f"unfinished data -> {move_aside(p.data).name}")
-        spec = import_spec(ctx)
         try:
             rec = im.import_model(spec, ctx.project.root, ctx.section.name, p.data, colmap_exe(ctx), ctx.log,
                                   ctx.project.logs / f"{ctx.section.name}_register_colmap.log",

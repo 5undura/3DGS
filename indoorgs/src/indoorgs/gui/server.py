@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import datetime as dt
 import mimetypes
+import os
 import re
 import threading
 from collections import deque
@@ -56,7 +57,7 @@ from . import plan_import, post, workspace
 STATIC = Path(__file__).parent / "static"
 LOG_NAME = re.compile(r"^[A-Za-z0-9_\-]+\.log$")
 CHUNK = 1 << 20
-LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}       # tests add "testserver" (tests/conftest.py)
 
 
 def _within(path: Path, root: Path) -> bool:
@@ -164,8 +165,15 @@ def create_app(project_root: str | Path) -> FastAPI:
         origin = request.headers.get("origin")
         if origin and request.method not in ("GET", "HEAD", "OPTIONS"):
             from urllib.parse import urlparse
-            if (urlparse(origin).hostname or "").lower() not in LOCAL_HOSTS:
+            # the whole origin (host and port) must be this server: another local web app on a different port is
+            # another site
+            if urlparse(origin).netloc.lower() != (request.headers.get("host") or "").lower():
                 return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+        # API calls (some GETs start work: report?rebuild, lingbot?refresh) only from this page; browsers mark
+        # requests from other sites with Sec-Fetch-Site
+        if request.url.path.startswith("/api/") and \
+                request.headers.get("sec-fetch-site", "same-origin") in ("cross-site", "same-site"):
+            return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
         return await call_next(request)
 
     runner = Runner(holder["root"])
@@ -184,6 +192,8 @@ def create_app(project_root: str | Path) -> FastAPI:
             raise HTTPException(404, f"no such section: {name}")
 
     def put_json(path: Path, data, parse, name: str):
+        if runner.busy():
+            raise HTTPException(409, f"cannot change {name} while running")
         if not isinstance(data, dict):
             raise HTTPException(400, f"{name}: must be a JSON object")
         data = dict(data)
@@ -294,7 +304,11 @@ def create_app(project_root: str | Path) -> FastAPI:
         part = dst.with_name(dst.name + ".part")
         size = 0
         try:
-            with part.open("wb") as f:
+            f = part.open("xb")                   # another upload of the same name -> refused, never shared
+        except FileExistsError:
+            raise HTTPException(409, f"{dst.name} is being uploaded already") from None
+        try:
+            with f:
                 async for chunk in request.stream():
                     f.write(chunk)
                     size += len(chunk)
@@ -304,7 +318,17 @@ def create_app(project_root: str | Path) -> FastAPI:
         if size == 0:
             part.unlink(missing_ok=True)
             raise HTTPException(400, "empty file")
-        part.replace(dst)
+        try:
+            os.link(part, dst)                    # fails if dst appeared meanwhile: never overwrite a video
+            part.unlink()
+        except FileExistsError:
+            part.unlink(missing_ok=True)
+            raise HTTPException(409, f"{dst.name} appeared meanwhile; upload again") from None
+        except OSError:                           # no hard links on this drive
+            if dst.exists():
+                part.unlink(missing_ok=True)
+                raise HTTPException(409, f"{dst.name} appeared meanwhile; upload again") from None
+            part.rename(dst)
         try:
             out = _add_section(dst.as_posix(), workspace.section_name_from(filename, {s.name for s in p.cfg.sections}))
         except HTTPException:
