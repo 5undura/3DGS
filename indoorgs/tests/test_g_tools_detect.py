@@ -30,6 +30,14 @@ def fake_tools(root: Path) -> dict[str, Path]:
 NO_ENV = {"PATH": ""}
 
 
+def no_machine_tools(monkeypatch):
+    """CLI tests read os.environ: hide this machine's real tools (C:/tools, C:/3DGS/lingbot) so tests pass where tools are installed."""
+    from indoorgs import lingbot
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(td, "common_roots", lambda env=None: [])
+    monkeypatch.setattr(lingbot, "default_roots", lambda env=None: [])
+
+
 def test_find_in_search_root_newest_first(tmp_path):
     t = fake_tools(tmp_path / "tools")
     found = td.find_tools([tmp_path / "tools"], env=NO_ENV)
@@ -79,7 +87,7 @@ def test_yaml_path_roundtrip():
 
 
 def test_init_fills_found_tools(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("PATH", "")
+    no_machine_tools(monkeypatch)
     t = fake_tools(tmp_path / "tools")
     assert cli.main(["init", str(tmp_path / "proj"), "--search", str(tmp_path / "tools")]) == 0
     data = yaml.safe_load((tmp_path / "proj" / "project.yaml").read_text(encoding="utf-8"))
@@ -90,7 +98,7 @@ def test_init_fills_found_tools(tmp_path, monkeypatch, capsys):
 
 
 def test_init_without_tools_leaves_paths_empty(tmp_path, monkeypatch):
-    monkeypatch.setenv("PATH", "")
+    no_machine_tools(monkeypatch)
     assert cli.main(["init", str(tmp_path / "proj"), "--search", str(tmp_path / "empty")]) == 0
     data = yaml.safe_load((tmp_path / "proj" / "project.yaml").read_text(encoding="utf-8"))
     assert data["tools"]["lichtfeld"] is None and data["tools"]["colmap"] is None and data["tools"]["brush"] is None
@@ -99,7 +107,7 @@ def test_init_without_tools_leaves_paths_empty(tmp_path, monkeypatch):
 def test_check_lists_other_candidates(tmp_path, monkeypatch, capsys):
     from indoorgs.colmap import runner
     from indoorgs.colmap.runner import ToolResult
-    monkeypatch.setenv("PATH", "")
+    no_machine_tools(monkeypatch)
     monkeypatch.setattr(runner, "run", lambda cmd, **k: ToolResult(0, ["COLMAP 4.2.1", "pose_prior_mapper"]))
     t = fake_tools(tmp_path / "tools")
     proj = tmp_path / "proj"

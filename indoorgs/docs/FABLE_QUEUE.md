@@ -88,4 +88,22 @@
 - 상태: 대기 (로드맵 Q3 와 함께)
 - 할 일: thin·spacing 을 장면 스케일 상대값으로, 법선은 seed 8이웃 PCA 대신 walls 평면 법선을 직접. 도면 없는 방에서도 SfM 좌표에서 평면 검출(카메라 up + RANSAC). 고친 뒤 PC 가 room5 기준선 2회 + flat_seed 2회.
 
+### P4. 저장소 검토 1회차 (Fable, 12-17 03:10, 읽기 전용, 테스트 687 통과/9 실패)
+보안: shell=True·os.system 없음, GUI 는 127.0.0.1+Origin+경로 검사. 큰 문제 없음. 나머지 발견(크기 S/M/L):
+- 상태: ★2·★3 완료 (PC, 12-17 03:25, 테스트 698 통과). 나머지 대기 — 클라우드 코드 작업 제안
+- ★1 [일반화, M] 도면 없는 배치의 스케일 측정이 COLMAP 단위에 따라 틀림: `colmap/auto_place.py` section_frame, `colmap/scale_cue.py:28-30,95-100`.
+  바닥 탐색 0.42~5.6·MAX_R 8·BIN 0.02 가 미터 기준이라 모델 단위 0.37~3배일 때만 camera height 로 맞고 나머지는 camera step(0.08 m 가정) 대체. → 측정 전 카메라 간격으로 대략 정규화, 0.05~30배 테스트.
+- ★2 [테스트, S] 완료: 도구 깔린 PC 에서 tools_detect·lingbot 테스트 9개 실패 → env 를 넘기면 그 env 만 씀, CLI 테스트는 기계의 도구 폴더를 가림.
+- ★3 [첫 사용, S] 완료: 구간 1개면 link/joint 안 돌아 최종이 merged/building.ply → `run` 끝에 `final PLY:` 출력, README·QUICKSTART 에 명시.
+- 4 [일반화, M] 사진 입력: jpg/png 만(HEIC 없음), 하위 폴더 안 봄, 다른 크기 사진 조용히 빠짐, 전부 JPEG q95 재저장(EXIF 초점거리 소실) — `stages/extract.py:341,361-376,383-387`.
+- 5 [일반화, M] gimbal_level true·카메라 높이 1.4·한 층 가정이 기본값 — `config.py:132`, `auto_place.py:34`. 바닥 RANSAC 법선과 교차 확인, 5° 넘으면 경고.
+- 6 [첫 사용, S] init 템플릿에 `D:/capture/1.MP4`, run 이 도구 경로를 추출 뒤에야 확인, `video: ""` 가 check 에서 ok — `cli.py:36-38,115,197-213`. → `init --videos/--images`, run 시작 때 check 먼저.
+- 7 [첫 사용, M] 옵션 설명이 한국어뿐(CONTRACT 83KB, USAGE). config.py 주석에서 영어 docs/OPTIONS.md 자동 생성.
+- 8 [패키징, M] `build/lib/` 104개가 git 에 있고 src 보다 오래됨, .gitignore 에 build/·target/ 없음, LingBot shim·테스트가 패키지 밖 experiments/ 에 의존(wheel 에서 빠짐).
+- 9 [라이선스, S] NOTICE 의 splat-repair 라이선스 출처 커밋 확인, three.js CDN 에서 SRI 없이 로드(오프라인 불가), opencv-python(FFmpeg LGPL) 등 의존 라이선스 표 없음, init 이 비상용 LingBot 경로를 자동 기입 → `--with-lingbot` 일 때만.
+- 10 [일반화, S] preflight 시간·디스크 추정이 5090·4K 값이고 그 값으로 실행을 막음(1080p 는 디스크 약 10배 과대) — `preflight.py:16-28`, `cli.py:207-208`; gpu.py 는 nvidia-smi 만.
+- 11 [정확성, S] eval_list auto: `f_` 이름이 아니면 마지막 숫자 묶음 → `IMG_0001_v2.jpg` 류는 전부 같은 번호, "no eval images" — `trainers/evalsplit.py:46-53`. 숫자가 구별 안 되면 이름 정렬 순위 사용.
+- 12 [안전, S] prep `<out>_tmp` 를 표시 확인 없이 rmtree(`prep.py:408-410`), joint exposure 의 이웃 밝기 항이 구간 경계에도 걸림(`prep.py:152-154`).
+- 공개 데이터 실험 제안: (a) 공개 긴 워크스루를 겹치는 구간 3~4개로 잘라 도면 없이 조립, 전체 COLMAP 과 ATE·PSNR 비교 (b) 폰으로 찍은 두 번째 건물(짐벌·도면 없음) (c) Mip-NeRF360 room·Deep Blending playroom 에서 순정 Brush 대 flat_seed+cleanup(Q3 먼저).
+
 ## 완료 기록

@@ -210,9 +210,10 @@ def _summary(c: dict) -> str:
 # ---------------- discovery (indoorgs init, GUI new project) ----------------
 def default_roots(env: dict | None = None) -> list[Path]:
     """Common locations: <system drive>/3DGS/lingbot (same as lab PCs), ~/lingbot, ~/3DGS/lingbot."""
+    explicit = env is not None   # a given env is used as is (tests pass {"PATH": ""}: no real C:/tools)
     env = os.environ if env is None else env
     out = []
-    if os.name == "nt" or env.get("SystemDrive"):
+    if env.get("SystemDrive") or (os.name == "nt" and not explicit):
         out.append(Path(env.get("SystemDrive", "C:") + "/3DGS/lingbot"))
     home = env.get("USERPROFILE") or env.get("HOME")
     if home:
