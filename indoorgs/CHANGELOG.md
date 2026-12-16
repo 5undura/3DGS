@@ -50,6 +50,10 @@ corridors and rooms), two corridors and four rooms, about 7,200 frames from an O
 - Eval image pick (`eval_list: auto`) keeps the same images when one frame fails to register.
 - finetune after `train.exposure` uses the corrected images; flat_seed + eval_list no longer blocks finetune.
 - Linux tool notes in docs/TOOLS_PIN.md.
+- Time/disk estimate before `run` scales with frame size (1080p ~1/4 of 4K disk) and GPU memory class.
+- `status` shows only the stages that run for this project, plus a legend.
+- Photo folders: upright JPEGs are copied as they are, so COLMAP still reads their EXIF focal length.
+- Floor/camera-height scale and plan-free placement work for COLMAP models in any unit.
 
 ### Training input (off by default)
 - `train.exposure` / `joint.exposure`: per-image exposure gains solved from SfM tracks, applied to a copy

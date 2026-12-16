@@ -350,8 +350,9 @@ def list_photos(folder: Path) -> list[Path]:
 def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], None] = print,
                 jpeg_quality: int = 95) -> dict:
     """Photo folder -> frames/f_<5-digit>_<6-digit photo index>.jpg like pick_frames, done.json dict (fps 1: one photo
-    = one "second", so time-based code sees capture order). Photos are decoded with their EXIF orientation applied
-    (cv2), so every saved frame is upright; photos whose size differs from the most common size are left out (COLMAP
+    = one "second", so time-based code sees capture order). JPEGs that are upright as stored are copied byte for byte
+    (EXIF focal length stays for COLMAP); others are decoded with their EXIF orientation applied (cv2) and re-saved,
+    so every saved frame is upright; photos whose size differs from the most common size are left out (COLMAP
     gets one camera per section). Thinned evenly by order to max_frames (0 = all)."""
     import cv2
     import numpy as np
@@ -379,13 +380,22 @@ def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], N
         idx = sorted({int(round(v)) for v in np.linspace(0, len(keep) - 1, max_frames)})
         log(f"{len(keep)} photos > extract.max_frames {max_frames}: kept {len(idx)} evenly by name order")
     out.mkdir(parents=True, exist_ok=True)
+    copied = 0
     for k, i in enumerate(idx, 1):
-        im = cv2.imdecode(np.fromfile(str(keep[i]), np.uint8), cv2.IMREAD_COLOR)
+        raw = np.fromfile(str(keep[i]), np.uint8)
+        im = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+        dst = out / f"f_{k:05d}_{i:06d}.jpg"
+        if keep[i].suffix.lower() in (".jpg", ".jpeg"):
+            as_stored = cv2.imdecode(raw, cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+            if as_stored is not None and as_stored.shape == im.shape and np.array_equal(as_stored, im):
+                raw.tofile(str(dst))          # upright already: keep the file as is (EXIF focal length for COLMAP)
+                copied += 1
+                continue
         ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
         if not ok:
             raise ValueError(f"could not write {keep[i].name}")
-        buf.tofile(str(out / f"f_{k:05d}_{i:06d}.jpg"))
-    log(f"done: {len(idx)} photos from {folder}")
+        buf.tofile(str(dst))
+    log(f"done: {len(idx)} photos from {folder} ({copied} JPEGs copied as they are, {len(idx) - copied} re-saved)")
     return {"version": 1, "source": "images", "folder": str(folder), "fps": 1.0, "total_frames": len(keep),
             "count": len(idx), "size": [int(main[1]), int(main[0])], "left_out": {"unreadable": len(bad), "other_size": other},
             "names": [keep[i].name for i in idx], "args": {"max_frames": max_frames}}

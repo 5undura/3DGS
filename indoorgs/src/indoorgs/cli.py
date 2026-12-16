@@ -193,10 +193,22 @@ def cmd_status(a) -> int:
     secs = list(dict.fromkeys(r[0] for r in rows))
     names = [s.name for s in all_stages()]
     table = {(r[0], r[1]): r[2] for r in rows}
-    mark = {"done": "done", "todo": "-", "skip": "skipped"}
-    print("section".ljust(14) + "".join(n.ljust(10) for n in names))
-    for s in secs:
-        print(s.ljust(14) + "".join(mark.get(table.get((s, n), ""), "").ljust(10) for n in names))
+    mark = {"done": "done", "todo": "todo"}
+    # stages that apply somewhere (all-skipped columns hidden: off in project.yaml or not applicable to this data)
+    sec_rows = [x for x in secs if x != "*"]
+    cols = [n for n in names if any(table.get((x, n)) in ("done", "todo") for x in sec_rows)]
+    w = max([len(x) for x in sec_rows] + [7]) + 2
+    if sec_rows and cols:
+        print("section".ljust(w) + "".join(n.ljust(max(len(n), 4) + 2) for n in cols))
+        for x in sec_rows:
+            print(x.ljust(w) + "".join(mark.get(table.get((x, n), ""), "-").ljust(max(len(n), 4) + 2) for n in cols))
+    if "*" in secs:
+        parts = [f"{n} {mark[table[('*', n)]]}" for n in names if table.get(("*", n)) in mark]
+        if parts:
+            print("building".ljust(w) + ", ".join(parts))
+    skipped = [n for n in names if n not in cols and not table.get(("*", n)) in mark]
+    print("(todo = will run, - = not for this section" + (f"; off or not needed here: {', '.join(skipped)}"
+                                                          if skipped else "") + ")")
     return 0
 
 

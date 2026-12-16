@@ -200,6 +200,9 @@ def test_photo_section_extract(tmp_path):
     assert d["source"] == "images" and d["total_frames"] == 6 and d["count"] == 6
     assert d["left_out"] == {"unreadable": 1, "other_size": 1} and d["size"] == [64, 48]
     assert any("another size" in m for m in logs) and any("not readable" in m for m in logs)
+    # upright JPEGs are copied byte for byte (EXIF focal length kept); the PNG is re-saved as JPEG
+    assert (p.frames / "f_00001_000000.jpg").read_bytes() == (root / "photos" / "IMG_0000.jpg").read_bytes()
+    assert any("5 JPEGs copied" in m for m in logs)
     from indoorgs.stages.extract import pick_photos
     d = pick_photos(root / "photos", tmp_path / "thin", 4, lambda m: None)    # thinned evenly by name order
     files = sorted(f.name for f in (tmp_path / "thin").glob("*.jpg"))
