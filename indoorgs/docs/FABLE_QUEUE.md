@@ -61,7 +61,10 @@
 - 할 일: room5 에서 `eval_list: auto` 로 평가 사진이 잡히는지만 확인한다(학습은 필요 없음, train 시작 로그까지만).
 
 ### 8. exposure luma 재측정 (클라우드, 12-17)
-- 상태: 진행 (PC, 12-17 04:20) — v8_exposure_luma, seed 42
+- 상태: 막힘 (PC, 12-17 03:52): prep 이 시작 16초 만에 실패 — `ValueError: axis 0 index 2147 exceeds matrix dimension 2147` (`trainers/prep.py:179` solve_gains).
+  원인: 0e7169a 의 `cuts` 로 k 를 걸러 낸 뒤에도 A_sm 의 행 번호로 k 값을 그대로 쓴다(행 수는 len(k)). corridor12 는 이름 앞이 c1_/c2_ 라 cuts 가 생겨 걸린다.
+  고칠 곳(클라우드): 행 번호를 `np.arange(len(k))` 로(`(np.r_[r, r], np.r_[k, k + 1])`, r = np.arange(len(k))). 고치면 PC 가 바로 다시 돌린다. 테스트에 cuts 가 있는 경우를 추가.
+  참고: 한 구간 안의 c1_/c2_ (같은 복도를 두 번 찍은 것) 사이도 끊기는데 의도인지 확인
 - 할 일: corridor12 에서 `train.exposure: true` (기본 luma) 를 기준선과 같은 seed 로 1회. RESULT_PREP 의 rgb 결과(25.289,
   원본 사진 대비 24.631)와 기준선(25.856)을 같은 표에 놓는다. prep 시간(로그의 data_prep 생성 시간)도 적는다. 예전 37분 →
   병렬화로 얼마나 줄었는지. 벽 색이 노랗게 바뀌지 않았는지 눈으로 1장 확인.
