@@ -38,7 +38,7 @@
   반투명 비율, 구간 경계 밝기 이음새(눈으로 확인)를 비교한다.
 
 ### 3. flat_seed 변형
-- 상태: 진행 (PC, 12-17 03:00) — corridor12, Brush seed 42: flat_seed_opacity 0.6, 0.97 (0.9 는 v3_flat_seed 기존 결과)
+- 상태: 완료 (PC, 12-17 03:17) → RESULT_PREP 'flat_seed_opacity' 절. 기본 0.9 유지(0.6 은 SSIM·반투명 기준선 수준이나 VR 비침 +3~7%p, 0.97 은 벽만 −3%p·PSNR −0.04)
 - 할 일: `flat_seed_opacity` 0.6 / 0.9 / 0.97, 한 번에 하나씩. 비교 지표는 벽 평탄도(walls 의 면 거리 분포), 스플랫 수,
   반투명 비율, VR 비침 %.
 
@@ -51,7 +51,7 @@
 - 할 일: 같은 Brush seed 2개로 flat_seed 단독과 flat_seed+sor 를 함께 돌린다. 효과가 겹치면 flat_seed 만 채택한다.
 
 ### 6. flat_seed 눈 확인
-- 상태: 대기
+- 상태: 대기 (12-17 Fable: 기준선 / 0.6 / 0.9 / 0.97 PLY 를 같은 벽 정면·근접·방 안쪽에서. 0.9 에 판·얼룩이 있고 0.6 에 없으면 기본 0.6. PLY: C:/3DGS/exp_prep/{v0_base,v6_fso06,v3_flat_seed,v6_fso097}/sections/corridor12/train/brush_default*/splat.ply. 브라우저 화면이 보여야 해서 사용자 PC 화면 필요)
 - 할 일: SuperSplat(또는 다른 뷰어)에서 기준선과 flat_seed 의 복도 벽을 정면·근접으로 본다. 벽 색·질감이 맞는지,
   얼룩이나 평평한 판이 보이는지 확인하고 스크린샷 소감을 적는다. 스크린샷 파일은 커밋하지 않아도 된다.
 
@@ -87,6 +87,18 @@
 ### P3. prep.flat_seed 일반화 (Fable, 12-17, 클라우드 코드 작업 제안)
 - 상태: 대기 (로드맵 Q3 와 함께)
 - 할 일: thin·spacing 을 장면 스케일 상대값으로, 법선은 seed 8이웃 PCA 대신 walls 평면 법선을 직접. 도면 없는 방에서도 SfM 좌표에서 평면 검출(카메라 up + RANSAC). 고친 뒤 PC 가 room5 기준선 2회 + flat_seed 2회.
+
+### P5. 모양 대조군: flat_seed 불투명도 0.9, thin = spacing (Fable, 12-17)
+- 상태: 대기 (build 에 thin 옵션이 없으면 한 줄 추가 필요)
+- 판정: VR <0.5 벽 ≤ 12% 면 납작함·PCA 법선 불필요 → P3 일반화가 단순해짐. ≥ 20% 면 모양이 핵심 → walls 평면 법선 직접 사용. 사이면 seed 1 로 1회 더.
+
+### P6. 0.97 seed 1 재현 (Fable, 12-17)
+- 상태: 대기 (큐 6 에서 0.97 만 깨끗할 때만)
+- 판정: VR <0.9 벽 ≤ 20.9%, PSNR ≥ 25.80, SSIM ≥ .8836 모두 만족하면 0.97 후보.
+
+### P7. 공짜 진단 추가 (Fable, 12-17)
+- 상태: 대기
+- 할 일: 최종 PLY 에서 seed 38,021개 자리(평면 ±5 cm)에 남은 가우시안 수와 불투명도 분포를 0.6 / 0.9 / 0.97 로 비교(덧칠 가설 확인).
 
 ### P4. 저장소 검토 1회차 (Fable, 12-17 03:10, 읽기 전용, 테스트 687 통과/9 실패)
 보안: shell=True·os.system 없음, GUI 는 127.0.0.1+Origin+경로 검사. 큰 문제 없음. 나머지 발견(크기 S/M/L):
