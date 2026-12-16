@@ -4,11 +4,15 @@ version = "0.1.0"
 description = "Indoor walkthrough videos -> one building-wide 3D Gaussian Splatting PLY (COLMAP + Brush, section link + joint training)"
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE", "NOTICE"]
+license-files = ["LICENSE", "NOTICE", "licenses/*"]
 requires-python = ">=3.10"
 keywords = ["3d gaussian splatting", "3dgs", "colmap", "indoor", "photogrammetry", "vr"]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",
   "Topic :: Multimedia :: Graphics :: 3D Modeling",
@@ -39,4 +43,4 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-indoorgs = ["gui/static/*"]   # GUI 화면 파일
+indoorgs = ["gui/static/*", "_vendor/flashinfer_shim/flashinfer/*.py"]   # GUI 화면 파일, LingBot Windows shim

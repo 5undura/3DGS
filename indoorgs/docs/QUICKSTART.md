@@ -7,11 +7,11 @@ From videos to one building PLY. Korean guide with every option: [USAGE.md](USAG
 | Tool | Version | Where |
 |---|---|---|
 | Python | 3.10+ | python.org (Windows: tick "Add python.exe to PATH") |
-| COLMAP | 4.2.1 (CUDA build) | github.com/colmap/colmap releases |
+| COLMAP | 4.2.1 (CUDA build) | Windows: github.com/colmap/colmap releases. Linux: build from source ([TOOLS_PIN.md](TOOLS_PIN.md#linux)) |
 | Brush | 0.3.0 | github.com/ArthurBrussee/brush releases (`brush_app.exe` / `brush_app`) |
 | NVIDIA driver | recent | `nvidia-smi` should work in a terminal |
 
-Put COLMAP and Brush anywhere. `C:\tools\...` or a folder on PATH is found automatically. Other folders: pass
+Put COLMAP and Brush anywhere. `C:\tools\...`, `~/tools`, `/opt`, `~/.local/bin` or a folder on PATH is found automatically. Other folders: pass
 `--search <folder>`, or on Windows set the environment variable `INDOORGS_TOOLS` to that folder.
 
 ## 2. Install IndoorGS
@@ -35,9 +35,10 @@ pip install -e ".[all]"
 
 **Terminal**:
 ```
-indoorgs init D:/scan/my_building
+indoorgs init D:/scan/my_building --video D:/capture/corridor.mp4 --images D:/capture/lobby_photos
 ```
-Open `D:/scan/my_building/project.yaml` and list one capture per section, either a video or a folder of photos:
+Each `--video` / `--images` becomes one section (repeat them in walking order). Or run `init` without them and
+open `D:/scan/my_building/project.yaml` to list one capture per section, either a video or a folder of photos:
 ```yaml
 sections:
   - name: corridor             # letters, digits, _ and -

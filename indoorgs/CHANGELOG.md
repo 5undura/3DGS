@@ -39,6 +39,18 @@ corridors and rooms), two corridors and four rooms, about 7,200 frames from an O
 - Local web GUI (`indoorgs gui`), local connections only.
 - Short error messages; `--debug` shows the traceback.
 
+### Review fixes (12-17)
+- `indoorgs init <dir> --video FILE --images FOLDER` (repeatable): one section each, no YAML editing needed.
+- `indoorgs run` stops before any work when COLMAP or the trainer is not set; `check` marks optional tools as
+  optional and ends with a problem summary; warns when no NVIDIA GPU is found.
+- Safety: a `.bat` tool (COLMAP.bat) is not run with `& | < > ^ % !` in an argument (cmd.exe would misread it);
+  an input folder placed inside a work folder is never moved aside; the web UI checks the full origin (port too),
+  refuses cross-site API calls, refuses plan/route edits while running, and two uploads of one name no longer clash.
+- LingBot's Windows flashinfer stand-in now ships inside the package (`indoorgs/_vendor`), so it works from a wheel.
+- Eval image pick (`eval_list: auto`) keeps the same images when one frame fails to register.
+- finetune after `train.exposure` uses the corrected images; flat_seed + eval_list no longer blocks finetune.
+- Linux tool notes in docs/TOOLS_PIN.md.
+
 ### Training input (off by default)
 - `train.exposure` / `joint.exposure`: per-image exposure gains solved from SfM tracks, applied to a copy
   of the images before training (idea from LighthouseGS, which learns it inside training). `exposure_mode: luma`

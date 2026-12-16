@@ -228,3 +228,16 @@ def test_train_stage_trains_on_data_prep(tmp_path, monkeypatch):
     st = json.loads((paths.train_run("brush", "fast") / "stats.json").read_text())
     assert st["prep"]["exposure"]["corrected"] == 8 and "gains" not in st["prep"]["exposure"]
     assert "removed" in st["prep"]["sor"]
+
+
+def test_finetune_ignores_top_level_init_ply(tmp_path):
+    from indoorgs.stages import finetune
+    (tmp_path / "images").mkdir()
+    (tmp_path / "init.ply").write_bytes(b"x")          # data_prep flat_seed start: left out of the view
+    assert finetune._has_init_ply(tmp_path) == []
+    (tmp_path / "images" / "init.ply").write_bytes(b"x")
+    assert finetune._has_init_ply(tmp_path)
+
+
+def test_read_missing_or_rotated(tmp_path):
+    assert prep._read(tmp_path / "nope.jpg", 1) is None

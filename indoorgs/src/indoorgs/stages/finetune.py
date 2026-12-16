@@ -201,8 +201,18 @@ def remove_data_view(view: Path) -> None:
 
 
 def _has_init_ply(d: Path) -> list[Path]:
+    """init.ply below the top level (a top-level one, e.g. data_prep's flat_seed start, is left out of the view)."""
     from ..trainers.brush import INIT_PLY
-    return [p for p in d.rglob(INIT_PLY)]
+    return [p for p in d.rglob(INIT_PLY) if p.parent != d]
+
+
+def _trained_on_prep(project, paths) -> bool:
+    """The latest training run used data_prep (stats.json prep, trainers/prep.py)."""
+    try:
+        st = schemas.read_json(_latest_run(project, paths) / "stats.json")
+    except (OSError, ValueError, TypeError):
+        return False
+    return bool(isinstance(st, dict) and st.get("prep"))
 
 
 class Finetune(Stage):
@@ -259,6 +269,9 @@ class Finetune(Stage):
         preset = presets[cfg.train.preset]
         # images/cameras only -> data_clean (data_seed = same images/cameras plus points; init.ply replaces start splats)
         data_src = next((d for d in (p.data_clean, p.data) if (d / "sparse" / "0").exists()), None)
+        prep_dir = p.root / "data_prep"
+        if _trained_on_prep(pr, p) and (prep_dir / "sparse" / "0").exists():
+            data_src = prep_dir          # same corrected images (train.exposure) the PLY was trained on
         only = None
         if cfg.train.eval_split and cfg.train.eval_list is not None and (p.data_eval / "split.json").exists():
             # train.eval_list: same eval split as the original training (renamed link folder, trainers/evalsplit.py)

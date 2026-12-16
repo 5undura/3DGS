@@ -244,7 +244,7 @@ def _stranger_run(tmp_path, monkeypatch, photos: bool):
         sec = "  - name: room\n    video: walk.mp4\n"
     y = (root / "project.yaml").read_text(encoding="utf-8")
     y = y.replace("colmap: null", f"colmap: {tmp_path / 'colmap'}").replace("brush: null", f"brush: {tmp_path / 'brush_app'}")
-    y = y.replace("  - name: section1           # letters, digits, _ and - (folder name)\n    video: D:/capture/1.MP4\n", sec)
+    y = y.replace("  - name: section1           # letters, digits, _ and - (folder name)\n    video: videos/1.mp4      # replace: a video, or `images: <photo folder>` instead (docs/QUICKSTART.md)\n", sec)
     (root / "project.yaml").write_text(y, encoding="utf-8")
     h = colmap_handlers()
 

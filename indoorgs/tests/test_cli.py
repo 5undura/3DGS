@@ -15,6 +15,25 @@ def test_init_and_status(tmp_path, capsys):
     assert "section1" in capsys.readouterr().out
 
 
+def test_init_with_inputs_and_run_needs_tools(tmp_path, capsys):
+    (tmp_path / "lobby photos").mkdir()
+    (tmp_path / "hall.MP4").write_bytes(b"")
+    root = tmp_path / "p"
+    assert cli.main(["init", str(root), "--images", str(tmp_path / "lobby photos"),
+                     "--video", str(tmp_path / "hall.MP4")]) == 0
+    p = Project(root)
+    assert [s.name for s in p.cfg.sections] == ["lobby_photos", "hall"]
+    assert Path(p.cfg.sections[0].images) == tmp_path / "lobby photos"
+    capsys.readouterr()
+    assert cli.main(["run", str(root)]) == 2                 # stops before extract: COLMAP / Brush not set
+    out = capsys.readouterr().out
+    assert "cannot run" in out and "COLMAP not found" in out
+    assert not (root / "sections" / "hall" / "frames").exists()
+    assert cli.main(["check", str(root)]) == 1
+    out = capsys.readouterr().out
+    assert "lichtfeld: optional, not set" in out and "problem(s): COLMAP missing" in out
+
+
 def test_prior_stage_runs_on_demo(tmp_path):
     root = tmp_path / "demo"
     shutil.copytree(DEMO, root)

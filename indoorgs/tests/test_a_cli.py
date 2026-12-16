@@ -36,9 +36,9 @@ def test_progress_echo():
 
 def test_run_shows_plan(tmp_path, capsys):
     root = make_project(tmp_path / "p", colmap=False)
-    assert cli.main(["run", str(root), "--until", "register"]) == 1
+    assert cli.main(["run", str(root), "--until", "register"]) == 2       # refused before any stage runs
     out = capsys.readouterr().out
-    assert "stages to run (1): s1/register" in out and "COLMAP not found" in out and "result: FAILED" in out
+    assert "stages to run (1): s1/register" in out and "cannot run: COLMAP not found" in out
 
 
 def test_run_until_train_end_to_end(tmp_path, monkeypatch):

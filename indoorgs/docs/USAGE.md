@@ -1,7 +1,7 @@
 # IndoorGS 사용법 (Windows)
 
 **요약**: `windows\install.bat` 한 번 → `windows\new_project.bat` 로 프로젝트 만들기 → `windows\IndoorGS.bat` 로 화면 열기 → 대피도 사진·영상을 화면에 끌어다 놓기 → 걸어간 길 그리기 → **만들기 ▶** → **완성본 보기**.
-터미널 없이 더블클릭만으로 됩니다. 실제 데이터 검증: 한 건물(4차·5차 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md).
+터미널 없이 더블클릭만으로 됩니다. 실제 데이터 검증: 한 건물(두 번 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md).
 
 ## 1. 설치
 
@@ -134,11 +134,11 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 ### 길 없이 진행 (12-05): 예전 정합 가져오기 · LingBot
 길을 안 그려도 되는 경우가 둘 있습니다. GUI 구간 속성에 **"가져온 정합으로 진행 (길 필요 없음)"** 또는 **"길 없이 진행 (LingBot)"** 이 보이고,
 길 대신 **"이 영상은 어느 방? (방 누르기)"** 로 방을 한 번 누르면 됩니다 (할 일 3단계도 길 대신 이것).
-1. **예전 정합 가져오기** — 이미 잘 정합된 COLMAP 결과(4차 방 3~6 등)를 다시 정합하지 않고 씀:
+1. **예전 정합 가져오기** — 이미 잘 정합된 COLMAP 결과(예: 첫 촬영의 방 3~6)를 다시 정합하지 않고 씀:
    ```yaml
    sections:
-     - {name: corridor1, video: D:/capture/5차/1.MP4}      # 복도 먼저 (이음부 맞춤 기준)
-     - {name: corridor2, video: D:/capture/5차/2.MP4}
+     - {name: corridor1, video: D:/capture/1.MP4}      # 복도 먼저 (이음부 맞춤 기준)
+     - {name: corridor2, video: D:/capture/2.MP4}
      - {name: room3, import_model: "D:/old_run/room3/data"}   # images + sparse/0 이 든 폴더 (영상 없어도 됨)
      - {name: room4, import_model: "D:/old_run/room4/data"}
    ```
@@ -303,7 +303,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 
 ### 건물 전체 연결·학습 (12-12, 기본 켜짐: link → joint → qa)
 merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
-- **link**: merge 배치를 시작값으로, 구간이 만나는 곳(도면 문 + 카메라가 가까운 곳) 사진끼리 매칭하고 전체 BA. 손 보정 없이 배치를 다시 찾음 (5차: 90° 틀린 방 포함, 손 배치보다 held-out +0.49 dB). 결과 `link/link.json`. 7,200장 기준 약 8시간 (BA 가 CPU). 중간에 끊겨도 다시 실행하면 이어 함.
+- **link**: merge 배치를 시작값으로, 구간이 만나는 곳(도면 문 + 카메라가 가까운 곳) 사진끼리 매칭하고 전체 BA. 손 보정 없이 배치를 다시 찾음 (둘째 촬영: 90° 틀린 방 포함, 손 배치보다 held-out +0.49 dB). 결과 `link/link.json`. 7,200장 기준 약 8시간 (BA 가 CPU). 중간에 끊겨도 다시 실행하면 이어 함.
 - **joint**: 모든 사진을 건물 좌표로 한 번에 Brush 학습. 시작 스플랫 = `merged/parts` 를 link 보정만큼 옮긴 것. 결과 `joint/building.ply` (최종). 스플랫 예산은 GPU 에 맞춤 (`gpu_profile: auto`, nvidia-smi: 32 GB 1500만(5090 26분 실측), 24 GB 1000만, 16 GB 700만, 12 GB 500만, 8 GB 300만 — 32 GB 외에는 추정값). `joint.max_splats` 로 직접 정할 수 있음. `joint.holdout_frac: 0.1` 이면 먼저 연속 구간 10% 를 빼고 한 번 더 학습해 점수를 냄 (시간 2배).
 - **qa**: 최종 PLY 검사 (NaN, 스플랫 수, 반투명 비율, 문 안개, link 경고) → `qa.json`. 경고만 함.
 끄기: `link: {enabled: false}`, `joint: {enabled: false}` (그러면 최종은 merged/building.ply).

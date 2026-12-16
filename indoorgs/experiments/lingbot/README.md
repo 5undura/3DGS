@@ -62,7 +62,7 @@ COLMAP 명령·옵션은 anchored·재방문 보정에서 이미 쓰는 것만. 
 
 WSL2 는 설치 뒤 재부팅이 필요한데 원격이라 못 함 → **Windows 에서 직접** 돌림.
 `flashinfer` 는 `layers/flashinfer_cache.py` 의 `BatchPrefillWithPagedKVCacheWrapper` (질의 1묶음, causal 아님, RoPE 없음) 하나만 씀 →
-같은 계산을 페이지 모아 붙이기 + `F.scaled_dot_product_attention` 으로 하는 대체 모듈 [`flashinfer_shim/`](flashinfer_shim/flashinfer/__init__.py) 을
+같은 계산을 페이지 모아 붙이기 + `F.scaled_dot_product_attention` 으로 하는 대체 모듈 [`flashinfer_shim/`](../../src/indoorgs/_vendor/flashinfer_shim/flashinfer/__init__.py) 을
 `PYTHONPATH` 앞에 둠. LingBot 원본 코드는 안 고침.
 
 ```powershell
@@ -71,7 +71,7 @@ py -3.12 -m venv C:\3DGS\lingbot\.venv      # 전역 pip 아님
 .venv\Scripts\python -m pip install numpy Pillow opencv-python einops "huggingface_hub>=0.25" "safetensors>=0.4.3"
 .venv\Scripts\python -m pip install --no-deps -e <클론>               # flashinfer 빼고
 .venv\Scripts\python download_model.py --source hf --output C:\3DGS\lingbot\checkpoints\base-streaming   # model_weights.pt 4.4 GB
-$env:PYTHONPATH = "<저장소>\indoorgs\experiments\lingbot\flashinfer_shim"
+$env:PYTHONPATH = "<저장소>\indoorgs\src\indoorgs\_vendor\flashinfer_shim"
 .venv\Scripts\python infer.py --checkpoint ...\model_weights.pt --config ...\config.json --images <frames> --output <새 폴더> --no-depth --no-compile
 ```
 

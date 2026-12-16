@@ -19,8 +19,7 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parents[1]
 
 INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENSE", "NOTICE", "README.md",
-           "CONTRACT.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".github",
-           "experiments/lingbot/flashinfer_shim"]   # runtime stub for LingBot on Windows (lingbot.py finds it here)
+           "CONTRACT.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".github"]
 DOCS = ["QUICKSTART.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "USAGE.md", "TECH_REPORT.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "venv"}
@@ -29,7 +28,7 @@ SKIP_SUFFIX = {".pyc", ".pyo"}
 # (C:/3DGS/lingbot is LingBot's default search folder in lingbot.py, not a personal path; "지운" alone is also a verb)
 PERSONAL = [r"[A-Z]:\\\\?Sample", r"[A-Z]:[\\/]3DGS(?![\\/]lingbot)", r"[A-Z]:[\\/]Sample", r"hall_c12",
             r"지운 (PC|승인)|\(지운:|지운:", r"팀원",
-            r"중앙대", r"학생회관", r"@naver\.com", r"@gmail\.com"]
+            r"중앙대", r"학생회관", r"@naver\.com", r"@gmail\.com", r"[45]차", r"33B1[0-9]{2}"]
 
 
 REF = re.compile(r'"experiments"((?:\s*/\s*"[^"]+")+)|"experiments/([^"]+)"')

@@ -8,7 +8,7 @@ LingBot refuses existing folders) -> register reads this folder by default (regi
   2) if an output folder remains: no done marker, manifest complete + image names match -> accept as is; else move to
      _failed_<time>
   3) <venv python> infer.py ... --no-depth [--no-compile] (runner.run: time limit, logs/<s>_poses_lingbot.log, kills
-     children on cancel) On Windows or without real flashinfer, prepend experiments/lingbot/flashinfer_shim to
+     children on cancel) On Windows or without real flashinfer, prepend indoorgs/_vendor/flashinfer_shim to
      PYTHONPATH
   4) read output (external_poses.read_lingbot) + check input order = image name order (f_<5-digit index>_... natural
      order = name order)
@@ -161,7 +161,7 @@ class Poses(Stage):
         if lb.needs_shim(r["python"]):
             shim = lb.shim_dir()
             if shim is None:
-                return StageResult(False, "flashinfer missing and stub (experiments/lingbot/flashinfer_shim) not found "
+                return StageResult(False, "flashinfer missing and stub (indoorgs/_vendor/flashinfer_shim) not found "
                                           "(was IndoorGS installed with pip install -e?)")
             ctx.log(f"using flashinfer stub: {shim}")
         cmd = lb.command(r, p.frames, out, st["compile"], rc.lingbot_args, depth=bool(rc.lingbot_depth))

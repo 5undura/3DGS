@@ -139,7 +139,7 @@ def _fake_project(tmp_path, w, shift_s2=(0.0, 0.0, 0.0), scale=1.0):
         for j, i in enumerate(frames):
             C = Li[:3, :3] @ np.array(w["frames"][i]["C"]) + Li[:3, 3]
             Rw = np.array(w["frames"][i]["R"]) @ (L[:3, :3] / 0.5)           # world-to-camera in model frame
-            images[j + 1] = cm.Image(j + 1, plyio.mat_to_quat(Rw[None])[0], -Rw @ C, 1, f"f_{j:05d}_{j:06d}.jpg")
+            images[j + 1] = cm.Image(j + 1, plyio.mat_to_quat(Rw[None])[0], -Rw @ C, 1, f"f_{j + 1:05d}_{j:06d}.jpg")
         cm.write_model(cm.Model({1: cm.Camera(1, 1, 64, 36, np.array([40.0, 40, 32, 18]))}, images, {}),
                        sec / "data" / "sparse" / "0")
         lay[s["name"]] = {"matrix_4x4": M.tolist(), "source": "auto"}

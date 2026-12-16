@@ -24,3 +24,27 @@ Check a download (PowerShell):
 ```
 Get-FileHash .\colmap-x64-windows-cuda.zip -Algorithm SHA256
 ```
+
+## Linux
+
+Not yet run end to end with real tools on Linux (the test suite runs there with fake tools). What to install:
+
+- **COLMAP 4.2.1**: the release page has Windows zips only, and distribution packages are usually older (3.x). Build
+  the `4.2.1` tag from source with CUDA, following COLMAP's own install guide (colmap.github.io/install.html, "Linux"):
+  ```
+  git clone --branch 4.2.1 --depth 1 https://github.com/colmap/colmap.git
+  cd colmap && mkdir build && cd build
+  cmake .. -GNinja -DCMAKE_CUDA_ARCHITECTURES=native
+  ninja && sudo ninja install        # or set tools.colmap to build/src/colmap/exe/colmap
+  ```
+  The dependency list (apt packages) is on that page. COLMAP also publishes a Docker image (see its README); point
+  `tools.colmap` at a small wrapper script that runs it with the project folder mounted.
+- **Brush 0.3.0**: `brush-app-x86_64-unknown-linux-gnu.tar.xz` above. Unpack it; the program is `brush_app`.
+
+Tools are found automatically on PATH and in `~/tools`, `/opt` and `~/.local/bin` (depth 4); other folders:
+`indoorgs init <project> --search <folder>` or `tools:` in project.yaml.
+
+Check a download (Linux):
+```
+sha256sum brush-app-x86_64-unknown-linux-gnu.tar.xz
+```

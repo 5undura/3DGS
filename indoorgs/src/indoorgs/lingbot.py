@@ -5,7 +5,7 @@ Used by stages/poses.py, cli init/check and the GUI.
 Actual invocation (experiments/lingbot/README.md sections 3-4, Windows lab PC 12-03, 12-04):
   <venv python> <clone>/infer.py --checkpoint <weights>/model_weights.pt --config <weights>/config.json
       --images <frames> --output <new folder> --no-depth [--no-compile]   (no --no-depth with register.lingbot_depth)
-  - Windows: flashinfer is Linux-only -> experiments/lingbot/flashinfer_shim first on PYTHONPATH (upstream untouched)
+  - Windows: flashinfer is Linux-only -> indoorgs/_vendor/flashinfer_shim first on PYTHONPATH (upstream untouched)
   - Windows uses --no-compile (no torch.compile). Inference downloads nothing (campus truststore: install/weights only)
   - LingBot refuses an existing output folder -> always a new folder
 """
@@ -53,8 +53,8 @@ print("INDOORGS_PROBE " + json.dumps(o))
 
 
 def shim_dir() -> Path | None:
-    """experiments/lingbot/flashinfer_shim in the repo (located from this file with pip install -e). None if missing."""
-    d = Path(__file__).resolve().parents[2] / "experiments" / "lingbot" / "flashinfer_shim"
+    """indoorgs/_vendor/flashinfer_shim (package data: in the wheel too). None if missing."""
+    d = Path(__file__).resolve().parent / "_vendor" / "flashinfer_shim"
     return d if (d / "flashinfer" / "__init__.py").is_file() else None
 
 
@@ -177,7 +177,7 @@ def check(tools, run_probe: bool = True) -> dict:
                 out["problems"].append(f"torch {d['torch']}: CUDA unavailable (need CUDA build, e.g. cu128)")
             real_fi = d.get("flashinfer") and d.get("flashinfer") != SHIM_VERSION
             if not real_fi and shim is None:
-                out["problems"].append("neither flashinfer nor shim (experiments/lingbot/flashinfer_shim) found")
+                out["problems"].append("neither flashinfer nor shim (indoorgs/_vendor/flashinfer_shim) found")
             out["flashinfer"] = "real" if real_fi and os.name != "nt" else "shim"
             if d.get("gpu_mem_gb") and d["gpu_mem_gb"] < 12:
                 out["warnings"].append(f"GPU memory {d['gpu_mem_gb']} GB: may be short for 1,100 images "

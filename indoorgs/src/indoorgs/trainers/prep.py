@@ -72,9 +72,30 @@ def _lin_to_srgb8(x):
 
 def _read(path: Path, reduce: int = 2):
     import cv2
+    # raw pixel order as COLMAP saw it: EXIF orientation ignored at every size (IMREAD_COLOR alone would rotate,
+    # the reduced flags would not)
     flag = {1: cv2.IMREAD_COLOR, 2: cv2.IMREAD_REDUCED_COLOR_2, 4: cv2.IMREAD_REDUCED_COLOR_4}[reduce]
-    buf = np.fromfile(str(path), np.uint8)
-    return cv2.imdecode(buf, flag) if buf.size else None
+    try:
+        buf = np.fromfile(str(path), np.uint8)
+    except OSError:
+        return None
+    return cv2.imdecode(buf, flag | cv2.IMREAD_IGNORE_ORIENTATION) if buf.size else None
+
+
+def _rmtree(path: Path) -> None:
+    """rmtree that also removes read-only entries (Windows: hard links to read-only originals share the flag; only
+    the link is removed)."""
+    import stat
+
+    import sys
+
+    def again(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=again)
+    else:
+        shutil.rmtree(path, onerror=again)
 
 
 # ---------------------------------------------------------------- 1. exposure
@@ -170,8 +191,12 @@ def solve_gains(I, P, V, n_images: int, prior_w: float = PRIOR_W, smooth_w: floa
 
 
 def apply_gain(img_bgr: np.ndarray, gain_rgb) -> np.ndarray:
-    lin = _srgb_to_lin(img_bgr[:, :, ::-1])
-    return _lin_to_srgb8(lin / np.asarray(gain_rgb, float))[:, :, ::-1]
+    """8-bit BGR / gain in linear light, through a 256-entry table per channel (exact, no full-size float copy)."""
+    lin = _srgb_to_lin(np.arange(256))
+    out = np.empty_like(img_bgr)
+    for c, g in zip((2, 1, 0), np.asarray(gain_rgb, float), strict=True):      # RGB gains -> BGR channels
+        out[:, :, c] = _lin_to_srgb8(lin / g)[img_bgr[:, :, c]]
+    return out
 
 
 def _write_image(path: Path, img) -> None:
@@ -404,10 +429,10 @@ def build(data_dir: Path, out_dir: Path, opts: dict, log=lambda m: None) -> dict
         if all(old.get(k) == v for k, v in ident.items()) and (out_dir / "sparse" / "0").exists():
             log(f"training input {out_dir.name} up to date (prep.json)")
             return old
-        shutil.rmtree(out_dir)
+        _rmtree(out_dir)
     tmp = out_dir.with_name(out_dir.name + "_tmp")
     if tmp.exists():
-        shutil.rmtree(tmp)
+        _rmtree(tmp)
     (tmp / "images").mkdir(parents=True)
     m = cm.read_model(data_dir / "sparse" / "0")
     rec = dict(ident)

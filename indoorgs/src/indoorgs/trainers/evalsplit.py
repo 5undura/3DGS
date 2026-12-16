@@ -73,10 +73,16 @@ def pick_eval(names: list[str], spec, every: int, base: Path | None = None) -> s
         idx = {n: frame_index(n) for n in names}
         nums = sorted({i for i in idx.values() if i is not None})
         # frames kept at a regular stride (e.g. only odd numbers left after extract thinning): pick every `every`-th
-        # kept frame, i % (every * stride) == first % (every * stride). Stride 1 keeps the old rule (i % every == 0).
-        stride = int(np.gcd.reduce(np.diff(nums))) if len(nums) > 2 else 1
-        period = every * max(stride, 1)
-        off = nums[0] % period if stride > 1 else 0
+        # kept frame, i % (every * stride) == phase. stride = most common gap, phase = most common i % stride, so a
+        # lost image or a stray off-stride frame does not move the picks. Stride 1 keeps the old rule (i % every == 0).
+        stride, off = 1, 0
+        if len(nums) > 2:
+            gaps, cnt = np.unique(np.diff(nums), return_counts=True)
+            stride = int(gaps[np.argmax(cnt)])
+            if stride > 1:
+                ph, pc = np.unique(np.array(nums) % stride, return_counts=True)
+                off = int(ph[np.argmax(pc)])
+        period = every * stride
         return {n for n, i in idx.items() if i is not None and i % period == off}
     want = {_stem(x) for x in read_list(spec, base)}
     return {n for n in names if _stem(n) in want}

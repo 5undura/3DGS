@@ -342,23 +342,20 @@ def cmd_render(a) -> int:
 
 
 # ---------------------------------------------------------------- project
-TEMPLATE_SECTION = "  - name: section1           # letters, digits, _ and - (folder name)\n    video: D:/capture/1.MP4\n"
-
-
 def cmd_init(a) -> int:
     from indoorgs import cli
     out = Path(a.out).resolve()
     walk = json.loads((out / "walk.json").read_text(encoding="utf-8"))
     proj = Path(a.project)
-    if not (proj / "project.yaml").exists() and cli.main(["init", str(proj)]) != 0:
+    if (proj / "project.yaml").exists():
+        print(f"{proj / 'project.yaml'} exists already; put these under sections:\n" + "".join(
+            f"  - name: {s['name']}\n    images: {(out / 'photos' / s['name']).as_posix()}\n" for s in walk["sections"]))
         return 1
-    y = (proj / "project.yaml").read_text(encoding="utf-8")
-    sec = "".join(f"  - name: {s['name']}\n    images: {(out / 'photos' / s['name']).as_posix()}\n"
-                  for s in walk["sections"])
-    if TEMPLATE_SECTION not in y:
-        print("project.yaml has no template section; put these under sections:\n" + sec)
+    args = ["init", str(proj)]
+    for s in walk["sections"]:
+        args += ["--images", str(out / "photos" / s["name"])]         # section name = folder name
+    if cli.main(args) != 0:
         return 1
-    (proj / "project.yaml").write_text(y.replace(TEMPLATE_SECTION, sec), encoding="utf-8")
     print(f"{proj / 'project.yaml'}: {len(walk['sections'])} sections from {out / 'photos'}. Set tools: colmap / brush, "
           f"then: indoorgs run {proj}")
     return 0
@@ -395,8 +392,8 @@ def collect(proj: Path, walk: dict) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         M = np.array(lay[n]["matrix_4x4"], float)
         X, Y = [], []
         for im in m.images.values():
-            k = int(Path(im.name).stem.split("_")[1])
-            g = int(Path(names[k]).stem)
+            k = int(Path(im.name).stem.split("_")[1])          # extract numbers frames from 1 (f_00001_...)
+            g = int(Path(names[k - 1]).stem)
             X.append(M[:3, :3] @ im.center + M[:3, 3])
             Y.append(gt[g])
         if len(X) >= 3:

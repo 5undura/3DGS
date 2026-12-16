@@ -35,8 +35,8 @@ tools:
 gpu_profile: auto            # auto (nvidia-smi) / 8gb / 12gb / 16gb / 24gb / 32gb
 sections:
   - name: section1           # letters, digits, _ and - (folder name)
-    video: D:/capture/1.MP4
-extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # max_frames: frame limit (0 = no limit)
+    video: videos/1.mp4      # replace: a video, or `images: <photo folder>` instead (docs/QUICKSTART.md)
+extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # video frame picking; max_frames: limit (0 = none)
 register: {matcher: sequential, mapper: incremental, use_floorplan_prior: true}
 train: {trainer: brush, preset: default}
 fill: {holes_only: true}
@@ -54,10 +54,24 @@ def cmd_init(a) -> int:
     from . import tools_detect as td   # tool auto-detection (PATH, C:/tools, --search folders)
     found = td.best(td.find_tools(getattr(a, "search", None) or []))
     text = TEMPLATE
+    inputs = [("images", Path(x)) for x in (getattr(a, "images", None) or [])] + \
+             [("video", Path(x)) for x in (getattr(a, "video", None) or [])]
+    if inputs:
+        names: set[str] = set()
+        lines = []
+        for kind, src in inputs:
+            base = re.sub(r"[^A-Za-z0-9_-]+", "_", src.stem if kind == "video" else src.name).strip("_") or "section"
+            name, i = base, 2
+            while name in names:
+                name, i = f"{base}_{i}", i + 1
+            names.add(name)
+            lines.append(f"  - name: {name}\n    {kind}: {src.resolve().as_posix()}\n")
+        text = re.sub(r"(?ms)^sections:\n.*?(?=^\S)", "sections:\n" + "".join(lines), text)
     for name in ("colmap", "brush", "lichtfeld"):
         if found[name]:
             text = td.set_tool_line(text, name, found[name])
-        print(f"{name:9}: {'found ' + found[name] if found[name] else 'not found (set it in project.yaml)'}")
+        why = "optional" if name == "lichtfeld" else "required: install it (docs/QUICKSTART.md) and set tools: " + name
+        print(f"{name:9}: {'found ' + found[name] if found[name] else f'not found ({why})'}")
     from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial): C:/3DGS/lingbot etc. + --search
     lbf = lb.discover(getattr(a, "search", None) or [])
     text = lb.add_to_yaml(text, lbf)
@@ -65,13 +79,14 @@ def cmd_init(a) -> int:
         print(f"LingBot  : found {', '.join(f'{k}={v}' for k, v in lbf.items() if v)} "
               f"({lb.LICENSE}, register.mode: external only)")
     cfg.write_text(text, encoding="utf-8")
-    print(f"created: {cfg}  -> edit tool paths and sections, then run `indoorgs check {root}`")
+    print(f"created: {cfg}  -> " + ("check tool paths" if inputs else "edit tool paths and sections (or use "
+                                     "--images / --video)") + f", then run `indoorgs check {root}`")
     return 0
 
 
 def cmd_check(a) -> int:
     p = Project(a.folder)
-    bad = 0
+    problems: list[str] = []
     for w in p.warnings():
         print("warning:", w)
     t = p.cfg.tools
@@ -88,7 +103,8 @@ def cmd_check(a) -> int:
             extra += " / pose_prior_mapper not found (floor plan position priors fall back to mapper)"
     unset = "(not set: add the path under tools: in project.yaml)"
     print(f"COLMAP   : {'ok' if has_colmap else 'missing'}  {t.colmap or unset}{extra}")
-    bad += not has_colmap
+    if not has_colmap:
+        problems.append("COLMAP missing")
     for name, ad in REGISTRY.items():
         info = ad.detect(getattr(t, name))
         mark = "ok" if info.found and not info.missing_options else ("missing options" if info.found else "missing")
@@ -96,12 +112,16 @@ def cmd_check(a) -> int:
         if name == "brush" and info.found and info.version and info.version != BRUSH_WANT:
             ver += f" (verified version is {BRUSH_WANT}; option names may differ)"
         path = getattr(t, name)
+        used_here = name == p.cfg.train.trainer
+        if not path and not used_here:
+            print(f"{name:9}: optional, not set")
+            continue
         print(f"{name:9}: {mark}{ver}  {path or unset}" + (f"  {info.message}" if path else ""))
-        if name == p.cfg.train.trainer and mark != "ok":
-            bad += 1
+        if used_here and mark != "ok":
+            problems.append(f"{name} (train.trainer) {mark}")
     if p.cfg.train.preset not in REGISTRY[p.cfg.train.trainer].presets():
         print(f"unknown preset: {p.cfg.train.preset} (available: {list(REGISTRY[p.cfg.train.trainer].presets())})")
-        bad += 1
+        problems.append("unknown train.preset")
     for sec, _ in p.sections():
         if getattr(sec, "import_model", None):
             print(f"import {sec.name:11}: {sec.import_model} (registration imported, no video needed)")
@@ -109,11 +129,13 @@ def cmd_check(a) -> int:
         if getattr(sec, "images", None):
             from .stages.extract import list_photos
             n = len(list_photos(Path(sec.images))) if Path(sec.images).is_dir() else 0
-            bad += not n
+            if not n:
+                problems.append(f"photos of {sec.name}")
             print(f"photos {sec.name:11}: {f'{n} photos' if n else 'missing or empty'}  {sec.images}")
             continue
         ok = Path(sec.video).exists()
-        bad += not ok
+        if not ok:
+            problems.append(f"video of {sec.name}")
         print(f"video {sec.name:12}: {'ok' if ok else 'missing'}  {sec.video}")
     print(f"space (plan.json): {'ok' if p.has_space else 'missing (space features off)'}")
     from . import gpu
@@ -124,14 +146,19 @@ def cmd_check(a) -> int:
     print(f"GPU      : {f'{vram} GB ({src})' if vram else 'not detected (nvidia-smi missing)'}, "
           f"gpu_profile {p.cfg.gpu_profile}: section cap {gpu.PROFILES[used]['section']:,} ({used}), "
           f"joint budget {jb:,} splats ({jused}" + (", detected GPU wins" if jused != used else "") + ")")
-    bad += check_lingbot(p)
+    if not vram:
+        print("warning  : no NVIDIA GPU detected; training (Brush) needs one. Set INDOORGS_VRAM_GB if detection "
+              "is wrong")
+    if check_lingbot(p):
+        problems.append("LingBot (register.mode: external)")
     from . import tools_detect as td
     conf = {n: getattr(t, n) for n in td.TOOL_FILES}
     roots = (getattr(a, "search", None) or []) + td.roots_from_config(conf.values())
     for n, others in td.other_candidates(td.find_tools(roots), conf).items():
         for o in others:
             print(f"other detected candidate {n:9}: {o}")
-    return 1 if bad else 0
+    print(f"\n{len(problems)} problem(s): {', '.join(problems)}" if problems else "\nall required items ok")
+    return 1 if problems else 0
 
 
 def check_lingbot(p: Project, out=print) -> int:
@@ -200,6 +227,11 @@ def cmd_run(a) -> int:
         print("warning:", w)
     todo = _todo(p, a.section, a.until)
     print(f"stages to run ({len(todo)}): " + (", ".join(f"{s}/{st}" for s, st in todo) or "none"))
+    miss = missing_tools(p, {st for _, st in todo} | ({a.rerun} if getattr(a, "rerun", None) else set()))
+    if miss:
+        print("cannot run: " + "; ".join(miss) + f"\n  -> install it (docs/QUICKSTART.md), set the path under tools: in "
+              f"project.yaml, then `indoorgs check {a.folder}`")
+        return 2
     if getattr(a, "rerun", None) is None:
         from . import preflight
         est = preflight.estimate(p, todo)
@@ -211,6 +243,21 @@ def cmd_run(a) -> int:
     cmd_status(a)
     print("result:", "ok" if ok else "FAILED (see logs/)")
     return 0 if ok else 1
+
+
+COLMAP_STAGES = {"register", "link"}
+TRAIN_STAGES = {"train", "finetune", "joint"}
+
+
+def missing_tools(p: Project, stages: set[str]) -> list[str]:
+    """Tools the stages about to run need but project.yaml does not point to (checked before any work starts)."""
+    t, out = p.cfg.tools, []
+    if stages & COLMAP_STAGES and not (t.colmap and Path(t.colmap).exists()):
+        out.append(f"COLMAP not found ({t.colmap or 'tools.colmap not set'})")
+    tr = p.cfg.train.trainer
+    if stages & TRAIN_STAGES and not (getattr(t, tr, None) and Path(getattr(t, tr)).exists()):
+        out.append(f"{tr} not found ({getattr(t, tr, None) or f'tools.{tr} not set'})")
+    return out
 
 
 def cmd_gui(a) -> int:
@@ -231,6 +278,8 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("init", help="create a project folder and project.yaml"); s.add_argument("folder"); s.set_defaults(f=cmd_init)
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for tools (e.g. D:/tools), depth 4")
+    s.add_argument("--images", action="append", metavar="FOLDER", help="photo folder = one section (repeatable)")
+    s.add_argument("--video", action="append", metavar="FILE", help="video file = one section (repeatable)")
     s = sub.add_parser("check", help="check tools, videos and settings"); s.add_argument("folder"); s.set_defaults(f=cmd_check)
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for other candidates")
     s = sub.add_parser("status", help="section x stage progress"); s.add_argument("folder"); s.set_defaults(f=cmd_status)
