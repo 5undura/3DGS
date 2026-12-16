@@ -128,15 +128,11 @@ def measure_floor(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = N
 STEP_GUESS = 0.08       # m between consecutive kept frames (slow walk at the extract defaults), for unit_free
 
 
-def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
-                           h_guess: float = 1.4) -> dict:
-    """measure_floor for models in arbitrary units (no floor plan fit): the search works in metres (2 cm bins, 8 m
-    radius), so measure on a copy scaled by the median camera step (STEP_GUESS m) and scale the lengths back.
-    Adds "unit_guess" (the factor used)."""
-    C, X = np.asarray(C, float), np.asarray(X, float)
-    step = np.linalg.norm(np.diff(C, axis=0), axis=1) if len(C) > 1 else np.zeros(0)
-    step = step[step > 0]
-    s0 = STEP_GUESS / float(np.median(step)) if len(step) else 1.0
+ROOM_GUESS = 2.8        # m, vertical extent of the points (floor to ceiling) for the second unit guess
+CONSISTENT = math.log(1.6)   # measured camera height within 1.6x of the assumed one = the unit guess was right
+
+
+def _scaled(C, X, track_len, h_guess, s0):
     out = measure_floor(C * s0, X * s0, track_len, h_guess)
     for k in ("floor_z", "cam_height", "ceiling_z", "room_height"):
         if out.get(k) is not None:
@@ -145,6 +141,56 @@ def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray |
         out["cam_height_chunks"] = [round(v / s0, 6) for v in out["cam_height_chunks"]]
     out["unit_guess"] = s0
     return out
+
+
+def _miss(out, s0, h_guess):
+    """How far the camera height measured at unit guess s0 is from the assumed one (log ratio; inf = no floor)."""
+    if not out.get("ok") or not out.get("cam_height") or out["cam_height"] <= 0:
+        return math.inf
+    return abs(math.log(out["cam_height"] * s0 / h_guess))
+
+
+def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
+                           h_guess: float = 1.4) -> dict:
+    """measure_floor for models in arbitrary units (no floor plan fit): the search works in metres (2 cm bins, 8 m
+    radius, floor 0.3-4x the assumed camera height below), so measure on a copy scaled by a unit guess and scale the
+    lengths back. First guess: median camera step = STEP_GUESS m. That is off when frames are sparse (photo folders,
+    every 15th frame) or the camera mostly turns on the spot (small rooms); then the floor falls outside the search
+    window or a wrong peak is taken. So if the camera height measured at the first guess is not within 1.6x of the
+    assumed one, also try: vertical extent of the points = ROOM_GUESS m, and the step guess x 1/4 and x 4, and keep the
+    most consistent. The kept guess is refined once (re-measured at the scale its own floor implies) so bins and windows
+    are in metres. Adds "unit_guess" (the factor used) and "unit_guess_from"."""
+    C, X = np.asarray(C, float), np.asarray(X, float)
+    step = np.linalg.norm(np.diff(C, axis=0), axis=1) if len(C) > 1 else np.zeros(0)
+    step = step[step > 0]
+    s_step = STEP_GUESS / float(np.median(step)) if len(step) else 1.0
+    out = _scaled(C, X, track_len, h_guess, s_step)
+    out["unit_guess_from"] = "camera step"
+    if _miss(out, s_step, h_guess) <= CONSISTENT or len(X) < 50:
+        return out
+    guesses = [("camera step", s_step)]
+    Z = X[np.asarray(track_len) >= MIN_TRACK, 2] if track_len is not None and len(track_len) == len(X) else X[:, 2]
+    if len(Z) >= 50:
+        ext = float(np.subtract(*np.percentile(Z, [98, 2])))
+        if ext > 0:
+            guesses.append(("point height extent", ROOM_GUESS / ext))
+    guesses += [("camera step x1/4", s_step / 4), ("camera step x4", s_step * 4)]
+    best, best_miss = out, _miss(out, s_step, h_guess)
+    for name, s0 in guesses[1:]:
+        o = _scaled(C, X, track_len, h_guess, s0)
+        o["unit_guess_from"] = name
+        mi = _miss(o, s0, h_guess)
+        if mi < best_miss:
+            best, best_miss = o, mi
+    if not math.isfinite(best_miss):
+        return out
+    s1 = h_guess / best["cam_height"]                        # the scale this floor implies
+    o = _scaled(C, X, track_len, h_guess, s1)
+    if _miss(o, s1, h_guess) <= best_miss:
+        o["unit_guess_from"] = best["unit_guess_from"] + ", refined"
+        best = o
+    best["unit_guess_tried"] = [[n, round(s, 6)] for n, s in guesses]
+    return best
 
 
 def measure_model(model, h_guess: float = 1.4) -> dict:

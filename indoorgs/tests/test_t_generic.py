@@ -18,13 +18,14 @@ from indoorgs.project import Project
 import test_v_seam_image as tv
 
 
-def _model(M, n=40, floor=True, seed=0):
-    """Cameras 1.4 m above a floor, walking along x and turning (several headings), then moved by M."""
+def _model(M, n=40, floor=True, seed=0, step=0.1):
+    """Cameras 1.4 m above a floor, walking along x (step m per frame) and turning (several headings), then moved by
+    M."""
     rng = np.random.default_rng(seed)
     images = {}
     for k in range(n):
         Rw = tv.look(0.6 * math.sin(0.3 * k))
-        C = np.array([0.1 * k, 0.3 * math.sin(0.2 * k), 1.4])
+        C = np.array([step * k, 3 * step * math.sin(0.2 * k), 1.4])
         Rm, Cm = tv.apply_pose(M, Rw, C)
         images[k + 1] = cm.Image(k + 1, plyio.mat_to_quat(Rm.T[None])[0], -Rm.T @ Cm, 1, f"f_{k:05d}.jpg")
     pts = {}
@@ -56,6 +57,16 @@ def test_section_frame_any_model_unit():
         T = M @ E
         assert abs(np.cbrt(np.linalg.det(T[:3, :3])) - 1) < 0.02, scale
         assert abs((T @ [0, 0, 0, 1])[2]) < 0.03
+
+
+def test_section_frame_unit_when_camera_step_misleads():
+    # frames 1 cm apart (turning on the spot) or 30 cm apart (sparse photos): the step guess puts the floor outside
+    # the search window; the other unit guesses find it
+    for step in (0.01, 0.3):
+        E = tv.sim3(0.2, 40.0, 3.0, (1.0, 0.0, 2.0))
+        M, rec = auto_place.section_frame(_model(E, step=step), 1.4)
+        assert rec["scale_from"] == "camera height", (step, rec)
+        assert abs(np.cbrt(np.linalg.det((M @ E)[:3, :3])) - 1) < 0.02, step
 
 
 def test_section_frame_without_floor_uses_camera_step():

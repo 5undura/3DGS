@@ -65,7 +65,7 @@ class DetectOpts:
     axis_min_frac: float = 0.3      # dominant yaw must hold this fraction of wall normals
     min_points: int = 60
     min_len: float = 1.0            # m
-    min_height_frac: float = 0.5    # vertical spread / room height
+    min_height_frac: float = 0.35   # vertical spread / room height (0.5 dropped 11 of 27 corridor candidates on white walls, RESULT_DETECT)
     top_frac: float = 0.6           # inliers must reach this fraction of room height
     min_top: float = 1.9            # m, and at least this high (desks, cabinets)
     min_room_height: float = 2.1    # m, a lower 'ceiling' peak is furniture tops

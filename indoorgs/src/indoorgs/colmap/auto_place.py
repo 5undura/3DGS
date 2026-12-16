@@ -45,7 +45,8 @@ def section_frame(m: cmodel.Model, cam_height: float = 1.4) -> tuple[np.ndarray,
     meas = measure_floor_any_unit(Cl, X, tl, cam_height)       # COLMAP units are arbitrary
     if meas.get("ok") and meas["cam_height"] > 0:
         s, floor = cam_height / meas["cam_height"], meas["floor_z"]
-        rec.update(scale_from="camera height", cam_height_model=round(meas["cam_height"], 5))
+        rec.update(scale_from="camera height", cam_height_model=round(meas["cam_height"], 5),
+                   unit_guess_from=meas.get("unit_guess_from"), cam_height_chunks=meas.get("cam_height_chunks"))
     else:
         s = meas.get("unit_guess", 1.0)                         # FALLBACK_STEP m per camera step
         floor = float(np.median(Cl[:, 2])) - cam_height / s

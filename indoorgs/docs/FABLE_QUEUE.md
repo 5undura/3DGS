@@ -79,7 +79,7 @@
 - 주의: 데이터·PLY 는 커밋하지 않는다. 다운로드 전에 데이터 페이지의 라이선스 문구를 RESULT 에 옮겨 적는다.
 
 ### 10. 도면 없는 벽 검출 `walls.detect: auto` (클라우드, 12-17, ROADMAP Q3 / P3)
-- 상태: A 완료 (PC, 12-17 05:35) → docs/RESULT_DETECT.md. corridor12 벽 3개 검출(도면 벽 8개 중 2개 cm 수준으로 맞음, 1개는 도면에 없는 x=19.5 면), 천장 못 찾음, 스케일 1.156 m/단위로 16% 틀림(카메라 높이 1.4 m 가정). room5 벽 0개(후보 8개 모두 too short, 단위 0.309 m). B 는 벽이 없어 보류
+- 상태: A 완료 (PC, 12-17 05:35) → docs/RESULT_DETECT.md. corridor12 벽 3개 검출(도면 벽 8개 중 2개 cm 수준으로 맞음, 1개는 도면에 없는 x=19.5 면), 천장 못 찾음, 스케일 1.156 m/단위로 16% 틀림(카메라 높이 1.4 m 가정). room5 벽 0개(후보 8개 모두 too short, 단위 0.309 m). B 는 벽이 없어 보류 → 클라우드 수정 후 A2 대기
 - 내용: 점에서 수평·수직(맨해튼) 벽·바닥·천장을 찾는다 (`walls/detect.py`). 카메라 높이로 미터 단위를 맞춘 틀에서 재맞춤·seed 하고 모델 좌표로 되돌린다.
   planes.json `planes_source: detected`. 비침 지표·flat_seed 가 이 면으로 작동. snap/repair 는 여전히 도면 구간만. 합성 데이터만 검증됨.
 - 할 일 A (GPU 불필요, 먼저): corridor12 를 도면 없이 복사(plan.json 빼고 `walls: {detect: auto}`)해서 walls 단계만 돌린다.
@@ -88,6 +88,13 @@
 - 할 일 B (A 가 괜찮을 때): room5 를 기준선 대 `walls.seed` + `train.flat_seed` 로 학습(같은 Brush seed). `experiments/seethrough/measure.py` 로
   같은 검출 면에 대해 새 시점 비침 벽/바닥, VR <0.5, PSNR, SSIM, 반투명, 시간. 목표는 corridor12 의 19.4 → 3.1% 같은 감소.
 - 결과: docs/RESULT_DETECT.md.
+- 클라우드 수정 (12-17, A 결과 반영): (1) 단위 추정: 카메라 간격 추정(0.08 m/프레임)으로 잰 카메라 높이가 가정값의 1.6배 밖이면
+  점 높이 범위(=2.8 m)·간격×1/4·×4 로도 재서 가장 맞는 것을 고르고 한 번 다듬는다(사진 폴더·제자리 회전 대비). 틀 기록에
+  `unit_guess_from`, `cam_height_chunks` 추가. (2) `min_height_frac` 0.5 → 0.35 (corridor12 의 "too low spread" 11개).
+- 할 일 A2 (GPU 불필요): 새 코드로 A 를 다시(corridor12, room5). 표는 A 와 같게 + 각 구간 planes.json/로그의 `frame.unit_guess_from`,
+  `cam_height_model`, `cam_height_chunks`, `floor` 를 그대로 붙여 준다. room5 는 문 폭(보통 0.9 m)이나 아는 길이 하나를 모델에서 재서
+  단위 0.309 m 가 맞는지 판정. 그리고 corridor12 를 `register.route_free_camera_height: 1.2` 로 한 번 더(벽 수·위치만).
+  벽이 3개 넘게 맞으면 B 진행.
 
 ## PC 제안 (PC 가 추가)
 
