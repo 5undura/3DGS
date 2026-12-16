@@ -140,6 +140,7 @@
 
 ### P10. walls.detect 고칠 곳 (Fable 검수, 12-17 06:00, RESULT_DETECT 'Fable 검수' 절) — 클라우드 코드 작업
 - 상태: 1~4 완료 (클라우드, 12-17). 5~8 남음. → PC 실험 A3 (아래)
+- A3 완료 (PC, 12-17 07:37) → RESULT_DETECT 'P10 실험 A3'. 복도 벽 7~9, 필수 벽 3개·천장 단위(1.79/6.67) 세 높이 일치, x 벽 30~60 cm 흔들림·1.68 의심 면·복도 1.68 천장 실패 → 부분 통과. room5 벽 1~2. 실험 B 진행 (PC, v10_detect_fs, 재측정 3개 뒤 자동 시작)
   - 1: `detect._ceiling` — 수평 맞춘 뒤 절대 높이 봉우리(1.2~4 × 카메라 높이 창, 가장 높은 것), ≥ 1.4 × 카메라 중앙 높이이고 바닥 0.25 m 칸의 30% 이상을 덮어야 채택, 못 하면 measure_floor 의 카메라 상대 봉우리를 같은 기준으로. `min_room_height` 삭제. report `ceiling.tried`.
   - 2: spread/top 의 z 통계 = 면 ±tol 띠 전체 점. H = 천장 높이, 없으면 벽 높이대 점 p95. `min_height_frac 0.3`, top ≥ max(0.5 H, top_cam × 카메라 중앙 높이).
     **top_cam 은 1.3 (Fable 안 1.15 아님)**: 천장을 못 찾은 합성 방에서 1.15 면 1.8 m 옷장이 벽이 됐다(test_clutter_only_invents_nothing). 천장을 찾으면 0.8 H 로 상한(2.0 m 천장 방 시험 통과). `min_top` 삭제.
