@@ -227,9 +227,10 @@ class Train(Stage):
         if popts["flat_seed"]:
             from .walls import seed_units
             u = seed_units(ctx)            # detected planes: seeds live in model units, not metres
-            if u != 1.0:
+            thin = prep.FLAT_THIN if tc.flat_seed_thin is None else float(tc.flat_seed_thin)
+            if u != 1.0 or tc.flat_seed_thin is not None:
                 popts["seed_spacing"] = cfg.walls.seed_spacing * u
-                popts["seed_thin"] = prep.FLAT_THIN * u
+                popts["seed_thin"] = thin * u
         if tc.flat_seed and data_dir != p.data_seed:
             ctx.log("train.flat_seed: not training on data_seed (no wall seeds) -> off for this section")
         prep_rec = None

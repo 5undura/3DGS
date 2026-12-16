@@ -353,6 +353,9 @@ class TrainCfg:
     # docs/BRUSH_INIT_CHECK.md). Only when training on data_seed; other points start as Brush would start them
     flat_seed: bool = False
     flat_seed_opacity: float = 0.9
+    # seed thickness along the wall normal in metres (null = 0.005, flat). Set = seed_spacing (0.08) for a round,
+    # not-flat control (same opacity) to tell shape from opacity
+    flat_seed_thin: float | None = None
 
 
 @dataclass
@@ -1091,6 +1094,9 @@ def _check_n1_n5(cfg: ProjectConfig) -> None:
     fo = tc.flat_seed_opacity
     if isinstance(fo, bool) or not isinstance(fo, (int, float)) or not 0.05 <= fo <= 0.99:
         raise ConfigError(f"train.flat_seed_opacity = {fo!r}: 0.05 ~ 0.99")
+    ft = tc.flat_seed_thin
+    if ft is not None and (isinstance(ft, bool) or not isinstance(ft, (int, float)) or not 0.0005 <= ft <= 0.5):
+        raise ConfigError(f"train.flat_seed_thin = {ft!r}: null or 0.0005 ~ 0.5 (m)")
     lo, lt = cfg.train.lichtfeld_overrides, cfg.train.lichtfeld_template
     if not isinstance(lo, dict) or not all(isinstance(k, str) and k and not isinstance(v, dict) for k, v in lo.items()):
         raise ConfigError(f"train.lichtfeld_overrides = {lo!r}: {{key: value}} table (e.g. {{opacity_decay: 0}})")
