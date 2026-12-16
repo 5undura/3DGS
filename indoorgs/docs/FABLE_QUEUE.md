@@ -67,6 +67,13 @@
   병렬화로 얼마나 줄었는지. 벽 색이 노랗게 바뀌지 않았는지 눈으로 1장 확인.
 - 주의: prep.json version 이 2 로 올라 data_prep 은 새로 만들어진다(예전 폴더는 자동 교체, prep.json 있는 폴더만).
 
+### 9. 일반 데이터 검증: 공개 단일 공간 1개 (클라우드, 12-17, docs/ROADMAP.md R2)
+- 상태: 대기 (GPU 가 비었을 때)
+- 할 일: Mip-NeRF 360 의 `room` (공개 무료 다운로드, 사진 폴더)을 새 프로젝트 `C:\3DGS\exp_public\room` 에
+  `sections: [{name: room, images: <images 폴더>}]`, 도면·길 없이 `indoorgs run` 으로 처음부터 끝까지 돌린다. 설정은 기본값.
+  막히는 곳(에러, 경고, 손으로 고친 것)을 모두 적는 것이 주목적이다. PSNR·반투명 비율·시간도 기록. 결과는 docs/RESULT_PUBLIC.md.
+- 주의: 데이터·PLY 는 커밋하지 않는다. 다운로드 전에 데이터 페이지의 라이선스 문구를 RESULT 에 옮겨 적는다.
+
 ## PC 제안 (PC 가 추가)
 
 ## 완료 기록
