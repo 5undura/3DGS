@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from indoorgs.colmap import model as cm
 from indoorgs.colmap.pair_verify import rot2qvec
@@ -122,6 +123,7 @@ def build(tmp: Path, cands, fake_shift=2.8, seed=0):
     return out, rec
 
 
+@pytest.mark.slow   # ~20 s each (931 pairs x findEssentialMat)
 def test_relocalize_picks_true_door_and_recovers_move(tmp_path):
     true = (2.0, (0.5, -0.3))
     cands = [true, (2.0, (0.5 + 2.8, -0.3)), (2.0, (0.5 - 2.8, -0.3))]
@@ -140,6 +142,7 @@ def test_relocalize_picks_true_door_and_recovers_move(tmp_path):
     assert res["ok"] and rc == 0, res["problems"]
 
 
+@pytest.mark.slow   # ~20 s each (931 pairs x findEssentialMat)
 def test_unresolved_when_true_door_is_not_a_candidate(tmp_path):
     # the matches come from the true placement, but corridor_match only offered the neighbouring doors
     true = (2.0, (0.5, -0.3))

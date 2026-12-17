@@ -22,9 +22,9 @@ INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENS
            "CONTRACT.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".github"]
 DOCS = ["QUICKSTART.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "USAGE.md", "TECH_REPORT.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
-# never published (12-17 Fable): this script lists the private patterns below; the plan screenshot shows the real
-# building's evacuation plan and room numbers (re-capture it with a synthetic plan, docs/ROADMAP.md R7)
-EXCLUDE = {"scripts/export_public.py", "docs/img/gui_2_plan_route.png"}
+# never published (12-17 Fable): this script lists the private patterns below. docs/img/gui_2_plan_route.png was the
+# real building's evacuation plan until 12-18; it is now re-captured on a synthetic plan (ROADMAP R7).
+EXCLUDE = {"scripts/export_public.py"}   # gui_2_plan_route.png is now a synthetic plan (plan_synth "hall")
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "venv"}
 SKIP_SUFFIX = {".pyc", ".pyo"}
 # strings worth a look before publishing (local paths, people, the validation site)
@@ -102,6 +102,8 @@ def main(argv=None) -> int:
     ap.add_argument("target")
     ap.add_argument("--with-history-docs", action="store_true", help="also copy docs/RND_HISTORY.md")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):     # Korean Windows console (cp949) cannot print every hit line
+        sys.stdout.reconfigure(errors="replace")
     dst = Path(a.target).resolve()
     if dst.exists() and any(dst.iterdir()):
         print(f"target is not empty: {dst}", file=sys.stderr)
@@ -126,9 +128,6 @@ def main(argv=None) -> int:
             shutil.copy2(p, dst / "docs" / name)
     for name in EXCLUDE:
         (dst / name).unlink(missing_ok=True)
-    u = dst / "docs" / "USAGE.md"
-    if u.exists():                        # drop the excluded screenshot's image line
-        u.write_text(u.read_text(encoding="utf-8").replace("![도면·길](img/gui_2_plan_route.png)\n", ""), encoding="utf-8")
     if not a.with_history_docs:          # README links it; point the link at the technical report instead
         r = dst / "README.md"
         r.write_text(r.read_text(encoding="utf-8").replace(

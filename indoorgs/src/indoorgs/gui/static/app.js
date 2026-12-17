@@ -315,7 +315,8 @@ function uploadVideo(file) {
     xhr.open('POST', `/api/videos/upload?filename=${encodeURIComponent(file.name)}`);
     xhr.upload.onprogress = e => { if (e.lengthComputable) app.busy(`Copying video… ${file.name} ${Math.round(e.loaded / e.total * 100)}%`); };
     xhr.onload = () => { let j = {}; try { j = JSON.parse(xhr.responseText); } catch { /* none */ } xhr.status < 300 ? ok(j) : bad(new Error(j.detail || xhr.status)); };
-    xhr.onerror = () => bad(new Error('Upload failed'));
+    // the server may refuse a big upload early (507 low disk / 413) and the browser then sees only a reset connection
+    xhr.onerror = () => bad(new Error('Upload failed (connection closed: check free disk space on the project drive)'));
     xhr.send(file);
   });
 }

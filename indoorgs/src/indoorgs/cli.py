@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -281,6 +282,24 @@ def _check_run_args(p: Project, a) -> None:
             raise ValueError(f"--section {a.section}: no such section in project.yaml (sections: {', '.join(secs)})")
 
 
+def _qa_note(p: Project) -> str:
+    """', qa: N gates failed (...), M warnings -> qa.json' when the stages ran but qa found problems (P19 review: qa
+    ok false while run printed only 'result: ok'). Empty when qa did not run or everything passed."""
+    ply = p.final_ply()
+    try:
+        if p.qa_json.stat().st_mtime < ply.stat().st_mtime:      # qa is older than the final PLY: not this result
+            return ""
+        q = json.loads(p.qa_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    bad = [k for k, v in (q.get("gates") or {}).items() if not v]
+    nw = len(q.get("warnings") or [])
+    if not bad and not nw:
+        return ""
+    parts = ([f"{len(bad)} gate{'s' if len(bad) > 1 else ''} failed ({', '.join(bad)})"] if bad else []) +             ([f"{nw} warning{'s' if nw > 1 else ''}"] if nw else [])
+    return f" - qa: {', '.join(parts)} -> {p.qa_json}"
+
+
 def cmd_run(a) -> int:
     p = Project(a.folder)
     _check_run_args(p, a)
@@ -302,7 +321,7 @@ def cmd_run(a) -> int:
     ok = run_all(p, only_section=a.section, until=a.until, echo=progress_echo(len(todo)), rerun=getattr(a, "rerun", None))
     print()
     cmd_status(a)
-    print("result:", "ok" if ok else "FAILED (see logs/)")
+    print("result:", ("ok" if ok else "FAILED (see logs/)") + _qa_note(p))
     final = p.final_ply()        # one section: merged/building.ply (link/joint run only with 2+ sections)
     if final.exists():
         print("final PLY:", final)

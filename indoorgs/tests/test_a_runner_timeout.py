@@ -30,7 +30,6 @@ def test_timeout_kills_silent_process():
     assert r.code == -9
 
 
-@pytest.mark.skipif(os.name == "nt", reason="grandchild pid check is POSIX only (Windows uses taskkill /T, TODO(PC))")
 def test_timeout_kills_grandchild(tmp_path):
     # child spawns a grandchild that holds the pipe and keeps writing -> killing only the child never ends reading
     pidf = tmp_path / "gc.pid"
@@ -44,6 +43,11 @@ def test_timeout_kills_grandchild(tmp_path):
     assert r.code == -9
     gpid = int(pidf.read_text())
     time.sleep(0.3)
+    if os.name == "nt":                        # runner uses taskkill /T: the grandchild must be gone too
+        import subprocess
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {gpid}", "/NH", "/FO", "CSV"], capture_output=True).stdout
+        assert f'"{gpid}"'.encode() not in out, out     # bytes: the "no tasks" line is in the console code page
+        return
     st = f"/proc/{gpid}/status"
     if os.path.exists(st):                     # orphan zombie (Z) stays until init reaps it = finished
         state = [ln for ln in open(st).read().splitlines() if ln.startswith("State:")][0]

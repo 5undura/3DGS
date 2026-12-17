@@ -101,3 +101,25 @@ def _tmp_model(tmp_path, n):
     if not out.exists():
         cm.write_model(make_model(n), out)
     return out
+
+
+def test_result_line_mentions_failed_qa_gates(tmp_path):
+    """FABLE_QUEUE P19: qa ok false but run printed only 'result: ok' -> the line names the failed gates."""
+    import json
+    from indoorgs import cli
+    from indoorgs.project import Project
+    (tmp_path / "project.yaml").write_text("sections:\n  - {name: room, images: photos}\n", encoding="utf-8")
+    p = Project(tmp_path)
+    assert cli._qa_note(p) == ""                                          # no qa yet
+    ply = p.final_ply()
+    ply.parent.mkdir(parents=True, exist_ok=True)
+    ply.write_bytes(b"ply")
+    p.qa_json.write_text(json.dumps({"gates": {"health": True, "registration": False}, "warnings": ["a", "b"]}))
+    note = cli._qa_note(p)
+    assert "1 gate failed (registration)" in note and "2 warnings" in note
+    p.qa_json.write_text(json.dumps({"gates": {"health": True}, "warnings": []}))
+    assert cli._qa_note(p) == ""
+    import os
+    p.qa_json.write_text(json.dumps({"gates": {"x": False}, "warnings": []}))
+    os.utime(p.qa_json, (1, 1))                                           # older than the PLY: stale, not shown
+    assert cli._qa_note(p) == ""

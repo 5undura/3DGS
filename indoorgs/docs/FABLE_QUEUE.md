@@ -176,14 +176,14 @@
 - [견고성·M, 클라우드] `colmap/auto_place.section_frame` 자체가 어긋남: scale 은 카메라 높이 1.4 m 로 잡는데 floor_z 와 같이 쓰면 카메라가 1.16~1.19 m 에 놓인다(세 구간 모두, `scale_cue.measure_floor_any_unit` 의 cam_height 와 median(cam z) − floor_z 가 다른 값). walls 가 없는 구간(detect off)·`snap.py:381` 이 아직 이 값을 쓴다.
 - → 완료 (클라우드, 12-17): `init` 입력이 사진 폴더뿐이고 폴더당 최대 300장 이하면 `matcher: exhaustive` 를 적고 한 줄 안내, 넘으면 sequential 유지 + "걷는 순서 이름이 아니면 exhaustive" 안내. 영상이 섞이면 그대로. vocab tree 는 남음
 - [첫 사용자·S, 클라우드] init 이 사진 폴더에도 `matcher: sequential` 을 적는데 `config.py:46` 주석은 "순서 없는 사진은 exhaustive". 199장은 통했지만 1000장이면 앞뒤 20장 덮임이 약 4% → 사진 폴더는 장수에 따라(예 ≤ 300 exhaustive) 고르거나 vocab tree 매칭.
-- [견고성·S, 클라우드] qa `ok: false` 인데 run 이 `result: ok` — 결과 줄에 qa 경고 수를 같이.
+- [견고성·S, 클라우드] qa `ok: false` 인데 run 이 `result: ok` — 결과 줄에 qa 경고 수를 같이. → **완료 (PC, 12-18)**: `result: ok - qa: 1 gate failed (registration), 2 warnings -> qa.json` (qa.json 이 최종 PLY 보다 오래되면 안 붙임).
 - 할 일: room4 영상 프레임 992장 중 5장마다 1장(199장)을 `IMG_<무작위 번호>.jpg` 로 이름을 섞어 폰 사진 폴더처럼 만든다. `indoorgs init proj --images photos` → `check` → `run` 을 설정 손대지 않고(기본 `matcher: sequential`, detect auto + flat_seed). 등록 장수, 막힌 곳, 경고 문구가 해결법을 알려 주는지 기록. 실패하면 문서대로 `register: {matcher: exhaustive}` + `--rerun register` 로 한 번 더.
 - 볼 것: init 이 사진 폴더인데 sequential 을 적는 것이 함정인지(사진은 순서가 없음), 스케일(카메라 높이 1.4 m 가정)이 맞는지(room4 영상 런: 1 단위 = 0.3667 m), 벽 검출.
 
 - [일반화·S, 보류] 성긴 사진에서 벽 검출: `walls/detect.py DetectOpts.min_len` 1.0 → 0.7 을 성긴 모델(점 수 기준, 예 < 30,000)에서만. photo62 0 → 1 벽, 나머지 6개 모델 그대로(게이트 없이 주면 corridor12 7 → 9). 효과 작음(0.76 m 토막 1개), 게이트 기준 표본 2개뿐.
 
 ### P22. 저장소 검토 8회차: 라이선스·패키징 (Fable, 12-17 22:00, 읽기 전용, wheel·내보내기 실제로 만들어 확인)
-- 상태: 1·2·4·5·7 완료 (PC, 12-17 22:00, 테스트 856 통과). 3 사용자 대기, 6 대기
+- 상태: 1·2·4·5·6·7 완료 (PC, 12-17 22:00 / 6 은 12-18, 테스트 868 통과). 3 사용자 대기. 2 의 남은 것(합성 도면 재캡처)도 완료 (12-18): plan_synth "hall" + 더미 영상 프로젝트로 다시 찍어 공개본에 다시 포함
 - 확인된 것: Apache-2.0 LICENSE·NOTICE·pyproject `license`·wheel 메타데이터 맞음, GPL 오염 없음(LichtFeld·COLMAP·Brush 는 별도 프로세스), wheel 에 gui/static·shim·진입점 포함·tests/데이터 없음, 런타임 다운로드 없음, LingBot(CC BY-NC)·InteriorGS(비상용) 고지 있음.
 - 1 [라이선스·높음, S] 내보내기 스크립트가 숨길 이름 목록(PERSONAL)을 스스로 공개 — `scripts/export_public.py:21` → **완료**: `EXCLUDE` 로 이 스크립트를 내보내지 않음, 검사 자기 제외 줄 삭제.
 - 2 [라이선스·높음, S] 실제 건물 피난안내도·방 번호 스크린샷 `docs/img/gui_2_plan_route.png` 가 공개본에 들어감 → **완료**: 내보내기에서 빼고 공개본 USAGE 의 이미지 줄 삭제. 남은 것: 합성 도면(`plan_synth`)으로 다시 캡처(ROADMAP R7).
@@ -191,6 +191,7 @@
 - 4 [라이선스·중간, S] 검사 패턴이 놓친 내부 문자열 → **완료**: `teammate`, `lab PC`, `실습실`, `커밋 작성자`, `b117` 추가 (내보내기 검사 86 → 98줄 보고). 남은 것: CONTRACT.md 는 공개용 발췌본만 내보내기(M), 보고된 줄 정리.
 - 5 [패키징·낮음, S] 버전 두 곳 → **완료**: 일치 테스트 `test_g_windows.py::test_version_single_value`.
 - 6 → 완료 (클라우드, 12-17): TROUBLESHOOTING 설치 표에 한 줄(setuptools·wheel 먼저, `--no-build-isolation`).
+  같이 (PC, 12-18): export_public 이 한국어 콘솔(cp949)에서 검사 줄 출력 중 죽던 것 고침.
 - 6 [패키징·낮음, S] 오프라인이면 `pip install -e` 가 setuptools 를 못 받아 실패 → TROUBLESHOOTING 한 줄("먼저 `pip install setuptools>=77 wheel`").
 - 7 [패키징·낮음, S] `gui/static/*` 한 단계만 → **완료**: `gui/static/**/*`. 남은 것: CI 매트릭스 3.11·3.12 (워크플로 위치 문제 P20-4 와 함께).
 
@@ -200,14 +201,14 @@
 - 판정: 세 seed 평균 차 ≥ +0.15 면 room3 PSNR 이득 확정, 그 밖이면 "방 잡음 안" 으로 RESULT_PREP 358·376행 정리. room6 실측 sd 0.09~0.13 이라 방 PSNR 판정은 seed 3개 이상.
 
 ### P20. 저장소 검토 7회차: 테스트 (Fable, 12-17 19:00, 읽기 전용, CPU 전체 실행 758 통과 / 15 건너뜀 / 149초)
-- 상태: 1·2·3·8 완료 (PC, 12-17 19:45, 테스트 768 통과). 4·5·6·7 대기
+- 상태: 전부 완료 (PC, 12-18 01:40, 테스트 868 통과 / 14 건너뜀). 4·8 은 클라우드, 5·6·7 은 PC. Fable 검수 반영(skip_cap 에 최소 통과 수, 공개 상한 28)
 - 1 [테스트·높음, M] 새 기본값(detect auto + flat_seed)이 실제로 train 까지 이어지는 테스트가 없음: stranger 테스트 모델이 점 23~28개라 "no planes detected" → data_seed 안 씀, `test_z_detect_walls.py:447` 은 prep.build 를 가짜로 끊음 — `tests/test_t_generic.py:252-312`. → box_room 모델(임의 스케일)로 cli run: Brush 가 data_prep 을 받고 init.ply 존재, stats `prep.flat_seed.seeds > 0`, 시드 크기 = 0.08 m / m_per_unit. → **완료**: `test_new_defaults_reach_brush_with_flat_seed`(설정 없이 walls → train: Brush 가 data_prep 을 받고, init.ply 끝 10개 시드 크기 = 0.08 m / m_per_unit, 불투명도 0.6 로그).
 - 2 [테스트·높음, 실제 버그] `thin_pair_drops` 가 면 순서에 의존(10 m 벽 뒤 1 m 면이 먼저 오면 쌍을 못 잡음) — `stages/walls.py:118`. → **완료**: 양방향 겹침 검사 + 두 순서 테스트(옛 코드에서 실패 확인).
 - 3 [테스트·중간, S] thin-pair 가드의 stage 연결(`planes.json thin_pairs`, `seed.planes` 에서 빠짐, 양면 drop → n_added 0 → seed_usable False) 테스트 없음 — `stages/walls.py:424-433`. → **완료**: `test_thin_pair_drop_is_wired_into_the_stage`(drop 된 면이 planes.json thin_pairs 에 남고 시드에서 빠짐; 빼는 줄을 지우면 실패 확인).
 - 4 [테스트·중간] CI 가 이 저장소에서 안 돎: 워크플로가 `indoorgs/.github/workflows/tests.yml`(하위 폴더라 GitHub 무시, 공개 내보내기에서만 동작). 이 PC venv 에 httpx 가 없어 GUI 테스트 57개가 안 돌고 오늘 GUI·보안 수정(CSP 등)이 자동 검증 없이 푸시됨. → 루트 `.github/workflows` 에 `working-directory: indoorgs` 사본(S), venv 에 `pip install httpx`(사용자 확인). → **httpx 설치 완료 (PC, 12-17, 사용자 승인)**: GUI 테스트 82개가 이제 이 PC 에서 돎, 849 통과 / 15 건너뜀(node 없음 10, pycolmap 2, Pillow 1, POSIX 1, symlink 1). 루트 워크플로 첫 실행(12-17): ubuntu 통과, windows 3개 실패 → 고침: ① tools_detect 가 Windows which() 로 현재 폴더 copy 를 먼저 만나면 PATH 의 진짜 도구를 못 찾던 실제 버그(PATH 항목을 직접 확인), ② 테스트들이 `with sqlite3.connect()` 로 연결을 안 닫아 Windows 에서 db 이동 실패(closing 으로), ③ GUI 실행 대기 5 s → 30 s. 루트 워크플로 사본 완료 (클라우드, 12-17): `.github/workflows/indoorgs-tests.yml`(working-directory indoorgs, indoorgs/** 바뀔 때만, ubuntu·windows × 3.10·3.13, `pytest -rs`, 같은 ref 앞 실행 취소). 저장소가 public 이라 Actions 무료.
-- 5 [테스트·중간, S] 공개 CI 에서 조용히 빠질 테스트: `tools/layout_v4.json`(패키지 밖) 없으면 20개 skip, Pillow 가 extras 에 없어 `test_z_corridor_match.py:89` skip. → CI 에 `pytest -rs` + 건너뜀 상한, 테스트용 작은 layout 을 `tests/data`, dev 에 pillow.
-- 6 [테스트·중간, S~M] Windows 손자 프로세스 종료(COLMAP.bat → colmap.exe) 테스트가 Windows 에서 skip — `tests/test_a_runner_timeout.py:33`. → tasklist 로 확인.
-- 7 [테스트·낮음, S] 시간 29% 가 실험 스크립트 테스트 2개(`test_z_learned_reloc.py:125,143`, 각 21초) → 카메라·점 수 줄이거나 slow 표시. 시험: 매칭 800 → 200 은 21 → 18.8초, 복도 카메라 절반은 → 17초뿐(시간은 931쌍 × `cv2.findEssentialMat` prob 0.9999) → 쌍 수를 줄이거나 slow 표시가 필요. 흔들림 위험: `test_o_revisit.py:455-472`(2.5초 안 로그), `test_f_rerun.py:185-199`(sleep 0.5).
+- 5 **완료 (12-18)**: 두 워크플로 모두 `pytest -rs --junitxml` + `scripts/skip_cap.py junit.xml <건너뜀 상한> <최소 통과>`(루트 10/850, 공개 28/820; 모듈 importorskip 은 junit 에서 1개로만 세어져 최소 통과 수가 진짜 감시), dev extras 에 pillow. tools/ 필요한 19개는 공개본에서 건너뜀으로 남김(실제 건물 배치라 tests/data 로 안 옮김). 원래: 공개 CI 에서 조용히 빠질 테스트: `tools/layout_v4.json`(패키지 밖) 없으면 20개 skip, Pillow 가 extras 에 없어 `test_z_corridor_match.py:89` skip. → CI 에 `pytest -rs` + 건너뜀 상한, 테스트용 작은 layout 을 `tests/data`, dev 에 pillow.
+- 6 **완료 (12-18)**: Windows 에서도 돎(tasklist CSV 를 바이트로 비교 — 한국어 콘솔 문구 안전). 원래: Windows 손자 프로세스 종료(COLMAP.bat → colmap.exe) 테스트가 Windows 에서 skip — `tests/test_a_runner_timeout.py:33`. → tasklist 로 확인.
+- 7 **완료 (12-18)**: 두 테스트에 `@pytest.mark.slow`(conftest 등록, `-m "not slow"` 로 빼기). 원래: 시간 29% 가 실험 스크립트 테스트 2개(`test_z_learned_reloc.py:125,143`, 각 21초) → 카메라·점 수 줄이거나 slow 표시. 시험: 매칭 800 → 200 은 21 → 18.8초, 복도 카메라 절반은 → 17초뿐(시간은 931쌍 × `cv2.findEssentialMat` prob 0.9999) → 쌍 수를 줄이거나 slow 표시가 필요. 흔들림 위험: `test_o_revisit.py:455-472`(2.5초 안 로그), `test_f_rerun.py:185-199`(sleep 0.5).
 - 8 [테스트·낮음] 작은 빈틈 → **완료**: walls.detect YAML true/false/auto, `read_model`/`read_images` 가 `../x.jpg` 모델 거부. 남은 것 완료 (클라우드, 12-17): `test_walls_frame_recentres_cameras_with_yaw`.
 
 ### P18. 저장소 검토 6회차: 보안 (Fable, 12-17 16:00, 읽기 전용, 스크래치에서 CPU 로 재현)
@@ -217,8 +218,8 @@
 - 3 [보안·중간] GUI API 에 토큰이 없어 같은 PC 다른 계정·프로세스가 Origin 없이 `POST /api/project/switch {create:true}` → `/api/run` 가능(앞 절반 재현) — `gui/server.py:158-177,246-270,559`, 포트 8765 고정. → 시작 때 무작위 토큰, 연 URL 에 넣고 `/api/` 는 헤더나 SameSite=Strict 쿠키 일치 요구. S~M
 - 4 [보안·낮음~중간] 도구 자동 탐색이 현재 폴더의 exe/bat 를 고르고(Windows which), 최신 mtime 이 1순위 — `tools_detect.py:112,139`. → **완료**: 현재 폴더 결과는 버리고 절대 경로로 기록, 순서는 출처(--search > PATH > common) 다음 mtime. 이 PC 선택은 그대로(colmap.exe, brush_app.exe).
 - 5 [보안·낮음] report.html 에 이스케이프 안 된 값 4곳(diagnose/register json → 저장 XSS, GUI 와 같은 origin) — `stages/report.py:416,429,441,443`. → **완료**: `_num`/`_e` 로, `/api/report` 에 CSP `default-src 'none'; style-src 'unsafe-inline'`(헤더 직접 확인; 이 PC 는 httpx 없어 GUI 테스트 건너뜀).
-- 6 [보안·낮음] 요청 크기 상한 없음(30 MB JSON 200, 업로드 무제한) — `gui/server.py:293-314,412`. → JSON 20 MB, 도면 100 MB, 업로드는 남은 디스크 확인. S
-- 7 [보안·낮음] TOOLS_PIN SHA256 을 코드가 확인 안 함 — `indoorgs check --verify` 로 exe 해시 대조, 다르면 경고. S
+- 6 **완료 (클라우드 0096d8c; PC 가 같은 시각 따로 만든 판은 병합 때 버림)**. 원래: 요청 크기 상한 없음(30 MB JSON 200, 업로드 무제한) — `gui/server.py:293-314,412`. → JSON 20 MB, 도면 100 MB, 업로드는 남은 디스크 확인. S
+- 7 **완료 (클라우드 18f9294 `pins.py`; PC 판은 병합 때 버림)**. 원래: TOOLS_PIN SHA256 을 코드가 확인 안 함 — `indoorgs check --verify` 로 exe 해시 대조, 다르면 경고. S
 - 안 본 것: SVG·DXF·이미지 파서의 악성 파일 내성, 의존성 버전 고정, Linux 실제 동작.
 
 ### P17. 저장소 검토 5회차: 첫 사용자 경험·문서 (Fable, 12-17 13:00, 읽기 전용, 사진 6장 시험 프로젝트로 CPU 확인)
