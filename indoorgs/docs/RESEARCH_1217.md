@@ -31,3 +31,8 @@ CLI 철자(`--SequentialMatching.…` 등)는 PC 에서 `colmap … --help` 로 
 1. `use_degensac` 켜기 (흰 벽 평면 짝) — 4차 한 구간, 다른 것 그대로.
 2. 루프 검출 `loop_detection_min_index_distance` (가까운 프레임 제외) — 기본 two_pass 와 비교.
 3. XDG 로 루프 짝 거르기 (P14-1 의 가짜 루프 문제) — 합성 v4 복도 + 실제 구간, 문턱 0.8 부터.
+
+## 클라우드 확인 (12-17, 합성 v4 복도)
+- `use_degensac`: 도움 안 됨 (seed 0 같음, seed 1 더 나쁨).
+- global mapper (4.2, multiple_models): 가짜 루프 짝이 있는 db 에서 2 seed 모두 접힘(122·125/261 장 1 m 넘게).
+- 남은 후보: XDG 짝 거르기 (PC, 패키지 설치 필요).

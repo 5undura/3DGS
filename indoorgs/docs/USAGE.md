@@ -259,7 +259,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   영상에서 가짜 재방문 짝 때문에 모델이 접히는 것을 막는 용도. 이웃 짝 모델이 조각나면 촬영 틈·축척 튐에서 자른 뒤 다시 잇는다:
   같은 사진을 가진 조각은 그 카메라로, 아니면 조각 사이 먼 짝 `register.self_bridge_pairs`(1500)개를 따로 매칭해 3D 점으로 잇되,
   시간상 붙은 사진이 공간에서도 붙어 있고 걸음 길이가 비슷한 가설만 받는다(`colmap/self_join.py`, 결과 `self_pass1/join.json`).
-  합성 복도: 기본값은 255장 중 120장이 1 m 넘게 틀림(접힘). self 는 12-17 리뷰 수정 뒤 seed 0·2 에서 246장 등록·1 m 넘게 틀림 0
+  합성 복도: 기본값은 255장 중 120장이 1 m 넘게 틀림(접힘). self 는 12-17 리뷰 수정 뒤 seed 0·1·2 모두 246·255·246장 등록·1 m 넘게 틀림 0
   (전에 109장 틀리던 seed 0 포함, FABLE_QUEUE P14-1·P25). COLMAP 매퍼가 실행마다 조금 달라 결과가 흔들릴 수 있으니
   diagnose·SuperSplat 으로 꼭 확인.
   **LingBot 자동 실행 (12-04, "빠른 정합")**: LingBot 을 따로 설치해 두면(venv·클론·가중치, `experiments/lingbot/README.md` 3절) `register.mode: external` 만으로
