@@ -66,10 +66,25 @@ app.selectSection = async name => {
 };
 async function reloadProject(selectName) {
   app.project = await api('/api/project');
-  renderSummary();
+  renderSummary(); renderTrustBar();
   await app.editor.loadAllPaths();
   if (selectName) await app.selectSection(selectName);
   app.renderLayers(); app.refreshGuide(); loadNotices(); pollStatus();
+}
+
+// ---------- program paths of a project made elsewhere (P18-2) ----------
+function renderTrustBar() {
+  const p = app.project, bar = $('#trust-bar');
+  bar.classList.toggle('hidden', !p || p.trusted !== false);
+  if (!p || p.trusted !== false) { bar.innerHTML = ''; return; }
+  const rows = Object.entries(p.programs || {}).map(([k, v]) => `<code>${esc(k)}: ${esc(v)}</code>`).join('');
+  bar.innerHTML = `<div class="fx"><span><b>This project runs these programs.</b> Builds and checks stay off until you
+    confirm them. Trust only folders you made or got from someone you trust.${rows}</span>
+    <button class="primary" id="trust-ok">Trust</button></div>`;
+  $('#trust-ok').onclick = async () => {
+    try { await api('/api/project/trust', { method: 'POST' }); app.project.trusted = true; renderTrustBar(); toast('Program paths confirmed'); }
+    catch (e) { toast(e.message, true); }
+  };
 }
 
 // ---------- layers ----------

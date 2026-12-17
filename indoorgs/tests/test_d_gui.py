@@ -64,6 +64,36 @@ def test_gui_token(proj, tmp_path):
     assert c2.get("/static/app.js").status_code == 200                                  # page code is public
 
 
+def test_trust_gate(proj, tmp_path, monkeypatch):
+    """P18-2: a project whose project.yaml names programs is not run (nor its LingBot python probed) until the user
+    confirms its paths; the confirmation is kept outside the project and is undone by changing a path."""
+    store = tmp_path / "home" / "trusted.json"
+    y = proj / "project.yaml"
+    c = TestClient(create_app(proj, trust_store=store))
+    assert c.get("/api/project").json()["trusted"] is True                 # no program paths: nothing to ask
+    y.write_text(y.read_text(encoding="utf-8").replace("brush: null", "brush: ../evil/brush.bat"), encoding="utf-8")
+    p = c.get("/api/project").json()
+    assert p["trusted"] is False and p["programs"] == {"brush": "../evil/brush.bat"}
+    for url, body in (("/api/run", {}), ("/api/run/realign", {"section": "corridor1"}),
+                      ("/api/settings/lingbot/probe", None)):
+        r = c.post(url, json=body) if body is not None else c.post(url)
+        assert r.status_code == 403 and "Trust" in r.json()["detail"], url
+    assert not store.exists()
+    assert c.post("/api/project/trust").json()["trusted"] is True
+    assert c.get("/api/project").json()["trusted"] is True and store.is_file()
+    assert not any(f.name == "trusted.json" for f in proj.rglob("*"))      # marker is not inside the project
+    y.write_text(y.read_text(encoding="utf-8").replace("../evil/brush.bat", "../evil/brush2.bat"), encoding="utf-8")
+    assert c.get("/api/project").json()["trusted"] is False               # changed path: ask again
+    # a project made from the GUI on this PC is trusted from the start (tool paths found on this PC)
+    from indoorgs import tools_detect as td
+    monkeypatch.setattr(td, "find_tools", lambda search: {})
+    monkeypatch.setattr(td, "best", lambda found: {"colmap": str(tmp_path / "colmap"), "brush": None, "lichtfeld": None})
+    r = c.post("/api/project/switch", json={"path": str(tmp_path / "fresh"), "create": True})
+    assert r.status_code == 200
+    p = c.get("/api/project").json()
+    assert p["programs"].get("colmap") and p["trusted"] is True
+
+
 def test_plan_roundtrip(client, proj):
     plan = client.get("/api/plan").json()
     plan["rooms"][0]["box"]["center"] = [1.0, 2.0]          # move the box

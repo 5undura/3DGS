@@ -17,6 +17,7 @@ API (all under /api)
   POST run/realign {section}        redo that section only from prior + pair verification / 2nd registration (matches kept, realign.py), later stages too
   GET  sections/{name}/offset / PUT  manual position sections/<name>/manual_offset.json {dx, dy, yaw_deg, pivot} (merge applies it before auto alignment)
   POST run  {section?, until?}      run_all in the background (one at a time)
+  POST project/trust                confirm the program paths project.yaml names (trust.py; run/probe answer 403 until then)
   POST run/cancel                   cancel the run (between stages + stops the running external program)
   GET  run/state
   GET  logs                         list of logs/*.log
@@ -49,7 +50,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFil
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import schemas
+from .. import schemas, trust
 from ..project import Project
 from ..stages.base import all_stages, run_all, status
 from . import plan_import, post, workspace
@@ -185,9 +186,11 @@ class Runner:
         return dict(self.state)
 
 
-def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
+def create_app(project_root: str | Path, token: str | None = None, trust_store: Path | None = None) -> FastAPI:
     """token: required on /api/ (SameSite=Strict cookie set by opening /?token=..., or X-IndoorGS-Token header).
-    None (tests, embedding) = no token check; `indoorgs gui` always passes one."""
+    None (tests, embedding) = no token check; `indoorgs gui` always passes one.
+    trust_store: ~/.indoorgs/trusted.json (trust.py). Set = runs and the LingBot probe wait until the user confirms the
+    program paths of a project this PC has not seen (P18-2). None (tests, embedding) = no check."""
     holder = {"root": Path(project_root).resolve()}      # may change via File > Open
     Project(holder["root"])                      # settings errors surface right at startup
     app = FastAPI(title="IndoorGS")
@@ -271,7 +274,22 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
         except Exception:  # noqa: BLE001
             return None
 
+    def trusted(p) -> bool:
+        return trust_store is None or trust.is_trusted(p.root, p.cfg, trust_store)
+
+    def need_trust(p) -> None:
+        if not trusted(p):
+            raise HTTPException(403, "this project sets program paths this PC has not confirmed yet: "
+                                     "check them in the notice bar and press Trust")
+
     # ---------- project ----------
+    @app.post("/api/project/trust")
+    def post_trust():
+        p = proj()
+        if trust_store is not None:
+            trust.mark(p.root, p.cfg, trust_store)
+        return {"ok": True, "trusted": True}
+
     @app.get("/api/project")
     def get_project():
         p = proj()
@@ -293,6 +311,7 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
                 "extract": vars(c.extract), "fill": vars(c.fill),
                 "stages": [s.name for s in all_stages()], "sections": secs,
                 "has_report": p.report.exists(), "has_building": p.building_ply.exists(),
+                "trusted": trusted(p), "programs": trust.program_paths(c),
                 "scale": vars(c.scale) if hasattr(c, "scale") else {}}
 
     @app.post("/api/project/switch")
@@ -307,7 +326,10 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
             folder = holder["root"].parent / folder
         try:
             if body.get("create"):
+                made = not (folder / "project.yaml").exists()
                 workspace.new_project(folder)
+                if made and trust_store is not None:      # made here by this user: its tool paths came from this PC
+                    trust.mark_quiet(folder, trust_store)
             elif not (folder / "project.yaml").is_file():
                 raise HTTPException(404, f"folder has no project.yaml: {folder}")
             Project(folder)
@@ -618,6 +640,7 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
     @app.post("/api/run")
     def post_run(body: dict | None = Body(default=None)):
         body = body or {}
+        need_trust(proj())
         try:
             return runner.start(body.get("section") or None, body.get("until") or None)
         except KeyError as e:
@@ -628,6 +651,7 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
         sec = str((body or {}).get("section") or "")
         if not sec:
             raise HTTPException(400, "section is required")
+        need_trust(proj())
         try:
             return runner.start_realign(sec)
         except KeyError as e:
@@ -733,6 +757,7 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
         if runner.busy():
             raise HTTPException(409, "cannot run the check while running")
         p = proj()
+        need_trust(p)
         return post.lingbot_settings(p.cfg, lingbot_check(p, True))
 
     @app.put("/api/settings/lingbot")
@@ -809,7 +834,7 @@ def _range_response(path: Path, range_header: str | None) -> Response:
 def serve(project_root: str | Path, port: int = 8765, open_browser: bool = False) -> None:
     import uvicorn
     tok = gui_token()
-    app = create_app(project_root, token=tok)
+    app = create_app(project_root, token=tok, trust_store=trust.store_path())
     url = f"http://127.0.0.1:{port}/?token={tok}"
     print(f"IndoorGS GUI: {url}  (quit: Ctrl+C)")
     if open_browser:

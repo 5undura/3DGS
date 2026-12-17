@@ -108,6 +108,8 @@ def cmd_init(a) -> int:
         print(f"LingBot  : found {', '.join(f'{k}={v}' for k, v in lbf.items() if v)} "
               f"({lb.LICENSE}, register.mode: external only)")
     cfg.write_text(text, encoding="utf-8")
+    from . import trust               # made here by this user: the GUI need not ask about these tool paths (P18-2)
+    trust.mark_quiet(root)
     print(f"created: {cfg}  -> " + ("check tool paths" if inputs else "edit tool paths and sections (or use "
                                      "--images / --video)") + f", then run `indoorgs check {root}`")
     return 0

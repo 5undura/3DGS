@@ -15,6 +15,23 @@ def test_init_and_status(tmp_path, capsys):
     assert "section1" in capsys.readouterr().out
 
 
+def test_init_marks_trusted(tmp_path, monkeypatch):
+    """P18-2: tool paths `indoorgs init` found on this PC are trusted for the GUI; a copied yaml with other paths is not."""
+    from indoorgs import tools_detect as td
+    from indoorgs import trust
+    monkeypatch.setenv("INDOORGS_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(td, "find_tools", lambda search: {})
+    monkeypatch.setattr(td, "best", lambda found: {"colmap": str(tmp_path / "colmap"), "brush": None, "lichtfeld": None})
+    root = tmp_path / "p"
+    assert cli.main(["init", str(root)]) == 0
+    p = Project(root)
+    assert trust.program_paths(p.cfg) == {"colmap": str(tmp_path / "colmap")}
+    assert trust.is_trusted(root, p.cfg)
+    other = tmp_path / "q"
+    shutil.copytree(root, other)                             # same yaml in a folder this PC did not make
+    assert not trust.is_trusted(other, Project(other).cfg)
+
+
 def test_init_with_inputs_and_run_needs_tools(tmp_path, capsys, monkeypatch):
     from test_g_tools_detect import no_machine_tools
     no_machine_tools(monkeypatch)                            # a PC with COLMAP/Brush installed would find them

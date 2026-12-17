@@ -34,6 +34,10 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- GUI: a project folder made elsewhere whose project.yaml names programs (tools.colmap, brush, lingbot_python, ...)
+  shows those paths in a bar and does not build or probe LingBot until you press Trust. The confirmation is kept in
+  `~/.indoorgs/trusted.json` (folder + hash of the paths; changing a path asks again). Projects made by `indoorgs init`
+  or the GUI's New Project on this PC are trusted from the start; the CLI never asks.
 - walls.detect: a wall that steps back 10-20 cm further along (pilaster, thicker stretch) is now found as its own
   segment instead of being swallowed by the first one.
 - Windows: tool detection found nothing on PATH when the current folder held a copy of the same tool; PATH entries are
