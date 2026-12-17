@@ -332,10 +332,13 @@ def test_gui_lingbot_toggle_and_plan(tmp_path, monkeypatch):
     rows = {r["stage"]: r for r in plan["sections"][0]["stages"]}
     assert "poses" not in rows and rows["register"]["minutes"] == [120, 420]
     g = c.get("/api/settings/lingbot").json()
-    assert g["enabled"] is False and g["available"] is True and "RTX 5090" in g["summary"] and "BY-NC" in g["license"]
+    assert not probes and g["enabled"] is False and "BY-NC" in g["license"]   # opening the GUI runs nothing (P18-2)
+    assert any("not checked" in w for w in g["warnings"])
+    g = c.post("/api/settings/lingbot/probe").json()
+    assert g["available"] is True and "RTX 5090" in g["summary"] and len(probes) == 1
     r = c.put("/api/settings/lingbot", json={"enabled": True})
     assert r.status_code == 200 and r.json()["enabled"] is True
-    assert len(probes) == 1                                   # probed once per server (again with refresh=1)
+    assert len(probes) == 1                                   # probed only by the button (cached result reused)
     txt = y.read_text(encoding="utf-8")
     assert "mode: external" in txt and "# 끝 주석" in txt and Project(root).cfg.register.mode == "external"
     plan = c.get("/api/run/plan").json()
@@ -346,6 +349,20 @@ def test_gui_lingbot_toggle_and_plan(tmp_path, monkeypatch):
     r = c.put("/api/settings/lingbot", json={"enabled": False})
     assert r.json()["enabled"] is False and Project(root).cfg.register.mode == "two_pass"
     c.get("/api/settings/lingbot", params={"refresh": 1})
+    assert len(probes) == 1
+    c.post("/api/settings/lingbot/probe")
     assert len(probes) == 2
     st = c.get("/api/status").json()
     assert "poses" in st["stages"]
+
+
+def test_unsafe_lingbot_python(tmp_path):
+    """P18-2: the GUI probe refuses a relative, network or in-project python."""
+    root = tmp_path / "proj"
+    (root / "tools").mkdir(parents=True)
+    assert "relative" in lb.unsafe_python("venv/python.exe", root)
+    assert "network" in lb.unsafe_python("\\\\host\\share\\python.exe", root)
+    assert "network" in lb.unsafe_python("//host/share/python", root)
+    assert "inside the project" in lb.unsafe_python(str(root / "tools" / "python.exe"), root)
+    assert lb.unsafe_python(str(tmp_path / "lingbot" / "python.exe"), root) is None
+    assert lb.unsafe_python(None, root) is None

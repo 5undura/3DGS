@@ -59,8 +59,10 @@ export function initSettings() {
       <div class="card" id="lb-card"><h4>Fast Registration <span class="muted small">LingBot-Map 2.0 · non-commercial (CC BY-NC 4.0) · experimental</span></h4>
         <label class="chk" title="register.mode: external. LingBot initial poses, refined by COLMAP."><input type="checkbox" id="lb-on" ${lb && lb.enabled ? 'checked' : ''}> Fast Registration (LingBot, non-commercial)</label>
         <p class="small muted" id="lb-state">${lbText()}</p>
+        <button id="lb-probe" title="Runs tools.lingbot_python once to check torch, CUDA and flashinfer">Check torch/CUDA</button>
         <p class="small muted">Cuts registration from hours to under 1 h. Results (PLY) are non-commercial only. Applies to the next registration.</p></div>`);
     $('#lb-on').onchange = e => toggleLingbot(e.target);
+    $('#lb-probe').onclick = probeLingbot;
     $('#px-cap').onchange = e => { $('#px-max').disabled = !e.target.checked; };
     $('#ps-dirty').textContent = '';
     box.querySelectorAll('input, select').forEach(i => i.oninput = () => { $('#ps-dirty').textContent = 'Unsaved'; });
@@ -78,6 +80,13 @@ export function initSettings() {
   async function loadLingbot() {
     try { lb = await api('/api/settings/lingbot'); } catch (e) { lb = null; const x = $('#lb-state'); if (x) x.textContent = `Check failed: ${e.message}`; return; }
     showLb();
+  }
+  async function probeLingbot() {
+    const b = $('#lb-probe'); if (b) b.disabled = true;
+    const x = $('#lb-state'); if (x) x.textContent = 'Checking torch/CUDA…';
+    try { lb = await api('/api/settings/lingbot/probe', { method: 'POST' }); showLb(); }
+    catch (e) { showLb(); toast(e.message, true); }
+    finally { if (b) b.disabled = false; }
   }
   async function toggleLingbot(el) {
     try {

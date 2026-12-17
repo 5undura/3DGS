@@ -148,6 +148,28 @@ def needs_shim(python: str) -> bool:
     return not d.get("flashinfer") or d.get("flashinfer") == SHIM_VERSION
 
 
+def unsafe_python(python: str | None, project_root: Path | None) -> str | None:
+    """Why the GUI should not run tools.lingbot_python from a project it opened (P18-2), else None: a relative path
+    (resolved against wherever the server runs), a network (UNC) path, or a file inside the project folder (it came
+    with the project, so whoever made the project chose what runs)."""
+    if not python:
+        return None
+    s = str(python)
+    if s.startswith(("\\\\", "//")):
+        return f"tools.lingbot_python is a network path ({s}); copy LingBot to this PC"
+    p = Path(s)
+    if not p.is_absolute():
+        return f"tools.lingbot_python is a relative path ({s}); use the full path"
+    if project_root is not None:
+        try:
+            p.resolve().relative_to(Path(project_root).resolve())
+            return (f"tools.lingbot_python is inside the project folder ({s}); a program shipped with a project is "
+                    "not run from the GUI. Point it at your own LingBot install")
+        except ValueError:
+            pass
+    return None
+
+
 def check(tools, run_probe: bool = True) -> dict:
     """For indoorgs check and the GUI. Returns {ok, configured, problems, warnings, probe, summary, license, ...}.
     ok = all files present and (with run_probe) torch+CUDA works and flashinfer (real or shim) is available."""

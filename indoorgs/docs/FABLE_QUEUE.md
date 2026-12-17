@@ -177,7 +177,7 @@
 - [일반화·S, 보류] 성긴 사진에서 벽 검출: `walls/detect.py DetectOpts.min_len` 1.0 → 0.7 을 성긴 모델(점 수 기준, 예 < 30,000)에서만. photo62 0 → 1 벽, 나머지 6개 모델 그대로(게이트 없이 주면 corridor12 7 → 9). 효과 작음(0.76 m 토막 1개), 게이트 기준 표본 2개뿐.
 
 ### P18. 저장소 검토 6회차: 보안 (Fable, 12-17 16:00, 읽기 전용, 스크래치에서 CPU 로 재현)
-- 상태: 1·4·5 완료 (PC, 12-17 16:20, 테스트 통과). 2·3·6·7 대기(클라우드). 원격(웹 페이지·DNS rebinding) 공격면은 막혀 있음(127.0.0.1, Host·Origin·Sec-Fetch 검사 실행 확인). 남은 위험은 "남이 준 폴더"·"같은 PC 다른 사용자"
+- 상태: 1·4·5 완료 (PC, 12-17 16:20, 테스트 통과). 2 완료 (클라우드, 12-17): GET `/api/settings/lingbot` 은 파일만 확인(실행 없음, 'torch/CUDA not checked'), torch 검사는 새 'Check torch/CUDA' 버튼 → POST `/api/settings/lingbot/probe` 만. probe 는 `lingbot.unsafe_python` 이 상대·UNC·프로젝트 폴더 안 경로면 400 으로 거부. 남은 것(M): 남이 만든 프로젝트 첫 열기 경고·`~/.indoorgs/` 신뢰 표시, CLI `indoorgs check` 는 그대로 실행(사용자가 직접 부름). 3·6·7 대기(클라우드). 원격(웹 페이지·DNS rebinding) 공격면은 막혀 있음(127.0.0.1, Host·Origin·Sec-Fetch 검사 실행 확인). 남은 위험은 "남이 준 폴더"·"같은 PC 다른 사용자"
 - 1 [보안·높음] COLMAP 모델의 이미지 이름이 검사 없이 경로로 쓰여 data/images 밖에 파일이 써짐(`../../payload.bat` 재현) — `colmap/import_model.py:82,105`, `trainers/prep.py:293,308,460`, `stages/joint.py:208`. → **완료**: `colmap/model.py check_image_name` — 모델을 읽을 때 절대 경로·드라이브·`..` 이름은 오류(하위 폴더는 허용).
 - 2 [보안·중간] GUI 를 열기만 해도 project.yaml `tools.lingbot_python` 이 실행됨(settings.js 로드 → GET probe) — `gui/static/settings.js:109`, `gui/server.py:659-662`, `lingbot.py:135,170`. → probe 는 POST(버튼)로만. 도구 경로가 상대·UNC·프로젝트 폴더 안이면 거부/확인, 남이 만든 프로젝트를 처음 열 때 "도구 경로는 실행된다" 경고(신뢰 표시는 `~/.indoorgs/`). M
 - 3 [보안·중간] GUI API 에 토큰이 없어 같은 PC 다른 계정·프로세스가 Origin 없이 `POST /api/project/switch {create:true}` → `/api/run` 가능(앞 절반 재현) — `gui/server.py:158-177,246-270,559`, 포트 8765 고정. → 시작 때 무작위 토큰, 연 URL 에 넣고 `/api/` 는 헤더나 SameSite=Strict 쿠키 일치 요구. S~M

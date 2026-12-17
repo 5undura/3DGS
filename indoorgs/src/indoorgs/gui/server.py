@@ -169,7 +169,7 @@ def create_app(project_root: str | Path) -> FastAPI:
             # another site
             if urlparse(origin).netloc.lower() != (request.headers.get("host") or "").lower():
                 return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
-        # API calls (some GETs start work: report?rebuild, lingbot?refresh) only from this page; browsers mark
+        # API calls (some GETs start work: report?rebuild) only from this page; browsers mark
         # requests from other sites with Sec-Fetch-Site
         if request.url.path.startswith("/api/") and \
                 request.headers.get("sec-fetch-site", "same-origin") in ("cross-site", "same-site"):
@@ -650,18 +650,31 @@ def create_app(project_root: str | Path) -> FastAPI:
     # ---------- fast registration (LingBot-Map 2.0, non-commercial) ----------
     lingbot_cache: dict = {}            # (python, repo, checkpoint) -> lingbot.check result (torch check takes seconds, so cached for the server's lifetime)
 
-    def lingbot_check(p: Project, refresh: bool) -> dict:
+    def lingbot_check(p: Project, probe: bool) -> dict:
+        """Files only unless probe (P18-2: opening the GUI must not run the project's tools.lingbot_python; the torch
+        check runs only from the 'Check torch/CUDA' button, a POST). A probed result is reused while it is cached."""
         from .. import lingbot as lb
         t = p.cfg.tools
         key = (t.lingbot_python, t.lingbot_repo, t.lingbot_checkpoint, t.lingbot_config)
-        if refresh or key not in lingbot_cache:
+        if probe:
+            why = lb.unsafe_python(t.lingbot_python, p.root)
+            if why:
+                raise HTTPException(400, why)
             lingbot_cache[key] = lb.check(t, run_probe=True)
-        return lingbot_cache[key]
+            return lingbot_cache[key]
+        return lingbot_cache.get(key) or lb.check(t, run_probe=False)
 
     @app.get("/api/settings/lingbot")
-    def get_lingbot(refresh: int = 0):
+    def get_lingbot():
         p = proj()
-        return post.lingbot_settings(p.cfg, lingbot_check(p, bool(refresh)))
+        return post.lingbot_settings(p.cfg, lingbot_check(p, False))
+
+    @app.post("/api/settings/lingbot/probe")
+    def probe_lingbot():
+        if runner.busy():
+            raise HTTPException(409, "cannot run the check while running")
+        p = proj()
+        return post.lingbot_settings(p.cfg, lingbot_check(p, True))
 
     @app.put("/api/settings/lingbot")
     def put_lingbot(data: dict = Body(...)):

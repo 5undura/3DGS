@@ -28,6 +28,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Security: opening the GUI no longer runs `tools.lingbot_python`; the torch/CUDA check runs only from the new
+  "Check torch/CUDA" button, and refuses a relative, network or in-project python path.
 - Photo folders that mix cameras or lenses (EXIF model + focal length, e.g. phone 0.5x and 1x) keep only the largest
   group, with a warning (`extract.mixed_cameras: all` to keep everything); a zoom lens with no dominant focal length
   only warns.
