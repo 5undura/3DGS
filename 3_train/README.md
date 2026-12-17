@@ -336,4 +336,4 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | room3 (v27, `C:\3DGS\exp_prep\v27_room3_noseed_s1`) | 무시드, Brush `--seed 1` | 1,538,818 | 97.9% | 33.216 | 9분 29초 | 두 seed 평균 33.155. `docs/RESULT_PREP.md` |
 | 12-17 | room3 (v27, `C:\3DGS\exp_prep\v27_room3_det_s1`) | 기본값, Brush `--seed 1` | 1,593,031 | 97.9% | 33.25 | 9분 18초 | 두 seed 평균 33.302 (+0.147), seed 2 쌍 대기. `docs/RESULT_PREP.md` |
 | 12-17 | room3 (v27, `C:\3DGS\exp_prep\v27_room3_noseed_s2`) | 무시드, Brush `--seed 2` | 1,531,468 | 98.0% | 33.211 | 9분 25초 | 세 seed 평균 33.174. `docs/RESULT_PREP.md` |
-| 12-17 | room3 (v27, `C:\3DGS\exp_prep\v27_room3_det_s2`) | 기본값, Brush `--seed 2` | 1,606,517 | 97.9% | 33.377 | 9분 17초 | 세 seed 평균 33.327 = +0.153 (세 번 모두 +): 이득 확정. `docs/RESULT_PREP.md` |
+| 12-17 | room3 (v27, `C:\3DGS\exp_prep\v27_room3_det_s2`) | 기본값, Brush `--seed 2` | 1,606,517 | 97.9% | 33.377 | 9분 17초 | 세 seed 평균 33.327 = +0.153 (세 번 모두 +, CI [−0.13, +0.43]): 이득 경향·미확정, 손해 없음. `docs/RESULT_PREP.md` |
