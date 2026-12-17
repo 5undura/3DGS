@@ -144,6 +144,21 @@ def thin_pair_drops(planes, xyz, centers, min_points: int) -> list[dict]:
     return out
 
 
+def seed_settings_changed(ctx: StageContext, d: dict) -> str:
+    """Detected-plane seed settings that differ from those data_seed was made with ('' = none). 12-17 Fable: changing
+    walls.seed_spacing / seed_skip_near reused the old data_seed silently."""
+    s = d.get("seed") or {}
+    if walls_mode(ctx) != "detect" or not s or "spacing" not in s:
+        return ""
+    wc = ctx.project.cfg.walls
+    out = []
+    if abs(float(s["spacing"]) - wc.seed_spacing) > 1e-9:
+        out.append(f"seed_spacing {s['spacing']} -> {wc.seed_spacing}")
+    if abs(float(s.get("skip_near", 0.0)) - wc.seed_skip_near) > 1e-9:
+        out.append(f"seed_skip_near {s.get('skip_near', 0.0)} -> {wc.seed_skip_near}")
+    return ", ".join(out)
+
+
 def seed_usable(ctx: StageContext) -> tuple[bool, str]:
     """Whether train may use data_seed, and why. Conditions: wall feature applies to this section (plan coords,
     walls.enabled), walls.seed is on, and the source model identity in planes.json matches the current data_clean
@@ -169,6 +184,9 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
         # 12-17 P16 guard: detection gave no seed points -> train exactly as without walls (else flat_seed would
         # still rewrite every point into init.ply)
         return False, "no wall seed points (nothing detected or no fitted planes)"
+    changed = seed_settings_changed(ctx, d)
+    if changed:
+        return False, f"data_seed made with other seed settings ({changed}): rerun walls"
     now = model_identity(source_dir(ctx) / "sparse" / "0")
     if not rec or rec != now:
         return False, "data_seed source model differs from current data_clean (diagnose/register rerun?)"
@@ -248,7 +266,8 @@ class Walls(Stage):
         if not super().is_done(ctx):
             return False
         try:
-            return _source_matches(ctx, schemas.read_json(ctx.paths.planes_json))
+            d = schemas.read_json(ctx.paths.planes_json)
+            return _source_matches(ctx, d) and not seed_settings_changed(ctx, d)
         except Exception:  # noqa: BLE001
             return False
 
@@ -446,6 +465,8 @@ class Walls(Stage):
                     sxyz, srgb, sinfo = np.zeros((0, 3)), np.zeros((0, 3), np.uint8), {"n_added": 0,
                                                                                         "reason": "no fitted planes"}
                 sinfo["planes"] = [q.id for q in trusted]
+                sinfo.setdefault("spacing", wc.seed_spacing)
+                sinfo["skip_near"] = wc.seed_skip_near
                 if wc.depth_seed:
                     ctx.log("walls.depth_seed: not supported for detected planes yet (0 depth points)")
                     out["depth_seed"] = {"n_added": 0, "reason": "detected planes"}

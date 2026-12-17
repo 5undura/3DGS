@@ -585,3 +585,28 @@ def test_thin_pair_drop_is_wired_into_the_stage(tmp_path, monkeypatch):
     dropped = [r["id"] for r in d["thin_pairs"] if r["drop"]]
     assert len(dropped) == 1 and dropped[0] not in got["ids"] and len(got["ids"]) >= 2
     assert any("no seeds on this face" in s for s in logs)
+
+
+def test_changed_seed_settings_rebuild_data_seed(tmp_path, monkeypatch):
+    """Fable 12-17: changing walls.seed_skip_near / seed_spacing must not reuse the old data_seed silently."""
+    _, ctx, logs = _setup(tmp_path)
+
+    def fake_seed(planes, model, image_dir, spacing=0.08, **kw):
+        w = [q for q in planes if q.kind == "wall"][0]
+        return w.point(np.linspace(0.5, 2.5, 4), np.full(4, 1.0)), np.full((4, 3), 180, np.uint8), \
+            {"n_added": 4, "spacing": spacing}
+    monkeypatch.setattr(seed_mod, "seed_points", fake_seed)
+    st = walls_stage.Walls()
+    assert st.run(ctx).ok and st.is_done(ctx) and walls_stage.seed_usable(ctx)[0]
+    assert schemas.read_json(ctx.paths.planes_json)["seed"]["skip_near"] == 0.0
+    ctx.project.cfg.walls.seed_skip_near = 0.04
+    assert not st.is_done(ctx)
+    ok, why = walls_stage.seed_usable(ctx)
+    assert not ok and "seed_skip_near" in why
+
+
+@pytest.mark.parametrize("val", [-0.1, "0.04", 0.9, True])
+def test_seed_skip_near_validated(val):
+    from indoorgs import config
+    with pytest.raises(config.ConfigError):
+        config.parse({"sections": [{"name": "a", "video": "a.mp4"}], "walls": {"seed_skip_near": val}})

@@ -950,6 +950,11 @@ def parse(data: dict) -> ProjectConfig:
             for v in (wd.depth_seed_cell, wd.depth_seed_max_frac, wd.depth_seed_plane_tol)):
         raise ConfigError("walls.depth_seed*: depth_seed is true/false, min_sfm·min_frames are integers >= 1, "
                           "cell·max_frac·plane_tol are numbers > 0")
+    for k, hi in (("seed_spacing", 1.0), ("seed_skip_near", 0.5)):
+        v = getattr(wd, k)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 <= v <= hi) or (k == "seed_spacing" and v == 0):
+            raise ConfigError(f"walls.{k} = {v!r}: a number in metres, {'> 0' if k == 'seed_spacing' else '>= 0'} and <= {hi}")
+        setattr(wd, k, float(v))
     if wd.detect is False or wd.detect is True:     # YAML reads bare off/on as booleans ("detect: off")
         wd.detect = "auto" if wd.detect else "off"
     if wd.detect not in WALLS_DETECT:
