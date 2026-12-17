@@ -110,8 +110,10 @@ def find_tools(search_roots=(), env: dict | None = None, use_path: bool = True,
         for tool, files in TOOL_FILES.items():
             for f in files:
                 w = shutil.which(f, path=path_var)
-                if w:
-                    add(_cand(tool, Path(w), "path"))
+                # Windows which() looks in the current folder first: an unpacked dataset with its own colmap.exe /
+                # COLMAP.bat must not become the tool (12-17 security review). Only real PATH entries count
+                if w and Path(w).is_absolute() and                         os.path.normcase(os.path.realpath(Path(w).parent)) != os.path.normcase(os.path.realpath(os.getcwd())):
+                    add(_cand(tool, Path(w).resolve(), "path"))
     roots: list[tuple[Path, bool, str]] = []
     if use_common:
         roots += [(r, kw, "common") for r, kw in common_roots(env)]
@@ -133,8 +135,9 @@ def find_tools(search_roots=(), env: dict | None = None, use_path: bool = True,
                 tool = _match(f.name)
                 if tool:
                     add(_cand(tool, f, source))
-    for t in found:
-        found[t].sort(key=lambda c: c.mtime, reverse=True)
+    rank = {"search": 0, "path": 1, "common": 2}       # where it came from first, newest within a source
+    for t in found:                                    # (newest-first alone let a planted file win, 12-17 review)
+        found[t].sort(key=lambda c: (rank.get(c.source, 3), -c.mtime))
     return found
 
 

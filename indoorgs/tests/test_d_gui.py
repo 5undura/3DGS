@@ -164,3 +164,9 @@ def test_report_endpoint(client, proj):
 def test_js_syntax(js):
     r = subprocess.run(["node", "--check", str(STATIC / js)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_report_served_without_scripts(client):
+    """12-17 security review: report.html shows values from diagnose/register json; served with a no-script CSP."""
+    r = client.get("/api/report?rebuild=1")
+    assert "default-src 'none'" in r.headers.get("content-security-policy", "")

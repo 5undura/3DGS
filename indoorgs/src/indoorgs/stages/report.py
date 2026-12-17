@@ -413,7 +413,7 @@ def _photos_html(secs: list[dict]) -> str:
         c = photo_counts(s)
         if c["registered"] is None and not c["frames"]:
             continue
-        rec = (f"+{c['recovered']}" if c["recovered"] else "0") if c["before_recover"] is not None else NONE
+        rec = (f"+{_num(c['recovered'])}" if c["recovered"] else "0") if c["before_recover"] is not None else NONE
         evs = (NONE if c["eval_split"] is None else "0 (all images trained)" if not c["eval_split"]
                else f"{_num(c['eval'])} (1 in every 8)")
         rows.append(f"<tr><td>{_e(s['name'])}</td><td>{_num(c['frames'])}</td><td>{_num(c['before_recover'])}</td>"
@@ -426,7 +426,7 @@ def _photos_html(secs: list[dict]) -> str:
             li.append(f"Re-attached from neighbor frames: {_num(rv.get('recovered_unregistered'))} unregistered images + "
                       f"{_num(rv.get('recovered_bad'))} images with wrong poses recovered"
                       + (f" ({_e(rv.get('recovered_where'))})" if rv.get("recovered_where") else "")
-                      + (f", {rv['removed_bad']} images removed for wrong poses" if rv.get("removed_bad") else ""))
+                      + (f", {_num(rv['removed_bad'])} images removed for wrong poses" if rv.get("removed_bad") else ""))
         elif rv.get("skipped"):
             li.append(f"Neighbor-frame re-registration: {_e(rv['skipped'])}")
         elif rv.get("failed") or rv.get("rejected_all"):
@@ -438,9 +438,9 @@ def _photos_html(secs: list[dict]) -> str:
                       + " — possible holes in that segment")
         if c["excluded_by"]:
             li.append("Excluded by diagnose (by reason, overlaps counted in each): " + ", ".join(
-                f"{EXCL_LABEL.get(k, k)} {v}" for k, v in c["excluded_by"].items()))
+                f"{_e(EXCL_LABEL.get(k, k))} {_num(v)}" for k, v in c["excluded_by"].items()))
         if c["position_warnings"]:
-            li.append(f"{c['position_warnings']} images far from route/plan but kept (normal for a rough route; check in 3D)")
+            li.append(f"{_num(c['position_warnings'])} images far from route/plan but kept (normal for a rough route; check in 3D)")
         att = [a for a in (rg.get("pass2_attempts") or []) if a.get("chosen")]
         loc = fold.where((att[0].get("fold") if att else None) or {})
         if rg.get("folded"):

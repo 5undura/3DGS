@@ -608,7 +608,9 @@ def create_app(project_root: str | Path) -> FastAPI:
         if rebuild or not p.report.exists():
             from ..stages.report import write_report
             write_report(p)
-        return HTMLResponse(p.report.read_text(encoding="utf-8"))
+        # no script in the report: a tampered diagnose/register json must not run code on this origin (12-17 review)
+        return HTMLResponse(p.report.read_text(encoding="utf-8"),
+                            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
 
     @app.get("/api/walls/{name}")
     def get_walls(name: str, run: str | None = None):

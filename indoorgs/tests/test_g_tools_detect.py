@@ -118,3 +118,17 @@ def test_check_lists_other_candidates(tmp_path, monkeypatch, capsys):
     assert f"other detected candidate colmap   : {t['colmap_old']}" in out
     assert str(t["lfs_shallow"]) in out
     assert f"candidate colmap   : {t['colmap']}" not in out       # configured one is not shown
+
+
+def test_current_folder_exe_is_not_a_tool(tmp_path, monkeypatch):
+    """12-17 security review: Windows which() looks in the current folder first, so an unpacked dataset's own
+    colmap.exe would have been picked. Only PATH entries; search roots rank before PATH, PATH before common."""
+    touch(tmp_path / "ds" / "colmap.exe").chmod(0o755)
+    monkeypatch.chdir(tmp_path / "ds")
+    found = td.find_tools([], env={"PATH": str(tmp_path / "ds")}, use_common=False)
+    assert found["colmap"] == []                       # even listed on PATH, the cwd copy is skipped
+    touch(tmp_path / "bin" / "colmap.exe").chmod(0o755)
+    old = touch(tmp_path / "mine" / "colmap.exe")
+    os.utime(old, (1, 1))                              # oldest file, but from --search: still first
+    found = td.find_tools([tmp_path / "mine"], env={"PATH": str(tmp_path / "bin")}, use_common=False)
+    assert [c.source for c in found["colmap"]] == ["search", "path"]

@@ -120,6 +120,16 @@ def _read_cameras_bin(p: Path) -> dict[int, Camera]:
     return cams
 
 
+def check_image_name(name: str) -> str:
+    """Image names are joined onto image folders everywhere (import, prep, joint): a model from a downloaded dataset
+    must not name '../x' or an absolute path and so write outside them (12-17 security review). Sub-folders
+    ('cam1/f_001.jpg') are fine."""
+    parts = name.replace("\\", "/").split("/")
+    if not name or name.startswith(("/", "\\")) or (len(name) > 1 and name[1] == ":") or ".." in parts:
+        raise ValueError(f"unsafe image name in COLMAP model: {name!r} (absolute path or '..' not allowed)")
+    return name
+
+
 def _read_images_bin(p: Path) -> dict[int, Image]:
     data = p.read_bytes()
     off, imgs = 8, {}
@@ -130,7 +140,7 @@ def _read_images_bin(p: Path) -> dict[int, Image]:
         t = np.array(struct.unpack_from("<3d", data, off)); off += 24
         cid, = struct.unpack_from("<I", data, off); off += 4
         e = data.index(b"\0", off)
-        name = data[off:e].decode("utf-8"); off = e + 1
+        name = check_image_name(data[off:e].decode("utf-8")); off = e + 1
         n, = struct.unpack_from("<Q", data, off); off += 8
         arr = np.frombuffer(data, pt, count=n, offset=off); off += 24 * n
         imgs[iid] = Image(iid, q, t, cid, name, np.stack([arr["x"], arr["y"]], 1) if n else np.zeros((0, 2)),
@@ -179,7 +189,7 @@ def _read_txt(d: Path) -> tuple[dict, dict, dict]:
         p2 = lines[i + 1].split() if i + 1 < len(lines) else []
         xy = np.array(p2, float).reshape(-1, 3) if p2 else np.zeros((0, 3))
         iid = int(e[0])
-        imgs[iid] = Image(iid, np.array(e[1:5], float), np.array(e[5:8], float), int(e[8]), " ".join(e[9:]),
+        imgs[iid] = Image(iid, np.array(e[1:5], float), np.array(e[5:8], float), int(e[8]), check_image_name(" ".join(e[9:])),
                           xy[:, :2], xy[:, 2].astype(np.int64))
         i += 2
     pf = d / "points3D.txt"

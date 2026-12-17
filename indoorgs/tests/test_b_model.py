@@ -79,3 +79,13 @@ def test_box_from_polygon():
     assert m.box_from_polygon(rid)
     b = m.room(rid).box
     assert b.center == pytest.approx((2, 1.5)) and sorted(b.size) == pytest.approx([3, 4])
+
+
+@pytest.mark.parametrize("bad", ["../x.jpg", "a/../../x.jpg", "/etc/x.jpg", "C:/x.jpg", "..\\x.jpg"])
+def test_unsafe_image_names_rejected(bad):
+    """12-17 security review: image names from a downloaded model are joined onto image folders (import, prep,
+    joint); '..' or absolute names would write outside them."""
+    from indoorgs.colmap.model import check_image_name
+    with pytest.raises(ValueError):
+        check_image_name(bad)
+    assert check_image_name("cam1/f_001.jpg") == "cam1/f_001.jpg"
