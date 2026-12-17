@@ -164,7 +164,7 @@
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
 ### P15. 검출 시드가 빈약한 방에서 해가 없는가: room5 (Fable, 12-17 10:05)
-- 상태: 진행 (PC, 12-17 10:07, v13_room5_detect_fso06). 검출: 벽 2 + 바닥·천장, 시드 3,128개(기존 점 351,383)
+- 상태: 완료(눈 확인 제외) (PC, 12-17 10:30) → RESULT_PREP '검출 시드가 빈약한 방'. PSNR 32.940(+0.15), 반투명 97.0%, 검출 벽 VR5 36.3 ≤ 40.0, 바닥·천장 비침 약 절반 → 규칙 셋 통과. SuperSplat 눈 확인 남음(브라우저 창 필요). v11 seed 1 진행 (PC, 10:30, v11_detect_fso06_s1)
 - 설정: room5 에 walls.detect auto + flat_seed + flat_seed_opacity 0.6, Brush seed 42, 평가 final_v3/eval_list_room5.txt(174장). 대조군 v0_base room5(final_v2 data_clean, 무시드): PSNR 32.794, SSIM .9362, 반투명 96.9%.
 - 통과(셋 모두): PSNR ≥ 32.69, 반투명 ≤ 97.9%, 검출 벽 VR5(--support 5) 가 v0_base room5 보다 높지 않음. 불통과: PSNR −0.1 dB 초과 하락 또는 SuperSplat 에서 방 한가운데 판. 통과 → 검출 경로 기본 켬 후보. 불통과 → 면 신뢰도 게이트(지지 면적·카메라 범위 안쪽 면 제외) 먼저.
 - 함께: v0_seed1~3 을 --support 5 로 두 자에 재서 필터 건 자의 잡음 폭(CPU). 그 뒤 v11 seed 1 1회로 (b) 확정 여부.
