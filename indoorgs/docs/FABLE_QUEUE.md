@@ -175,7 +175,7 @@
 - 8 [일반화·낮음] 구간 이름으로 복도 판정("corr", "복도", "hall") — `colmap/known_length.py:217`, `placement.py:327-328`. → plan room kind 나 종횡비로.
 
 ### P13. 측정·대조군 바로잡기 (Fable 진단, 12-17 09:00)
-- 상태: 1 진행 (PC, v12_noseed 학습 중). 2 완료 (클라우드, 12-17): `measure.py --support 5` (± `--support-band 0.06`) — 새 시점·VR 비침을 SfM 점(track 있는 것만, 벽 seed 제외) 5개 이상 있는 칸만 센다. 학습 시점 비침은 그대로. 결과 json 에 `support`. 3 대기
+- 상태: 1 완료 (PC, 12-17 10:30) → RESULT_PREP '공정 비교'. 무시드 v12 는 PSNR 같고 벽 비침 16.2/12.7% (도면 시드 일반 점 v0 4.8/6.6%). 검출 시드 v11 은 도면 면 자로도 v0 이상, v12 보다 크게 나음. 2 완료 (클라우드, 12-17): `measure.py --support 5` (± `--support-band 0.06`) — 새 시점·VR 비침을 SfM 점(track 있는 것만, 벽 seed 제외) 5개 이상 있는 칸만 센다. 학습 시점 비침은 그대로. 결과 json 에 `support`. 3 대기
 - 1 [PC] 진짜 무시드 대조군: `walls.seed: false` 로 data_clean 학습(v12_noseed). 지금까지 exp_prep 의 "기준선"은 모두 도면 시드 38,021개를 일반 점으로 넣은 data_seed 학습이었다.
 - 2 [S, 클라우드 또는 PC] `experiments/seethrough/measure.py` 에 칸 필터: SfM 근거가 있는 칸(면 ±6 cm 안 점 5개 이상)만 센다. 도면 면 전체 % 는 허공 칸(복도 48%) 때문에 시드를 깐 쪽이 무조건 유리하다. 이후 비교는 이 필터 + 한 가지 면 집합으로.
 - 3 [M, 클라우드] 검출 시드: 바닥·천장은 SfM 점이 드문 칸에만, 바닥은 구간별 맞춤 또는 주변 SfM 높이에 스냅(corr1_2 에서 2.6 cm 뜸). 의심 면(시드 0, 세 런 모두 60~77% 비침) 점검.
