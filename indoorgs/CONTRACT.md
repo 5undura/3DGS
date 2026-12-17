@@ -236,8 +236,8 @@ register 의 바깥 자세 기본 경로 = `sections/<s>/external`(직접 둔 �
 {"version": 1, "units": "m",
  "rooms": [
    {"id": "corridor1", "name": "복도 1", "box": {"center": [0, 0], "size": [30, 2.4], "yaw_deg": 0}, "floor_z": 0, "ceiling_z": 2.7},
-   {"id": "b117", "floor": [[-1.2, 2], [-1.2, 9], [-6, 9], [-6, 2]], "floor_z": 0, "ceiling_z": 2.6}],
- "doors": [{"id": "b117_s", "rooms": ["corridor1", "b117"], "center": [-1.2, 3.97], "width": 1.0, "height": 2.1}],
+   {"id": "r101", "floor": [[-1.2, 2], [-1.2, 9], [-6, 9], [-6, 2]], "floor_z": 0, "ceiling_z": 2.6}],
+ "doors": [{"id": "r101_s", "rooms": ["corridor1", "r101"], "center": [-1.2, 3.97], "width": 1.0, "height": 2.1}],
  "source": {"kind": "boxes"}}
 ```
 

@@ -26,7 +26,7 @@ def draw_plan():
     # corridor top wall y=2.5, two door gaps (x 2-3, 8-9)
     wall((0, 2.5), (2, 2.5)); wall((3, 2.5), (8, 2.5)); wall((9, 2.5), (12, 2.5))
     wall((6, 2.5), (6, 8))
-    cv2.putText(img, "B117", P(1.5, 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1)
+    cv2.putText(img, "B120", P(1.5, 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1)
     return img
 
 

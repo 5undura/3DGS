@@ -49,7 +49,7 @@ def test_import_svg(client, proj):
     # same content again -> same file, different content -> numbered
     up(client, "도면.svg", SVG.encode(), px_per_m=50)
     assert len(list((proj / "floorplan" / "source").iterdir())) == 1
-    r2 = up(client, "도면.svg", SVG.replace("B117", "B118").encode(), px_per_m=100)
+    r2 = up(client, "도면.svg", SVG.replace("B120", "B121").encode(), px_per_m=100)
     assert r2.json()["source_file"] == "floorplan/source/도면_2.svg"
 
 

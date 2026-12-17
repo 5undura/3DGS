@@ -12,7 +12,7 @@ release pages, and each zip hash equals the `digest` GitHub shows for that relea
 | Brush | 0.3.0 (Windows) | https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-x86_64-pc-windows-msvc.zip | `brush-app-x86_64-pc-windows-msvc.zip` (158,791,348 B) | `b68e3e9cf052d51bf3ee30776fa5a364de7f2ba13b58443128ff797bb7bcfcd6` | Apache-2.0 |
 | Brush | 0.3.0 (Windows) | same zip | `brush_app.exe` inside it | `37e46cbf808b9983dd15a5f9a25328dbe43e7e06d53c4f59fbeaeb10e3a5b34a` | same |
 
-The `colmap.exe` and `brush_app.exe` installed on the lab RTX 5090 PC (`C:\tools\colmap\bin`, `C:\tools\brush`) have
+The `colmap.exe` and `brush_app.exe` used for the measurements in this repository (Windows, RTX 5090) have
 the same hashes as the files in these zips.
 
 Other files on the same release pages (not used on Windows):

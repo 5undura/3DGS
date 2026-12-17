@@ -39,7 +39,7 @@ def test_anchor_edit_and_json_roundtrip(tmp_path):
 
 def test_outside_and_duration():
     plan = schemas.load_plan(DEMO / "floorplan" / "plan.json")
-    cam = schemas.load_path(DEMO / "sections" / "room_b117" / "path.json")
+    cam = schemas.load_path(DEMO / "sections" / "room_r101" / "path.json")
     assert outside_segments(cam, plan) == []
     bad = schemas.parse_path({"version": 1, "stroke": [[-2.37, 5], [20, 5]],
                               "anchors": [{"t": 0, "s": 0}, {"t": 30, "s": 22.37}]})
@@ -53,11 +53,11 @@ def test_outside_and_duration():
 def test_prior_writes_warnings(tmp_path):
     root = tmp_path / "demo"
     shutil.copytree(DEMO, root)
-    frames = root / "sections" / "room_b117" / "frames"
+    frames = root / "sections" / "room_r101" / "frames"
     frames.mkdir(parents=True)
     for i in range(5):
         (frames / f"f_{i + 1:05d}_{i * 240:06d}.jpg").write_bytes(b"")
     schemas.write_json(frames / "done.json", {"version": 1, "fps": 24.0, "count": 5, "total_frames": 24 * 120})
-    run_all(Project(root), only_section="room_b117", until="prior", echo=None)
-    w = schemas.read_json(root / "sections" / "room_b117" / "colmap" / "priors_warnings.json")
+    run_all(Project(root), only_section="room_r101", until="prior", echo=None)
+    w = schemas.read_json(root / "sections" / "room_r101" / "colmap" / "priors_warnings.json")
     assert w["video_duration"] == 120 and any("video length" in x for x in w["warnings"])

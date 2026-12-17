@@ -9,9 +9,9 @@ DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
 
 def test_demo_plan():
     plan = schemas.load_plan(DEMO / "floorplan" / "plan.json")
-    assert {r.id for r in plan.rooms} == {"corridor1", "b117"}
+    assert {r.id for r in plan.rooms} == {"corridor1", "r101"}
     assert plan.room_at(-2.9, 5).id == "corridor1"
-    assert plan.room_at(3, 6).id == "b117"
+    assert plan.room_at(3, 6).id == "r101"
     assert plan.room_at(20, 20) is None
 
 

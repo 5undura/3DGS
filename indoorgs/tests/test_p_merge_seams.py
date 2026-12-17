@@ -309,17 +309,17 @@ def test_run_plan_warns_restart(tmp_path):
     shutil.copytree(Path(__file__).resolve().parents[1] / "examples" / "demo", root)
     pr = Project(root)
     pr.logs.mkdir(parents=True, exist_ok=True)
-    (pr.logs / "room_b117_register.log").write_text("[10:00:00] register: 시작\n", encoding="utf-8")   # interrupted registration (log text is data)
+    (pr.logs / "room_r101_register.log").write_text("[10:00:00] register: 시작\n", encoding="utf-8")   # interrupted registration (log text is data)
     plan = workspace.run_plan(pr)
     txt = {s["section"]: s["text"] for s in plan["sections"]}
-    assert "Registration restart (2 h~7 h)" in txt["room_b117"]
+    assert "Registration restart (2 h~7 h)" in txt["room_r101"]
     assert "Registration full run (2 h~7 h)" in txt["corridor1"]
     assert plan["long"] and plan["text"].endswith(plan["text"].splitlines()[-1]) and "About" in plan["text"]
-    one = workspace.run_plan(pr, "room_b117", "register")
-    assert [s["section"] for s in one["sections"]] == ["room_b117"]
+    one = workspace.run_plan(pr, "room_r101", "register")
+    assert [s["section"] for s in one["sections"]] == ["room_r101"]
     assert [r["stage"] for r in one["sections"][0]["stages"]][-1] == "register"
     c = TestClient(create_app(root))
-    r = c.get("/api/run/plan", params={"section": "room_b117"})
+    r = c.get("/api/run/plan", params={"section": "room_r101"})
     assert r.status_code == 200 and "Registration restart" in r.json()["text"]
     assert c.get("/api/run/plan", params={"section": "zz"}).status_code == 404
     assert c.get("/api/run/plan", params={"until": "zz"}).status_code == 400

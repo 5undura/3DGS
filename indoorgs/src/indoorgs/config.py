@@ -138,7 +138,7 @@ class RegisterCfg:
     refine_schedule: list[float] = field(default_factory=lambda: [80.0, 40.0, 20.0, 10.0, 4.0])
     # Automatic start tolerance: if the worst same-place group offset (median epipolar px) x 1.25 exceeds the first
     # schedule value, prepend steps starting from it and halving (max refine_start_max_px). Two visits offset more than
-    # the tolerance can't be tied into one point by triangulation, so BA can't pull them together -> lab PC 5090
+    # the tolerance can't be tied into one point by triangulation, so BA can't pull them together -> RTX 5090 test PC
     # corridor 2: 411 px·88 px groups stayed as they were with an 80 px start (12-03)
     refine_auto_start: bool = True
     refine_start_max_px: float = 640.0
@@ -262,7 +262,7 @@ class RegisterCfg:
     # if the block moves over 1 m from initial poses
     finish_guard: bool = True
     # poses stage (automatic LingBot run, register.mode external without user-given external poses. stages/poses.py)
-    # torch.compile. null = auto (off on Windows -> --no-compile, same as the 12-03 lab PC)
+    # torch.compile. null = auto (off on Windows -> --no-compile, same as the 12-03 test PC)
     lingbot_compile: bool | None = None
     # appended to infer.py as-is (only names confirmed with --help)
     lingbot_args: list[str] = field(default_factory=list)

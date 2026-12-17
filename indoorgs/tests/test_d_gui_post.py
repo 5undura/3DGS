@@ -101,7 +101,7 @@ def test_walls_endpoint(client):
 
 
 def test_walls_missing_files(client):
-    d = client.get("/api/walls/room_b117").json()
+    d = client.get("/api/walls/room_r101").json()
     assert d["planes"] is None and d["run"] is None and d["snap"] is None and d["textures"] == []
     assert client.get("/api/walls/nope").status_code == 404
     assert client.get("/api/walls/corridor1?run=zzz").status_code == 404
@@ -119,7 +119,7 @@ def test_texture_files(client):
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert client.get("/api/walls/corridor1/tex/corridor1_w1.src.png").status_code == 200
     assert client.get("/api/walls/corridor1/tex/none.png").status_code == 404
-    assert client.get("/api/walls/room_b117/tex/corridor1_w1.png").status_code == 404
+    assert client.get("/api/walls/room_r101/tex/corridor1_w1.png").status_code == 404
 
 
 @pytest.mark.parametrize("name", ["..%2F..%2F..%2Fsecret.png", "..%2Fplanes.json", "corridor1_w1.json",

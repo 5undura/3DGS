@@ -9,7 +9,7 @@ DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
 
 def test_demo_loads():
     cfg = config.load(DEMO / "project.yaml")
-    assert [s.name for s in cfg.sections] == ["corridor1", "room_b117"]
+    assert [s.name for s in cfg.sections] == ["corridor1", "room_r101"]
     assert cfg.train.trainer == "brush" and cfg.fill.holes_only
 
 

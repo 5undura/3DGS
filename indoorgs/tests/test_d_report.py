@@ -34,7 +34,7 @@ def test_report_without_space(tmp_path):
 
 def test_report_with_results(tmp_path):
     root = _copy(tmp_path)
-    sec = root / "sections" / "room_b117"
+    sec = root / "sections" / "room_r101"
     schemas.write_json(sec / "frames" / "done.json", {"version": 1, "fps": 24.0, "count": 1540})
     schemas.write_json(sec / "diagnose.json", {"version": 1, "registered": 1072, "total": 1084, "reproj_error_px": 0.96,
                                                "teleports": [], "outside_space": ["f_00002_000024.jpg"],
@@ -48,7 +48,7 @@ def test_report_with_results(tmp_path):
     run2 = sec / "train" / "lichtfeld_quality"
     schemas.write_json(run2 / "stats.json", {"version": 1, "count": 2900000, "translucent_ratio": 0.494, "needle_ratio": 0.01})
     (sec / "train" / "brush_x_failed_20260101").mkdir()
-    schemas.write_json(root / "merged" / "layout.json", {"version": 1, "sections": {"room_b117": [[1, 0, 0, 0]] * 4}})
+    schemas.write_json(root / "merged" / "layout.json", {"version": 1, "sections": {"room_r101": [[1, 0, 0, 0]] * 4}})
 
     html = write_report(Project(root)).read_text(encoding="utf-8")
     assert "1,540" in html and "1,072" in html and "26.79" in html

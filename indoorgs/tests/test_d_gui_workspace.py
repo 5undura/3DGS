@@ -31,9 +31,9 @@ def client(proj):
 
 
 @pytest.mark.parametrize("fn, want", [("1.MP4", "video1"), ("복도 1.mp4", "video1"), ("corridor A.mov", "corridor_A"),
-                                      ("한글.mp4", "video"), ("room_b117.mp4", "room_b117_2")])
+                                      ("한글.mp4", "video"), ("room_r101.mp4", "room_r101_2")])
 def test_section_name(fn, want):
-    assert workspace.section_name_from(fn, {"room_b117", "corridor1"}) == want
+    assert workspace.section_name_from(fn, {"room_r101", "corridor1"}) == want
 
 
 def test_add_section_by_path_keeps_comments(client, proj, tmp_path):
@@ -47,7 +47,7 @@ def test_add_section_by_path_keeps_comments(client, proj, tmp_path):
     text = (proj / "project.yaml").read_text(encoding="utf-8")
     assert text.startswith("# Format example")                       # comments kept
     cfg = config_mod.parse(yaml.safe_load(text))
-    assert [s.name for s in cfg.sections] == ["corridor1", "room_b117", "video3"]
+    assert [s.name for s in cfg.sections] == ["corridor1", "room_r101", "video3"]
     assert cfg.sections[-1].video == v.as_posix()
     assert v.read_bytes() == before                            # video untouched
     names = [s["name"] for s in client.get("/api/project").json()["sections"]]
@@ -122,9 +122,9 @@ def test_cameras_empty(client):
 
 def test_notices_failed_stage(client, proj):
     (proj / "logs").mkdir(exist_ok=True)
-    (proj / "logs" / "room_b117_extract.log").write_text("[1] extract: 시작\n[2] extract: 실패 영상 없음: x.mp4\n", encoding="utf-8")
+    (proj / "logs" / "room_r101_extract.log").write_text("[1] extract: 시작\n[2] extract: 실패 영상 없음: x.mp4\n", encoding="utf-8")
     n = client.get("/api/notices").json()["notices"]
-    assert any(x["level"] == "error" and "room_b117: Extract Frames failed: 영상 없음" in x["text"] for x in n)
+    assert any(x["level"] == "error" and "room_r101: Extract Frames failed: 영상 없음" in x["text"] for x in n)
 
 
 def test_upload_video_path_is_absolute(client, proj):

@@ -95,7 +95,7 @@ def layout(name: str) -> Layout:
         upper_l = _row("r", [12, 18, 21, 24], 14, 18.5, 14)                       # B114~B116
         upper_r = _row("r", [27, 33, 41, 49], 14, 21, 1)                         # B101~B103
         items = [corr] + below + upper_l + upper_r
-        items += [Item("r17", "room", [(4, 14, 12, 18.5)], "B117"), Item("r4", "room", [(50, 9, 56, 16)], "B104"),
+        items += [Item("r17", "room", [(4, 14, 12, 18.5)], "B120"), Item("r4", "room", [(50, 9, 56, 16)], "B104"),
                   Item("r6", "room", [(42.5, 5, 50, 9)], "B106"),
                   Item("stair", "void", [(24, 14, 27, 25)]), Item("v1", "void", [(4, 0, 26, 3)]),
                   Item("v2", "void", [(26, 0, 42.5, 3)]), Item("v3", "void", [(27, 21, 49, 23)])]

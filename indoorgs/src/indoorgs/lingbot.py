@@ -2,7 +2,7 @@
 Used by stages/poses.py, cli init/check and the GUI.
 
 **CC BY-NC 4.0 (non-commercial)**: code and weights. LingBot is not vendored; a separate venv/clone/weights is used.
-Actual invocation (experiments/lingbot/README.md sections 3-4, Windows lab PC 12-03, 12-04):
+Actual invocation (experiments/lingbot/README.md sections 3-4, Windows test PC 12-03, 12-04):
   <venv python> <clone>/infer.py --checkpoint <weights>/model_weights.pt --config <weights>/config.json
       --images <frames> --output <new folder> --no-depth [--no-compile]   (no --no-depth with register.lingbot_depth)
   - Windows: flashinfer is Linux-only -> indoorgs/_vendor/flashinfer_shim first on PYTHONPATH (upstream untouched)
@@ -234,7 +234,7 @@ def _summary(c: dict) -> str:
 
 # ---------------- discovery (indoorgs init, GUI new project) ----------------
 def default_roots(env: dict | None = None) -> list[Path]:
-    """Common locations: <system drive>/3DGS/lingbot (same as lab PCs), ~/lingbot, ~/3DGS/lingbot."""
+    """Common locations: <system drive>/3DGS/lingbot (same as the test PCs), ~/lingbot, ~/3DGS/lingbot."""
     explicit = env is not None   # a given env is used as is (tests pass {"PATH": ""}: no real C:/tools)
     env = os.environ if env is None else env
     out = []

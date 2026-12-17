@@ -10,7 +10,7 @@ SuperSplat 분홍 배경에서 보이는 것 그대로 잼: 걸어간 길 위 �
 눈 자리: 건물 좌표(z 위)로 옮긴 카메라 중심을 --spacing m 간격으로 솎아 최대 --eyes 곳, 높이는 카메라 높이 + --eye-dz.
 방향: 수평 --yaws 방향 x 숙임 --pitches (도, + 위). 화면 --res 가로, 시야 90도.
 모든 PLY 를 같은 명령·같은 --cams·--layout 으로 재야 비교 가능 (눈 자리가 같음). 결과 <out>/<ply 이름>_pixel.json (+ 최악 그림).
-합격 시험 (실습실, 학습 0회): 기록된 SuperSplat 순서 v3 > v5 > v6 > v4 (바닥·흰 벽), 구간 PLY ≈ 0 을 재현하는지.
+합격 시험 (테스트 PC, 학습 0회): 기록된 SuperSplat 순서 v3 > v5 > v6 > v4 (바닥·흰 벽), 구간 PLY ≈ 0 을 재현하는지.
 """
 from __future__ import annotations
 

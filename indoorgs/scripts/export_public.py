@@ -128,6 +128,10 @@ def main(argv=None) -> int:
             shutil.copy2(p, dst / "docs" / name)
     for name in EXCLUDE:
         (dst / name).unlink(missing_ok=True)
+    c = dst / "CONTRACT.md"
+    if c.exists():                        # working rules of this repository's two sessions (commit author etc.)
+        c.write_text("".join(ln for ln in c.read_text(encoding="utf-8").splitlines(True) if "커밋 작성자" not in ln),
+                     encoding="utf-8")
     if not a.with_history_docs:          # README links it; point the link at the technical report instead
         r = dst / "README.md"
         r.write_text(r.read_text(encoding="utf-8").replace(

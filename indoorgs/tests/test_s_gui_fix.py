@@ -123,7 +123,7 @@ def realign_project(tmp_path):
     root = tmp_path / "demo"
     shutil.copytree(DEMO, root)
     pr = Project(root)
-    sp = pr.section("room_b117")
+    sp = pr.section("room_r101")
     col = sp.colmap
     col.mkdir(parents=True)
     for m in ("matching.done", "pass1.done", "candidates.done", "verify.done", "mapper.done", "db.db"):
@@ -139,16 +139,16 @@ def realign_project(tmp_path):
 
 def test_realign_check_and_run_order(tmp_path, monkeypatch):
     pr, sp = realign_project(tmp_path)
-    c = realign.check(pr, "room_b117")
+    c = realign.check(pr, "room_r101")
     assert not c["ok"] and "Checkpoints not changed yet" in c["reason"]
     os.utime(sp.path_json, None)
     os.utime(sp.priors, (sp.path_json.stat().st_mtime - 10,) * 2)
-    assert realign.check(pr, "room_b117")["ok"]
+    assert realign.check(pr, "room_r101")["ok"]
     assert "walking route" in realign.check(pr, "corridor1")["reason"]                           # no walking route
     schemas.write_json(sp.colmap / "register.json", {"version": 1, "mode": "anchored"})
-    assert not realign.check(pr, "room_b117")["ok"]
+    assert not realign.check(pr, "room_r101")["ok"]
     schemas.write_json(sp.colmap / "register.json", {"version": 1, "mode": "pair_verify", "pair_verify": {"pairs": 1}})
-    p = realign.plan(pr, "room_b117")
+    p = realign.plan(pr, "room_r101")
     assert p["ok"] and p["realign"] and p["sections"][0]["stages"][1]["stage"] == "register"
     assert p["sections"][0]["stages"][1]["minutes"] == list(realign.REGISTER_MINUTES)
     assert "from pass 2" in p["text"] and "merge later" in p["text"]       # corridor1 not finished
@@ -160,16 +160,16 @@ def test_realign_check_and_run_order(tmp_path, monkeypatch):
     from indoorgs.stages import base
     monkeypatch.setattr(base, "run_all", fake_run_all)
     monkeypatch.setattr(realign, "prepare", lambda project, section, log=print: calls.append("prepare"))
-    assert realign.run(pr, "room_b117", echo=None)
-    assert calls == [("room_b117", "prior", "prior"), "prepare", ("room_b117", None, "diagnose")]
+    assert realign.run(pr, "room_r101", echo=None)
+    assert calls == [("room_r101", "prior", "prior"), "prepare", ("room_r101", None, "diagnose")]
     monkeypatch.setattr(realign, "others_done", lambda project, section: True)
     calls.clear()
-    assert realign.run(pr, "room_b117", echo=None)
+    assert realign.run(pr, "room_r101", echo=None)
     assert calls[-1] == (None, None, "merge")
     os.utime(sp.priors, None)
     os.utime(sp.path_json, (sp.priors.stat().st_mtime - 5,) * 2)
     with pytest.raises(realign.RealignError):
-        realign.run(pr, "room_b117", echo=None)
+        realign.run(pr, "room_r101", echo=None)
 
 
 def test_gui_realign_and_offset_api(tmp_path):
@@ -179,19 +179,19 @@ def test_gui_realign_and_offset_api(tmp_path):
     from indoorgs.gui.server import create_app
     pr, sp = realign_project(tmp_path)
     cl = TestClient(create_app(pr.root))
-    j = cl.get("/api/run/plan", params={"section": "room_b117", "realign": 1}).json()
+    j = cl.get("/api/run/plan", params={"section": "room_r101", "realign": 1}).json()
     assert j["realign"] and not j["ok"] and j["reason"]
-    r = cl.post("/api/run/realign", json={"section": "room_b117"})
+    r = cl.post("/api/run/realign", json={"section": "room_r101"})
     assert r.status_code == 400 and "Checkpoints" in r.json()["detail"]
     assert cl.post("/api/run/realign", json={"section": "nope"}).status_code == 404
     # manual offset
-    assert cl.get("/api/sections/room_b117/offset").json()["exists"] is False
-    r = cl.put("/api/sections/room_b117/offset", json={"dx": 1.234, "dy": -0.06, "yaw_deg": 12.6, "pivot": [1, 2]})
+    assert cl.get("/api/sections/room_r101/offset").json()["exists"] is False
+    r = cl.put("/api/sections/room_r101/offset", json={"dx": 1.234, "dy": -0.06, "yaw_deg": 12.6, "pivot": [1, 2]})
     assert r.status_code == 200 and (r.json()["dx"], r.json()["dy"], r.json()["yaw_deg"]) == (1.2, -0.1, 13.0)
-    g = cl.get("/api/sections/room_b117/offset").json()
+    g = cl.get("/api/sections/room_r101/offset").json()
     assert g["exists"] and g["pivot"] == [1.0, 2.0]
-    assert cl.put("/api/sections/room_b117/offset", json={"dx": "a"}).status_code == 400
-    assert cl.put("/api/sections/room_b117/offset", json={"dx": 99}).status_code == 400
+    assert cl.put("/api/sections/room_r101/offset", json={"dx": "a"}).status_code == 400
+    assert cl.put("/api/sections/room_r101/offset", json={"dx": 99}).status_code == 400
 
 
 # ---------------- Adjust Position -> merge ----------------

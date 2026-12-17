@@ -21,7 +21,7 @@ STATIC = Path(__file__).resolve().parents[1] / "src" / "indoorgs" / "gui" / "sta
 def proj(tmp_path):
     root = tmp_path / "demo"
     shutil.copytree(DEMO, root)
-    # fake video: point room_b117's video path at a file inside the project
+    # fake video: point room_r101's video path at a file inside the project
     video = root / "v.mp4"
     video.write_bytes(bytes(range(256)) * 4)          # 1024 bytes
     y = (root / "project.yaml").read_text(encoding="utf-8").replace("D:/capture/5.MP4", video.as_posix())
@@ -38,7 +38,7 @@ def test_index_and_project(client):
     assert "IndoorGS" in client.get("/").text
     assert client.get("/static/app.js").status_code == 200
     p = client.get("/api/project").json()
-    assert [s["name"] for s in p["sections"]] == ["corridor1", "room_b117"]
+    assert [s["name"] for s in p["sections"]] == ["corridor1", "room_r101"]
     assert p["has_space"] and "report" in p["stages"]
 
 
@@ -102,7 +102,7 @@ def test_plan_roundtrip(client, proj):
     r = client.put("/api/plan", json=plan)
     assert r.status_code == 200, r.text
     saved = schemas.load_plan(proj / "floorplan" / "plan.json")
-    assert {x.id for x in saved.rooms} == {"corridor1", "b117", "r3"}
+    assert {x.id for x in saved.rooms} == {"corridor1", "r101", "r3"}
     assert saved.room_at(1.0, 2.0).id == "corridor1"
     assert client.get("/api/plan").json()["rooms"][0]["box"]["center"] == [1.0, 2.0]
 
@@ -138,20 +138,20 @@ def test_path_roundtrip(client, proj):
 def test_status(client):
     st = client.get("/api/status").json()
     cells = {(r["section"], r["stage"]): r["state"] for r in st["rows"]}
-    assert cells[("room_b117", "extract")] == "todo"
+    assert cells[("room_r101", "extract")] == "todo"
     assert cells[("corridor1", "prior")] == "skip"
     assert cells[("*", "report")] == "todo"
 
 
 def test_status_fail_from_log(client, proj):
     (proj / "logs").mkdir(exist_ok=True)
-    (proj / "logs" / "room_b117_extract.log").write_text("[10:00:00] extract: 시작\n[10:00:01] extract: 실패 영상 없음\n", encoding="utf-8")
+    (proj / "logs" / "room_r101_extract.log").write_text("[10:00:00] extract: 시작\n[10:00:01] extract: 실패 영상 없음\n", encoding="utf-8")
     cells = {(r["section"], r["stage"]): r for r in client.get("/api/status").json()["rows"]}
-    assert cells[("room_b117", "extract")]["state"] == "fail"
-    assert cells[("room_b117", "extract")]["log"] == "room_b117_extract.log"
+    assert cells[("room_r101", "extract")]["state"] == "fail"
+    assert cells[("room_r101", "extract")]["log"] == "room_r101_extract.log"
     logs = client.get("/api/logs").json()
-    assert logs[0]["name"] == "room_b117_extract.log"
-    tail = client.get("/api/logs/room_b117_extract.log?n=1").json()["lines"]
+    assert logs[0]["name"] == "room_r101_extract.log"
+    tail = client.get("/api/logs/room_r101_extract.log?n=1").json()["lines"]
     assert tail == ["[10:00:01] extract: 실패 영상 없음"]
 
 
@@ -163,24 +163,24 @@ def test_log_traversal_rejected(client, name):
 
 
 def test_video_range(client):
-    full = client.get("/api/sections/room_b117/video")
+    full = client.get("/api/sections/room_r101/video")
     assert full.status_code == 200 and len(full.content) == 1024
     assert full.headers["accept-ranges"] == "bytes"
-    r = client.get("/api/sections/room_b117/video", headers={"Range": "bytes=10-19"})
+    r = client.get("/api/sections/room_r101/video", headers={"Range": "bytes=10-19"})
     assert r.status_code == 206
     assert r.headers["content-range"] == "bytes 10-19/1024"
     assert r.content == bytes(range(10, 20))
-    r = client.get("/api/sections/room_b117/video", headers={"Range": "bytes=1000-"})
+    r = client.get("/api/sections/room_r101/video", headers={"Range": "bytes=1000-"})
     assert r.status_code == 206 and len(r.content) == 24
-    r = client.get("/api/sections/room_b117/video", headers={"Range": "bytes=-4"})
+    r = client.get("/api/sections/room_r101/video", headers={"Range": "bytes=-4"})
     assert r.content == bytes([252, 253, 254, 255])
-    assert client.get("/api/sections/room_b117/video", headers={"Range": "bytes=5000-"}).status_code == 416
+    assert client.get("/api/sections/room_r101/video", headers={"Range": "bytes=5000-"}).status_code == 416
     assert client.get("/api/sections/corridor1/video").status_code == 404        # no video
     assert client.get("/api/sections/..%2F..%2Fproject.yaml/video").status_code == 404
 
 
 def test_run_in_background(client, proj):
-    r = client.post("/api/run", json={"section": "room_b117", "until": "extract"})
+    r = client.post("/api/run", json={"section": "room_r101", "until": "extract"})
     assert r.status_code == 200
     for _ in range(600):                              # slow CI runners (Windows) need up to ~30 s
         s = client.get("/api/run/state").json()

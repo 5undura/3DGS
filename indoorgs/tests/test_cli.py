@@ -76,21 +76,21 @@ def test_init_photo_folder_picks_matcher(tmp_path, capsys, monkeypatch):
 def test_prior_stage_runs_on_demo(tmp_path):
     root = tmp_path / "demo"
     shutil.copytree(DEMO, root)
-    frames = root / "sections" / "room_b117" / "frames"
+    frames = root / "sections" / "room_r101" / "frames"
     frames.mkdir(parents=True)
     for i in range(10):
         (frames / f"f_{i + 1:05d}_{i * 240:06d}.jpg").write_bytes(b"")
     schemas.write_json(frames / "done.json", {"version": 1, "fps": 24.0, "count": 10})
     p = Project(root)
     st = {(s, n): v for s, n, v in status(p)}
-    assert st[("room_b117", "extract")] == "done"
-    assert st[("room_b117", "prior")] == "todo"
+    assert st[("room_r101", "extract")] == "done"
+    assert st[("room_r101", "prior")] == "todo"
     assert st[("corridor1", "prior")] == "skip"          # no path
-    ok = run_all(p, only_section="room_b117", echo=None)
+    ok = run_all(p, only_section="room_r101", echo=None)
     assert not ok                                          # register fails: no COLMAP path
-    pri = json.loads((root / "sections" / "room_b117" / "colmap" / "priors.json").read_text(encoding="utf-8"))
+    pri = json.loads((root / "sections" / "room_r101" / "colmap" / "priors.json").read_text(encoding="utf-8"))
     assert len(pri["frames"]) == 10
-    log = (root / "logs" / "room_b117_register.log").read_text(encoding="utf-8")
+    log = (root / "logs" / "room_r101_register.log").read_text(encoding="utf-8")
     assert "COLMAP not found" in log
 
 

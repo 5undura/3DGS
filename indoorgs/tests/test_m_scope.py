@@ -203,13 +203,13 @@ def test_gui_scope_roundtrip(tmp_path):
     c = TestClient(create_app(root))
     g = c.get("/api/sections/corridor1/scope").json()
     assert g["rooms"] == [] and g["source"] == "auto" and g["auto_basis"] is None and g["auto_rooms"] == []
-    g = c.get("/api/sections/room_b117/scope").json()                  # with a route, rooms the route passes through
+    g = c.get("/api/sections/room_r101/scope").json()                  # with a route, rooms the route passes through
     assert g["auto_basis"] == "path" and g["auto_rooms"]
-    r = c.put("/api/sections/corridor1/scope", json={"rooms": ["corridor1", "b117"]})
+    r = c.put("/api/sections/corridor1/scope", json={"rooms": ["corridor1", "r101"]})
     assert r.status_code == 200, r.text
-    assert schemas.read_json(root / "sections" / "corridor1" / "scope.json")["rooms"] == ["corridor1", "b117"]
+    assert schemas.read_json(root / "sections" / "corridor1" / "scope.json")["rooms"] == ["corridor1", "r101"]
     g = c.get("/api/sections/corridor1/scope").json()
-    assert g["source"] == "manual" and g["origin"] == "scope.json" and g["rooms"] == ["corridor1", "b117"]
+    assert g["source"] == "manual" and g["origin"] == "scope.json" and g["rooms"] == ["corridor1", "r101"]
     r = c.put("/api/sections/corridor1/scope", json={"rooms": ["nope"]})
     assert r.status_code == 400 and "nope" in r.json()["detail"]
     assert c.put("/api/sections/corridor1/scope", json={"rooms": "x"}).status_code == 400
@@ -218,9 +218,9 @@ def test_gui_scope_roundtrip(tmp_path):
     assert c.get("/api/sections/nope/scope").status_code == 404
     # rooms in project.yaml cannot be changed from the GUI
     y = (root / "project.yaml").read_text(encoding="utf-8").replace(
-        "video: D:/capture/5.MP4", "video: D:/capture/5.MP4\n    rooms: [b117]")
+        "video: D:/capture/5.MP4", "video: D:/capture/5.MP4\n    rooms: [r101]")
     (root / "project.yaml").write_text(y, encoding="utf-8")
-    g = c.get("/api/sections/room_b117/scope").json()
-    assert g["origin"] == "project.yaml" and g["rooms"] == ["b117"]
-    r = c.put("/api/sections/room_b117/scope", json={"rooms": ["corridor1"]})
+    g = c.get("/api/sections/room_r101/scope").json()
+    assert g["origin"] == "project.yaml" and g["rooms"] == ["r101"]
+    r = c.put("/api/sections/room_r101/scope", json={"rooms": ["corridor1"]})
     assert r.status_code == 400 and "project.yaml" in r.json()["detail"]

@@ -2,7 +2,7 @@
 
 One floor plan (plan.json) per project, one video per section. A video may cover only part of the plan
 (one room, one corridor), so each section sets its "captured rooms".
-- Manual: sections/<name>/scope.json {"version": 1, "rooms": ["b117"]} (written by the GUI route tab)
+- Manual: sections/<name>/scope.json {"version": 1, "rooms": ["r101"]} (written by the GUI route tab)
     or project.yaml sections[].rooms. Both set and different = error (no override rule; set only one).
 - Empty list / no file = auto: rooms containing cameras (walls/planes.rooms_for_cameras).
 Used by: walls (rooms to build planes for), merge (overlap crop), GUI.

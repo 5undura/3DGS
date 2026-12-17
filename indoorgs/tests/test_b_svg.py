@@ -12,7 +12,7 @@ SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1
   <path d="M 0 350 H 300 V 550 H 0 Z"/>
   <polyline points="600,350 1000,350 1000,550"/>
   <path d="M1000 550 L 600 550 v -200"/>
-  <text x="10" y="10">B117</text>
+  <text x="10" y="10">B120</text>
 </svg>"""
 
 

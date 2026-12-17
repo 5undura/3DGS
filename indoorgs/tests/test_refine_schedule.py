@@ -1,4 +1,4 @@
-"""Automatic start tolerance for revisit refinement (lab PC 5090 corridor 2: a 411 px group isn't merged from an
+"""Automatic start tolerance for revisit refinement (RTX 5090 test PC corridor 2: a 411 px group isn't merged from an
 80 px start)."""
 from indoorgs import config
 from indoorgs.stages.register import _refine_settings, refine_schedule_for

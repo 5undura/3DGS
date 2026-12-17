@@ -44,7 +44,7 @@ def test_frame_time_and_priors():
     assert frame_time("f_00012_000240.jpg", 24.0) == pytest.approx(10.0)
     with pytest.raises(ValueError):
         frame_time("img_1.jpg", 24)
-    cam = schemas.load_path(DEMO / "sections" / "room_b117" / "path.json")
+    cam = schemas.load_path(DEMO / "sections" / "room_r101" / "path.json")
     names = [f"f_{i + 1:05d}_{i * 24:06d}.jpg" for i in range(90)]  # every 1 s, 0-89 s
     priors, warnings = build_priors(cam, names, 24.0)
     assert priors["coordinate_system"] == "CARTESIAN" and len(priors["frames"]) == 90
@@ -56,7 +56,7 @@ def test_frame_time_and_priors():
 
 def test_demo_path_stays_inside_rooms():
     plan = schemas.load_plan(DEMO / "floorplan" / "plan.json")
-    m = PathModel(schemas.load_path(DEMO / "sections" / "room_b117" / "path.json"))
+    m = PathModel(schemas.load_path(DEMO / "sections" / "room_r101" / "path.json"))
     for t in range(0, 81):
         x, y, _ = m.position(t)
         assert plan.room_at(x, y) is not None, (t, x, y)

@@ -51,7 +51,9 @@ Measured on the validation building (details in `docs/TECH_REPORT.md`):
 - [COLMAP](https://github.com/colmap/colmap) **4.2.1** (BSD) — the verified version
 - [Brush](https://github.com/ArthurBrussee/brush) **0.3.0** (Apache 2.0) — the default trainer
 - Disk: roughly 5–7 GB per 1,000 images (`indoorgs run` prints an estimate and checks free space first)
-- Time (RTX 5090, 5 sections / 7,200 images): registration 3–4 h per section, section training ~20 min each,
+- Time, one room from a photo folder (RTX 5090, 199 photos in shuffled order, all defaults): about 12 min end to end
+  (registration 4.5 min, training 6.5 min, the rest ~1 min).
+- Time, a whole floor (RTX 5090, 5 sections / 7,200 images): registration 3–4 h per section, section training ~20 min each,
   link ~8 h (COLMAP's bundle adjustment runs on the CPU), joint ~30 min.
 
 Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map (CC BY-NC — non-commercial only,
