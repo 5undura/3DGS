@@ -372,7 +372,7 @@ v12_noseed = `walls.seed: false` (data_clean, 점 1,508,968개, 시드 0) — PS
   | 시드 점 + prep 방식 init.ply, 시드 일반 점 (v23) | 30.489 | 30.328 | **30.409** | 60 / 55 |
   | 기본값 (init.ply + 납작 시드 0.6) | 30.448 | 30.436 | 30.442 | 34 / 35 |
 
-  → room6 손해(기본값 −0.08)의 대부분은 **prep 이 SfM 점을 init.ply 로 다시 쓰는 것**(v23 − v19 = −0.086, 두 seed 같은 방향)이고, 시드 점 자체(v19 − 무시드 −0.028)와 납작 시드(기본값 − v23 = +0.033, 오히려 회복)는 작다. 복도 대조군(`v4_init_ctrl`)에서 무해했던 init.ply 경로가 SfM 점 28.7만 개인 room6 에서는 손해. 다음 수: `prep.flat_seed_ply` 가 SfM 점을 Brush 의 실제 초기화와 같게 쓰거나(크기·회전·불투명도·SH 차수 확인 필요) 시드만 더하는 방법. 폴더 `C:\3DGS\exp_prep\v19_room6_det_noflat_s1`, `v23_room6_init_ctrl_s1`.
+  → (Fable 검수로 고침) **미확정**: init.ply 경로 런 7개(v20~v23·기본값, 30.328~30.489, 평균 30.436)가 v19 두 런(30.459·30.531)보다 평균 약 0.06 낮다. 방향은 같지만, init.ply 경로는 Brush 의 COLMAP 초기화 난수 뽑기를 건너뛰어 같은 `--seed` 라도 짝이 아니고, v23 두 seed 사이 차(0.161)가 효과보다 크다(v23_s1 한 런이 끌고 감). Brush 0.3.0 소스(`gaussian_splats.rs from_raw`, 이웃 2개 평균 × 0.5, 무작위 회전, 불투명도 0.1~0.25, SH0 → `with_sh_degree` 로 넓힘)와 prep 의 흉내 공식은 같음 → 고칠 값 없음. 가르기: v25(위치·색만 담은 init.ply, 나머지는 Brush 가 만듦) + v19·v23 seed 2. 이전 문구: 시드 점 자체(v19 − 무시드 −0.028)와 납작 시드(기본값 − v23 = +0.033, 오히려 회복)는 작다. 복도 대조군(`v4_init_ctrl`)에서 무해했던 init.ply 경로가 SfM 점 28.7만 개인 room6 에서는 손해. 다음 수: `prep.flat_seed_ply` 가 SfM 점을 Brush 의 실제 초기화와 같게 쓰거나(크기·회전·불투명도·SH 차수 확인 필요) 시드만 더하는 방법. 폴더 `C:\3DGS\exp_prep\v19_room6_det_noflat_s1`, `v23_room6_init_ctrl_s1`.
 - 검출 방 4개(room3~6) + 복도 모두 새 시점 벽 비침이 같거나 줄었고(room5 만 잡음 수준 +1), PSNR 은 −0.09 ~ +0.26. 단 room3 은 seed 1회.
 
 ## 불투명도별 벽 눈 확인 (12-17, 큐 6, SuperSplat 대신 CPU 불투명도 지도)
