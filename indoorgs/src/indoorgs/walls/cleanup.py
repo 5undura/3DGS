@@ -421,8 +421,8 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
                     faint: float = 0.1, iso_voxel: float = 0.05, solid_opacity: float = 0.25, iso_k: int = 4,
                     iso_m: float = 0.15, big_rel: float = 4.0, big_min: float = 0.05, big_max_opacity: float = 0.5,
                     cluster_voxel: float = 0.10, cluster_min_opacity: float = 0.1, cluster_max: int | None = None,
-                    cam_radius: float = 0.2, face_keep: float = 0.10, face_uv_margin: float = 0.05
-                    ) -> tuple[GaussianPly, dict]:
+                    cam_radius: float = 0.2, face_keep: float = 0.10, face_uv_margin: float = 0.05,
+                    unit: float = 1.0) -> tuple[GaussianPly, dict]:
     """Remove floaters inside rooms. Reasons (counted once, first match wins, info["removed_by"]):
     If model (indoorgs.colmap.model.Model, registration in plan coords) is given, also use real-data criteria C/D from
     tools/fill/clean_section.py (values used for corridor 1; A below floor / B above ceiling are done by
@@ -454,8 +454,15 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
     Protected (never removed): with planes, anything with |signed distance| < face_keep to any plane and inside its
     extent (uv_margin) (near planes is snap/repair's job). With plan, anything outside all rooms (polygon +
     floor..ceiling) (behind walls is snap.remove_behind_walls's job; outside the plan past doors is kept).
-    Isolation alone never removes (splat-repair: dark corners and thin objects are sparse too)."""
+    Isolation alone never removes (splat-repair: dark corners and thin objects are sparse too).
+    unit: model units per metre. Every length option above is in metres and is multiplied by unit (sections in
+    arbitrary COLMAP units, P14-2: at 4.8 m/unit the 0.2 'm' camera sphere was 0.96 m and dug into walls)."""
     from scipy.spatial import cKDTree
+
+    if unit != 1.0:
+        air_gap, air_wall, iso_voxel, iso_m, big_min = (v * unit for v in (air_gap, air_wall, iso_voxel, iso_m, big_min))
+        cluster_voxel, cam_radius, face_keep, face_uv_margin = (v * unit for v in (cluster_voxel, cam_radius, face_keep,
+                                                                                   face_uv_margin))
 
     plyio.check_required(ply.names)
     d = ply.data
@@ -501,7 +508,8 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
 
     # C see-through, D air (when model is given, clean_section.py)
     if model is not None and model.points:
-        through, agree = see_through_votes(P, model, max_views=through_views)
+        through, agree = see_through_votes(P, model, max_views=through_views, near=0.10 * unit,
+                                           front_gap=0.21 * unit)
         rc = (through >= through_min) & (through > through_ratio * agree) & (reason == 0)
         reason[rc] = 5
         info["n_through_votes"] = int(np.sum(through > 0))
@@ -578,7 +586,7 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
                       "cluster_voxel": cluster_voxel, "cluster_min_opacity": cluster_min_opacity,
                       "cluster_max": cluster_max, "cam_radius": cam_radius, "face_keep": face_keep,
                       "model": model is not None, "through_min": through_min, "through_ratio": through_ratio,
-                      "air_gap": air_gap, "air_wall": air_wall}
+                      "air_gap": air_gap, "air_wall": air_wall, "unit": unit}
     return out, info
 
 
@@ -681,12 +689,14 @@ def _step_keys(fn) -> set[str]:
 
 
 def cleanup_file(in_ply, out_ply, *, planes=None, plan=None, cameras=None, model=None, removed_ply=None,
-                 steps=("floaters", "huge", "needles", "sh"), **opts) -> dict:
+                 steps=("floaters", "huge", "needles", "sh"), unit: float | None = 1.0, **opts) -> dict:
     """Read -> run steps in order -> write a new file. Refuses in_ply == out_ply (never overwrite the original).
     opts: per-step option dicts, e.g. needles={"max_pieces": 4}, floaters={"cam_radius": 0.3}. Unknown steps/options
     raise TypeError. planes/plan/cameras/model go to floaters only. With removed_ply, splats removed by floaters/huge
     are written separately (like clean_section.py, to check no real objects were removed). Returns
-    quality_before/after, per-step info, elapsed seconds."""
+    quality_before/after, per-step info, elapsed seconds.
+    unit: model units per metre for the metre thresholds of floaters and huge (1.0 = metres / plan coords). None = unit
+    unknown: those two steps are skipped (info["skipped"]), since removing by a guessed size can eat walls."""
     bad = set(opts) - set(STEPS)
     if bad:
         raise TypeError(f"unknown options {sorted(bad)} (steps: {sorted(STEPS)})")
@@ -711,7 +721,14 @@ def cleanup_file(in_ply, out_ply, *, planes=None, plan=None, cameras=None, model
     removed: list[np.ndarray] = []
     for name in steps:
         t = time.perf_counter()
+        if unit is None and name in ("floaters", "huge"):
+            info.setdefault("skipped", {})[name] = "model unit unknown (no floor found for a metric scale)"
+            continue
         kw = dict(opts.get(name, {}))
+        if name == "floaters" and unit != 1.0:
+            kw.setdefault("unit", unit)
+        if name == "huge" and unit != 1.0:
+            kw["max_axis"] = kw.get("max_axis", HUGE_AXIS) * unit
         if name == "floaters":
             kw.update(planes=planes, plan=plan, cameras=cameras, model=model)
         if name in ("floaters", "huge") and removed_ply is not None:

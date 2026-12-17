@@ -170,7 +170,7 @@
 - 함께: v0_seed1~3 을 --support 5 로 두 자에 재서 필터 건 자의 잡음 폭(CPU). 그 뒤 v11 seed 1 1회로 (b) 확정 여부.
 
 ### P14. 저장소 검토 4회차: 일반화 — 낯선 데이터셋에서 막히는 곳 (Fable, 12-17 10:00, 읽기 전용, CPU 합성 데이터로 일부 확인)
-- 상태: 3 완료 (PC, 12-17 10:20, 테스트 733 통과, 새 테스트는 고치기 전 실패 확인). 나머지 대기(클라우드)
+- 상태: 3 완료 (PC, 12-17 10:20, 테스트 733 통과, 새 테스트는 고치기 전 실패 확인). 2 완료 (클라우드, 12-17): 도면 좌표가 아닌 구간은 cleanup 의 미터 문턱(floaters 전부·see-through near/front_gap·huge max_axis)에 '단위/m' 를 곱한다. 단위 = walls.detect frame 의 m_per_unit, 없으면 section_frame 카메라 높이 스케일. 바닥을 못 찾으면 floaters·huge 를 건너뛰고 clean.json `skipped` 에 남긴다. 0.05·4.8 단위 테스트(같은 스플랫 제거). 나머지 대기(클라우드)
 - 1 [일반화·높음] 도면 없는 경로는 순정 COLMAP mapper 1회, 일부만 정합돼도 성공 — `stages/register.py:533-535,764,1238,1386,273-284`, `stages/qa.py:62-101`. 흰 벽·순서 없는 사진에서 모델이 쪼개지면 가장 큰 조각(예 600장 중 120장)으로 끝까지 가고 qa ok. → S: 등록 비율 < `register.min_registered_frac`(0.7) 이거나 모델 2개 이상이면 조각별 장수를 로그·report·qa 게이트에, exhaustive·구간 분할 안내. README "Robust registration for white walls" 는 "도면+경로가 있을 때" 로. L: 1차 자세를 자기 prior 로 쓰는 도면 없는 pair_verify.
 - 2 [일반화·높음, 실행 확인] cleanup(floaters) 이 도면 없는 구간에서 미터 상수를 COLMAP 임의 단위에 그대로 — `stages/snap.py:350-358`, `walls/cleanup.py:417-424` (cam_radius 0.2, cluster_voxel 0.10, iso_voxel 0.05, iso_m 0.15, big_min 0.05). 합성 복도: 1 단위 = 4.8 m 면 6.5% 제거(카메라 주변 0.96 m 구가 벽·바닥을 팜), 0.05 m 면 100% 제거. → `in_plan` 아니면 `auto_place.section_frame` scale 로 문턱을 나눠 넘김, 단위 못 구하면 camera·detached 끔, 0.05×·5× 단위 테스트.
 - 3 [일반화·중간, 실행 확인] diagnose 가 사진 세트의 정상 사진을 순간이동·회전 점프·excursion 으로 제외(서서 돌려 찍기 17%, 사진 산책 11%) — `stages/diagnose.py:519-536`. → **완료(PC)**: `frames/done.json` source "images" 면 세 규칙은 경고만.
@@ -185,6 +185,7 @@
 - 1 [PC] 진짜 무시드 대조군: `walls.seed: false` 로 data_clean 학습(v12_noseed). 지금까지 exp_prep 의 "기준선"은 모두 도면 시드 38,021개를 일반 점으로 넣은 data_seed 학습이었다.
 - 2 [S, 클라우드 또는 PC] `experiments/seethrough/measure.py` 에 칸 필터: SfM 근거가 있는 칸(면 ±6 cm 안 점 5개 이상)만 센다. 도면 면 전체 % 는 허공 칸(복도 48%) 때문에 시드를 깐 쪽이 무조건 유리하다. 이후 비교는 이 필터 + 한 가지 면 집합으로.
 - 3 [M, 클라우드] 검출 시드: 바닥·천장은 SfM 점이 드문 칸에만, 바닥은 구간별 맞춤 또는 주변 SfM 높이에 스냅(corr1_2 에서 2.6 cm 뜸). 의심 면(시드 0, 세 런 모두 60~77% 비침) 점검.
+- 4 → 완료 (클라우드, 12-17): `Stage.stale_settings`; register 가 'already done (skipped)' 일 때 register.json 과 현재 extract/match/mapper_args·matcher·camera_model·pass2_mapper 를 비교해 다르면 'settings changed … indoorgs run --rerun register' 경고. 다른 단계는 아직 없음
 - 4 [S, 클라우드, UX] 설정을 바꿔도 단계가 다시 안 돈다: `Stage.is_done` 은 결과 폴더만 보므로 register.extract_args·match_args·mapper_args·pass2_mapper 를 바꾼 뒤 `indoorgs run` 은 'already done (skipped)' 로 끝난다(옵션 비교는 run() 안에서만, 즉 `--rerun register` 때만). 최소: status/run 이 register.json 의 mode·태그와 현재 설정이 다르면 '설정이 바뀜 → --rerun register' 경고. (PC 12-17 09:03 에 exp_map ratio13 에서 겪음)
 - 참고: P8-1 mapper 실험(ratio 1.3) 은 plain 경로라 옵션이 COLMAP 에 안 갔다 → 같은 설정 2회 측정이 됨(8,258 초 / 1,050장 대 8,835 초 / 1,051장 = 실행 간 차이 7%). 8645389 에서 plain·대체 경로에도 전달하도록 고침. 다시 돌릴지는 P8-1 에서 결정.
 

@@ -47,6 +47,11 @@ class Stage:
     def run(self, ctx: StageContext) -> StageResult:
         raise NotImplementedError
 
+    def stale_settings(self, ctx: StageContext) -> str | None:
+        """Settings that changed since the finished result was made (None = none or unknown). is_done only looks at
+        result files, so a done stage is skipped anyway; run_all then warns to use --rerun."""
+        return None
+
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         """Previous results moved to _prev_<time> on --rerun (default: outputs). [] for stages writing to a new
         folder."""
@@ -144,6 +149,10 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
         if not ctx.rerun and st.is_done(ctx):
             if st.scope == "section":
                 ctx.log(f"{st.name}: already done (skipped)")
+                why = st.stale_settings(ctx)
+                if why:
+                    ctx.log(f"warning: {st.name} settings changed since it ran ({why}); the old result is used. "
+                            f"To apply them: indoorgs run --rerun {st.name}")
             return None
         if ctx.rerun:
             ctx.log(f"{st.name}: rerun (--rerun)")

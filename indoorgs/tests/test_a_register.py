@@ -927,3 +927,26 @@ def test_mapper_args_reach_the_plain_and_global_paths(tmp_path):
     by = {c: a for c, a in calls}
     assert "--Mapper.ba_global_max_num_iterations" in by["mapper"]
     assert "--Mapper.ba_global_max_num_iterations" not in by.get("global_mapper", [])
+
+
+def test_stale_settings_named_when_register_is_skipped(tmp_path):
+    """P13-4: changing register args after a finished run is reported (run skips the done stage)."""
+    import json as _json
+    from a_fixtures import make_project as mk
+    from indoorgs.project import Project
+    from indoorgs.stages.base import StageContext
+    from indoorgs.stages.register import INFO, Register
+    root = mk(tmp_path / "p", extra_yaml="register:\n  mapper_args: ['--Mapper.ba_global_frames_ratio', '1.3']\n")
+    pr = Project(root)
+    sec, paths = pr.sections()[0]
+    ctx = StageContext(pr, sec, paths, lambda s: None)
+    assert Register().stale_settings(ctx) is None                     # nothing ran yet
+    paths.data_model.mkdir(parents=True, exist_ok=True)
+    paths.colmap.mkdir(parents=True, exist_ok=True)
+    (paths.colmap / INFO).write_text(_json.dumps({"mode": "plain", "matcher": pr.cfg.register.matcher}))
+    assert Register().stale_settings(ctx) == "register.mapper_args"
+    (paths.colmap / INFO).write_text(_json.dumps(
+        {"mode": 'plain|map=["--Mapper.ba_global_frames_ratio", "1.3"]', "matcher": "nope"}))
+    assert Register().stale_settings(ctx) == "register.matcher"
+    (paths.colmap / INFO).write_text(_json.dumps({"mode": "import"}))
+    assert Register().stale_settings(ctx) is None

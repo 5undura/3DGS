@@ -516,6 +516,41 @@ def _read_priors(path: Path) -> dict | None:
 class Register(Stage):
     name = "register"
 
+    def stale_settings(self, ctx: StageContext) -> str | None:
+        """register.json vs current extract/match/mapper args, matcher, camera model, pass-2 mapper (P13-4)."""
+        path = ctx.paths.colmap / INFO
+        if not ctx.paths.data_model.exists() or not path.exists():
+            return None
+        try:
+            info = schemas.read_json(path) or {}
+        except Exception:  # noqa: BLE001
+            return None
+        rc = ctx.project.cfg.register
+        mode = str(info.get("mode", ""))
+        if mode.split("|")[0] in ("import", ""):
+            return None
+        diff = []
+        feat = json.dumps([list(map(str, rc.extract_args)), list(map(str, rc.match_args))], ensure_ascii=False) \
+            if rc.extract_args or rc.match_args else None
+        had = mode.split("|feat=", 1)[1].split("|map=", 1)[0] if "|feat=" in mode else None
+        if feat != had:
+            diff.append("extract_args/match_args")
+        if "mapper_args" in info:
+            had_ma = info["mapper_args"]
+        elif "|map=" in mode:
+            try:
+                had_ma = json.loads(mode.split("|map=", 1)[1])
+            except ValueError:
+                had_ma = None
+        else:
+            had_ma = []
+        if had_ma is not None and had_ma != list(map(str, rc.mapper_args)):
+            diff.append("mapper_args")
+        for k in ("matcher", "camera_model", "pass2_mapper"):
+            if k in info and info[k] != getattr(rc, k, info[k]):
+                diff.append(k)
+        return ", ".join(f"register.{d}" for d in diff) or None
+
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.data_model]
 

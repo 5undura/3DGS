@@ -502,3 +502,31 @@ def test_cleanup_file(tmp_path):
     assert set(info["seconds"]) >= {"read", "floaters", "huge", "needles", "sh", "write"}
     import json
     json.dumps({k: v for k, v in info.items()})                          # writable as JSON as is
+
+
+@pytest.mark.parametrize("k", [0.05, 4.8])
+def test_remove_floaters_same_in_any_unit(k):
+    """P14-2: the scene in another unit (k units per metre) with unit=k removes exactly the same splats; without unit
+    the metre constants are wrong (all or nothing)."""
+    names = plyio.brush_names(1)
+    ply, G, _ = room_scene(names, seed=2)
+    cams = np.array([[2.0, 2.0, 1.4], [3.0, 2.0, 1.4]])
+    ref, ri = cleanup.remove_floaters(ply, cameras=cams)
+    sc = plyio.GaussianPly(ply.data.copy(), list(ply.comments))
+    for c in "xyz":
+        sc.data[c] *= k
+    for i in range(3):
+        sc.data[f"scale_{i}"] += np.log(k)
+    out, oi = cleanup.remove_floaters(sc, cameras=cams * k, unit=k)
+    assert oi["removed_by"] == ri["removed_by"]
+    assert (kept_mask(sc, out) == kept_mask(ply, ref)).all()
+    _, raw = cleanup.remove_floaters(sc, cameras=cams * k)
+    assert raw["removed_by"] != ri["removed_by"]
+
+
+def test_cleanup_file_unknown_unit_skips_metric_steps(tmp_path):
+    names = plyio.brush_names(1)
+    ply, _, _ = room_scene(names, seed=2)
+    plyio.write(tmp_path / "a.ply", ply)
+    info = cleanup.cleanup_file(tmp_path / "a.ply", tmp_path / "b.ply", unit=None)
+    assert set(info["skipped"]) == {"floaters", "huge"} and "floaters" not in info and "needles" in info

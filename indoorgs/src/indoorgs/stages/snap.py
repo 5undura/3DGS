@@ -346,21 +346,43 @@ class Cleanup(Stage):
                 ctx.log(f"protected planes {len(planes)} ({nf} fitted, rest at plan position)")
             else:
                 ctx.log("walls/planes.json missing; plane protection/air use plan planes")
-        else:
-            ctx.log("not plan coords: generic cleanup only, no plane/room criteria (metric thresholds approximate)")
         model, cams = None, None
         mdir = source_dir(ctx) / "sparse" / "0"
         if mdir.exists():
             model = cmodel.read_model(mdir)
             cams = np.array([im.center for im in model.images.values()]) if model.images else None
+        unit = 1.0
+        if not in_plan:
+            unit, how = model_unit(ctx, model)
+            if unit is None:
+                ctx.log(f"not plan coords: generic cleanup only; model unit unknown ({how}) -> floaters/huge skipped")
+            else:
+                ctx.log(f"not plan coords: generic cleanup only, metre thresholds x {unit:.4g} units/m ({how})")
         steps = tuple(cc.steps)
         ctx.log(f"input {src.name}, steps {', '.join(steps)}")
         info = cleanup.cleanup_file(src, run / CLEAN_PLY, planes=planes, plan=plan, cameras=cams, model=model,
-                                    removed_ply=run / REMOVED_PLY, steps=steps)
+                                    removed_ply=run / REMOVED_PLY, steps=steps, unit=unit)
         info.update(input=src.name, plan_coords=in_plan, n_planes=len(planes) if planes else 0,
                     model=str(mdir) if model is not None else None)
         schemas.write_json(run / CLEAN_JSON, {"version": schemas.VERSION, **_jsonable(info)})
         return StageResult(True, clean_summary(info), self.outputs(ctx))
+
+
+def model_unit(ctx: StageContext, model) -> tuple[float | None, str]:
+    """Model units per metre for a section not in plan coords: planes.json frame of walls.detect, else the camera-height
+    scale of auto_place.section_frame; None if no floor was found (scale would be a frame-spacing guess)."""
+    p = ctx.paths
+    if p.planes_json.exists():
+        fr = (schemas.read_json(p.planes_json) or {}).get("frame") or {}
+        if fr.get("m_per_unit"):
+            return 1.0 / float(fr["m_per_unit"]), "walls.detect frame"
+    if model is None or not model.images:
+        return None, "no model"
+    from ..colmap.auto_place import section_frame
+    M, rec = section_frame(model, ctx.project.cfg.register.route_free_camera_height)
+    if rec.get("scale_from") != "camera height":
+        return None, rec.get("scale_from", "no floor")
+    return 1.0 / float(np.cbrt(np.linalg.det(M[:3, :3]))), "camera height above the floor"
 
 
 def clean_summary(info: dict) -> str:
@@ -381,6 +403,8 @@ def clean_summary(info: dict) -> str:
         parts.append(f"huge split {hg['n_split']:,}")
     if sh:
         parts.append(f"SH damped {sh.get('n_damped', 0):,}")
+    if info.get("skipped"):
+        parts.append(f"{'/'.join(info['skipped'])} skipped (model unit unknown)")
     if n0 is not None and n1 is not None:
         parts.append(f"splats {n0:,} -> {n1:,} ({(n1 / n0 - 1) if n0 else 0:+.1%})")
     return ", ".join(parts)
