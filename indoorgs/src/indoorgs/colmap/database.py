@@ -83,10 +83,10 @@ def count_pose_priors(db: Path) -> int:
             return 0
 
 
-# COLMAP camera model ids whose params start with fx, fy (the rest start with one f). sensor/models.h, 4.2.1
-# 0 SIMPLE_PINHOLE f, 1 PINHOLE fx fy, 2 SIMPLE_RADIAL f, 3 RADIAL f, 4 OPENCV fx fy, 5 OPENCV_FISHEYE fx fy,
-# 6 FULL_OPENCV fx fy, 7 FOV fx fy, 8 SIMPLE_RADIAL_FISHEYE f, 9 RADIAL_FISHEYE f, 10 THIN_PRISM_FISHEYE fx fy
-TWO_FOCAL_MODELS = {1, 4, 5, 6, 7, 10}
+# COLMAP 4.2.1 camera model ids whose params start with fx, fy (the others start with one f; 17 EQUIRECTANGULAR has no
+# focal length). Listed from pycolmap 4.2.1 Camera(model=...).params_info
+TWO_FOCAL_MODELS = {1, 4, 5, 6, 7, 10, 11, 13, 15, 16}
+NO_FOCAL_MODELS = {17}
 
 
 def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = None) -> dict:
@@ -94,7 +94,9 @@ def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = No
     first image's camera. Group 0 keeps that camera; each other group gets a copy, and images are re-pointed. A group
     with a 35 mm-equivalent focal length (EXIF) starts at f = focal35 / 36 x long side (prior_focal_length 1); a group
     without one starts at the shared value and BA refines it. Names not in camera_of stay on group 0.
-    Returns {"cameras": n, "images": {group: count}}."""
+    COLMAP 4.x also keeps rigs/frames/frame_data: each new camera gets its own single-sensor rig and the image's frame
+    is moved to it (otherwise incremental_mapping stops at "frame.HasDataId(image.DataId())"; checked with pycolmap
+    4.2.1 extract_features + incremental_mapping). Returns {"cameras": n, "images": {group: count}}."""
     focal35 = focal35 or []
     with closing(sqlite3.connect(str(db))) as c, c:
         rows = c.execute("SELECT image_id, name, camera_id FROM images").fetchall()
@@ -111,12 +113,14 @@ def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = No
             p = base.copy()
             pr = prior
             f35 = focal35[g] if g < len(focal35) else None
-            if f35:
+            if f35 and int(model) not in NO_FOCAL_MODELS:
                 f = float(f35) / 36.0 * max(int(w), int(h))
                 p[0] = f
                 if int(model) in TWO_FOCAL_MODELS:
                     p[1] = f
                 pr = 1
+            elif g != groups[0]:
+                pr = 0                         # another lens's focal copied from the shared camera: a guess, not EXIF
             if g == groups[0]:                     # first group keeps the camera feature_extractor made
                 c.execute("UPDATE cameras SET params=?, prior_focal_length=? WHERE camera_id=?",
                           (p.tobytes(), pr, base_id))
@@ -126,8 +130,22 @@ def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = No
                                 "VALUES (?, ?, ?, ?, ?)", (model, w, h, p.tobytes(), pr))
                 cam_of_group[g] = cur.lastrowid
         counts: dict[int, int] = {}
+        tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        rigs = {"rigs", "frames", "frame_data"} <= tables      # COLMAP 4.x: every image sits in a frame of a rig
+        rig_of: dict[int, int] = {}
+        for cid in set(cam_of_group.values()) if rigs else ():
+            r = c.execute("SELECT rig_id FROM rigs WHERE ref_sensor_id=? AND ref_sensor_type=0", (cid,)).fetchone()
+            rig_of[cid] = r[0] if r else c.execute(
+                "INSERT INTO rigs (ref_sensor_id, ref_sensor_type) VALUES (?, 0)", (cid,)).lastrowid
         for iid, name, _ in rows:
             g = int(camera_of.get(name, 0))
-            c.execute("UPDATE images SET camera_id=? WHERE image_id=?", (cam_of_group[g], iid))
+            cid = cam_of_group[g]
+            c.execute("UPDATE images SET camera_id=? WHERE image_id=?", (cid, iid))
+            if rigs:     # frame_data.sensor_id must name the image's camera, and its frame the rig of that camera
+                for (fid,) in c.execute("SELECT frame_id FROM frame_data WHERE data_id=? AND sensor_type=0",
+                                        (iid,)).fetchall():
+                    c.execute("UPDATE frame_data SET sensor_id=? WHERE frame_id=? AND data_id=? AND sensor_type=0",
+                              (cid, fid, iid))
+                    c.execute("UPDATE frames SET rig_id=? WHERE frame_id=?", (rig_of[cid], fid))
             counts[g] = counts.get(g, 0) + 1
     return {"cameras": len(cam_of_group), "images": counts}

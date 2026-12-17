@@ -37,7 +37,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `off` written without quotes is accepted by every setting that offers "off" (e.g. `merge.layout_to_plan: off`
   used to stop with a config error).
 - GUI: a project folder made elsewhere whose project.yaml names programs (tools.colmap, brush, lingbot_python, ...)
-  shows those paths in a bar and does not build or probe LingBot until you press Trust. The confirmation is kept in
+  shows those paths (and the argument lists passed to them) in a bar and does not build or probe LingBot until you
+  press Trust. The confirmation is kept in
   `~/.indoorgs/trusted.json` (folder + hash of the paths; changing a path asks again). Projects made by `indoorgs init`
   or the GUI's New Project on this PC are trusted from the start; the CLI never asks.
 - walls.detect: a wall that steps back 10-20 cm further along (pilaster, thicker stretch) is now found as its own

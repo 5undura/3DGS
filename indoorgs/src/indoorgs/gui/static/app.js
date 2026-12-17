@@ -82,7 +82,7 @@ function renderTrustBar() {
     confirm them. Trust only folders you made or got from someone you trust.${rows}</span>
     <button class="primary" id="trust-ok">Trust</button></div>`;
   $('#trust-ok').onclick = async () => {
-    try { await api('/api/project/trust', { method: 'POST' }); app.project.trusted = true; renderTrustBar(); toast('Program paths confirmed'); }
+    try { await api('/api/project/trust', { method: 'POST', body: { root: p.root, fingerprint: p.trust_fp } }); app.project.trusted = true; renderTrustBar(); toast('Program paths confirmed'); }
     catch (e) { toast(e.message, true); }
   };
 }

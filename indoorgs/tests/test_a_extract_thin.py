@@ -343,3 +343,66 @@ def test_fill_colorize_per_camera(tmp_path):
     per = colorize(sm, ims, cams[1], tmp_path, step=1, cams=cams)
     assert one[0, 2] > 0.8 and one[0, 0] < 0.2          # old: wrong camera -> blue
     assert per[0, 0] > 0.8 and per[0, 2] < 0.2          # its own camera -> red
+
+
+def test_split_cameras_moves_frames_to_new_rigs(tmp_path):
+    """Review: COLMAP 4.x keeps rigs/frames/frame_data; a split that only changes images.camera_id made
+    incremental_mapping stop ("frame.HasDataId(image.DataId())"). Each new camera gets its own rig."""
+    import sqlite3
+    from contextlib import closing
+    import numpy as np
+    from indoorgs.colmap.database import split_cameras
+    db = tmp_path / "db.db"
+    with closing(sqlite3.connect(str(db))) as c, c:
+        c.execute("CREATE TABLE cameras (camera_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, model INTEGER NOT NULL,"
+                  " width INTEGER NOT NULL, height INTEGER NOT NULL, params BLOB, prior_focal_length INTEGER NOT NULL)")
+        c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL UNIQUE,"
+                  " camera_id INTEGER NOT NULL)")
+        c.execute("CREATE TABLE rigs (rig_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, ref_sensor_id INTEGER NOT NULL,"
+                  " ref_sensor_type INTEGER NOT NULL)")
+        c.execute("CREATE TABLE frames (frame_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, rig_id INTEGER NOT NULL)")
+        c.execute("CREATE TABLE frame_data (frame_id INTEGER NOT NULL, data_id INTEGER NOT NULL, sensor_id INTEGER NOT"
+                  " NULL, sensor_type INTEGER NOT NULL)")
+        c.execute("INSERT INTO cameras VALUES (1, 2, 800, 600, ?, 1)", (np.array([960, 400, 300, 0.0]).tobytes(),))
+        c.execute("INSERT INTO rigs VALUES (1, 1, 0)")
+        for i in range(4):
+            c.execute("INSERT INTO images (name, camera_id) VALUES (?, 1)", (f"f{i}.jpg",))
+            c.execute("INSERT INTO frames (rig_id) VALUES (1)")
+            c.execute("INSERT INTO frame_data VALUES (?, ?, 1, 0)", (i + 1, i + 1))
+    out = split_cameras(db, {"f2.jpg": 1, "f3.jpg": 1}, [None, None])
+    assert out["cameras"] == 2
+    with closing(sqlite3.connect(str(db))) as c:
+        cam = dict(c.execute("SELECT name, camera_id FROM images"))
+        rig_cam = dict(c.execute("SELECT rig_id, ref_sensor_id FROM rigs"))
+        fd = {d: s for _, d, s, _ in c.execute("SELECT * FROM frame_data")}
+        fr = dict(c.execute("SELECT frame_id, rig_id FROM frames"))
+        prior = dict(c.execute("SELECT camera_id, prior_focal_length FROM cameras"))
+    new = cam["f3.jpg"]
+    assert new != 1 and cam["f2.jpg"] == new and cam["f0.jpg"] == 1
+    assert fd == {1: 1, 2: 1, 3: new, 4: new}                         # frame_data.sensor_id follows the camera
+    assert rig_cam[fr[3]] == new and rig_cam[fr[1]] == 1               # and the frame sits in that camera's rig
+    assert prior == {1: 1, new: 0}         # the other lens's copied focal is a guess, not a known EXIF value
+
+
+def test_split_cameras_real_colmap(tmp_path):
+    """With pycolmap 4.2.1 installed: extract (single camera) -> split -> match -> incremental mapping registers every
+    image with two cameras. Skipped where pycolmap is not installed (CI)."""
+    pycolmap = pytest.importorskip("pycolmap")
+    import cv2
+    import numpy as np
+    from indoorgs.colmap.database import split_cameras
+    img = tmp_path / "img"
+    img.mkdir()
+    base = cv2.GaussianBlur((np.random.default_rng(0).random((600, 800, 3)) * 255).astype(np.uint8), (5, 5), 0)
+    names = [f"f_{k + 1:05d}_{k:06d}.jpg" for k in range(4)]
+    for k, n in enumerate(names):
+        cv2.imwrite(str(img / n), np.roll(base, 20 * k, axis=1))
+    db = tmp_path / "db.db"
+    ro = pycolmap.ImageReaderOptions()
+    ro.camera_model = "SIMPLE_RADIAL"
+    pycolmap.extract_features(db, img, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=ro,
+                              device=pycolmap.Device.cpu)
+    split_cameras(db, {n: (0 if i < 2 else 1) for i, n in enumerate(names)}, [26.0, 13.0])
+    pycolmap.match_exhaustive(db, device=pycolmap.Device.cpu)
+    recs = pycolmap.incremental_mapping(db, img, tmp_path / "sparse")
+    assert max((r.num_reg_images(), r.num_cameras()) for r in recs.values()) == (4, 2)

@@ -284,8 +284,12 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     # ---------- project ----------
     @app.post("/api/project/trust")
-    def post_trust():
+    def post_trust(body: dict | None = Body(default=None)):
         p = proj()
+        # only what the page showed: another tab may have opened another project, or project.yaml changed since
+        fp = (body or {}).get("fingerprint")
+        if fp != trust.fingerprint(p.root, p.cfg) or (body or {}).get("root") != str(p.root):
+            raise HTTPException(409, "the project or its program paths changed since this page loaded: reload")
         if trust_store is not None:
             trust.mark(p.root, p.cfg, trust_store)
         return {"ok": True, "trusted": True}
@@ -312,6 +316,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 "stages": [s.name for s in all_stages()], "sections": secs,
                 "has_report": p.report.exists(), "has_building": p.building_ply.exists(),
                 "trusted": trusted(p), "programs": trust.program_paths(c),
+                "trust_fp": trust.fingerprint(p.root, c),
                 "scale": vars(c.scale) if hasattr(c, "scale") else {}}
 
     @app.post("/api/project/switch")

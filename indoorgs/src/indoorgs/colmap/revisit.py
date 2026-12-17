@@ -146,7 +146,16 @@ def assess(model: cmodel.Model, pd: PairData, max_offset: float, min_points: int
     by_id = model.images
     cam = next(iter(model.cameras.values()))
     K, _ = camera_to_cv(cam)
-    f = float(K[0, 0])
+    f0 = float(K[0, 0])
+    focal: dict = {}            # per camera (photo folders with one camera per lens, P14-4): px in that pair's own units
+
+    def f_of(im) -> float:
+        c = model.cameras.get(im.camera_id)
+        if c is None:
+            return f0
+        if im.camera_id not in focal:
+            focal[im.camera_id] = float(camera_to_cv(c)[0][0, 0])
+        return focal[im.camera_id]
     pts = _point_lookup(model)
     out = []
     for pid in (pd.pairs if pids is None else pids):
@@ -160,7 +169,7 @@ def assess(model: cmodel.Model, pd: PairData, max_offset: float, min_points: int
         e = float("nan")
         if a in pd.kp and b in pd.kp:
             ok = (m[:, 0] < len(pd.kp[a])) & (m[:, 1] < len(pd.kp[b]))
-            e = epipolar_px(A, B, pd.kp[a][m[ok, 0]], pd.kp[b][m[ok, 1]], f)
+            e = epipolar_px(A, B, pd.kp[a][m[ok, 0]], pd.kp[b][m[ok, 1]], (f_of(A) + f_of(B)) / 2)
         off = offset_3d(pts, A, B, m, min_points)
         kind = "unknown" if off is None else "same" if off < max_offset else "lookalike"
         out.append({"pid": pid, "a": a, "b": b, "off": off, "epi": e, "kind": kind})

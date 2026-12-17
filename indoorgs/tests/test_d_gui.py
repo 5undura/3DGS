@@ -73,17 +73,26 @@ def test_trust_gate(proj, tmp_path, monkeypatch):
     assert c.get("/api/project").json()["trusted"] is True                 # no program paths: nothing to ask
     y.write_text(y.read_text(encoding="utf-8").replace("brush: null", "brush: ../evil/brush.bat"), encoding="utf-8")
     p = c.get("/api/project").json()
-    assert p["trusted"] is False and p["programs"] == {"brush": "../evil/brush.bat"}
+    assert p["trusted"] is False and list(p["programs"]) == ["brush"]
+    assert p["programs"]["brush"].startswith("../evil/brush.bat (= ")      # relative: shown with where it points
     for url, body in (("/api/run", {}), ("/api/run/realign", {"section": "corridor1"}),
                       ("/api/settings/lingbot/probe", None)):
         r = c.post(url, json=body) if body is not None else c.post(url)
         assert r.status_code == 403 and "Trust" in r.json()["detail"], url
     assert not store.exists()
-    assert c.post("/api/project/trust").json()["trusted"] is True
+    assert c.post("/api/project/trust").status_code == 409                # must say what the page showed
+    assert c.post("/api/project/trust", json={"root": p["root"], "fingerprint": "0" * 64}).status_code == 409
+    assert c.post("/api/project/trust", json={"root": p["root"], "fingerprint": p["trust_fp"]}).json()["trusted"]
     assert c.get("/api/project").json()["trusted"] is True and store.is_file()
     assert not any(f.name == "trusted.json" for f in proj.rglob("*"))      # marker is not inside the project
     y.write_text(y.read_text(encoding="utf-8").replace("../evil/brush.bat", "../evil/brush2.bat"), encoding="utf-8")
     assert c.get("/api/project").json()["trusted"] is False               # changed path: ask again
+    p = c.get("/api/project").json()
+    c.post("/api/project/trust", json={"root": p["root"], "fingerprint": p["trust_fp"]})
+    y.write_text(y.read_text(encoding="utf-8").replace("register: {", "register: {lingbot_args: [--checkpoint, x.pt], ", 1),
+                 encoding="utf-8")
+    p = c.get("/api/project").json()
+    assert p["trusted"] is False and "register.lingbot_args" in p["programs"]   # argument lists count too
     # a project made from the GUI on this PC is trusted from the start (tool paths found on this PC)
     from indoorgs import tools_detect as td
     monkeypatch.setattr(td, "find_tools", lambda search: {})

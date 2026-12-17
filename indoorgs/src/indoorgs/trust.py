@@ -16,6 +16,11 @@ from pathlib import Path
 # fields of config.Tools that name something IndoorGS executes or loads as code
 TOOL_FIELDS = ("colmap", "brush", "lichtfeld", "python", "lingbot_python", "lingbot_repo", "lingbot_checkpoint",
                "lingbot_config")
+# argument lists passed to those programs: they can swap what is loaded (lingbot_args "--checkpoint other.pt" comes
+# after IndoorGS's own, and argparse keeps the last one), so they are part of what the user confirms (review)
+ARG_FIELDS = (("register", "extract_args"), ("register", "match_args"), ("register", "mapper_args"),
+              ("register", "lingbot_args"), ("train", "extra_args"), ("train", "lichtfeld_template"),
+              ("joint", "extra_args"))
 
 
 def store_path() -> Path:
@@ -24,13 +29,19 @@ def store_path() -> Path:
 
 
 def program_paths(cfg) -> dict[str, str]:
-    """Program paths this project sets (the plain default `python` is not a path and is left out)."""
+    """Program paths and argument lists this project sets (the plain default `python` is not a path and is left out).
+    A relative path is shown with where it points from here: the same text runs another program elsewhere."""
     t = cfg.tools
     out = {}
     for k in TOOL_FIELDS:
         v = getattr(t, k, None)
         if v and not (k == "python" and str(v).strip() == "python"):
-            out[k] = str(v)
+            v = str(v)
+            out[k] = v if Path(v).is_absolute() else f"{v} (= {os.path.abspath(v)})"
+    for sec, k in ARG_FIELDS:
+        v = getattr(getattr(cfg, sec, None), k, None)
+        if v:
+            out[f"{sec}.{k}"] = " ".join(map(str, v)) if isinstance(v, list) else str(v)
     return out
 
 
