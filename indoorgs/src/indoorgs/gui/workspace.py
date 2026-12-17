@@ -492,7 +492,7 @@ REGISTER_MINUTES_EXTERNAL = (30, 90)
 
 def stage_minutes(project, stage: str) -> tuple[float, float]:
     """Rough stage time (minutes). register depends on the registration mode."""
-    if stage == "register" and project.cfg.register.mode == "external":
+    if stage == "register" and project.cfg.register.mode in ("external", "self"):
         return REGISTER_MINUTES_EXTERNAL
     return STAGE_MINUTES.get(stage, (1, 10))
 

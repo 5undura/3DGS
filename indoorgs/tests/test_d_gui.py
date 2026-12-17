@@ -239,3 +239,15 @@ def test_trust_bar_rendered_on_first_load():
     src = (STATIC / "app.js").read_text(encoding="utf-8")
     main = src[src.index("async function main()"):src.index("// ---------- sections")]
     assert "renderTrustBar()" in main
+
+
+def test_trust_covers_lichtfeld_overrides_and_vocab_tree():
+    """Review 12-17: both reach external programs (LichtFeld config, a URL COLMAP downloads) -> part of what is confirmed."""
+    from indoorgs import trust
+    from indoorgs.config import parse
+    base = {"sections": [{"name": "a", "video": "x"}]}
+    assert trust.program_paths(parse(base)) == {}
+    c = parse({**base, "train": {"trainer": "lichtfeld", "lichtfeld_overrides": {"opacity_decay": 0}},
+               "register": {"vocab_tree": "https://example.invalid/v.bin"}})
+    pp = trust.program_paths(c)
+    assert pp["train.lichtfeld_overrides"] == '{"opacity_decay": 0}' and "register.vocab_tree" in pp

@@ -60,3 +60,24 @@ def test_timeout_kills_grandchild(tmp_path):
 def test_no_timeout_normal_exit():
     r = runner.run([sys.executable, "-c", "print('hi')"], timeout=30)
     assert r.ok and r.tail == ["hi"]
+
+
+def test_which_on_path_skips_current_folder(tmp_path, monkeypatch):
+    """Review 12-17: nvidia-smi / taskkill must not be taken from the folder the user stands in."""
+    import os
+    import stat
+
+    from indoorgs.colmap.runner import which_on_path
+    here, real = tmp_path / "here", tmp_path / "bin"
+    here.mkdir()
+    real.mkdir()
+    name = "nvidia-smi.exe" if os.name == "nt" else "nvidia-smi"
+    for d in (here, real):
+        f = d / name
+        f.write_text("x")
+        f.chmod(f.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.chdir(here)
+    monkeypatch.setenv("PATH", os.pathsep.join([".", str(here), str(real)]))
+    assert which_on_path("nvidia-smi") == str(real / name)
+    monkeypatch.setenv("PATH", ".")
+    assert which_on_path("nvidia-smi") is None

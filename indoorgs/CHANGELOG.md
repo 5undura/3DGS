@@ -34,6 +34,25 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Experimental `register.mode: self` for videos without a floor plan or route: a first COLMAP pass on neighbor pairs
+  only (on its own copy of the database) gives the poses that far (loop) pairs are checked against, so false loop
+  pairs cannot fold the model. When that pass breaks into pieces, they are cut at capture gaps and scale jumps and
+  joined again through shared images or through 3D points of a few far pairs matched between them, keeping only
+  joins that fit the walk (close in time = close in space, similar step length). Synthetic corridor: 2 of 3 runs
+  registered 246-255 of 261 images with none off by more than 1 m (default: 120 off); the third folded like the
+  default.
+- project.yaml values of the wrong type (text where a number goes, a list where a table goes, ...) now stop
+  when the file is read, naming the key, instead of failing later inside a stage. `1e-6` written without a dot
+  (which YAML reads as text) is taken as a number for number settings.
+- An unexpected error inside one stage now fails that section with the traceback in its log, and the other
+  sections keep running (it used to stop the whole run).
+- Photos taken with digital zoom get their own camera group (the 35 mm focal length differs), so a zoomed batch
+  no longer shares lens parameters with unzoomed photos.
+- `register.mode: external` / `anchored` with photos from more than one camera or lens stop at the start with a
+  message (use `two_pass`, or `extract.mixed_cameras: largest`).
+- Programs found on PATH (nvidia-smi, ...) are only taken from absolute PATH folders, never the current folder;
+  on Windows the run stop uses taskkill from the system folder.
+- GUI trust check also covers `train.lichtfeld_overrides` and `register.vocab_tree`.
 - `off` written without quotes is accepted by every setting that offers "off" (e.g. `merge.layout_to_plan: off`
   used to stop with a config error).
 - GUI: a project folder made elsewhere whose project.yaml names programs (tools.colmap, brush, lingbot_python, ...)

@@ -305,3 +305,27 @@ def test_room_hint_scale_from_corridor_camera_height(built):
     assert e6["source"] == "room_hint" and e6["room_hint"]["cam_height_used"] == pytest.approx(1.4, abs=0.05)
     err6 = synth.placement_error(np.asarray(e6["matrix_4x4"]), "r6", models)
     assert abs(err6["scale_ratio"] - 1) < 0.03                       # old code: 2.0 / 1.4 = 1.43
+
+
+def test_register_mode_self_is_route_free(tmp_path):
+    """P14-1: register.mode self needs no route (prior skipped, GUI asks the room), and is a valid choice."""
+    root = tmp_path / "s"
+    root.mkdir()
+    (root / "project.yaml").write_text("register: {mode: self}\nsections:\n  - {name: s1, video: a.mp4}\n",
+                                       encoding="utf-8")
+    pe = Project(root)
+    assert pe.cfg.register.mode == "self"
+    from indoorgs.stages.register import route_free
+    sec, sp = pe.sections()[0]
+    assert route_free(SimpleNamespace(project=pe, section=sec, paths=sp)) == "external"
+    from indoorgs.stages.poses import Poses
+    assert not Poses().applies(StageContext(pe, sec, sp, print))          # no LingBot run for self
+    # review 12-17: an unusable self pass is not cached (the coverage check runs again on the next run)
+    from indoorgs.stages.register import Register
+    rc = pe.cfg.register
+    assert Register._self_coverage(rc, 10, 100) is not None and Register._self_coverage(rc, 90, 100) is None
+    # code review 12-17: a finished self run is redone when a self-pass setting changes (it is in external_settings)
+    from indoorgs.stages.register import _ext_settings
+    a = _ext_settings(rc)
+    rc.self_stride = 2
+    assert a["self"]["stride"] == 1 and _ext_settings(rc) != a

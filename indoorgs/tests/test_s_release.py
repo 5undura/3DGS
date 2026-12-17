@@ -34,11 +34,12 @@ def test_joint_budget_prefers_detected_gpu():
 
 def test_detect_vram_parses_nvidia_smi(monkeypatch):
     gpu._cache.clear()
-    monkeypatch.setattr(gpu.shutil, "which", lambda n: "/usr/bin/nvidia-smi")
+    from indoorgs.colmap import runner
+    monkeypatch.setattr(runner, "which_on_path", lambda n: "/usr/bin/nvidia-smi")
     out = SimpleNamespace(stdout="8192\n32607\n")
     assert gpu.detect_vram_gb(run=lambda *a, **k: out) == 32
     gpu._cache.clear()
-    monkeypatch.setattr(gpu.shutil, "which", lambda n: None)
+    monkeypatch.setattr(runner, "which_on_path", lambda n: None)
     assert gpu.detect_vram_gb() is None
     gpu._cache.clear()
 

@@ -39,3 +39,20 @@ def test_yaml_bare_off_for_string_choices(tmp_path):
     import pytest
     with pytest.raises(config.ConfigError):            # a choice without "off" still refuses false
         config.parse(yaml.safe_load("sections: [{name: a, video: x}]\nregister: {matcher: off}\n"))
+
+
+def test_wrong_value_types_fail_at_load():
+    """A wrong type in project.yaml fails when the file is read, with the key named,
+    not later inside a stage as a traceback."""
+    import pytest
+    from indoorgs import config
+    base = {"sections": [{"name": "a", "video": "a.mp4"}]}
+    for sec, key, val in [("qa", "max_splats", "3M"), ("register", "seq_overlap", 2.5),
+                          ("extract", "max_frames", "two"), ("register", "self_stride", True),
+                          ("train", "lichtfeld_overrides", [1]), ("extract", "sharp_ratio", "0.8")]:
+        with pytest.raises(config.ConfigError, match=f"{sec}.{key}"):
+            config.parse({**base, sec: {key: val}})
+    with pytest.raises(config.ConfigError, match="must be a table"):
+        config.parse({**base, "train": ["x"]})
+    cfg = config.parse({**base, "finetune": {"lr_mean": "2e-6"}})   # YAML reads 2e-6 as text
+    assert cfg.finetune.lr_mean == 2e-6

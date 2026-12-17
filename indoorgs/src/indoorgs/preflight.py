@@ -159,7 +159,7 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
     per: dict[str, list[float]] = {}
     for sec, st in todo:
         key = st
-        if st == "register" and cfg.register.mode == "external":
+        if st == "register" and cfg.register.mode in ("external", "self"):
             key = "register_external"
         if st == "link" and getattr(cfg.link, "keep_work", False):
             key = "link_keep"

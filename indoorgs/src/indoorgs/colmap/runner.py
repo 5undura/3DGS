@@ -54,12 +54,34 @@ def _popen_kw() -> dict:
     return {} if os.name == "nt" else {"start_new_session": True}
 
 
+def which_on_path(name: str) -> str | None:
+    """Like shutil.which(name) but from absolute PATH entries only, never the current folder: on Windows which() and
+    a bare program name in subprocess look in the current folder first, so a dataset folder with its own
+    nvidia-smi.exe or taskkill.bat would run (12-17 review). On Windows name gets .exe."""
+    cwd = os.path.normcase(os.path.realpath(os.getcwd()))
+    f = name + ".exe" if os.name == "nt" and not name.lower().endswith(".exe") else name
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        d = d.strip().strip('"')
+        if not d or not os.path.isabs(d) or os.path.normcase(os.path.realpath(d)) == cwd:
+            continue
+        q = os.path.join(d, f)
+        if os.path.isfile(q) and (os.name == "nt" or os.access(q, os.X_OK)):
+            return q
+    return None
+
+
+def _taskkill() -> str:
+    root = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
+    q = os.path.join(root, "System32", "taskkill.exe")
+    return q if os.path.isfile(q) else (which_on_path("taskkill") or q)
+
+
 def _kill_tree(p: subprocess.Popen) -> None:
     """Kill the process, children included: Windows COLMAP.bat -> colmap.exe (taskkill /T), POSIX the whole process
     group. Surviving children keep the output pipe open and reading never ends, so they must be killed too."""
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+            subprocess.run([_taskkill(), "/T", "/F", "/PID", str(p.pid)], capture_output=True)
             if p.poll() is None:
                 p.kill()
         else:

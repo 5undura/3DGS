@@ -20,7 +20,8 @@ TOOL_FIELDS = ("colmap", "brush", "lichtfeld", "python", "lingbot_python", "ling
 # after IndoorGS's own, and argparse keeps the last one), so they are part of what the user confirms (review)
 ARG_FIELDS = (("register", "extract_args"), ("register", "match_args"), ("register", "mapper_args"),
               ("register", "lingbot_args"), ("train", "extra_args"), ("train", "lichtfeld_template"),
-              ("joint", "extra_args"))
+              ("joint", "extra_args"), ("train", "lichtfeld_overrides"), ("register", "vocab_tree"))
+# (lichtfeld_overrides goes into LichtFeld's training config, vocab_tree can be a URL COLMAP downloads: 12-17 review)
 
 
 def store_path() -> Path:
@@ -41,7 +42,8 @@ def program_paths(cfg) -> dict[str, str]:
     for sec, k in ARG_FIELDS:
         v = getattr(getattr(cfg, sec, None), k, None)
         if v:
-            out[f"{sec}.{k}"] = " ".join(map(str, v)) if isinstance(v, list) else str(v)
+            out[f"{sec}.{k}"] = (" ".join(map(str, v)) if isinstance(v, list)
+                                 else json.dumps(v, sort_keys=True, ensure_ascii=False) if isinstance(v, dict) else str(v))
     return out
 
 

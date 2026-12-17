@@ -146,7 +146,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import schemas
-from ..colmap import anchored, database, fold, model as cmodel, pair_verify, revisit, runner, strata
+from ..colmap import anchored, database, fold, model as cmodel, pair_verify, revisit, runner, self_join, strata
 from ..colmap.runner import move_aside, overlaps
 from .base import Stage, StageContext, StageResult
 
@@ -246,6 +246,8 @@ PRIORS_RETIMED = "priors_retimed.json"
 DB_ANCHORED = "db_anchored.db"
 EXT_DIR = "external"                   # external-pose registration intermediates (init, tri, kept, ba*)
 EXT_PAIRS = "external_pairs.txt"       # pair candidates chosen from external poses (matches_importer input)
+SELF_DIR = "self_pass1"                # register.mode self: sequential-only COLMAP pass whose poses act as external poses
+SELF_DONE = "self.done"                # content: pass-1 settings tag (change redoes the self pass)
 # in external/: initial external poses (floor plan coords) + untrusted images (for post-finish comparison)
 EXT_PLAN = "external_plan.json"
 DB_EXTERNAL = "db_external.db"         # db.db copy with pairs inconsistent with external poses deleted
@@ -283,6 +285,16 @@ def best_model(sparse: Path) -> tuple[Path | None, int]:
         if n > n_best:
             best, n_best = d, n
     return best, max(n_best, 0)
+
+
+def photo_camera_groups(p) -> int:
+    """Number of cameras/lenses kept in a photo folder (frames/done.json camera_of); 1 for video frames."""
+    try:
+        done = schemas.read_json(p.frames_done) if p.frames_done.is_file() else {}
+    except Exception:  # noqa: BLE001
+        return 1
+    camera_of = done.get("camera_of")
+    return len(set(camera_of.values())) if isinstance(camera_of, dict) and camera_of else 1
 
 
 def split_photo_cameras(p, db, log) -> dict | None:
@@ -388,7 +400,7 @@ def _recover_settings(rc) -> dict:
     """Neighbor re-registration settings (part of recover.done). Change -> redo re-registration only."""
     d = {k: getattr(rc, k) for k in ("recover_max_gap", "recover_extrap", "recover_pos_tol_m", "recover_rot_tol_deg",
                                      "recover_window", "recover_near_m", "recover_rounds", "ba_use_gpu")}
-    if rc.mode == "external":                  # keep default two_pass recover.done the same as before
+    if rc.mode in ("external", "self"):        # keep default two_pass recover.done the same as before
         d.update({k: getattr(rc, k) for k in ("external_guard", "external_guard_pos_m", "external_guard_rot_deg")})
     return d
 
@@ -496,7 +508,14 @@ def _ext_settings(rc) -> dict:
                                      "anchored_focal", "ba_use_gpu", "gimbal_level", "external_scale")}
     if rc.external_finish != "prior_mapper":
         d["finish_guard"] = rc.finish_guard
+    if rc.mode == "self":                      # the self pass's own settings: a change redoes it and what follows
+        d["self"] = _self_tag(rc)
     return d
+
+
+def _self_tag(rc) -> dict:
+    return {"stride": rc.self_stride, "cam_height": rc.route_free_camera_height, "seq_overlap": rc.seq_overlap,
+            "mapper_args": list(map(str, rc.mapper_args)), "join": 1, "bridge": rc.self_bridge_pairs}
 
 
 def external_path(ctx) -> Path:
@@ -540,7 +559,7 @@ def route_free(ctx) -> str | None:
     The GUI asks "which room is this video?" instead of route drawing, and prior is skipped."""
     if import_spec(ctx):
         return "import"
-    if ctx.project.cfg.register.mode == "external":
+    if ctx.project.cfg.register.mode in ("external", "self"):
         from ..pathing import has_checkpoints
         if not has_checkpoints(ctx.paths.path_json):
             return "external"
@@ -604,7 +623,7 @@ class Register(Stage):
         return [p.db, p.sparse, p.data, c / INFO, c / SPARSE_PASS1, c / DB_VERIFIED, c / SPARSE_ALIGNED,
                 c / DB_GLOBAL, c / PASS1_LIST, c / ANCH_DIR, c / ANCH_PAIRS, c / DB_ANCHORED, c / STRATA_PAIRS,
                 c / CAND_INFO, c / DB_REFINE, c / REFINE_DIR, c / SPARSE_REFINED, c / EXT_DIR, c / EXT_PAIRS,
-                c / DB_EXTERNAL, c / DB_RECOVER, c / RECOVER_DIR, c / SPARSE_RECOVERED,
+                c / DB_EXTERNAL, c / DB_RECOVER, c / RECOVER_DIR, c / SPARSE_RECOVERED, c / SELF_DIR,
                 c / "depth_points.npz", c / "depth_planes.json"]
 
     def verify_mode(self, ctx: StageContext) -> bool:
@@ -635,9 +654,18 @@ class Register(Stage):
         anch = self.anchored_mode(ctx)
         if rc.mode == "anchored" and not anch:
             ctx.log("warning: register.mode anchored needs position priors (priors.json) -> default flow")
-        ext = rc.mode == "external"
+        selfm = rc.mode == "self"                 # P14-1: own sequential-only pass as external poses (no plan needed)
+        ext = rc.mode in ("external", "self")
+        if ext or anch:
+            nlens = photo_camera_groups(p)
+            if nlens > 1:
+                # the pose-graph / external flows build one shared camera (anchored.initial_model, read_db) and
+                # would hand COLMAP images whose camera is missing: stop with the way out instead
+                return StageResult(False, f"this photo folder keeps {nlens} cameras/lenses (extract.mixed_cameras), "
+                                          f"which register.mode {rc.mode} does not support yet. Use register.mode "
+                                          "two_pass, or extract.mixed_cameras: largest")
         ext_poses = None
-        if ext:                                   # read before hours of features·matching
+        if ext and not selfm:                     # read before hours of features·matching
             from ..colmap import external_poses as xp
             src = external_path(ctx)
             try:
@@ -651,7 +679,7 @@ class Register(Stage):
             ctx.log(f"external poses {ext_poses.source}: {have}/{len(frames)} images ({src})"
                     + (" — LingBot-Map 2.0 is CC BY-NC 4.0 (non-commercial)" if ext_poses.source == "lingbot" else ""))
         verify = self.verify_mode(ctx) and not anch and not ext
-        mode = "external" if ext else "anchored" if anch else "pair_verify" if verify else "plain"
+        mode = "self" if selfm else "external" if ext else "anchored" if anch else "pair_verify" if verify else "plain"
         if rc.extract_args or rc.match_args:      # feature·matching options changed -> redo from matching
             mode += "|feat=" + json.dumps([list(map(str, rc.extract_args)), list(map(str, rc.match_args))],
                                           ensure_ascii=False)
@@ -663,7 +691,7 @@ class Register(Stage):
             return runner.run([exe, *args], log_file=tool_log)
 
         mk = {n: col / n for n in (MATCH_DONE, PASS1_DONE, CAND_DONE, VERIFY_DONE, MAPPER_DONE, REFINE_DONE,
-                                   RECOVER_DONE)}
+                                   RECOVER_DONE, SELF_DONE)}
         match_done, mapper_done = mk[MATCH_DONE], mk[MAPPER_DONE]
         pass1_dir, dbv, aligned_dir = col / SPARSE_PASS1, col / DB_VERIFIED, col / SPARSE_ALIGNED
         # On --rerun, don't resume (an earlier stage may have rerun and changed images·priors.
@@ -691,7 +719,7 @@ class Register(Stage):
         if anch and mk[CAND_DONE].exists() and mk[CAND_DONE].read_text(encoding="utf-8").strip() != _anch_cand_tag(rc):
             ctx.log("route pair candidate settings changed -> redo from matching (pairs already in db.db)")
             match_done.unlink(missing_ok=True)
-        if ext and mk[CAND_DONE].exists() and \
+        if ext and ext_poses is not None and mk[CAND_DONE].exists() and \
                 mk[CAND_DONE].read_text(encoding="utf-8").strip() != _ext_cand_tag(rc, ext_poses.fingerprint()):
             ctx.log("external poses or pair candidate settings changed -> redo from matching (pairs already in db.db)")
             match_done.unlink(missing_ok=True)
@@ -817,6 +845,16 @@ class Register(Stage):
             match_done.write_text(mode, encoding="utf-8")
             ctx.log("matching done")
 
+        if selfm and not mapper_done.exists():
+            ext_poses = self._self_poses(ctx, colmap, mk, frames)
+            if isinstance(ext_poses, StageResult):
+                return fail(ext_poses.message)
+            if mk[CAND_DONE].exists() and \
+                    mk[CAND_DONE].read_text(encoding="utf-8").strip() != _ext_cand_tag(rc, ext_poses.fingerprint()):
+                # candidate pairs from older self poses are already in db.db: harmless extra pairs (the copy is
+                # cleaned against the new poses), so only the candidate step reruns
+                mk[CAND_DONE].unlink()
+
         # 2) registration
         info: dict = {}
         if mapper_done.exists():
@@ -938,6 +976,140 @@ class Register(Stage):
         return StageResult(True, f"{rec['registered']} images imported (no re-registration, model coords; "
                                  f"layout via merge layout.json)",
                            [p.data_model])
+
+    def _self_poses(self, ctx, colmap, mk: dict, frames: list):
+        """register.mode self (P14-1, plan-free pair verification): COLMAP mapper on db.db's neighbor pairs only (every
+        self_stride-th image). Its models are cut at capture gaps and scale breaks and joined again
+        (colmap/self_join.py: through shared images, else through 3D points of a few far pairs matched between the
+        parts, colmap/self_pass1/bridge_pairs.txt, checked against the walk's continuity), leveled and scaled to metres
+        by the camera height (auto_place.section_frame), skipped images interpolated -> colmap/self_pass1/poses.json
+        (+ join.json), read like any external poses. The
+        external flow then adds far pair candidates from these positions, drops pairs whose rotation disagrees with
+        them, and finishes from them, so a false loop pair cannot fold the model the way one mapper run on all pairs
+        can. Returns ExternalPoses or StageResult(False)."""
+        from ..colmap import auto_place
+        from ..colmap import external_poses as xp
+        p, rc = ctx.paths, ctx.project.cfg.register
+        col, db = p.colmap, p.db
+        sd = col / SELF_DIR
+        tag = json.dumps(_self_tag(rc))
+        pj = sd / xp.POSE_JSON
+        if mk[SELF_DONE].exists() and mk[SELF_DONE].read_text(encoding="utf-8").strip() == tag and pj.is_file():
+            try:
+                ep = xp.read_external(sd)
+                return self._self_coverage(rc, len(ep.c2w), len(frames)) or ep
+            except xp.ExternalPoseError as e:
+                ctx.log(f"self pass: cached {SELF_DIR}/{xp.POSE_JSON} unreadable ({e}) -> redo")
+        if sd.exists():
+            move_aside(sd)
+        (sd / "sparse").mkdir(parents=True)
+        names = [f.name for f in frames]
+        extra = []
+        if rc.self_stride > 1:
+            sub = pass1_image_list(names, rc.self_stride)
+            (sd / "images.txt").write_text("\n".join(sub) + "\n", encoding="utf-8")
+            extra = [OPT_MAPPER_IMAGE_LIST, sd / "images.txt"]
+            ctx.log(f"self pass: every {rc.self_stride} images, neighbor pairs only: {len(sub)}/{len(names)}")
+        # the pass runs on a copy holding neighbor pairs only: db.db can already hold far pairs (candidates of an
+        # earlier run), and one false far pair is what folds a model
+        dbs = sd / "db_self.db"
+        shutil.copy2(db, dbs)
+        nd = self_join.keep_neighbor_pairs(dbs, rc.seq_overlap)
+        ctx.log(f"self pass: {nd} far pairs left out of its database copy") if nd else None
+        r = colmap(CMD_MAPPER, "--database_path", dbs, "--image_path", p.frames, "--output_path", sd / "sparse",
+                   *extra, *map(str, rc.mapper_args))
+        best, n = best_model(sd / "sparse")
+        if not r.ok or best is None:
+            return StageResult(False, f"self pass {CMD_MAPPER} failed (code {r.code})")
+        models = []
+        for d in sorted(q for q in (sd / "sparse").iterdir() if q.is_dir()):
+            try:
+                mm = cmodel.read_model(d)
+            except (FileNotFoundError, OSError, ValueError):
+                continue
+            if len(mm.images) >= 3:
+                models.append(mm)
+        order = sorted(names)
+        pieces = [{im.name: (im.R.T, im.center) for im in mm.images.values()} for mm in models]
+        gap = 3 * max(1, rc.self_stride)
+        poses, jinfo = self_join.join_pieces(order, pieces, max_gap=gap, models=models)
+        if not poses:
+            return StageResult(False, f"self pass registered too few images ({n} in the largest of {len(models)} "
+                                      "models): the walk has too little overlap between neighbor frames. Use "
+                                      "register.mode two_pass, or a route/floor plan")
+        if len(jinfo["group_names"]) > 1:
+            # the parts share no image: match a few far pairs between them (into the copy) and join through 3D
+            # points seen in both
+            groups = jinfo["group_names"]
+            pairs = self_join.bridge_pairs(order, groups, rc.self_bridge_pairs)
+            if pairs:
+                bp = sd / "bridge_pairs.txt"
+                anchored.write_pairs_file(bp, order, pairs)
+                r = colmap(CMD_MATCHES_IMPORTER, "--database_path", dbs, OPT_MATCH_LIST, bp, OPT_MATCH_TYPE, "pairs",
+                           *[str(x) for x in rc.match_args])
+                if not r.ok:
+                    return StageResult(False, f"{CMD_MATCHES_IMPORTER} failed (code {r.code}). rerun to resume")
+                dbd = anchored.read_db(dbs)
+                want = {frozenset((order[i], order[j])) for i, j in pairs}
+                matches = [(dbd.names[i1], dbd.names[i2], g["m"]) for (i1, i2), g in dbd.geoms.items()
+                           if frozenset((dbd.names.get(i1), dbd.names.get(i2))) in want]
+                poses, jinfo = self_join.join_pieces(order, pieces, max_gap=gap, models=models, matches=matches)
+                jinfo["bridge_pairs"], jinfo["bridge_pairs_matched"] = len(pairs), len(matches)
+        n = len(poses)
+        base = models[jinfo["base_model"]] if jinfo.get("base_model") is not None else cmodel.read_model(best)
+        # level and scale from the joined part only: a cut-off tail (wrong scale, turned) would skew the floor
+        keep = {i: im for i, im in base.images.items() if im.name in poses}
+        pts = {k: q for k, q in base.points.items() if any(int(t[0]) in keep for t in q.track)}
+        F, frec = auto_place.section_frame(cmodel.Model(base.cameras, keep, pts), rc.route_free_camera_height)
+        sQ = F[:3, :3]
+        s = float(np.cbrt(np.linalg.det(sQ)))
+        Q = sQ / s
+        if frec.get("scale_from") != "camera height":
+            ctx.log(f"warning: self pass: no floor found ({frec.get('scale_from')}) -> pose units are COLMAP units, "
+                    "pair distance thresholds may be off (register.external_scale sets metres per unit)")
+        poses = {nm: (Q @ Rw, sQ @ C + F[:3, 3]) for nm, (Rw, C) in poses.items()}
+        joins = jinfo["joins"]
+        ctx.log(f"self pass: {len(models)} model(s) -> {sum(len(q['parts']) for q in jinfo['pieces'])} part(s) "
+                f"(capture gaps > {gap} frames, scale breaks {sum(len(q['scale_breaks']) for q in jinfo['pieces'])}); "
+                f"joined {len(joins)} ({sum(x['by'] == '3D points' for x in joins)} through 3D points), "
+                f"{n} images in the joined group"
+                + (f", left out parts of {jinfo['groups_left']} images" if jinfo["groups_left"] else ""))
+        poses.update(pair_verify.interpolate_gaps(poses, order, max_gap=2 * max(1, rc.self_stride)))
+        m = models[jinfo["base_model"]] if jinfo.get("base_model") is not None else base
+        cams = {im.name: mm.cameras[im.camera_id] for mm in models for im in mm.images.values()}
+        cam0 = next(iter(m.cameras.values()))
+        K0, _ = pair_verify.camera_to_cv(cam0)
+        c2w, K = {}, {}
+        for nm, (Rwc, C) in poses.items():
+            T = np.eye(4)
+            T[:3, :3], T[:3, 3] = Rwc, C
+            c2w[nm] = T
+            K[nm] = pair_verify.camera_to_cv(cams[nm])[0] if nm in cams else K0
+        ep = xp.ExternalPoses("self", [nm for nm in order if nm in c2w], c2w, K, (int(cam0.width), int(cam0.height)),
+                              {"models": len(models), "registered": n, "interpolated": len(c2w) - n,
+                               "frame": frec, "join": {k: v for k, v in jinfo.items() if k != "group_names"}})
+        xp.write_pose_json(ep, pj)
+        schemas.write_json(sd / "frame.json", frec)
+        schemas.write_json(sd / "join.json", {k: v for k, v in jinfo.items() if k != "group_names"})
+        ctx.log(f"self pass: {n} images registered, {len(c2w) - n} interpolated -> {SELF_DIR}/{xp.POSE_JSON} "
+                f"(scale from {frec.get('scale_from')})")
+        bad = self._self_coverage(rc, len(c2w), len(names))
+        if bad:
+            return bad
+        try:
+            ep = xp.read_external(sd)
+        except xp.ExternalPoseError as e:
+            return StageResult(False, f"self pass wrote unreadable poses: {e}")
+        mk[SELF_DONE].write_text(tag, encoding="utf-8")             # only a usable pass is reused on the next run
+        return ep
+
+    @staticmethod
+    def _self_coverage(rc, have: int, total: int):
+        if have < rc.external_min_frac * total:
+            return StageResult(False, f"self pass covers {have}/{total} images (< external_min_frac "
+                                      f"{rc.external_min_frac}): the neighbor-pair model broke into pieces that could "
+                                      "not be joined. Use register.mode two_pass, or a route/floor plan")
+        return None
 
     def _depth_step(self, ctx, info: dict, best: Path, ep) -> dict:
         """register.lingbot_depth (12-05): LingBot depth -> model-space points (colmap/depth_points.npz) + floor·ceiling
@@ -1461,7 +1633,7 @@ class Register(Stage):
         if (info.get("refine") or {}).get("applied"):
             cand.append(col / DB_REFINE)
         cand += {"pair_verify": [col / DB_VERIFIED], "anchored": [col / DB_ANCHORED],
-                 "external": [col / DB_EXTERNAL]}.get(mode, [])
+                 "external": [col / DB_EXTERNAL], "self": [col / DB_EXTERNAL]}.get(mode, [])
         return next((d for d in cand if d.exists()), paths.db)
 
     def _recover_step(self, ctx, colmap, info: dict, mk: dict, old: dict | None) -> dict:
@@ -1717,7 +1889,7 @@ class Register(Stage):
         from ..colmap import excursion as xc, pose_compare as pc
         from ..colmap.recover import ranges
         rc = ctx.project.cfg.register
-        if not rc.external_guard or str(info.get("mode", "")).split("|")[0] != "external":
+        if not rc.external_guard or str(info.get("mode", "")).split("|")[0] not in ("external", "self"):
             return None
         f = ctx.paths.colmap / EXT_DIR / EXT_PLAN
         if not f.exists():
@@ -1903,7 +2075,7 @@ class Register(Stage):
             A = pair_verify.level_rotation(R0, C0) if rc.gimbal_level else np.eye(3)
             s, b = float(rc.external_scale or 1.0), np.zeros(3)
             st["to_plan"] = {"how": "level_only", "scale": s}
-            if not rc.external_scale:
+            if not rc.external_scale and ep.source != "self":
                 ctx.log("note: no route, external pose scale unknown -> 1 unit = 1 m (pair·revisit thresholds). "
                         "set register.external_scale to override")
         Ew = pc.apply_sim({n: E[n] for n in order}, s, A, b)

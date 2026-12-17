@@ -207,6 +207,10 @@ def test_exif_camera_info(tmp_path):
     assert exif.camera_key(exif.camera_info(p)) == ("iPhone", 2.2)
     _jpeg_with_exif(p, None, None)
     assert exif.camera_info(p) == {} and exif.camera_key({}) is None
+    # review 12-17: digital zoom (same lens and focal, 2x the 35 mm equivalent) is its own group
+    k1 = exif.camera_key({"model": "P", "focal": 6.9, "focal35": 24})
+    k2 = exif.camera_key({"model": "P", "focal": 6.9, "focal35": 48})
+    assert k1 != k2 and k1[:2] == k2[:2] == ("P", 6.9)
     (tmp_path / "b.jpg").write_bytes(b"\xff\xd8\xff\xe1\xff\xff garbage")
     assert exif.camera_info(tmp_path / "b.jpg") == {}
 
@@ -294,6 +298,7 @@ def test_register_splits_photo_cameras(tmp_path):
         logs = []
         assert register.split_photo_cameras(p, tmp_path / "db.db", logs.append)["cameras"] == 2
         assert calls == [({"a.jpg": 0, "b.jpg": 1}, [24, 13])] and "2 COLMAP cameras" in logs[0]
+        assert register.photo_camera_groups(p) == 2       # review 12-17: external/self/anchored stop early on it
     finally:
         register.database.split_cameras = orig
 

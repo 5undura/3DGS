@@ -32,7 +32,7 @@ CLEANUP_EDIT = {"enabled": "auto_bool", "steps": list}     # enabled: "auto" | t
 # frame extraction (stages/extract.py pick_best). max_frames: 0 = no limit, otherwise 50 or more (checked in config.py)
 EXTRACT_EDIT = {"max_frames": ("int", 0, 100000), "min_diff": (0.5, 40.0), "sharp_ratio": (0.1, 1.5)}
 # registration mode (fast registration = external: LingBot-Map 2.0, non-commercial). Off = default two_pass
-REGISTER_EDIT = {"mode": ("choice", "two_pass", "anchored", "external")}
+REGISTER_EDIT = {"mode": ("choice", "two_pass", "anchored", "external", "self")}
 EDIT = {"walls": WALLS_EDIT, "cleanup": CLEANUP_EDIT, "extract": EXTRACT_EDIT, "register": REGISTER_EDIT}
 
 

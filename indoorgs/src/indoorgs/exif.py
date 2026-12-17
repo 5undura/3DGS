@@ -77,8 +77,11 @@ def camera_info(path: Path) -> dict:
 
 
 def camera_key(info: dict) -> tuple | None:
-    """Group key (model, focal mm to 0.1) or None when the photo has neither."""
+    """Group key (model, focal mm to 0.1[, 35 mm-equivalent focal to 1 mm]) or None when the photo has neither model
+    nor focal. The 35 mm equivalent tells a phone's digital zoom (2x crop: same lens and focal length, twice the
+    equivalent) from its 1x shots, which need their own camera."""
     if not info.get("model") and not info.get("focal"):
         return None
     f = info.get("focal")
-    return (info.get("model") or "?", round(float(f), 1) if f else None)
+    k = (info.get("model") or "?", round(float(f), 1) if f else None)
+    return (*k, round(float(info["focal35"]))) if info.get("focal35") else k

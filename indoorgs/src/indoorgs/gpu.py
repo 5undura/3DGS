@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 
 # section: cap for per-section training (min with the preset cap); joint: whole-building training budget
@@ -37,7 +36,8 @@ def detect_vram_gb(run=subprocess.run) -> int | None:
     if "vram" in _cache:
         return _cache["vram"]
     gb = None
-    exe = shutil.which("nvidia-smi")
+    from .colmap.runner import which_on_path
+    exe = which_on_path("nvidia-smi")              # not shutil.which: Windows would try the current folder first
     if exe:
         try:
             r = run([exe, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],

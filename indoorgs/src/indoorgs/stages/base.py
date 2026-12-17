@@ -164,6 +164,13 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
             res = st.run(ctx)
         except NotImplementedError:
             res = StageResult(False, f"{st.name}: not implemented yet")
+        except Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001 - a bug in one stage must not stop the other sections (docstring)
+            import traceback
+            for line in traceback.format_exc().rstrip().splitlines():
+                ctx.log(f"  {line}")
+            res = StageResult(False, f"unexpected error {type(e).__name__}: {e} (traceback above; please report it)")
         ctx.log(f"{st.name}: {'done' if res.ok else 'failed'} {res.message}")  # parsed by gui (old logs: 끝 / 실패)
         check_cancel()                      # external program stopped by cancel
         return res

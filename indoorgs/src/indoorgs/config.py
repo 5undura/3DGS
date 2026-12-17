@@ -178,7 +178,14 @@ class RegisterCfg:
     # position priors. two_pass = flow above as-is (default). anchored = fix poses first from route position + route
     # heading (yaw) + gimbal level, match only pairs near the route -> fixed-pose triangulation -> finish
     # (anchored_finish). No incremental SfM
-    mode: str = "two_pass"             # two_pass | anchored | external (external poses, below)
+    # self (experimental, P14-1, no floor plan or route needed): a COLMAP pass on neighbor pairs only gives the poses
+    # the external flow below uses (far pairs checked against them), see stages/register.py _self_poses
+    mode: str = "two_pass"             # two_pass | anchored | external (external poses, below) | self
+    # mode self: far pairs matched between parts of the neighbor-pair pass that share no image (joined via 3D points)
+    self_bridge_pairs: int = 1500
+    # mode self: every Nth image in the neighbor-pair pass (1 = all; on the synthetic corridor 3 left pieces too small
+    # to join, FABLE_QUEUE P14-1)
+    self_stride: int = 1
     # pair candidates: route-position horizontal distance within this
     # (seq_overlap neighbors already matched sequentially)
     anchored_max_dist_m: float = 6.0
@@ -822,7 +829,7 @@ _ENUMS = {
     ("register", "mapper"): {"incremental", "global"},
     ("register", "pass2_mapper"): {"incremental", "global"},
     ("register", "candidates"): {"spatial", "strata"},
-    ("register", "mode"): {"two_pass", "anchored", "external"},
+    ("register", "mode"): {"two_pass", "anchored", "external", "self"},
     ("merge", "layout_axes"): {"auto", "z_up", "keep"},
     ("merge", "layout_to_plan"): {"auto", "off"},
     ("register", "external_finish"): {"ba", "prior_mapper", "none"},
@@ -836,12 +843,52 @@ _ENUMS = {
 }
 
 
+_TYPE_OK = {
+    "bool": lambda v: isinstance(v, bool),
+    "int": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "float": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "str": lambda v: isinstance(v, str),
+    "list": lambda v: isinstance(v, list),
+    "dict": lambda v: isinstance(v, dict),
+    "None": lambda v: v is None,
+}
+
+
+def _type_error(f, v) -> str | None:
+    """Check a value against the field's annotation ("int", "float | None", "list[str]" ...).
+    Returns the expected-type text when it does not fit, else None. Annotations naming
+    other classes are left to the per-field checks."""
+    names = [t.strip().split("[", 1)[0] for t in str(f.type).split("|")]
+    if not all(n in _TYPE_OK for n in names):
+        return None
+    if any(_TYPE_OK[n](v) for n in names):
+        return None
+    return " or ".join("number" if n == "float" else "integer" if n == "int" else
+                       "true/false" if n == "bool" else "null" if n == "None" else n for n in names)
+
+
 def _build(cls, data: dict | None, where: str):
+    if data is not None and not isinstance(data, dict):
+        raise ConfigError(f"{where}: must be a table (key: value lines), got {type(data).__name__}")
     data = dict(data or {})
     known = {f.name for f in fields(cls)}
     unknown = set(data) - known
     if unknown:
         raise ConfigError(f"{where}: unknown key {sorted(unknown)} (allowed: {sorted(known)})")
+    for f in fields(cls):
+        if f.name not in data:
+            continue
+        v, kinds = data[f.name], [t.strip() for t in str(f.type).split("|")]
+        if isinstance(v, str) and "e" in v.lower() and "float" in kinds and "str" not in kinds:
+            try:                                  # PyYAML reads 1e-6 (no dot) as text
+                v = data[f.name] = float(v)
+            except ValueError:
+                pass
+        if isinstance(v, bool) and "str" in kinds:
+            continue                              # bare on/off/yes/no: each field maps it later
+        want = _type_error(f, v)
+        if want:
+            raise ConfigError(f"{where}.{f.name} = {v!r}: expected {want}")
     return cls(**data)
 
 
@@ -985,9 +1032,13 @@ def parse(data: dict) -> ProjectConfig:
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0 (no limit) or an integer >= 50")
-    st = cfg.register.pass1_stride
-    if isinstance(st, bool) or not isinstance(st, int) or st < 1:
-        raise ConfigError(f"register.pass1_stride = {st!r}: integer >= 1")
+    for key in ("pass1_stride", "self_stride"):
+        st = getattr(cfg.register, key)
+        if isinstance(st, bool) or not isinstance(st, int) or st < 1:
+            raise ConfigError(f"register.{key} = {st!r}: integer >= 1")
+    bp = cfg.register.self_bridge_pairs
+    if isinstance(bp, bool) or not isinstance(bp, int) or bp < 0:
+        raise ConfigError(f"register.self_bridge_pairs = {bp!r}: integer >= 0 (0 = no bridging)")
     mrf = cfg.register.min_registered_frac
     if isinstance(mrf, bool) or not isinstance(mrf, (int, float)) or not 0 <= mrf <= 1:
         raise ConfigError(f"register.min_registered_frac = {mrf!r}: number 0..1 (0 = never warn)")

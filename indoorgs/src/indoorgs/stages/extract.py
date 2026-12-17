@@ -354,8 +354,8 @@ def list_photos(folder: Path) -> list[Path]:
 
 
 def camera_groups(files: list[Path]) -> dict:
-    """{"key": {file: (model, focal) | None}, "groups": [((model, focal), count), ...] largest first, no-EXIF left out,
-    "focal35": {(model, focal): median 35 mm-equivalent focal length or None}}."""
+    """{"key": {file: exif.camera_key | None}, "groups": [(key, count), ...] largest first, no-EXIF left out,
+    "focal35": {key: median 35 mm-equivalent focal length or None}}."""
     from .. import exif
     info = {f: exif.camera_info(f) for f in files}
     key = {f: exif.camera_key(i) for f, i in info.items()}
@@ -368,6 +368,11 @@ def camera_groups(files: list[Path]) -> dict:
                 f35.setdefault(k, []).append(float(info[f]["focal35"]))
     return {"key": key, "groups": sorted(cnt.items(), key=lambda kv: (-kv[1], str(kv[0]))),
             "focal35": {k: (sorted(v)[len(v) // 2] if (v := f35.get(k)) else None) for k in cnt}}
+
+
+def _key_label(k: tuple) -> str:
+    eq = f" ({k[2]} mm equiv.)" if len(k) > 2 else ""
+    return f"{k[0]} {k[1] if k[1] is not None else '?'} mm{eq}"
 
 
 def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], None] = print,
@@ -404,7 +409,7 @@ each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly
     cams = camera_groups(keep)
     cam_out = 0
     if len(cams["groups"]) > 1:
-        desc = ", ".join(f"{m} {f if f is not None else '?'} mm: {n}" for (m, f), n in cams["groups"])
+        desc = ", ".join(f"{_key_label(k)}: {n}" for k, n in cams["groups"])
         n_keyed = sum(n for _, n in cams["groups"])
         if mixed_cameras == "largest" and cams["groups"][0][1] * 2 < n_keyed:
             log(f"warning: photos from {len(cams['groups'])} cameras/focal lengths ({desc}), none with half the photos "
@@ -447,7 +452,7 @@ each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly
                  if len(set(kept_g)) > 1 else None)
     return {"version": 1, "source": "images", "folder": str(folder), "fps": 1.0, "total_frames": len(keep),
             "count": len(idx), "size": [int(main[1]), int(main[0])], "left_out": {"unreadable": len(bad), "other_size": other, "other_camera": cam_out},
-            "cameras": [[m, f, n] for (m, f), n in cams["groups"]],
+            "cameras": [[k[0], k[1], n] for k, n in cams["groups"]],
             "camera_focal35": [cams["focal35"].get(k) for k, _ in cams["groups"]],
             **({"camera_of": camera_of} if camera_of else {}),
             "names": [keep[i].name for i in idx], "args": {"max_frames": max_frames}}

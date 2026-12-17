@@ -198,3 +198,24 @@ def test_gui_cancel(tmp_path, monkeypatch):
         time.sleep(0.05)
     assert not s["running"] and s["ok"] is False and time.time() - t0 < 8
     assert any("cancelled" in line for line in s["lines"])
+
+
+def test_unexpected_error_fails_one_section_only(tmp_path, monkeypatch):
+    """Review 12-17: an exception in one section's stage used to abort the whole run (other sections never ran)."""
+    class Boom(Toy):
+        def run(self, ctx):
+            if ctx.section.name == "s1":
+                raise KeyError("oops")
+            return super().run(ctx)
+
+    st = [Boom("a"), Toy("b")]
+    monkeypatch.setattr(base, "all_stages", lambda: st)
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "project.yaml").write_text("sections:\n  - {name: s1, video: v.mp4}\n  - {name: s2, video: w.mp4}\n",
+                                       encoding="utf-8")
+    p = Project(root)
+    assert run_all(p, echo=None) is False
+    assert st[1].runs == 1                                               # s2 still ran both stages
+    log = (p.logs / "s1_a.log").read_text(encoding="utf-8")
+    assert "KeyError" in log and "a: failed unexpected error" in log
