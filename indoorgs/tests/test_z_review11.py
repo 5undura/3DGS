@@ -97,7 +97,7 @@ def test_merge_reruns_when_a_section_ply_or_the_sections_change(tmp_path, monkey
     os.utime(ply, (t - 5, t - 5))
     assert done(pr)
     y = pr.root / "project.yaml"
-    y.write_text(y.read_text() + "  - {name: c, video: c.mp4}\n", encoding="utf-8")
+    y.write_text(y.read_text(encoding="utf-8") + "  - {name: c, video: c.mp4}\n", encoding="utf-8")
     assert not done(Project(pr.root))
 
 
@@ -172,14 +172,14 @@ def test_known_length_factor_is_not_applied_twice(tmp_path, monkeypatch):
     monkeypatch.setattr(sr, "align_pair", lambda *a, **k: (None, {"applied": False, "reason": "no overlap"}))
     pr, C, F = two_room_project(tmp_path)
     y = pr.root / "project.yaml"
-    y.write_text(y.read_text() + "scale:\n  known_length:\n    - {kind: points, value_m: 2.0, "
+    y.write_text(y.read_text(encoding="utf-8") + "scale:\n  known_length:\n    - {kind: points, value_m: 2.0, "
                  "where: [[0,0,0],[1,0,0]], building_factor: 1.0}\n", encoding="utf-8")
     pr = Project(pr.root)
     sc = lambda M: float(np.cbrt(np.linalg.det(np.array(M)[:3, :3])))   # noqa: E731
     first = None
     for k in range(3):
         if k == 1:
-            d = json.loads(pr.layout_json.read_text())
+            d = json.loads(pr.layout_json.read_text(encoding="utf-8"))
             d["sections"]["b"]["source"] = "manual"
             pr.layout_json.write_text(json.dumps(d))
         assert mg.Merge().run(StageContext(pr, None, None, lambda m: None)).ok
@@ -245,7 +245,7 @@ def test_changed_walls_detect_or_cleanup_settings_rerun(tmp_path):
     assert ws.Walls().run(ctx).ok and ws.Walls().is_done(ctx)
     assert snap.Cleanup().run(ctx).ok and snap.Cleanup().is_done(ctx)
     y = pr.root / "project.yaml"
-    y.write_text(y.read_text().replace("tools: {colmap: colmap}", "tools: {colmap: colmap}\n"
+    y.write_text(y.read_text(encoding="utf-8").replace("tools: {colmap: colmap}", "tools: {colmap: colmap}\n"
                                        "register: {route_free_camera_height: 1.6}\ncleanup: {steps: [floaters, sh]}"),
                  encoding="utf-8")
     pr2 = Project(pr.root)

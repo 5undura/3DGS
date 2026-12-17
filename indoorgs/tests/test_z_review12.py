@@ -9,7 +9,9 @@ def test_init_quotes_paths_and_names_non_ascii_sections(tmp_path, capsys, monkey
     """1, 15: '#' or ': ' in a folder name broke project.yaml; Korean folder names became 'section', '1'."""
     from test_g_tools_detect import no_machine_tools
     no_machine_tools(monkeypatch)
-    dirs = [tmp_path / "trip #2", tmp_path / "a: b", tmp_path / "거실", tmp_path / "방 1"]
+    import os
+    colon = os.name != "nt"                                   # ':' is not allowed in Windows folder names
+    dirs = [tmp_path / "trip #2"] + ([tmp_path / "a: b"] if colon else []) + [tmp_path / "거실", tmp_path / "방 1"]
     for d in dirs:
         d.mkdir()
         (d / "IMG_1.jpg").write_bytes(b"x")
@@ -19,9 +21,10 @@ def test_init_quotes_paths_and_names_non_ascii_sections(tmp_path, capsys, monkey
     assert cli.main(args) == 0
     p = Project(tmp_path / "p")
     assert [Path(s.images) for s in p.cfg.sections] == dirs
-    assert [s.name for s in p.cfg.sections] == ["trip_2", "a_b", "photos3", "photos4"]
+    k = 3 if colon else 2
+    assert [s.name for s in p.cfg.sections] == ["trip_2"] + (["a_b"] if colon else []) + [f"photos{k}", f"photos{k + 1}"]
     out = capsys.readouterr().out
-    assert "section photos3: " + str(dirs[2]) in out
+    assert f"section photos{k}: " + str(dirs[k - 1]) in out
 
 
 def test_init_warns_about_unusable_inputs(tmp_path, capsys, monkeypatch):
@@ -54,7 +57,7 @@ def test_bad_yaml_is_a_config_error(tmp_path, capsys):
     """13: a backslash path in double quotes was reported as an unexpected error."""
     assert cli.main(["init", str(tmp_path / "p")]) == 0
     y = tmp_path / "p" / "project.yaml"
-    y.write_text(y.read_text().replace("video: videos/1.mp4", 'video: "D:\\capture\\1.mp4"'), encoding="utf-8")
+    y.write_text(y.read_text(encoding="utf-8").replace("video: videos/1.mp4", 'video: "D:\\capture\\1.mp4"'), encoding="utf-8")
     capsys.readouterr()
     assert cli.main(["status", str(tmp_path / "p")]) == 2
     err = capsys.readouterr().err
@@ -115,7 +118,7 @@ def test_gui_build_checks_tools_first(tmp_path):
     root = tmp_path / "demo"
     shutil.copytree(tg.DEMO, root)
     y = root / "project.yaml"
-    y.write_text(re.sub(r"(?m)^(\s*colmap:).*$", r"\1 " + (tmp_path / "no_colmap.exe").as_posix(), y.read_text()),
+    y.write_text(re.sub(r"(?m)^(\s*colmap:).*$", r"\1 " + (tmp_path / "no_colmap.exe").as_posix(), y.read_text(encoding="utf-8")),
                  encoding="utf-8")
     c = TestClient(create_app(root))
     r = c.post("/api/run", json={"section": "corridor1", "until": "register"})
