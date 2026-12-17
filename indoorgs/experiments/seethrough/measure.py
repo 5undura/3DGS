@@ -206,6 +206,9 @@ def main(argv=None):
     ap.add_argument("--max-cells", type=int, default=600, help="면마다 잴 칸 수 (무작위)")
     ap.add_argument("--min-cover", type=float, default=0.5)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--support", type=int, default=0,
+                    help="N > 0: 새 시점·VR 비침은 SfM 점(track 있는 것)이 면 ±--support-band 안에 N 개 이상인 칸만 셈 (허공 칸 제외, P13-2; 학습 시점 비침은 그대로). 0 = 모든 칸")
+    ap.add_argument("--support-band", type=float, default=0.06, help="--support 의 면 두께 반쪽 (m, 측정 좌표 단위)")
     ap.add_argument("--vr", action="store_true", help="VR 시점 비침도 잼 (눈높이 격자, 면 ±band)")
     ap.add_argument("--band", type=float, default=vrview.VR_BAND, help="VR: '면 위' 두께 반쪽 (m)")
     ap.add_argument("--vr-grid", type=float, default=vrview.VR_GRID, help="VR: 눈 자리 격자 간격 (m)")
@@ -226,11 +229,13 @@ def main(argv=None):
     ims = list(m.images.values())
     C = np.array([im.center for im in ims])
     Rs = np.array([im.R for im in ims])
+    S = np.array([pt.xyz for pt in m.points.values() if len(pt.track) > 0], float).reshape(-1, 3)   # no wall seeds
     log(f"PLY {ply.n:,}개, {why}, 사진 {len(ims)} ({mdir})")
     fr = json.loads(Path(a.planes).read_text(encoding="utf-8")).get("frame")
     if fr and not a.layout:      # walls.detect planes: measure in the metric detection frame (planes.json frame)
         M = np.asarray(fr["matrix_4x4"], float)
         planes, C, Rs = transform(planes, C, Rs, M)
+        S = S @ M[:3, :3].T + M[:3, 3]
         ply = plyio.transform(ply, M)
         log(f"검출 면 (planes_source detected): PLY·면·카메라를 미터 좌표로 옮김 (1 단위 = {fr.get('m_per_unit', 0):.4g} m)")
     if a.layout:
@@ -240,6 +245,7 @@ def main(argv=None):
             ap.error("--layout 에는 --section 도")
         M = layout_matrix(Path(a.layout), a.section)
         planes, C, Rs = transform(planes, C, Rs, M)
+        S = S @ M[:3, :3].T + M[:3, 3]
         log(f"layout {a.section} 4x4 를 면·카메라에 곱함 (배율 {np.cbrt(np.linalg.det(M[:3, :3])):.4f})")
     frac = near_plane_fraction(ply, planes)
     log(f"면 근처(앞 6 cm ~ 뒤 50 cm) 스플랫 {frac:.1%}")
@@ -248,11 +254,17 @@ def main(argv=None):
     old = repair.wall_seethrough(ply, planes, C, min_cover=a.min_cover)
     log(f"학습 시점 {old['seconds']:.0f}초")
     views = repair.novel_views(C, Rs, planes, rng=a.seed)
+    mask = None
+    if a.support > 0:
+        mask = repair.support_masks(planes, S, a.cell, a.support_band, a.support)
+        n_in = sum(int(v.sum()) for v in mask.values())
+        log(f"--support {a.support}: SfM 점 {len(S):,}개로 근거 있는 칸 {n_in:,}개만 셈 (칸 {a.cell} m, ±{a.support_band} m)")
     nv = repair.novel_seethrough(ply, planes, views, cell=a.cell, max_cells=a.max_cells, min_cover=a.min_cover,
-                                 rng=a.seed, per_view=True)
+                                 rng=a.seed, per_view=True, cell_mask=mask)
     log(f"새 시점 {len(views['pos'])}개, {nv['seconds']:.0f}초")
     res = {"ply": str(ply_path), "planes": str(a.planes), "model": str(mdir), "planes_used": why,
            "layout": a.layout, "section": a.section, "count": int(ply.n),
+           "support": {"min_pts": a.support, "band": a.support_band} if a.support > 0 else None,
            "translucent_ratio": round(float((ply.opacity() < 0.5).mean()), 4), "near_plane_fraction": round(frac, 4),
            "train_view": {k: old[k] for k in ("walls_pct", "all_pct", "faces", "cell", "min_cover", "cameras")},
            "novel_view": {k: v for k, v in nv.items() if k != "per_view"}}
@@ -265,10 +277,10 @@ def main(argv=None):
         V = vrview.vr_views(planes, C, Rs, heights=heights, grid=a.vr_grid, max_points=a.vr_points, rng=a.seed)
         log(f"VR 눈 자리 {len(V['points'])}곳 (격자 {V['n_grid']}, 뺌 {V['culled']}), 시점 {len(V['pos'])}개")
         vr = vrview.vr_seethrough(ply, planes, V, band=a.band, cell=a.cell, max_cells=a.max_cells, rng=a.seed,
-                                  per_view=True)
+                                  per_view=True, cell_mask=mask)
         log(f"VR 시점 {vr['seconds']:.0f}초")
         vrj = vrview.vr_seethrough(ply, planes, views, band=a.band, cell=a.cell, max_cells=a.max_cells, rng=a.seed,
-                                   hfov=repair.NOVEL_HFOV, vfov=repair.NOVEL_VFOV)
+                                   hfov=repair.NOVEL_HFOV, vfov=repair.NOVEL_VFOV, cell_mask=mask)
         log(f"흔든 학습 시점 + 새 지표 {vrj['seconds']:.0f}초")
         kinds = {str(k): int((V["kind"] == k).sum()) for k in np.unique(V["kind"])}
         res["vr_view"] = {**{k: v for k, v in vr.items() if k != "per_view"}, "eye_points": len(V["points"]),

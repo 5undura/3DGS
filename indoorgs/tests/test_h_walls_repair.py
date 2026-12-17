@@ -369,3 +369,23 @@ def test_novel_views_stay_in_room_and_respect_offsets():
     assert len(Vn["pos"]) > 0
     for p in narrow:
         assert (p.signed_dist(Vn["pos"]) > 0.15 - 1e-9).all()
+
+
+def test_support_mask_counts_only_cells_with_sfm_points():
+    """P13-2: with SfM points only on the opaque part of the wall, the slatted part (no scan support) is not counted,
+    and points off the plane or with too few per cell give no support."""
+    names = plyio.brush_names(2)
+    planes, wall = make_planes()
+    ply = louver_wall(names, wall, [(0.0, 1.0), (2.0, 2.8)], opaque_u=(2.8, 4.0))
+    views = head_on_views([wall.point(0.5, 1.3), wall.point(2.4, 1.3), wall.point(3.4, 1.3)], wall)
+    rng = np.random.default_rng(0)
+    u, v = rng.uniform(2.85, 3.95, 4000), rng.uniform(0.05, 2.5, 4000)
+    S = wall.point(u, v)
+    off = wall.point(rng.uniform(0, 2.8, 4000), rng.uniform(0.05, 2.5, 4000)) + 0.3 * wall.n   # 30 cm in front
+    mask = repair.support_masks([wall], np.r_[S, off], 0.1, 0.06, 5)[wall.id]
+    assert mask[13, 34] and not mask[13, 5]
+    full = repair.novel_seethrough(ply, [wall], views, cell=0.1, max_cells=None)
+    sup = repair.novel_seethrough(ply, [wall], views, cell=0.1, max_cells=None, cell_mask={wall.id: mask})
+    assert full["walls_pct"] > 30 and sup["walls_pct"] < 2
+    assert sup["faces"][wall.id]["seen_m2"] < full["faces"][wall.id]["seen_m2"]
+    assert repair.support_masks([wall], S[:3], 0.1)[wall.id].sum() == 0           # fewer than 5 points per cell

@@ -227,8 +227,8 @@ def vr_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views: di
                         max_cells: int | None = 600, rays_per_cell: int = 3, band: float = VR_BAND,
                         behind: float = VR_BEHIND, max_view_dist: float = 8.0, max_view_deg: float = 80.0,
                         hfov: float = VR_HFOV, vfov: float = VR_VFOV, edge: float = VR_EDGE,
-                        recenter: float = VR_RECENTER, rng=0) -> dict:
-    """Per-cell ray coverage of plane planes[j] (on plane / behind / old window).
+                        recenter: float = VR_RECENTER, rng=0, cell_mask: dict | None = None) -> dict:
+    """Per-cell ray coverage (cells in cell_mask[id] only, if given: repair.support_masks) of plane planes[j] (on plane / behind / old window).
     Returns {"n_seen", "iv", "iu", "cov" (measured cells, rays, 3) [on plane, behind, old] (nan = no ray), "view"
     (measured cells, rays) view index,
             "offset" distance the band center was moved (m, + = into the room)}."""
@@ -238,9 +238,10 @@ def vr_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views: di
     res = {"n_seen": 0, "offset": 0.0, "iv": np.zeros(0, np.int64), "iu": np.zeros(0, np.int64),
            "cov": np.zeros((0, rays_per_cell, 3)), "view": np.zeros((0, rays_per_cell), np.int64)}
     pos = np.asarray(views.get("pos", np.zeros((0, 3))), float).reshape(-1, 3)
-    if not gr.inside.any() or len(pos) == 0:
+    inside = gr.inside if cell_mask is None else gr.inside & cell_mask.get(pl.id, np.zeros_like(gr.inside))
+    if not inside.any() or len(pos) == 0:
         return res
-    cv_, cu_ = np.nonzero(gr.inside)
+    cv_, cu_ = np.nonzero(inside)
     uc, vc = (cu_ + 0.5) * cell, (cv_ + 0.5) * cell
     m_edge = _edge_ok(pl, uc, vc, edge)
     cv_, cu_, uc, vc = cv_[m_edge], cu_[m_edge], uc[m_edge], vc[m_edge]
@@ -318,7 +319,7 @@ def vr_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell: f
                   max_cells: int | None = 600, rays_per_cell: int = 3, band: float = VR_BAND, behind: float = VR_BEHIND,
                   thresholds=THRESHOLDS, max_view_dist: float = 8.0, max_view_deg: float = 80.0, hfov: float = VR_HFOV,
                   vfov: float = VR_VFOV, edge: float = VR_EDGE, recenter: float = VR_RECENTER, min_rays_worst: int = 30,
-                  rng=0, per_view: bool = False) -> dict:
+                  rng=0, per_view: bool = False, cell_mask: dict | None = None) -> dict:
     """'VR-view see-through %'. Per plane {"kind", "seen_m2", "rays", "pct_<t>" (% with on-plane coverage < t),
     "fog_<t>" (% of those hidden behind so total coverage >= t), "old_<t>" (% for the same rays measured with the old
     window)}, t = 5 (0.5), 9 (0.9). Per kind "walls_pct_5" ... "all_pct_9", "walls_fog_5" ..., "walls_old_5" ...
@@ -336,7 +337,7 @@ def vr_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell: f
     for j, pl in enumerate(planes):
         r = vr_seethrough_cells(ply, planes, j, views, cell=cell, max_cells=max_cells, rays_per_cell=rays_per_cell,
                                 band=band, behind=behind, max_view_dist=max_view_dist, max_view_deg=max_view_deg,
-                                hfov=hfov, vfov=vfov, edge=edge, recenter=recenter, rng=rng)
+                                hfov=hfov, vfov=vfov, edge=edge, recenter=recenter, rng=rng, cell_mask=cell_mask)
         cov = r["cov"]
         ok = np.isfinite(cov[..., 0])
         f = {"kind": pl.kind, "seen_m2": round(r["n_seen"] * a, 3), "rays": int(ok.sum()), "offset_m": r["offset"]}

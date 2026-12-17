@@ -393,11 +393,31 @@ def _in_fov(views: dict, k: np.ndarray, T: np.ndarray, hfov: float, vfov: float)
     return (z > 0.05) & (np.abs(x) < th * z) & (np.abs(y) < tv * z)
 
 
+def support_masks(planes: list[Plane], pts: np.ndarray, cell: float, band: float = 0.06,
+                  min_pts: int = 5) -> dict:
+    """{plane id: (nv, nu) bool}: cells of each plane with >= min_pts of pts (SfM points with a track, same coords as
+    the planes) within +-band of it. For see-through % on cells the scan supports: a plan plane over empty space
+    (open side, doorway) otherwise counts as 'see-through' for every run without seeds there (P13-2)."""
+    pts = np.asarray(pts, float).reshape(-1, 3)
+    out = {}
+    for pl in planes:
+        gr = _Grid(pl, cell)
+        cnt = np.zeros((gr.nv, gr.nu), np.int64)
+        if len(pts):
+            m = np.abs(pts @ pl.n - pl.d) < band
+            uv = pl.uv(pts[m])
+            iu, iv, ok = _cells(uv[:, 0], uv[:, 1], cell, gr.nu, gr.nv)
+            np.add.at(cnt, (iv[ok], iu[ok]), 1)
+        out[pl.id] = cnt >= min_pts
+    return out
+
+
 def novel_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views: dict, *, cell: float = 0.2,
                            max_cells: int | None = 600, rays_per_cell: int = 3, max_view_dist: float = 8.0,
                            max_view_deg: float = 80.0, ray_behind: float = 0.5, ray_front: float = 0.06,
-                           hfov: float = NOVEL_HFOV, vfov: float = NOVEL_VFOV, rng=0) -> dict:
-    """Split plane planes[j] into cell cells; for each cell novel views (views) see on screen without occlusion, ray
+                           hfov: float = NOVEL_HFOV, vfov: float = NOVEL_VFOV, rng=0,
+                           cell_mask: dict | None = None) -> dict:
+    """Split plane planes[j] into cell cells (only those in cell_mask[id], from support_masks, if given); for each cell novel views (views) see on screen without occlusion, ray
     coverage toward the cell center from up to rays_per_cell views (_ray_cov_rays: Gaussians from ray_front in front
     to ray_behind behind, same as the training-view test). If seen cells exceed max_cells, a random subset is measured
     (None = all). Returns {"seen" (nv,nu) seen cells, "iv", "iu" measured cell indices, "cov" (measured cells,
@@ -407,6 +427,8 @@ def novel_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views:
     pl = planes[j]
     gr = _Grid(pl, cell)
     nu, nv, inside = gr.nu, gr.nv, gr.inside
+    if cell_mask is not None:
+        inside = inside & cell_mask.get(pl.id, np.zeros_like(inside))
     res = {"seen": np.zeros((nv, nu), bool), "iv": np.zeros(0, np.int64), "iu": np.zeros(0, np.int64),
            "cov": np.zeros((0, rays_per_cell)), "view": np.zeros((0, rays_per_cell), np.int64),
            "nu": nu, "nv": nv, "cell": cell, "n_seen": 0}
@@ -460,7 +482,7 @@ def novel_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell
                      min_cover: float = 0.5, strict_cover: float = STRICT_COVER, max_cells: int | None = 600,
                      rays_per_cell: int = 3, max_view_dist: float = 8.0, max_view_deg: float = 80.0,
                      ray_behind: float = 0.5, ray_front: float = 0.06, hfov: float = NOVEL_HFOV,
-                     vfov: float = NOVEL_VFOV, rng=0, per_view: bool = False) -> dict:
+                     vfov: float = NOVEL_VFOV, rng=0, per_view: bool = False, cell_mask: dict | None = None) -> dict:
     """'Novel-view see-through %': per plane, fraction of rays cast at cells seen by novel views with coverage <
     min_cover (weighted by cell area = view-averaged see-through area among visible area). pct_strict uses coverage <
     strict_cover (0.9: over 10% shows through). Returns {"faces": {id: {"kind", "seen_m2", "seethrough_m2", "pct",
@@ -477,7 +499,7 @@ def novel_seethrough(ply: GaussianPly, planes: list[Plane], views: dict, *, cell
     for j, pl in enumerate(planes):
         r = novel_seethrough_cells(ply, planes, j, views, cell=cell, max_cells=max_cells, rays_per_cell=rays_per_cell,
                                    max_view_dist=max_view_dist, max_view_deg=max_view_deg, ray_behind=ray_behind,
-                                   ray_front=ray_front, hfov=hfov, vfov=vfov, rng=rng)
+                                   ray_front=ray_front, hfov=hfov, vfov=vfov, rng=rng, cell_mask=cell_mask)
         cov = r["cov"]
         ok = np.isfinite(cov)
         if K and ok.any():
