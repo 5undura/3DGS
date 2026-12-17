@@ -55,6 +55,8 @@ versions may change the project.yaml format (the changes are listed here).
   budget; level and scale use only images that kept their own pose; the database copy is removed when done.
 - project.yaml: `1920.0` / `3e4` for integers are accepted; a section without a name gives a config error.
 - GUI "Add … by Path" no longer replaces a section that imports a registration (`import_model`).
+- merge split: the seam view count uses each section's own field of view (from its registration model) instead of
+  the Osmo Pocket 3 value for every camera.
 - GUI: "Add Video or Photo Folder by Path" takes a photo folder too (adds a `sections[].images` section).
 - A COLMAP.bat whose own path holds `&`, `%`, ... is refused with the rename hint (only its arguments were checked).
 - An unexpected error inside one stage now fails that section with the traceback in its log, and the other

@@ -341,3 +341,22 @@ def test_gui_cleanup_auto_setting(tmp_path):
     assert r.status_code == 200 and r.json()["cleanup"]["enabled"] == "auto"
     assert config.load(root / "project.yaml").cleanup.enabled == "auto"
     assert c.put("/api/settings/post", json={"cleanup": {"enabled": "x"}}).status_code == 400
+
+
+def test_view_count_uses_each_sections_lens(tmp_path):
+    """Review 12-17: the seam view count used the Osmo Pocket 3 field of view for every camera. Each section's own
+    half FOV (from its registration model) now decides which cameras 'look at' a seam point."""
+    from types import SimpleNamespace
+    from indoorgs.colmap import model as cm
+    cams = [track("A"), track("B")]
+    Q = np.array([[21.95, 1.6, 1.2]])
+    o1, _ = seams.split_owner(Q, cams, band=0.5)
+    assert o1.tolist() == [0]                                          # Osmo FOV: A sees it more
+    o2, _ = seams.split_owner(Q, cams, band=0.5, half_deg=[5.0, 85.0])  # A's narrow lens, B's ultra wide
+    assert o2.tolist() == [1]
+    sec = tmp_path / "s"
+    cm.write_model(cm.Model({1: cm.Camera(1, 2, 3840, 2160, np.array([3840 / 2 / math.tan(math.radians(40)), 1920,
+                                                                         1080, 0.0]))}, {}, {}), sec / "data" / "sparse" / "0")
+    paths = SimpleNamespace(data_clean=tmp_path / "none", data=sec / "data")
+    assert abs(seams.section_half_fov(paths) - 45.0) < 1e-6           # 40 deg + 5 margin
+    assert seams.section_half_fov(SimpleNamespace(data_clean=tmp_path / "x", data=tmp_path / "y")) is None

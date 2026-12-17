@@ -776,13 +776,14 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
         split_partition(names, plys, layout, cams, masks, mc, notes, log)
         return
     bias = [float(mc.split_bias.get(n, 0.0)) for n in names]
+    half = [seams.section_half_fov(secmap[n][1]) for n in names]      # each section's own lens (review 12-17)
     # pass 1: owner per section (in placed coordinates)
     pts, owners, recs = {}, {}, {}
     for i, n in enumerate(names):
         if cams[i] is None:
             continue
         pts[n] = align.apply(layout[n]["matrix"], plyio.read_xyz(plys[n]))
-        owners[n], recs[n] = seams.split_owner(pts[n], cams, mc.split_band, bias)
+        owners[n], recs[n] = seams.split_owner(pts[n], cams, mc.split_band, bias, half)
     forced = {}
     if getattr(mc, "split_floor", False):
         forced = floor_ownership(names, pts, plys, cams, owners, float(mc.split_floor_cell), log)

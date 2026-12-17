@@ -37,6 +37,7 @@ All coordinates are floor plan (building) coordinates, z up, meters. Points are 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 
@@ -396,6 +397,27 @@ def section_cameras(paths) -> tuple[np.ndarray, np.ndarray] | None:
     return None
 
 
+def section_half_fov(paths) -> float | None:
+    """Horizontal half field of view (degrees, + 5 margin, within 20-85) of the section's cameras, median over the
+    cameras of its registration model (data_clean, else data); None if unknown (no model, fisheye model)."""
+    from .colmap import model as cmodel
+    from .colmap.pair_verify import camera_to_cv
+    for src in (getattr(paths, "data_clean", None), getattr(paths, "data", None)):
+        if src is None:
+            continue
+        try:
+            d, ext = cmodel.find_model(Path(src) / "sparse" / "0")
+        except FileNotFoundError:
+            continue
+        try:
+            cams = cmodel._read_cameras_bin(d / "cameras.bin") if ext == "bin" else cmodel.read_model(d).cameras
+            half = [math.degrees(math.atan(c.width / 2 / camera_to_cv(c)[0][0, 0])) for c in cams.values()]
+        except (ValueError, OSError, ZeroDivisionError, KeyError):
+            return None
+        return float(min(85.0, max(20.0, float(np.median(half)) + 5.0))) if half else None
+    return None
+
+
 def place_cameras(cams, M) -> tuple[np.ndarray, np.ndarray]:
     C, F = cams
     M = np.asarray(M, float)
@@ -414,9 +436,11 @@ def thin_views(C: np.ndarray, F: np.ndarray, cell: float = VIEW_CELL) -> tuple[n
     return C[first], F[first]
 
 
-def split_owner(P: np.ndarray, cams: list, band: float = 0.5, bias: list[float] | None = None) -> tuple[np.ndarray, dict]:
+def split_owner(P: np.ndarray, cams: list, band: float = 0.5, bias: list[float] | None = None,
+                half_deg: list | None = None) -> tuple[np.ndarray, dict]:
     """Owner section index of each point of P (N, 3). cams[i] = (centers, forward) in plan coordinates, or None
-    (that section cannot own). All -1 if no section has cameras.
+    (that section cannot own). All -1 if no section has cameras. half_deg[i]: that section's horizontal half field of
+    view for counting viewing cameras (None = VIEW_HALF_DEG, the Osmo Pocket 3 value).
     Record: number of seam points (2+ candidates within band) decided by viewing camera count."""
     from scipy.spatial import cKDTree
     idx = [i for i, c in enumerate(cams) if c is not None and len(c[0])]
@@ -432,7 +456,8 @@ def split_owner(P: np.ndarray, cams: list, band: float = 0.5, bias: list[float] 
     for i in idx:
         F = views[i][1][:, :2]
         fwd[i] = F / np.maximum(np.linalg.norm(F, axis=1, keepdims=True), 1e-9)
-    cos_lim = math.cos(math.radians(VIEW_HALF_DEG))
+    hd = list(half_deg) if half_deg is not None else [None] * len(cams)
+    cos_lim = {i: math.cos(math.radians(hd[i] if hd[i] else VIEW_HALF_DEG)) for i in idx}
     for s in range(0, len(P), CHUNK):
         X = P[s:s + CHUNK, :2]
         D = np.stack([trees[i].query(X, k=1)[0] + bias[i] for i in idx], 1)
@@ -455,7 +480,7 @@ def split_owner(P: np.ndarray, cams: list, band: float = 0.5, bias: list[float] 
                 Cc = views[i][0][:, :2][nn_c]                      # (R, k, 2)
                 v = X[rows][:, None, :] - Cc
                 v /= np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-9)
-                see = valid & ((v * fwd[i][nn_c]).sum(2) >= cos_lim)
+                see = valid & ((v * fwd[i][nn_c]).sum(2) >= cos_lim[i])
                 V[np.searchsorted(tie, rows), a] = see.sum(1)
             # more viewing cameras wins; on a tie, the closer one
             key = V * 1e6 - D[tie]
