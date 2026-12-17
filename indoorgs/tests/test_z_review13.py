@@ -35,6 +35,7 @@ def test_cut_off_register_rerun_does_not_keep_old_training(tmp_path, monkeypatch
         cm.write_model(make_model(10, start=(100.0, 50.0, 1.4)), c.paths.data / "sparse" / "0")
         return StageResult(True, "new registration")
     monkeypatch.setattr(register.Register, "run", fake_register)
+    (ctx.paths.data / "images").mkdir(parents=True, exist_ok=True)   # Windows junction needs an existing folder
     assert not run_all(p, until="train", echo=None, rerun="register")
     mode["v"] = "ok"
     lines = []
