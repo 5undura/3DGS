@@ -71,7 +71,9 @@ def camera_info(path: Path) -> dict:
     except struct.error:
         return {}
     out = {"make": ifd0.get(MAKE), "model": ifd0.get(MODEL), "focal": ex.get(FOCAL), "focal35": ex.get(FOCAL35)}
-    return {k: v for k, v in out.items() if v not in (None, "", 0)}
+    want = {"make": str, "model": str, "focal": (int, float), "focal35": (int, float)}   # a tag of the wrong type = absent
+    return {k: v for k, v in out.items()
+            if isinstance(v, want[k]) and not isinstance(v, bool) and v not in ("", 0) and v == v}
 
 
 def camera_key(info: dict) -> tuple | None:

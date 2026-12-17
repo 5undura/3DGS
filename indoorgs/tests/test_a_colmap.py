@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 
 import numpy as np
 import pytest
@@ -36,7 +37,7 @@ def test_model_readable_by_pycolmap(tmp_path):
 
 
 def _db_with_images(path, names):
-    with sqlite3.connect(str(path)) as c:
+    with closing(sqlite3.connect(str(path))) as c, c:
         c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL UNIQUE,"
                   " camera_id INTEGER NOT NULL)")
         for n in names:
@@ -54,7 +55,7 @@ def test_write_pose_priors(tmp_path):
     assert n == 1 and missing == ["zz.jpg"]
     n, _ = database.write_pose_priors(db, pri)          # rewriting does not duplicate
     assert database.count_pose_priors(db) == 1
-    with sqlite3.connect(str(db)) as c:
+    with closing(sqlite3.connect(str(db))) as c, c:
         row = c.execute("SELECT corr_data_id, corr_sensor_id, corr_sensor_type, position, position_covariance,"
                         " coordinate_system FROM pose_priors").fetchone()
     assert row[:3] == (1, 1, 0) and row[5] == 1

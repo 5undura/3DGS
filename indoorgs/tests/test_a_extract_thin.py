@@ -244,3 +244,23 @@ def test_mixed_cameras_config():
     assert parse(base).extract.mixed_cameras == "largest"
     with pytest.raises(ConfigError):
         parse({**base, "extract": {"mixed_cameras": "first"}})
+
+
+def test_exif_wrong_type_focal_is_ignored(tmp_path):
+    """Review: FocalLength stored as ASCII must not stop the photo import (treated as absent)."""
+    import struct
+    import cv2
+    import numpy as np
+    from indoorgs import exif
+    from indoorgs.stages.extract import camera_groups
+    ok, buf = cv2.imencode(".jpg", np.full((8, 8, 3), 100, np.uint8))
+    jpg = buf.tobytes()
+    bo = "<"
+    t = b"II" + struct.pack(bo + "HI", 42, 8)
+    t += struct.pack(bo + "H", 1) + struct.pack(bo + "HHII", 0x8769, 4, 1, 26) + struct.pack(bo + "I", 0)
+    t += struct.pack(bo + "H", 1) + struct.pack(bo + "HHI", 0x920A, 2, 4) + b"abc\0" + struct.pack(bo + "I", 0)
+    seg = b"Exif\0\0" + t
+    p = tmp_path / "x.jpg"
+    p.write_bytes(jpg[:2] + b"\xff\xe1" + struct.pack(">H", len(seg) + 2) + seg + jpg[2:])
+    assert exif.camera_info(p) == {} and exif.camera_key(exif.camera_info(p)) is None
+    assert camera_groups([p])["groups"] == []

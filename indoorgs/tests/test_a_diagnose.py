@@ -1,4 +1,5 @@
 import json
+import os
 
 import numpy as np
 
@@ -45,7 +46,9 @@ def test_diagnose_excludes_teleport(tmp_path):
     assert len(clean.images) == 30 - len(d["excluded"])
     assert (ctx.paths.data_clean / "images" / bad).exists()          # images linked to the originals
     img = ctx.paths.data_clean / "images"
-    assert img.is_symlink() or img.is_junction()                       # Windows uses a junction (PC check 11-29)
+    # Windows uses a junction (PC check 11-29); Path.is_junction is 3.12+, so on 3.10/3.11 compare the resolved path
+    junction = img.is_junction() if hasattr(img, "is_junction") else os.path.realpath(img) != os.path.abspath(img)
+    assert img.is_symlink() or junction
     assert len(list(ctx.paths.data.glob("sparse/0/*.bin"))) >= 3       # original untouched
     assert Diagnose().is_done(ctx)
 

@@ -100,7 +100,8 @@ def evaluate(pr, ply: Path) -> dict:
             cov = (json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}).get("registered")
         except (OSError, ValueError):
             cov = None
-        if cov and (cov.get("frac", 1.0) < pr.cfg.register.min_registered_frac or cov.get("split")):
+        from .register import partly_registered
+        if partly_registered(cov, pr.cfg.register.min_registered_frac):
             part.append(sec.name)
             res["warnings"].append(f"{sec.name}: only {cov['images']}/{cov['frames']} images registered "
                                    f"({100 * cov['frac']:.0f}%, models {cov.get('pieces', [])[:5]}); the section is "

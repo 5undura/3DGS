@@ -28,6 +28,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Windows: tool detection found nothing on PATH when the current folder held a copy of the same tool; PATH entries are
+  now checked one by one.
 - GUI: photo-folder and imported-registration sections no longer show "video not found"; they are labelled as such,
   and a missing photo folder or model is reported instead.
 - Corridors are recognised by shape (facing walls 2.5+ times as long as they are apart; plan rooms by aspect ratio),

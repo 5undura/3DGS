@@ -155,7 +155,10 @@ def unsafe_python(python: str | None, project_root: Path | None) -> str | None:
     if not python:
         return None
     s = str(python)
-    if s.startswith(("\\\\", "//")):
+    from pathlib import PureWindowsPath
+    drive = PureWindowsPath(s).drive
+    local_long = re.match(r"^[\\/]{2}[?.][\\/][A-Za-z]:", s)       # \\?\C:\... = local long path
+    if (s[:2] in ("\\\\", "//", "\\/", "/\\") or drive[:2] in ("\\\\", "//")) and not local_long:
         return f"tools.lingbot_python is a network path ({s}); copy LingBot to this PC"
     p = Path(s)
     if not p.is_absolute():

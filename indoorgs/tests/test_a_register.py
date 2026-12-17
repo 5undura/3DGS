@@ -979,3 +979,12 @@ def test_min_registered_frac_config():
     for bad in (-0.1, 1.5, True, "x"):
         with pytest.raises(ConfigError):
             parse({**base, "register": {"min_registered_frac": bad}})
+
+
+def test_partly_registered_rule():
+    from indoorgs.stages.register import partly_registered
+    assert partly_registered({"frac": 0.5, "split": False}, 0.7)
+    assert partly_registered({"frac": 0.9, "split": True}, 0.7)
+    assert not partly_registered({"frac": 0.9, "split": False}, 0.7)
+    assert not partly_registered({"frac": 0.1, "split": True}, 0)                  # 0 = never warn
+    assert not partly_registered(None, 0.7)

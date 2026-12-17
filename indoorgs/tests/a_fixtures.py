@@ -1,6 +1,8 @@
 """Shared A test helpers: synthetic COLMAP model, fake runner, small project."""
 from __future__ import annotations
 
+from contextlib import closing
+
 import struct
 from pathlib import Path
 
@@ -106,7 +108,7 @@ def colmap_handlers(n_images=30, teleport_at=None, start=(0.0, 0.0, 1.4)):
 
     def feat(cmd):
         db, imgs = Path(arg(cmd, "--database_path")), Path(arg(cmd, "--image_path"))
-        with sqlite3.connect(str(db)) as c:
+        with closing(sqlite3.connect(str(db))) as c, c:
             c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,"
                       " name TEXT NOT NULL UNIQUE, camera_id INTEGER NOT NULL)")
             for f in sorted(imgs.glob("*.jpg")):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -170,7 +171,7 @@ def fake_colmap(pr: Project, calls: list):
         return cmd[cmd.index(k) + 1]
 
     def db_images(db):
-        with sqlite3.connect(db) as c:
+        with closing(sqlite3.connect(db)) as c, c:
             return {n: (i, cid) for i, n, cid in c.execute("SELECT image_id, name, camera_id FROM images")}
 
     def run(cmd, log_file=None, **kw):
@@ -179,7 +180,7 @@ def fake_colmap(pr: Project, calls: list):
         calls.append(op)
         if op == "feature_extractor":
             db, imgs = arg(cmd, "--database_path"), Path(arg(cmd, "--image_path"))
-            with sqlite3.connect(db) as c:
+            with closing(sqlite3.connect(db)) as c, c:
                 c.execute("CREATE TABLE IF NOT EXISTS cameras (camera_id INTEGER PRIMARY KEY AUTOINCREMENT, model "
                           "INTEGER, width INTEGER, height INTEGER, params BLOB, prior_focal_length INTEGER)")
                 c.execute("CREATE TABLE IF NOT EXISTS images (image_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT "

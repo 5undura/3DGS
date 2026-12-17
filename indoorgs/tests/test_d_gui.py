@@ -152,7 +152,7 @@ def test_video_range(client):
 def test_run_in_background(client, proj):
     r = client.post("/api/run", json={"section": "room_b117", "until": "extract"})
     assert r.status_code == 200
-    for _ in range(100):
+    for _ in range(600):                              # slow CI runners (Windows) need up to ~30 s
         s = client.get("/api/run/state").json()
         if not s["running"]:
             break

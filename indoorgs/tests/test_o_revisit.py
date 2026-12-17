@@ -3,6 +3,7 @@
 import json
 import shutil
 import sqlite3
+from contextlib import closing
 import struct
 import threading
 import time
@@ -50,7 +51,7 @@ def make_db(path: Path, lookalike=True):
     """Keypoints from ground-truth poses (keypoint k = wall point k) + all pairs with 15+ visible points. lookalike:
     false pair linking images 2 and 38 via different points 8 m apart (look-alike place, like evacuation maps)."""
     P = _wall_points()
-    with sqlite3.connect(str(path)) as c:
+    with closing(sqlite3.connect(str(path))) as c, c:
         c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY, name TEXT, camera_id INTEGER)")
         c.execute("CREATE TABLE keypoints (image_id INTEGER, rows INTEGER, cols INTEGER, data BLOB)")
         c.execute("CREATE TABLE two_view_geometries (pair_id INTEGER PRIMARY KEY, rows INTEGER, cols INTEGER, data BLOB)")
@@ -221,9 +222,9 @@ def test_register_refine_revisits_flow_and_rerun(tmp_path, monkeypatch):
               "--BundleAdjustment.refine_principal_point"):
         assert arg(ba, k) == "0"
     # db_refine.db: look-alike pairs deleted, same-place pairs kept (db.db untouched)
-    with sqlite3.connect(str(col / "db_refine.db")) as c:
+    with closing(sqlite3.connect(str(col / "db_refine.db"))) as c, c:
         left = {r[0] for r in c.execute("SELECT pair_id FROM two_view_geometries")}
-    with sqlite3.connect(str(col / "db.db")) as c:
+    with closing(sqlite3.connect(str(col / "db.db"))) as c, c:
         assert c.execute("SELECT count(*) FROM two_view_geometries WHERE pair_id=?",
                          (pair_verify.pair_id(2, 38),)).fetchone()[0] == 1
     assert pair_verify.pair_id(2, 38) not in left and pair_verify.pair_id(5, 25) in left

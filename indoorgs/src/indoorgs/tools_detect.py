@@ -13,7 +13,6 @@ Search locations (collected in this order, then sorted by newest modification ti
 from __future__ import annotations
 
 import os
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -106,14 +105,22 @@ def find_tools(search_roots=(), env: dict | None = None, use_path: bool = True,
             found[c.tool].append(c)
 
     if use_path:
-        path_var = env.get("PATH", "")
+        # PATH entries only, checked by hand: Windows which() looks in the current folder first (an unpacked dataset
+        # with its own colmap.exe / COLMAP.bat must not become the tool, 12-17 security review), and once it has hit
+        # the current-folder copy it never reports the real PATH one. Relative entries and the current folder skipped
+        cwd = os.path.normcase(os.path.realpath(os.getcwd()))
+        dirs = []
+        for d in env.get("PATH", "").split(os.pathsep):
+            d = d.strip().strip('"')
+            if d and Path(d).is_absolute() and os.path.normcase(os.path.realpath(d)) != cwd:
+                dirs.append(Path(d))
         for tool, files in TOOL_FILES.items():
             for f in files:
-                w = shutil.which(f, path=path_var)
-                # Windows which() looks in the current folder first: an unpacked dataset with its own colmap.exe /
-                # COLMAP.bat must not become the tool (12-17 security review). Only real PATH entries count
-                if w and Path(w).is_absolute() and                         os.path.normcase(os.path.realpath(Path(w).parent)) != os.path.normcase(os.path.realpath(os.getcwd())):
-                    add(_cand(tool, Path(w).resolve(), "path"))
+                for d in dirs:
+                    q = d / f
+                    if q.is_file() and (os.name == "nt" or os.access(q, os.X_OK)):
+                        add(_cand(tool, q.resolve(), "path"))
+                        break                           # first PATH entry wins, like which()
     roots: list[tuple[Path, bool, str]] = []
     if use_common:
         roots += [(r, kw, "common") for r, kw in common_roots(env)]

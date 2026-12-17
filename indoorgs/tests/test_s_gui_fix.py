@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -101,7 +102,7 @@ def test_realign_keeps_matching_and_redoes_pass2(tmp_path, monkeypatch):
     for m in ("verify.done", "mapper.done", "refine.done"):
         assert not (col / m).exists()
     assert (col / "pass1.done").read_text() != pass1_before
-    with sqlite3.connect(str(col / "db.db")) as c:                        # DB position priors are the new walking route
+    with closing(sqlite3.connect(str(col / "db.db"))) as c, c:                        # DB position priors are the new walking route
         ys = [np.frombuffer(b, np.float64)[1] for (b,) in c.execute("SELECT position FROM pose_priors")]
     assert len(ys) == 30 and np.allclose(ys, 0.5)
     fake2 = FakeRunner(colmap_handlers())

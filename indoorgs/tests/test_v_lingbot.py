@@ -363,6 +363,9 @@ def test_unsafe_lingbot_python(tmp_path):
     assert "relative" in lb.unsafe_python("venv/python.exe", root)
     assert "network" in lb.unsafe_python("\\\\host\\share\\python.exe", root)
     assert "network" in lb.unsafe_python("//host/share/python", root)
+    for mixed in ("\\/srv/share/py.exe", "/\\srv\\share\\py.exe", "\\\\?\\UNC\\srv\\share\\py.exe"):
+        assert "network" in lb.unsafe_python(mixed, root), mixed                  # review: mixed-slash UNC
+    assert "network" not in (lb.unsafe_python("\\\\?\\C:\\lb\\python.exe", root) or "")   # local long path
     assert "inside the project" in lb.unsafe_python(str(root / "tools" / "python.exe"), root)
     assert lb.unsafe_python(str(tmp_path / "lingbot" / "python.exe"), root) is None
     assert lb.unsafe_python(None, root) is None

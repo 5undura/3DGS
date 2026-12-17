@@ -302,6 +302,13 @@ def registered_cover(sparse: Path, n_used: int, n_frames: int) -> dict:
             "split": sum(1 for k in pieces if k >= 10) > 1 and n_used < sum(pieces)}
 
 
+def partly_registered(cover: dict | None, min_frac: float) -> bool:
+    """register.json "registered" below min_frac, or split into models; min_frac 0 turns both off."""
+    if not cover or not min_frac:
+        return False
+    return cover.get("frac", 1.0) < min_frac or bool(cover.get("split"))
+
+
 def _has_models(sparse: Path) -> bool:
     return best_model(sparse)[0] is not None
 
@@ -844,12 +851,13 @@ class Register(Stage):
         ctx.log(f"model: {best.relative_to(col)} ({n} / {len(frames)} images), mapper {used}"
                 + (", fitted directly to priors" if info.get("aligned") else ""))
         cover = registered_cover(sparse, n, len(frames))
+        info["registered"] = cover            # later writers of register.json (lingbot_depth) start from info
         try:
             reg_info = schemas.read_json(col / INFO) if (col / INFO).exists() else {}
             schemas.write_json(col / INFO, {**reg_info, "registered": cover})
         except Exception:  # noqa: BLE001
             pass
-        if cover["frac"] < ctx.project.cfg.register.min_registered_frac or cover["split"]:
+        if partly_registered(cover, ctx.project.cfg.register.min_registered_frac):
             ctx.log(f"warning: only {n}/{len(frames)} images ({cover['frac']:.0%}) are in the model used; "
                     f"models: {cover['pieces'][:5]}. The result covers part of the section. Try register.matcher "
                     "exhaustive (unordered photos), more overlap or splitting into sections, then --rerun register")
