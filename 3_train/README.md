@@ -320,3 +320,4 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | room6 기본값 `v17_room6_det` | 새 기본값 | 2,820,644 | 98.7% | 30.45 | 11분 30초 | VR9 벽 72 → 34%, PSNR −0.09. `docs/RESULT_PREP.md` |
 | 12-17 | room6 seed 1 무시드 `C:\3DGS\exp_prep\v18_room6_noseed_s1` | walls.seed false `--seed 1` | 2,610,170 | 98.6% | 30.51 | 11분 27초 | 잡음 폭용. `docs/RESULT_PREP.md` |
 | 12-17 | room6 seed 1 기본값 `v18_room6_det_s1` | 새 기본값 `--seed 1` | 2,830,890 | 98.7% | 30.44 | 11분 25초 | PSNR −0.076 (seed 42 −0.086, 실제 손해 약 −0.08 dB), VR9 벽 74 → 35%. `docs/RESULT_PREP.md` |
+| 12-17 | room6 기본값 + flat 끔 `C:\3DGS\exp_prep\v19_room6_det_noflat` | train.flat_seed false (시드 점만) | 2,804,830 | 98.8% | 30.53 | 12분 34초 | PSNR 무시드와 같음 → −0.08 dB 는 flat 초기화 대가. VR9 벽 54% (flat 34%, 무시드 72%). `docs/RESULT_PREP.md` |
