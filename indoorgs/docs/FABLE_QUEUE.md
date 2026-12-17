@@ -163,6 +163,14 @@
 - PC 실험 B (A 통과 뒤, GPU 1회): corridor12 를 검출 면으로 walls.seed + flat_seed 학습, 비침은 final_v3 도면 면으로 측정. 벽 비침 ≤ 6% 이고 PSNR 손실 ≤ 0.1 dB 면 도면 없는 경로 채택 → room5 로.
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
+### P16. 도면 없는 기본값 전환 게이트 (Fable, 12-17 11:35)
+- 상태: ① 진행 (PC, 12-17 11:39, v14_fake_planes). ②·③ 대기(PC)
+- 배경: 지금 낯선 사용자는 `walls.detect: off`·`flat_seed: false` = 무시드(v12). v12 → v11(검출 + flat 0.6) 은 복도에서 벽 비침 16.2 → 3.1~3.2%, VR5 36 → 18~19, PSNR −0.02 → 방향 확정. 그러나 근거가 한 구간이고 가짜 면 위험(복도 auto:w4, room5 21 cm 간격 반대 방향 벽 2개)을 어느 지표도 벌하지 않음. LichtFeld 에서는 init.ply 를 안 읽어 flat_seed 가 무효일 수 있음(`trainers/brush.py` 에만 있음) → 기본 켬이면 "Brush 아님 → 꺼짐" 로그 필요. 형태 권고: detect auto + flat_seed true, 불투명도는 경로별(검출 0.6, 도면 0.9; `flat_seed_opacity: null` = 자동).
+- ① [GPU 1회] 가짜 면 주입: v11 data_seed 에 (a) 검출 벽 y 11.31 의 20 cm 앞 평행 판, (b) 복도 가운데 z 1.55(천장 아래 허공) 수평 판, 각 1×1 단위(약 1.9 m², 324점)를 track 없는 점으로 추가, 그 밖 v11 과 같음(seed 42). 통과: 가짜 판 ±3 cm 칸 중 불투명도 > 0.5 로 덮인 칸 ≤ 10%, PSNR ≥ 25.81. 불통과 → 면 신뢰도 게이트(점 수·지지 면적 하한, 30 cm 안 평행 면 병합 = P10-6, P13-3) 먼저. 함께 v11 auto:w4·room5 벽 2개 SuperSplat 눈 확인(브라우저 창 필요).
+- ② [GPU 4~6회] 안 맞춰 본 방 A/B: room4(무시드 대 검출 + flat 0.6), room5 무시드 seed 1·v13 seed 1(잡음 폭), 여유 있으면 room3·6. 통과(방마다): PSNR ≥ 무시드 −0.1, 반투명 ≤ 무시드 +1%p, 검출 면 --support 5 벽 VR5·새 시점 ≤ 무시드, 30 cm 안 평행 면 쌍 없음. 3방 통과 + ① 통과면 기본 전환. 벽 0~1개 검출은 "효과 없음"(전환을 막지 않음).
+- ③ [GPU 30~40분] 도면 없는 프로젝트로 끝까지: yaml 에만 detect auto + flat_seed + 0.6, corridor12·room5 import_model → walls·train·cleanup·merge. 통과: 오류 없이 merged PLY, cleanup 제거율 < 5% (P14-2 단위 수정 실증), 구간 PSNR 단독 값 ±0.1, 떠 있는 판 없음(눈). 막힌 곳 전부 큐에.
+- P8-1 덧붙임: ratio 1.3 은 해가 없어 `register.mapper_args` 옵션으로 남김. 남은 성능 작업은 P8-2(link BA 100회 상한)·P8-4 가 기대 이득이 더 큼.
+
 ### P15. 검출 시드가 빈약한 방에서 해가 없는가: room5 (Fable, 12-17 10:05)
 - 상태: 완료(눈 확인 제외) (PC, 12-17 10:30) → RESULT_PREP '검출 시드가 빈약한 방'. PSNR 32.940(+0.15), 반투명 97.0%, 검출 벽 VR5 36.3 ≤ 40.0, 바닥·천장 비침 약 절반 → 규칙 셋 통과. SuperSplat 눈 확인 남음(브라우저 창 필요). v11 seed 1 완료 (PC, 11:35): PSNR 25.842, 도면 면 새 시점 벽 3.21(기준선 5.00±0.84)·VR9 47.8(59.9±1.5) 우위 확정, VR5 19.08 은 기준선과 같거나 약간 나쁨(규칙 18.52 초과) → 부분 확정
 - 설정: room5 에 walls.detect auto + flat_seed + flat_seed_opacity 0.6, Brush seed 42, 평가 final_v3/eval_list_room5.txt(174장). 대조군 v0_base room5(final_v2 data_clean, 무시드): PSNR 32.794, SSIM .9362, 반투명 96.9%.
