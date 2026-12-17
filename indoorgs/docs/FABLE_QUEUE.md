@@ -25,6 +25,12 @@
 ## 클라우드 자율 시간 종료 (12-17 16:00 UTC 무렵)
 - (12-17 사용자: "더 할 게 없을 때까지 돌려" → 클라우드 계속 진행 중) 남은 클라우드 몫: P13-3(PC 데이터 필요), P14-1 L(도면 없는 pair_verify), P10-8 L(무늬 없는 방 2패스). P22-4 는 PC 가 끝냄(12-18), 클라우드는 내보내기 검사 회귀 테스트 `tests/test_export_public.py`(teammate 말고 0줄, 내보내지 않음)만 더함.
 - PC 확인 부탁: P18-2 기존 프로젝트를 GUI 로 열면 한 번 Trust 막대가 뜨는지(누르면 사라지고 빌드 됨), P18-3 토큰 GUI 가 Windows IndoorGS.bat 에서 열리는지, P19 section_frame 바뀐 뒤 detect 없는 구간 merge 크기, P10-6 detect 봉우리 억제 변경 뒤 corridor12·room5 벽, P14-8 도면 있는 merge 배치 그대로인지.
+  - → **PC 확인 결과 (12-18 02:40)**:
+    - P18-2: **버그 찾아 고침.** 첫 화면을 그리는 `main()` 이 `renderTrustBar()` 를 안 불러, 남이 만든 프로젝트를 열어도 막대가 숨겨져 있었다(서버는 `trusted: false`; 프로젝트를 바꿀 때만 뜸). `app.js` main 에 추가 + 테스트 `test_trust_bar_rendered_on_first_load`(옛 app.js 에서 실패 확인). 고친 뒤 데모 프로젝트에서 막대가 뜨고, Trust 누르면 사라지고 서버 `trusted: true`.
+    - P18-3: 확인 (위 P18 절).
+    - P19: section_frame 이전(5d07eb0~1)·이후 코드로 8개 모델(corridor12, room3~6, 사진 199·62장, demo2 part_a): 새 코드는 카메라 중앙 높이가 모두 정확히 1.400 (예전 1.13~1.38), 스케일은 1.5~23% 커짐(corridor12 1.156 → 1.399, room6 0.738 → 0.911, room3 0.554 → 0.562). walls.detect 스케일(corridor12 1.391)과 이제 일치. 단 corridor12 모델은 이미 미터라고 기록돼 있어(1 단위 = 1.000 m) 이 촬영의 실제 카메라 높이는 1.0 m 근처일 수 있음 → 절대 크기는 `register.route_free_camera_height` 가 맞아야 맞는다(사용자 실측 대기 항목과 같은 문제).
+    - P10-6: detect 이전(20f8811~1)·이후 코드로 7개 모델 검출 결과 같음(corridor12 벽 7, room3~6 벽 1, 사진 199장 1, 62장 2; 바닥·천장 같음) → 실데이터에서 바뀐 것 없음.
+    - P14-8: final_v3 도면 23개 방 중 '긴 방 = 복도'(가로세로비 ≥ 2.5) 규칙으로 새로 복도가 되는 방 0개 → room_hint 4구간 배치 그대로.
 
 ## 큐
 
