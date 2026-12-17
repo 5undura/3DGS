@@ -22,6 +22,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/external_poses.py   바깥 자세 읽기 (LingBot-Map 2.0 출력, poses.json)   colmap/pose_compare.py  자세 출처 비교 (A, 12-02 실험용)
     colmap/excursion.py        갔다가 돌아오는 자세 구간 찾기·바깥 자세 고치기 (A, 12-04, register external·recover·diagnose)
     colmap/seam_register.py    합치기 이음부 사진 맞춤 (C, 12-04, merge.seam_image_align)
+    colmap/period_repair.py    한 주기 밀린 덩어리 되돌리기 (A, 12-18, register.period_repair, 기본 끔)
     lingbot.py                 LingBot-Map 2.0 찾기·점검·실행 명령 (A, 12-04, poses 단계·check·init·GUI)   stages/poses.py  (A)
     depth_cues.py              LingBot 깊이 -> 모델 좌표 점·바닥/천장 면·깊이 초기 점 (A, 12-05, register depth_step·walls depth_seed)
     colmap/import_model.py     예전 정합 가져오기 (sections[].import_model -> data/, register mode import, 12-05)
@@ -55,6 +56,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
     colmap/sparse_floor/0      register (도면 크기가 추정일 때: 맞춘 모델의 바닥을 z = 0 으로)
     colmap/db_refine.db refine/ sparse_refined/0   register (재방문 보정: 다시 고른 짝 DB 사본, 반복 중간 결과, 보정 모델)
     colmap/db_recover.db recover/ sparse_recovered/0   register (앞뒤 프레임 재정합: 대상 짝만 앞뒤·가까운 곳으로 줄인 DB 사본, in·r<k>_reg·r<k>_acc·r<k>_tri·ba, 결과 모델)
+    colmap/sparse_period_fix/{init,0}   register (register.period_repair: 되돌린 자세·점 없는 init, point_triangulator 결과. 매번 다시)
     colmap/external_pairs.txt db_external.db external/   register (mode external: 바깥 자세 짝 후보, 짝 정리한 DB 사본, init·tri·kept·ba*·external.json)
     external/                  (선택, 사용자) mode external 의 바깥 자세 기본 위치 (LingBot-Map 2.0 출력 폴더 또는 poses.json). 있으면 poses 단계 안 돎
     external/lingbot/          poses (mode external + 위 둘 다 없을 때 LingBot 자동 실행 출력, 완료 표시 indoorgs_poses.json. 다시 돌리면 lingbot_prev_<시각>, 끊긴 것 lingbot_failed_<시각>)
@@ -417,6 +419,10 @@ register.json `{"mode": "import", "mapper": "import", "pair_verify": null, "alig
 - `paired_jumps` (12-18, 보고만): `{"jumps", "shift": [x, y, z] | null, "shift_steps", "blocks": [{"first", "last", "n", "state"}], "unsure": [...], "net", "reject": null | 이유}`.
   촬영 순서 위치 점프(중앙 걸음 x 20 초과)가 모두 한 벡터의 정수배면, 그만큼 밀린 덩어리(반복 복도에서 닮은 곳에 붙음). `state` = 몇 배 밀렸나,
   `unsure` = 경계에서 오간 사진, `net` = 끝까지 밀린 꼬리. 20장 이상 덩어리가 있으면 `warnings` 에 한 줄. 사진은 빼지도 옮기지도 않음.
+  되돌리기는 register 단계 `register.period_repair: true` (기본 끔, 12-18, `colmap/period_repair.py`): mapper 모델 고른 뒤·undistort 전.
+  덩어리 카메라 중심을 되돌리고(회전 그대로, unsure 뺌) DB 사본으로 point_triangulator(내부 파라미터 고정) →
+  등록 수 유지·점 증가·재투영 +0.1 px 이하·두 층에 걸친 점(닮은 곳을 한 점으로 묶음) 50개 이상에서 5배 이상 감소일 때만 씀, 아니면 원래 모델.
+  register.json `period_repair`: `{"applied", "reason"?, "shift", "moved", "unsure", "blocks", "before"/"after": {"images", "points", "reproj", "spanning"}, "input", "output"?}`.
 - `rotation_jumps`: `{"spikes": [{"image", "deg_prev", "deg_next", "deg_skip"}], "jumps": [{"from", "to", "deg", "limit_deg", "frames"}]}`.
   촬영 순서 회전이 max(15°, 둘레 ±5걸음 회전 속도 중앙값 x 5 x 프레임 간격)를 넘게 튄 곳. spike(앞뒤와 둘 다 다르고 앞뒤끼리는 가까움)는 그 사진, jump 는 양쪽을 뺌.
 - `excursions` (12-04, `colmap/excursion.py`): `{"short": [{"first", "last", "n", "kind", "enter_ratio", "leave_ratio", "enter_deg", "leave_deg", "offset", "offset_deg"}], "long": [...], "images": [...]}`.

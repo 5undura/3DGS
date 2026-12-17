@@ -501,7 +501,8 @@ def revisit_check(ctx: StageContext, reg: dict | None) -> dict:
     from ..colmap import revisit
     from .register import best_model
     p, dc = ctx.paths, ctx.project.cfg.diagnose
-    rel = (reg or {}).get("model")
+    pr = (reg or {}).get("period_repair") or {}
+    rel = pr.get("output") if pr.get("applied") else (reg or {}).get("model")   # the model data/ came from
     mdir = p.colmap / rel if rel else best_model(p.sparse)[0]
     if mdir is None or not Path(mdir).exists():
         return {"skipped": "no registered model"}
@@ -626,7 +627,7 @@ class Diagnose(Stage):
                         + f"{nb} images sit one repeating stretch off along the route ({len(long_blocks)} blocks of "
                         f"{SHIFT_WARN_BLOCK}+ images, largest {big['first']} .. {big['last']}, shift "
                         f"{pj['shift_steps']:g} x median step): look-alike places joined wrongly (repeating corridor). "
-                        "Not fixed; check the model in a viewer")
+                        "Not fixed (register.period_repair true moves it back, then --rerun register); check the model in a viewer")
         orient = orientation_check(m, reg) if in_plan else None
         if priors and far["basis"] != "default":
             ctx.log(f"far_from_prior threshold {far['m']:.2f} m "

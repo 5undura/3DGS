@@ -305,6 +305,9 @@ class RegisterCfg:
     recover_near_m: float = 1.5
     # how many image_registrator -> point_triangulator rounds (frames in the middle of long gaps)
     recover_rounds: int = 2
+    # Move a block registered one look-alike stretch off back (12-18, colmap/period_repair.py,
+    # experiments/period_shift/RESULTS.md). Repeating corridors only; kept only if better on every check. Off
+    period_repair: bool = False
 
 
 @dataclass
@@ -1096,6 +1099,8 @@ def parse(data: dict) -> ProjectConfig:
         raise ConfigError("register.recover_*: recover_neighbors true/false, integers recover_max_gap >= 2·"
                           "recover_extrap >= 0·recover_window·recover_rounds >= 1, "
                           "recover_pos_tol_m·recover_rot_tol_deg·recover_near_m numbers > 0")
+    if not isinstance(rg.period_repair, bool):
+        raise ConfigError(f"register.period_repair = {rg.period_repair!r}: true | false")
     if rg.verify_unknown not in ("drop", "loose", "keep"):
         raise ConfigError(f"register.verify_unknown = {rg.verify_unknown!r}: drop | loose | keep")
     sch = rg.refine_schedule

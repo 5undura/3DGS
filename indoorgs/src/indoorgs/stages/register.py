@@ -146,7 +146,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import schemas
-from ..colmap import anchored, database, fold, model as cmodel, pair_verify, revisit, runner, self_join, strata
+from ..colmap import anchored, database, fold, model as cmodel, pair_verify, period_repair, revisit, runner, self_join, strata
 from ..colmap.runner import move_aside, overlaps
 from .base import Stage, StageContext, StageResult
 
@@ -264,6 +264,7 @@ SPARSE_REFINED = "sparse_refined"      # revisit refinement result (pre-refineme
 DB_RECOVER = "db_recover.db"
 RECOVER_DIR = "recover"                # neighbor re-registration intermediates in, r<k>_reg, r<k>_tri, ba
 SPARSE_RECOVERED = "sparse_recovered"  # neighbor re-registration result (input model coords)
+SPARSE_PERIOD_FIX = "sparse_period_fix"  # register.period_repair result (colmap/period_repair.py)
 # if reference poses cover less than this fraction of images, skip verification and use pass 1
 MIN_REF_FRAC = 0.5
 
@@ -924,10 +925,16 @@ class Register(Stage):
             return fail("no model in sparse")
         ctx.log(f"model: {best.relative_to(col)} ({n} / {len(frames)} images), mapper {used}"
                 + (", fitted directly to priors" if info.get("aligned") else ""))
+        if ctx.project.cfg.register.period_repair:
+            best = self._period_repair_step(ctx, colmap, info, best)
+        else:
+            info.pop("period_repair", None)    # an earlier run's record would point diagnose at a model data/ is not from
         cover = registered_cover(sparse, n, len(frames))
         info["registered"] = cover            # later writers of register.json (lingbot_depth) start from info
         try:
             reg_info = schemas.read_json(col / INFO) if (col / INFO).exists() else {}
+            if "period_repair" not in info:
+                reg_info.pop("period_repair", None)
             schemas.write_json(col / INFO, {**reg_info, "registered": cover})
         except Exception:  # noqa: BLE001
             pass
@@ -1656,6 +1663,28 @@ class Register(Stage):
         cand += {"pair_verify": [col / DB_VERIFIED], "anchored": [col / DB_ANCHORED],
                  "external": [col / DB_EXTERNAL], "self": [col / DB_EXTERNAL]}.get(mode, [])
         return next((d for d in cand if d.exists()), paths.db)
+
+    def _period_repair_step(self, ctx, colmap, info: dict, best: Path) -> Path:
+        """register.period_repair: move a block registered one look-alike stretch off back (colmap/period_repair.py).
+        Result in colmap/sparse_period_fix/0 (redone every run, 1-2 min); register.json period_repair. The model
+        chosen before stays as it is; returns the model to undistort."""
+        p = ctx.paths
+        try:
+            dbs = p.colmap / DB_VERIFIED if (p.colmap / DB_VERIFIED).exists() else p.db   # the mapper's pairs
+            res = period_repair.repair(colmap, dbs, p.frames, best, p.colmap / SPARSE_PERIOD_FIX, ctx.log)
+        except Exception as e:  # noqa: BLE001
+            res = {"applied": False, "reason": f"{type(e).__name__}: {e}"}
+        if not res.get("applied"):
+            ctx.log(f"period repair not used: {res.get('reason')}")
+        out = res.pop("output", None)
+        info["period_repair"] = {**res, "input": best.relative_to(p.colmap).as_posix(),
+                                 **({"output": f"{SPARSE_PERIOD_FIX}/0"} if out else {})}
+        try:
+            schemas.write_json(p.colmap / INFO, {**schemas.read_json(p.colmap / INFO), "period_repair":
+                                                 info["period_repair"]})
+        except Exception:  # noqa: BLE001
+            pass
+        return out if out else best
 
     def _recover_step(self, ctx, colmap, info: dict, mk: dict, old: dict | None) -> dict:
         """After revisit refinement: decide whether to (re)run neighbor re-registration and run it. Returns info with
