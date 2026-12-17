@@ -1,5 +1,6 @@
 """train.eval_list: pin eval images by frame index (trainers/evalsplit.py, 12-04 N5)."""
 import json
+import zlib
 from pathlib import Path
 
 import cv2
@@ -58,7 +59,7 @@ def test_slots_match_every_n_rule(drop):
 
 def test_stable_across_registrations():
     a = [f"f_{i:05d}_{i:06d}.jpg" for i in range(1, 200)]
-    b = [n for n in a if hash(n) % 7]                                      # run where some are unregistered
+    b = [n for n in a if zlib.crc32(n.encode()) % 7]                       # run where some are unregistered (fixed: hash() is salted per run)
     sa = set(evalsplit.plan_slots(a, evalsplit.pick_eval(a, "auto", EVERY), EVERY)[1]["eval_stable"])
     sb = set(evalsplit.plan_slots(b, evalsplit.pick_eval(b, "auto", EVERY), EVERY)[1]["eval_stable"])
     assert sb <= sa and len(sb) >= 0.7 * len(sa)
