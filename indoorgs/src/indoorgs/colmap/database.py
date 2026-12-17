@@ -91,28 +91,32 @@ NO_FOCAL_MODELS = {17}
 
 
 def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = None) -> dict:
-    """One COLMAP camera per photo group (P14-4): feature_extractor ran with single_camera 1, so every image shares the
-    first image's camera. Group 0 keeps that camera; each other group gets a copy, and images are re-pointed. A group
-    with a 35 mm-equivalent focal length (EXIF) starts at f = focal35 / 43.27 x the image diagonal (prior_focal_length 1); a group
-    without one starts at the shared value and BA refines it. Names not in camera_of stay on group 0.
-    COLMAP 4.x also keeps rigs/frames/frame_data: each new camera gets its own single-sensor rig and the image's frame
-    is moved to it (otherwise incremental_mapping stops at "frame.HasDataId(image.DataId())"; checked with pycolmap
-    4.2.1 extract_features + incremental_mapping). Returns {"cameras": n, "images": {group: count}}."""
+    """One COLMAP camera per photo group (P14-4). Works after feature_extractor with single_camera 1 (every image
+    shares the first image's camera: other groups get a copy) and with single_camera 0 (one camera per image, needed
+    when groups differ in size, e.g. portrait and landscape photos: each group keeps its first image's camera and the
+    rest are dropped). A group with a 35 mm-equivalent focal length (EXIF) starts at f = focal35 / 43.27 x the image
+    diagonal (prior_focal_length 1); a group whose camera is a copy of another group's starts at that value with
+    prior_focal_length 0 (a guess) and BA refines it. Names not in camera_of stay on group 0.
+    COLMAP 4.x also keeps rigs/frames/frame_data: each group camera gets its own single-sensor rig and the image's
+    frame is moved to it (otherwise incremental_mapping stops at "frame.HasDataId(image.DataId())"; checked with
+    pycolmap 4.2.1 extract_features + incremental_mapping). Returns {"cameras": n, "images": {group: count}}."""
     focal35 = focal35 or []
     with closing(sqlite3.connect(str(db))) as c, c:
         rows = c.execute("SELECT image_id, name, camera_id FROM images ORDER BY image_id").fetchall()
         if not rows:
             return {"cameras": 0, "images": {}}
-        base_id = rows[0][2]
-        model, w, h, params, prior = c.execute(
-            "SELECT model, width, height, params, prior_focal_length FROM cameras WHERE camera_id=?",
-            (base_id,)).fetchone()
-        base = np.frombuffer(params, np.float64).copy()
-        groups = sorted({int(camera_of.get(n, 0)) for _, n, _ in rows})
-        first_g = int(camera_of.get(rows[0][1], 0))   # the shared camera's EXIF focal came from the first image
+        first_cam = {}            # group -> camera of its first image, in image order: the shared camera's EXIF
+        for _, n, cid in rows:    # focal came from the first image, so that image's group keeps it
+            first_cam.setdefault(int(camera_of.get(n, 0)), cid)
+        groups = list(first_cam)
+        used: set[int] = set()
         cam_of_group = {}
         for g in groups:
-            p = base.copy()
+            src = first_cam[g]
+            model, w, h, params, prior = c.execute(
+                "SELECT model, width, height, params, prior_focal_length FROM cameras WHERE camera_id=?",
+                (src,)).fetchone()
+            p = np.frombuffer(params, np.float64).copy()
             pr = prior
             f35 = focal35[g] if g < len(focal35) else None
             if f35 and int(model) not in NO_FOCAL_MODELS:
@@ -121,12 +125,13 @@ def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = No
                 if int(model) in TWO_FOCAL_MODELS:
                     p[1] = f
                 pr = 1
-            elif g != first_g:
+            elif src in used:
                 pr = 0                         # another lens's focal copied from the shared camera: a guess, not EXIF
-            if g == groups[0]:                     # first group keeps the camera feature_extractor made
+            if src not in used:                    # first group on this camera keeps the camera feature_extractor made
                 c.execute("UPDATE cameras SET params=?, prior_focal_length=? WHERE camera_id=?",
-                          (p.tobytes(), pr, base_id))
-                cam_of_group[g] = base_id
+                          (p.tobytes(), pr, src))
+                cam_of_group[g] = src
+                used.add(src)
             else:
                 cur = c.execute("INSERT INTO cameras (model, width, height, params, prior_focal_length) "
                                 "VALUES (?, ?, ?, ?, ?)", (model, w, h, p.tobytes(), pr))
@@ -150,4 +155,17 @@ def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = No
                               (cid, fid, iid))
                     c.execute("UPDATE frames SET rig_id=? WHERE frame_id=?", (rig_of[cid], fid))
             counts[g] = counts.get(g, 0) + 1
+        # per-image cameras (single_camera 0) no image points to any more: drop them and their empty rigs
+        keep = set(cam_of_group.values())
+        stale = [cid for (cid,) in c.execute("SELECT camera_id FROM cameras") if cid not in keep
+                 and not c.execute("SELECT 1 FROM images WHERE camera_id=? LIMIT 1", (cid,)).fetchone()]
+        for cid in stale:
+            if rigs:
+                for (rid,) in c.execute("SELECT rig_id FROM rigs WHERE ref_sensor_id=? AND ref_sensor_type=0",
+                                        (cid,)).fetchall():
+                    if not c.execute("SELECT 1 FROM frames WHERE rig_id=? LIMIT 1", (rid,)).fetchone():
+                        c.execute("DELETE FROM rigs WHERE rig_id=?", (rid,))
+                        if "rig_sensors" in tables:
+                            c.execute("DELETE FROM rig_sensors WHERE rig_id=?", (rid,))
+            c.execute("DELETE FROM cameras WHERE camera_id=?", (cid,))
     return {"cameras": len(cam_of_group), "images": counts}

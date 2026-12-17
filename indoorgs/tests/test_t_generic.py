@@ -223,16 +223,18 @@ def test_photo_section_extract(tmp_path):
     res = Extract().run(StageContext(pr, sec, p, logs.append))
     assert res.ok, res.message
     d = schemas.read_json(p.frames_done)
-    assert d["source"] == "images" and d["total_frames"] == 6 and d["count"] == 6
-    assert d["left_out"] == {"unreadable": 1, "other_size": 1, "other_camera": 0} and d["size"] == [64, 48]
-    assert any("another size" in m for m in logs) and any("not readable" in m for m in logs)
+    # the 48x64 photo is the same camera held the other way: kept with its own COLMAP camera (review 12-17)
+    assert d["source"] == "images" and d["total_frames"] == 7 and d["count"] == 7 and d["turned"] == 1
+    assert d["left_out"] == {"unreadable": 1, "other_size": 0, "other_camera": 0} and d["size"] == [64, 48]
+    assert sorted(d["camera_of"].values()) == [0] * 6 + [1] and d["cameras"][1][3] == "turned"
+    assert any("held the other way" in m for m in logs) and any("not readable" in m for m in logs)
     # upright JPEGs are copied byte for byte (EXIF focal length kept); the PNG is re-saved as JPEG
     assert (p.frames / "f_00001_000000.jpg").read_bytes() == (root / "photos" / "IMG_0000.jpg").read_bytes()
-    assert any("5 JPEGs copied" in m for m in logs)
+    assert any("6 JPEGs copied" in m for m in logs)
     from indoorgs.stages.extract import pick_photos
     d = pick_photos(root / "photos", tmp_path / "thin", 4, lambda m: None)    # thinned evenly by name order
     files = sorted(f.name for f in (tmp_path / "thin").glob("*.jpg"))
-    assert d["count"] == 4 and files[0] == "f_00001_000000.jpg" and files[-1] == "f_00004_000005.jpg"
+    assert d["count"] == 4 and files[0] == "f_00001_000000.jpg" and files[-1] == "f_00004_000006.jpg"
 
 
 def test_photo_and_video_config_rules(tmp_path):

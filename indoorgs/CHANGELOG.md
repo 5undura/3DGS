@@ -47,6 +47,9 @@ versions may change the project.yaml format (the changes are listed here).
   A key left empty (`max_frames:`) means the default.
 - A finished stage skipped by `run` now also warns when `register.mode` or the section's video / photo folder
   changed since it ran (use `--rerun`).
+- Photo folders: photos held the other way (portrait among landscape) are kept with their own COLMAP camera instead
+  of being left out (`frames/done.json` `turned`). Folders with several cameras/lenses now run feature extraction
+  with one camera per image, then fold them into one camera per group (checked with pycolmap 4.2.1).
 - GUI: "Add Video or Photo Folder by Path" takes a photo folder too (adds a `sections[].images` section).
 - A COLMAP.bat whose own path holds `&`, `%`, ... is refused with the rename hint (only its arguments were checked).
 - An unexpected error inside one stage now fails that section with the traceback in its log, and the other

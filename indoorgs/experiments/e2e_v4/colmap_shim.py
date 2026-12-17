@@ -120,6 +120,9 @@ def main(argv: list[str]) -> int:
     cpu = pycolmap.Device.cpu
     mo = pycolmap.FeatureMatchingOptions()
     mo.num_threads, mo.use_gpu = THREADS, False
+    vo = pycolmap.TwoViewGeometryOptions()
+    if os.environ.get("SHIM_DEGENSAC") == "1":   # 실험(P24): TwoViewGeometry.use_degensac 켜기
+        vo.use_degensac = True
     t0 = time.time()
     if cmd == "feature_extractor":
         eo = pycolmap.FeatureExtractionOptions()
@@ -140,7 +143,7 @@ def main(argv: list[str]) -> int:
             so.loop_detection = o["--SequentialMatching.loop_detection"]
         if "--SequentialMatching.vocab_tree_path" in o:
             so.vocab_tree_path = o["--SequentialMatching.vocab_tree_path"]
-        pycolmap.match_sequential(o["--database_path"], matching_options=mo, pairing_options=so, device=cpu)
+        pycolmap.match_sequential(o["--database_path"], matching_options=mo, pairing_options=so, verification_options=vo, device=cpu)
     elif cmd == "spatial_matcher":
         po = pycolmap.SpatialPairingOptions()
         if "--SpatialMatching.max_distance" in o:
@@ -150,9 +153,9 @@ def main(argv: list[str]) -> int:
         if "--SpatialMatching.ignore_z" in o:
             po.ignore_z = o["--SpatialMatching.ignore_z"]
         po.check()
-        pycolmap.match_spatial(o["--database_path"], matching_options=mo, pairing_options=po, device=cpu)
+        pycolmap.match_spatial(o["--database_path"], matching_options=mo, pairing_options=po, verification_options=vo, device=cpu)
     elif cmd == "exhaustive_matcher":
-        pycolmap.match_exhaustive(o["--database_path"], matching_options=mo, device=cpu)
+        pycolmap.match_exhaustive(o["--database_path"], matching_options=mo, verification_options=vo, device=cpu)
     elif cmd in ("mapper", "pose_prior_mapper"):
         out = Path(o["--output_path"])
         if not out.is_dir():                     # COLMAP: output_path 는 있는 폴더여야 함
@@ -210,7 +213,7 @@ def main(argv: list[str]) -> int:
             return 1
         po = pycolmap.ImportedPairingOptions()
         po.match_list_path = o["--match_list_path"]
-        pycolmap.match_image_pairs(o["--database_path"], matching_options=mo, pairing_options=po, device=cpu)
+        pycolmap.match_image_pairs(o["--database_path"], matching_options=mo, pairing_options=po, verification_options=vo, device=cpu)
     elif cmd in ("point_triangulator", "bundle_adjuster", "image_registrator"):
         inp, out = Path(o["--input_path"]), Path(o["--output_path"])
         if not inp.is_dir() or not out.is_dir():         # COLMAP: 둘 다 있는 폴더여야 함

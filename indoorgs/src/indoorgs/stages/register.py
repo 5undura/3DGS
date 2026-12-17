@@ -310,7 +310,8 @@ def split_photo_cameras(p, db, log) -> dict | None:
         return None
     out = database.split_cameras(Path(db), camera_of, done.get("camera_focal35"))
     cams = done.get("cameras") or []
-    desc = ", ".join(f"{cams[g][0]} {cams[g][1]} mm: {n}" if g < len(cams) else f"group {g}: {n}"
+    desc = ", ".join(f"{cams[g][0]} {cams[g][1]} mm{' (held the other way)' if cams[g][3:] == ['turned'] else ''}: {n}"
+                     if g < len(cams) else f"group {g}: {n}"
                      for g, n in sorted(out["images"].items()))
     log(f"{out['cameras']} COLMAP cameras, one per camera/lens ({desc})")
     return out
@@ -829,8 +830,11 @@ class Register(Stage):
 
         # 1) features + matching (pair_verify: sequential only, for pass 1)
         if not match_done.exists():
+            # several cameras/lenses or photos held both ways: one camera per image (COLMAP skips images whose size
+            # differs from a shared camera), folded into one camera per group by split_photo_cameras
+            single = "0" if ncam > 1 else "1"
             r = colmap(CMD_FEATURES, "--database_path", db, "--image_path", p.frames,
-                       OPT_SINGLE_CAMERA, "1", OPT_CAMERA_MODEL, rc.camera_model, *map(str, rc.extract_args))
+                       OPT_SINGLE_CAMERA, single, OPT_CAMERA_MODEL, rc.camera_model, *map(str, rc.extract_args))
             if not r.ok:
                 move_aside(db)
                 return fail(f"{CMD_FEATURES} failed (code {r.code})")

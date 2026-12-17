@@ -400,13 +400,15 @@ each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly
     if not shapes:
         raise ValueError(f"none of the {len(files)} photos could be read")
     main = max(set(shapes), key=shapes.count)
-    keep = [f for f in files if sizes[f] == main]
+    turned = (main[1], main[0])               # the same camera held the other way (portrait vs landscape)
+    keep = [f for f in files if sizes[f] in (main, turned)]
+    orient = {f: int(sizes[f] != main) for f in keep}
     other = len(files) - len(keep) - len(bad)
     if bad:
         log(f"photos not readable, left out: {len(bad)} (e.g. {bad[0]})")
     if other:
-        log(f"photos with another size/orientation than {main[1]}x{main[0]} left out: {other} "
-            "(turn them all the same way, or put them in their own section)")
+        log(f"photos with another size than {main[1]}x{main[0]} (either way up) left out: {other} "
+            "(put them in their own section)")
     cams = camera_groups(keep)
     cam_out = 0
     if len(cams["groups"]) > 1:
@@ -449,12 +451,26 @@ each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly
     log(f"done: {len(idx)} photos from {folder} ({copied} JPEGs copied as they are, {len(idx) - copied} re-saved)")
     gi = {k: g for g, (k, _) in enumerate(cams["groups"])}
     kept_g = [gi.get(cams["key"][keep[i]], 0) for i in idx]          # no EXIF -> the largest group
+    cameras = [[k[0], k[1], n] for k, n in cams["groups"]]
+    focal35 = [cams["focal35"].get(k) for k, _ in cams["groups"]]
+    n_turned = sum(orient[keep[i]] for i in idx)
+    if n_turned:
+        # held the other way: its own COLMAP camera (width and height swapped), so each (camera, way up) is a group
+        pairs = [(g, orient[keep[i]]) for i, g in zip(idx, kept_g)]
+        order = sorted(set(pairs), key=lambda q: (-pairs.count(q), q))
+        fin = {q: j for j, q in enumerate(order)}
+        cams_all = cameras or [[None, None, 0]]
+        cameras = [[*cams_all[g][:2], pairs.count((g, o)), "turned" if o else "main"] for g, o in order]
+        focal35 = [focal35[g] if g < len(focal35) else None for g, _ in order]
+        kept_g = [fin[q] for q in pairs]
+        log(f"{n_turned} photos held the other way ({main[0]}x{main[1]}): kept, with their own COLMAP camera")
     camera_of = ({f"f_{k:05d}_{i:06d}.jpg": g for k, (i, g) in enumerate(zip(idx, kept_g), 1)}
                  if len(set(kept_g)) > 1 else None)
     return {"version": 1, "source": "images", "folder": str(folder), "fps": 1.0, "total_frames": len(keep),
-            "count": len(idx), "size": [int(main[1]), int(main[0])], "left_out": {"unreadable": len(bad), "other_size": other, "other_camera": cam_out},
-            "cameras": [[k[0], k[1], n] for k, n in cams["groups"]],
-            "camera_focal35": [cams["focal35"].get(k) for k, _ in cams["groups"]],
+            "count": len(idx), "size": [int(main[1]), int(main[0])], "turned": n_turned,
+            "left_out": {"unreadable": len(bad), "other_size": other, "other_camera": cam_out},
+            "cameras": cameras,
+            "camera_focal35": focal35,
             **({"camera_of": camera_of} if camera_of else {}),
             "names": [keep[i].name for i in idx], "args": {"max_frames": max_frames}}
 

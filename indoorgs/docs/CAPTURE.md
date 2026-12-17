@@ -25,8 +25,8 @@ corridors).
   too). The up direction and the roll of long straight corridors come from level frames.
 - Hold it at a steady height. Scale is estimated from an assumed camera height of 1.4 m above the floor
   (`register.route_free_camera_height`), unless you measure one length (see below). Keep some floor in view.
-- Phones: film in one orientation for the whole section (all landscape or all portrait). Photos of another size are
-  left out of the section.
+- Phones: one orientation for the whole section is steadiest (all landscape or all portrait). Photos held the other
+  way are kept with their own camera; photos of any other size are left out of the section.
 - Point at walls at an angle, not straight on. Include corners, door frames, signs, furniture: anything with
   texture.
 - Coming back through a place you already filmed is good. It closes loops and removes drift.

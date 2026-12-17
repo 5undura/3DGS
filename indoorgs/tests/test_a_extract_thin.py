@@ -467,3 +467,34 @@ def test_extract_stale_when_section_input_changes(tmp_path):
     assert "sections[].images" in Extract().stale_settings(ctx)
     done.write_text(json.dumps({"source": "images", "folder": str(tmp_path / "photos")}))
     assert Extract().stale_settings(ctx) is None
+
+
+def test_split_cameras_real_colmap_portrait_and_landscape(tmp_path):
+    """Photos held both ways: extract with one camera per image (single_camera 0), split folds them into one camera
+    per group with each group's own size; mapping registers all of them. Skipped without pycolmap (CI)."""
+    pycolmap = pytest.importorskip("pycolmap")
+    import sqlite3
+    from contextlib import closing
+    import cv2
+    import numpy as np
+    from indoorgs.colmap.database import split_cameras
+    img = tmp_path / "img"
+    img.mkdir()
+    base = cv2.GaussianBlur((np.random.default_rng(0).random((600, 800, 3)) * 255).astype(np.uint8), (5, 5), 0)
+    names = [f"f_{k + 1:05d}_{k:06d}.jpg" for k in range(6)]
+    for k, n in enumerate(names):
+        im = np.roll(base, 20 * k, axis=1)
+        cv2.imwrite(str(img / n), cv2.rotate(im, cv2.ROTATE_90_CLOCKWISE) if k % 2 else im)
+    db = tmp_path / "db.db"
+    ro = pycolmap.ImageReaderOptions()
+    ro.camera_model = "SIMPLE_RADIAL"
+    pycolmap.extract_features(db, img, camera_mode=pycolmap.CameraMode.PER_IMAGE, reader_options=ro,
+                              device=pycolmap.Device.cpu)
+    out = split_cameras(db, {n: k % 2 for k, n in enumerate(names)})
+    assert out == {"cameras": 2, "images": {0: 3, 1: 3}}
+    with closing(sqlite3.connect(str(db))) as c:
+        assert sorted(c.execute("SELECT width, height FROM cameras")) == [(600, 800), (800, 600)]
+        assert c.execute("SELECT COUNT(*) FROM rigs").fetchone()[0] == 2
+    pycolmap.match_exhaustive(db, device=pycolmap.Device.cpu)
+    recs = pycolmap.incremental_mapping(db, img, tmp_path / "sparse")
+    assert max((r.num_reg_images(), r.num_cameras()) for r in recs.values()) == (6, 2)
