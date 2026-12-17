@@ -1,4 +1,5 @@
 """Review 11 (12-17): stages after registration on plan-free data (no floor plan, unknown unit)."""
+import pytest
 import numpy as np
 
 from indoorgs import plyio, schemas
@@ -252,3 +253,22 @@ def test_changed_walls_detect_or_cleanup_settings_rerun(tmp_path):
     ctx2 = StageContext(pr2, pr2.cfg.sections[0], pr2.section("a"), lambda m: None)
     assert not ws.Walls().is_done(ctx2)
     assert not snap.Cleanup().is_done(ctx2)
+
+
+def test_ends_attach_measures_b_from_a_when_b_size_is_a_guess(tmp_path, monkeypatch):
+    """9 [low-medium]: B's guessed size set its residual tolerance and spread; now measured from A and the fit."""
+    from indoorgs.colmap import runner, seam_register as sr
+    from test_v_seam_image import FakeColmap, pair_setup
+    a, b, B, MB0 = pair_setup(tmp_path)
+    wrong = np.diag([5.0, 5.0, 5.0, 1.0]) @ MB0                 # B's start placement 5x too big (step guess)
+    monkeypatch.setattr(runner, "run", FakeColmap(B, noise=0.004))
+    _, good = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w0", sr.Opts(select="ends", max_images=30, min_spread=0.25))
+    monkeypatch.setattr(runner, "run", FakeColmap(B, noise=0.004))
+    _, bad = sr.align_pair("colmap", a, b, np.eye(4), wrong, tmp_path / "w1", sr.Opts(select="ends", max_images=30, min_spread=0.25))
+    monkeypatch.setattr(runner, "run", FakeColmap(B, noise=0.004))
+    _, fix = sr.align_pair("colmap", a, b, np.eye(4), wrong, tmp_path / "w2", sr.Opts(select="ends", max_images=30, min_spread=0.25), b_scale_guess=True)
+    g, w, f = (r["b_side"]["spread_m"] for r in (good, bad, fix))
+    assert abs(w / g - 5) < 0.2                                  # before: B side measured 5x too big
+    assert abs(fix["b_scale_vs_guess"] * 5 - f / g) < 0.02        # after: B measured in A's metres
+    assert f == pytest.approx(fix["a_side"]["spread_m"], rel=0.15)
+    assert fix["b_side"]["resid_cm"]["rms"] < 2 * good["b_side"]["resid_cm"]["rms"] < bad["b_side"]["resid_cm"]["rms"]

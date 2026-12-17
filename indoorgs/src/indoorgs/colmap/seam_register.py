@@ -330,9 +330,10 @@ def _sha(p: Path) -> str:
 # ---------------------------------------------------------------- one pair
 def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.ndarray, work: Path, opts: Opts,
                log=lambda m: None, extract_args=(), match_args=(), doors: list | None = None,
-               ) -> tuple[np.ndarray | None, dict]:
+               b_scale_guess: bool = False) -> tuple[np.ndarray | None, dict]:
     """B -> A model similarity (4x4) and record. MA, MB = start placement (model -> plan coordinates).
-    doors = [(id, (x, y))]."""
+    doors = [(id, (x, y))]. b_scale_guess: MB's size is a guess (no floor in B); B's side is then measured in metres
+    from A's scale and the fitted similarity instead (review 12-17: B's guessed size set its tolerance and spread)."""
     t0 = time.time()
     rec: dict = {"ref": a.name, "applied": False}
     if not exe:
@@ -368,7 +369,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
                                    "b": _sha(b.model_dir / "images.bin") if (b.model_dir / "images.bin").exists() else str(b.model_dir),
                                    "ia": [na[i] for i in ia], "ib": [nb[j] for j in ib],
                                    "cam": [[ma.cameras[c].params.tolist() for c in grpA], [mb.cameras[c].params.tolist() for c in grpB]],
-                                   "o": [opts.min_images, opts.max_resid, opts.select], "x": [list(map(str, extract_args)),
+                                   "o": [opts.min_images, opts.max_resid, opts.select] + ([True] if b_scale_guess else []), "x": [list(map(str, extract_args)),
                                                                                   list(map(str, match_args))]},
                                   sort_keys=True).encode()).hexdigest()
     res_f = work / "result.json"
@@ -551,6 +552,14 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     if TA is None or TB is None:
         return fail(f"no fit after bundle adjustment: A {arec.get('reason', '-')}, B {brec.get('reason', '-')}")
     S = TA @ np.linalg.inv(TB)
+    if b_scale_guess and _scale(S) > 0:
+        sB_fit = sA * _scale(S)                        # B model units -> A model units -> metres
+        rec["b_scale_vs_guess"] = round(sB_fit / sB, 4)
+        sB = sB_fit
+        TB, brec = _fit_side(J, "b", nb, jb, RwB, CB, POS_TOL / sB, opts.min_images)
+        if TB is None:
+            return fail(f"no fit after bundle adjustment with B measured from A: {brec.get('reason', '-')}")
+        S = TA @ np.linalg.inv(TB)
     arec.pop("S", None)
     brec.pop("S", None)
     ra, rb = _side_rec(arec, sA, len(ja)), _side_rec(brec, sB, len(jb))

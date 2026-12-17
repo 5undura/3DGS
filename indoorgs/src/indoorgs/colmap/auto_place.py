@@ -132,8 +132,10 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         for ref in reversed(list(out)):
             if out[ref]["source"] == "auto_beside":
                 continue
+            guess = str(frec.get("scale_from", "")).startswith(("camera step", "none"))
             S, rec = seam_register.align_pair(exe, sources[ref], sources[n], out[ref]["matrix"], M0,
-                                              root / WORK / f"{n}__{ref}", ends, log, extract_args, match_args)
+                                              root / WORK / f"{n}__{ref}", ends, log, extract_args, match_args,
+                                              b_scale_guess=guess)
             if S is not None:
                 out[n] = {"matrix": out[ref]["matrix"] @ S, "source": "auto_images", "ref": ref, "frame": frec,
                           "seam": rec}

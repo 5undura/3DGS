@@ -139,7 +139,7 @@ def test_merge_without_plan_places_sections_from_images(tmp_path, monkeypatch):
     S_true = tv.sim3(1.0, 30.0, 0.0, (2.0, 1.0, 0.0))
     calls = []
 
-    def fake(exe, a, b, MA, MB, work, opts, log, ea=(), ma=(), doors=None):
+    def fake(exe, a, b, MA, MB, work, opts, log, ea=(), ma=(), doors=None, b_scale_guess=False):
         calls.append((a.name, b.name, work, opts.select))
         if opts.select != "ends":
             return None, {"ref": a.name, "applied": False, "reason": "not called for auto placed"}

@@ -34,6 +34,7 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Merge auto placement ("ends" attach): when section B's size is only a guess, B's residual tolerance and spread are now measured in A's metres after the first fit (`b_scale_vs_guess` in layout.json).
 - Review 12 fixes (first-time-user path):
   - `init` quotes section paths (`#`, `: ` in folder names broke project.yaml) and names sections from non-ASCII
     folders `photos1`, `video2` (printing which folder each is). It warns about missing inputs, a folder given as a
