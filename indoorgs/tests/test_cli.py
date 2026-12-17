@@ -25,7 +25,8 @@ def test_init_marks_trusted(tmp_path, monkeypatch):
     root = tmp_path / "p"
     assert cli.main(["init", str(root)]) == 0
     p = Project(root)
-    assert trust.program_paths(p.cfg) == {"colmap": str(tmp_path / "colmap")}
+    paths = trust.program_paths(p.cfg)                       # + lingbot_* where C:/3DGS/lingbot exists (init finds it)
+    assert Path(paths["colmap"]) == tmp_path / "colmap" and "brush" not in paths   # init writes / on Windows
     assert trust.is_trusted(root, p.cfg)
     other = tmp_path / "q"
     shutil.copytree(root, other)                             # same yaml in a folder this PC did not make
