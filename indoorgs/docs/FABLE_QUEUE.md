@@ -163,6 +163,12 @@
 - PC 실험 B (A 통과 뒤, GPU 1회): corridor12 를 검출 면으로 walls.seed + flat_seed 학습, 비침은 final_v3 도면 면으로 측정. 벽 비침 ≤ 6% 이고 PSNR 손실 ≤ 0.1 dB 면 도면 없는 경로 채택 → room5 로.
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
+### P15. 검출 시드가 빈약한 방에서 해가 없는가: room5 (Fable, 12-17 10:05)
+- 상태: 진행 (PC, 12-17 10:07, v13_room5_detect_fso06). 검출: 벽 2 + 바닥·천장, 시드 3,128개(기존 점 351,383)
+- 설정: room5 에 walls.detect auto + flat_seed + flat_seed_opacity 0.6, Brush seed 42, 평가 final_v3/eval_list_room5.txt(174장). 대조군 v0_base room5(final_v2 data_clean, 무시드): PSNR 32.794, SSIM .9362, 반투명 96.9%.
+- 통과(셋 모두): PSNR ≥ 32.69, 반투명 ≤ 97.9%, 검출 벽 VR5(--support 5) 가 v0_base room5 보다 높지 않음. 불통과: PSNR −0.1 dB 초과 하락 또는 SuperSplat 에서 방 한가운데 판. 통과 → 검출 경로 기본 켬 후보. 불통과 → 면 신뢰도 게이트(지지 면적·카메라 범위 안쪽 면 제외) 먼저.
+- 함께: v0_seed1~3 을 --support 5 로 두 자에 재서 필터 건 자의 잡음 폭(CPU). 그 뒤 v11 seed 1 1회로 (b) 확정 여부.
+
 ### P14. 저장소 검토 4회차: 일반화 — 낯선 데이터셋에서 막히는 곳 (Fable, 12-17 10:00, 읽기 전용, CPU 합성 데이터로 일부 확인)
 - 상태: 3 완료 (PC, 12-17 10:20, 테스트 733 통과, 새 테스트는 고치기 전 실패 확인). 나머지 대기(클라우드)
 - 1 [일반화·높음] 도면 없는 경로는 순정 COLMAP mapper 1회, 일부만 정합돼도 성공 — `stages/register.py:533-535,764,1238,1386,273-284`, `stages/qa.py:62-101`. 흰 벽·순서 없는 사진에서 모델이 쪼개지면 가장 큰 조각(예 600장 중 120장)으로 끝까지 가고 qa ok. → S: 등록 비율 < `register.min_registered_frac`(0.7) 이거나 모델 2개 이상이면 조각별 장수를 로그·report·qa 게이트에, exhaustive·구간 분할 안내. README "Robust registration for white walls" 는 "도면+경로가 있을 때" 로. L: 1차 자세를 자기 prior 로 쓰는 도면 없는 pair_verify.
