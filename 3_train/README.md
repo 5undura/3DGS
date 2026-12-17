@@ -309,3 +309,7 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | 진짜 무시드 대조군 `C:\3DGS\exp_prep\v12_noseed` corridor12 | walls.seed false (data_clean) | 3,000,000 | 68.3% | 25.86 | 11분 58초 | SfM 근거 칸 새 시점 벽 비침 16.2%(도면 면)/12.7%(검출 면) — 도면 시드 일반 점(v0) 4.8/6.6% 보다 크게 나쁨. `docs/RESULT_PREP.md` |
 | 12-17 | 검출 시드 room5 `C:\3DGS\exp_prep\v13_room5_detect_fso06` | walls.detect auto + flat_seed 0.6 (벽 2 검출) | 1,861,301 | 97.0% | 32.94 | 10분 55초 | 무시드 32.79 대비 +0.15, 바닥·천장 비침 약 절반, 벽 비슷. 눈 확인 전. `docs/RESULT_PREP.md` |
 | 12-17 | 도면 없는 flat_seed 반복 `C:\3DGS\exp_prep\v11_detect_fso06_s1` corridor12 | v11 `--seed 1` | 3,000,000 | 69.3% | 25.84 | 15분 46초 | 도면 면 새 시점 벽 3.2%, VR5 19.1% (기준선 5.0±0.8 / 17.8±0.7). 부분 확정. `docs/RESULT_PREP.md` |
+| 12-17 | 방 A/B 무시드 `C:\3DGS\exp_prep\v15_room4_noseed` room4 | walls.seed false | 1,600,244 | 96.6% | 33.51 | 7분 32초 | 대조군. `docs/RESULT_PREP.md` |
+| 12-17 | 방 A/B 검출 시드 `v15_room4_det` room4 | walls.detect auto + flat_seed 0.6 (벽 1) | 1,621,742 | 96.1% | 33.67 | 8분 42초 | 벽 비침 10.1 → 0%, VR5 38 → 22%. `docs/RESULT_PREP.md` |
+| 12-17 | room5 seed 1 무시드 `v16_room5_noseed_s1` | walls.seed false `--seed 1` | 1,798,322 | 96.8% | 32.85 | 8분 7초 | 잡음 폭용. `docs/RESULT_PREP.md` |
+| 12-17 | room5 seed 1 검출 시드 `v16_room5_det_s1` | detect auto + flat_seed 0.6 `--seed 1` | 1,861,036 | 97.0% | 32.89 | 9분 13초 | VR5 벽 45 → 37%, 새 시점 벽 5.8 → 7.0%(한 면 광선 4개). `docs/RESULT_PREP.md` |
