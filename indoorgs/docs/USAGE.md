@@ -175,7 +175,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 - 프레임 추출은 **최대 1,100장**으로 자동으로 줄임 (`extract.max_frames`, 0 = 제한 없음). 손댈 것 없음.
   줄인 뒤 프레임 간격(중앙값)이 0.7초를 넘으면 경고 → 긴 영상은 구간으로 나누거나 max_frames 를 올림.
   사진 폴더(`sections[].images`)는 이 상한과 별개로 **전부 씀** (`extract.max_photos`, 0 = 전부).
-  사진 폴더에 카메라·렌즈가 섞이면(EXIF 기종·초점거리, 예: 폰 0.5× + 1×) 가장 많은 쪽만 쓰고 경고 (`extract.mixed_cameras: all` 이면 전부).
+  사진 폴더에 카메라·렌즈가 섞이면(EXIF 기종·초점거리, 예: 폰 0.5× + 1×) 가장 많은 쪽만 쓰고 경고 (`extract.mixed_cameras: all` 이면 전부 쓰고, 정합에서 카메라·렌즈마다 COLMAP 카메라를 따로 둠 — 초점거리 시작값은 EXIF 35 mm 환산값).
   정합 옵션을 더 넘기려면 `register.mapper_args: ["--Mapper.xxx", "값"]` (바꾸면 `--rerun register`; 그냥 run 하면 경고만 나옴).
   선명한 것 위주, 도는 곳(화면이 많이 바뀌는 곳)은 더 촘촘히, 사진 사이 빈틈은 약 1.5초 안. 로그에 "후보 N장이 … M장으로 줄임" 한 줄,
   자세한 값은 `frames\done.json` `thin`. 영상을 두 번 읽어 추출 시간이 늘어남. 1,100 은 예전 복도 1 정합이 잘 된 장수

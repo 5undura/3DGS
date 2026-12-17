@@ -99,7 +99,7 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
         down = np.array([im["R"].T @ [0, 1, 0] for im in ims])
         sm = bd.samples_from_points(C, down, pts["xyz"], pts["err"], log=log)
     log(f"backdrop samples {len(sm.P):,} (mode {sm.info['mode']})")
-    col = bd.colorize(sm, ims, cams[ims[0]["cam"]], image_dir, step, log)
+    col = bd.colorize(sm, ims, cams[ims[0]["cam"]], image_dir, step, log, cams=cams)
     back = bd.to_splats(sm, col, train.names)
     fitted = wall_planes is not None
     hole = bd.hole_mask(train, back.xyz, sm.kind, thr, rmul, keep_walls=not (holes_only or fitted), log=log)

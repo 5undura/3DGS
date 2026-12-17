@@ -228,7 +228,11 @@ def test_pick_photos_mixed_cameras(tmp_path):
     assert any("2 cameras/lenses" in m and "left out 3" in m for m in logs)
     logs.clear()
     d = pick_photos(src, tmp_path / "f2", 0, logs.append, mixed_cameras="all")
-    assert d["count"] == 10 and d["left_out"]["other_camera"] == 0 and any("warning" in m for m in logs)
+    assert d["count"] == 10 and d["left_out"]["other_camera"] == 0
+    assert any("one COLMAP camera per group" in m for m in logs)
+    # every kept frame knows its group (no EXIF -> largest); names match the files written
+    assert set(d["camera_of"]) == {f.name for f in (tmp_path / "f2").glob("*.jpg")}
+    assert sorted(d["camera_of"].values()).count(1) == 3 and len(d["camera_focal35"]) == 2
     # zoom: no group with half the photos -> keep all, warn
     for i in range(4):
         _jpeg_with_exif(src / f"z{i}.jpg", "Phone", 10 + i)
@@ -237,6 +241,61 @@ def test_pick_photos_mixed_cameras(tmp_path):
     logs.clear()
     d = pick_photos(src, tmp_path / "f3", 0, logs.append)
     assert d["left_out"]["other_camera"] == 0 and any("zoom" in m for m in logs)
+
+
+def test_split_cameras_db(tmp_path):
+    """P14-4 M: after feature_extractor (single_camera 1) each photo group gets its own COLMAP camera; a group with a
+    35 mm-equivalent focal length starts there, the others keep the shared start value."""
+    import sqlite3
+    from contextlib import closing
+    import numpy as np
+    from indoorgs.colmap.database import split_cameras
+    db = tmp_path / "db.db"
+    with closing(sqlite3.connect(str(db))) as c, c:
+        c.execute("CREATE TABLE cameras (camera_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, model INTEGER NOT NULL,"
+                  " width INTEGER NOT NULL, height INTEGER NOT NULL, params BLOB, prior_focal_length INTEGER NOT NULL)")
+        c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL UNIQUE,"
+                  " camera_id INTEGER NOT NULL)")
+        c.execute("INSERT INTO cameras VALUES (1, 4, 4000, 3000, ?, 0)",
+                  (np.array([4800, 4800, 2000, 1500, 0, 0, 0, 0], np.float64).tobytes(),))
+        for i in range(6):
+            c.execute("INSERT INTO images (name, camera_id) VALUES (?, 1)", (f"f_{i + 1:05d}_{i:06d}.jpg",))
+    groups = {f"f_{i + 1:05d}_{i:06d}.jpg": (0 if i < 4 else 1) for i in range(6)}
+    out = split_cameras(db, groups, [None, 13.0])
+    assert out == {"cameras": 2, "images": {0: 4, 1: 2}}
+    with closing(sqlite3.connect(str(db))) as c:
+        cams = {cid: (np.frombuffer(p, np.float64), pr) for cid, p, pr in
+                c.execute("SELECT camera_id, params, prior_focal_length FROM cameras")}
+        by = dict(c.execute("SELECT name, camera_id FROM images"))
+    assert len(cams) == 2
+    assert cams[1][0][0] == 4800 and cams[1][1] == 0                      # group 0 keeps the shared camera
+    other = next(k for k in cams if k != 1)
+    assert cams[other][0][:2].tolist() == [13 / 36 * 4000] * 2 and cams[other][1] == 1   # ultra-wide: shorter f
+    assert cams[other][0][2:4].tolist() == [2000, 1500]
+    assert {n for n, cid in by.items() if cid == other} == {n for n, g in groups.items() if g == 1}
+
+
+def test_register_splits_photo_cameras(tmp_path):
+    """register calls split only when frames/done.json camera_of has 2+ groups (video frames untouched)."""
+    from types import SimpleNamespace
+    from indoorgs import schemas
+    from indoorgs.stages import register
+    calls = []
+    orig = register.database.split_cameras
+    register.database.split_cameras = lambda db, co, f35=None: calls.append((co, f35)) or {"cameras": 2, "images": {0: 1, 1: 1}}
+    try:
+        (tmp_path / "frames").mkdir()
+        p = SimpleNamespace(frames_done=tmp_path / "frames" / "done.json")
+        assert register.split_photo_cameras(p, tmp_path / "db.db", print) is None          # no done.json
+        schemas.write_json(p.frames_done, {"source": "video", "count": 3})
+        assert register.split_photo_cameras(p, tmp_path / "db.db", print) is None
+        schemas.write_json(p.frames_done, {"source": "images", "cameras": [["P", 6.9, 1], ["P", 2.2, 1]],
+                                           "camera_focal35": [24, 13], "camera_of": {"a.jpg": 0, "b.jpg": 1}})
+        logs = []
+        assert register.split_photo_cameras(p, tmp_path / "db.db", logs.append)["cameras"] == 2
+        assert calls == [({"a.jpg": 0, "b.jpg": 1}, [24, 13])] and "2 COLMAP cameras" in logs[0]
+    finally:
+        register.database.split_cameras = orig
 
 
 def test_mixed_cameras_config():
@@ -264,3 +323,23 @@ def test_exif_wrong_type_focal_is_ignored(tmp_path):
     p.write_bytes(jpg[:2] + b"\xff\xe1" + struct.pack(">H", len(seg) + 2) + seg + jpg[2:])
     assert exif.camera_info(p) == {} and exif.camera_key(exif.camera_info(p)) is None
     assert camera_groups([p])["groups"] == []
+
+
+def test_fill_colorize_per_camera(tmp_path):
+    """P14-4: fill's backdrop colors project each photo with its own camera when the section has more than one."""
+    import cv2
+    import numpy as np
+    from indoorgs.fillcore.backdrop import Samples, colorize
+    img = np.zeros((400, 400, 3), np.uint8)
+    img[:, 200:240] = (255, 0, 0)           # blue where camera 1 (f 100) sees the sample (u 220)
+    img[:, 260:300] = (0, 0, 255)           # red where camera 2 (f 400) sees it (u 280)
+    cv2.imwrite(str(tmp_path / "b.jpg"), img)
+    sm = Samples(P=np.array([[1.0, 0, 5]]), N=np.array([[0, 0, -1.0]]), kind=np.zeros(1, int), up=np.array([0, -1.0, 0]),
+                 ax1=np.array([1.0, 0, 0]), S=1.0, SP=0.1)
+    cams = {1: {"model": 1, "params": [100, 100, 200, 200], "w": 400, "h": 400},
+            2: {"model": 1, "params": [400, 400, 200, 200], "w": 400, "h": 400}}
+    ims = [{"name": "b.jpg", "R": np.eye(3), "t": np.zeros(3), "cam": 2}]
+    one = colorize(sm, ims, cams[1], tmp_path, step=1)
+    per = colorize(sm, ims, cams[1], tmp_path, step=1, cams=cams)
+    assert one[0, 2] > 0.8 and one[0, 0] < 0.2          # old: wrong camera -> blue
+    assert per[0, 0] > 0.8 and per[0, 2] < 0.2          # its own camera -> red

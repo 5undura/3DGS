@@ -354,14 +354,20 @@ def list_photos(folder: Path) -> list[Path]:
 
 
 def camera_groups(files: list[Path]) -> dict:
-    """{"key": {file: (model, focal) | None}, "groups": [((model, focal), count), ...] largest first, no-EXIF left out}."""
+    """{"key": {file: (model, focal) | None}, "groups": [((model, focal), count), ...] largest first, no-EXIF left out,
+    "focal35": {(model, focal): median 35 mm-equivalent focal length or None}}."""
     from .. import exif
-    key = {f: exif.camera_key(exif.camera_info(f)) for f in files}
+    info = {f: exif.camera_info(f) for f in files}
+    key = {f: exif.camera_key(i) for f, i in info.items()}
     cnt: dict = {}
-    for k in key.values():
+    f35: dict = {}
+    for f, k in key.items():
         if k is not None:
             cnt[k] = cnt.get(k, 0) + 1
-    return {"key": key, "groups": sorted(cnt.items(), key=lambda kv: (-kv[1], str(kv[0])))}
+            if info[f].get("focal35"):
+                f35.setdefault(k, []).append(float(info[f]["focal35"]))
+    return {"key": key, "groups": sorted(cnt.items(), key=lambda kv: (-kv[1], str(kv[0]))),
+            "focal35": {k: (sorted(v)[len(v) // 2] if (v := f35.get(k)) else None) for k in cnt}}
 
 
 def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], None] = print,
@@ -371,8 +377,9 @@ def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], N
     (EXIF focal length stays for COLMAP); others are decoded with their EXIF orientation applied (cv2) and re-saved,
     so every saved frame is upright; photos whose size differs from the most common size are left out (COLMAP
     gets one camera per section). Photos whose EXIF camera model / focal length differ (phone 0.5x + 1x, two phones) are
-left out too except the largest group (mixed_cameras "largest"; "all" = warn only; photos with no EXIF are kept).
-Thinned evenly by order to max_frames (0 = all)."""
+left out too except the largest group (mixed_cameras "largest"; "all" = keep them; photos with no EXIF are kept).
+When more than one group is kept, done.json "camera_of" {frame name: group index into "cameras"} lets register give
+each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly by order to max_frames (0 = all)."""
     import cv2
     import numpy as np
     files = list_photos(folder)
@@ -401,8 +408,7 @@ Thinned evenly by order to max_frames (0 = all)."""
         n_keyed = sum(n for _, n in cams["groups"])
         if mixed_cameras == "largest" and cams["groups"][0][1] * 2 < n_keyed:
             log(f"warning: photos from {len(cams['groups'])} cameras/focal lengths ({desc}), none with half the photos "
-                "(zoom lens?); all kept. COLMAP uses one camera per section, so registration may fail: fix the zoom, "
-                "or put each camera/lens in its own section")
+                "(zoom lens?); all kept, one COLMAP camera per focal length. Registration is steadier with a fixed zoom")
         elif mixed_cameras == "largest":
             big = cams["groups"][0][0]
             before = len(keep)
@@ -412,8 +418,8 @@ Thinned evenly by order to max_frames (0 = all)."""
                 f"left out {cam_out}. COLMAP uses one camera per section: put each camera/lens in its own section "
                 "(or extract.mixed_cameras: all to keep them)")
         else:
-            log(f"warning: photos from {len(cams['groups'])} cameras/lenses ({desc}); COLMAP uses one camera per "
-                "section, so registration may fail (extract.mixed_cameras: largest, or one section per camera)")
+            log(f"photos from {len(cams['groups'])} cameras/lenses ({desc}); all kept, one COLMAP camera per group "
+                "(extract.mixed_cameras: all)")
     idx = list(range(len(keep)))
     if max_frames and len(keep) > max_frames:
         idx = sorted({int(round(v)) for v in np.linspace(0, len(keep) - 1, max_frames)})
@@ -435,9 +441,15 @@ Thinned evenly by order to max_frames (0 = all)."""
             raise ValueError(f"could not write {keep[i].name}")
         buf.tofile(str(dst))
     log(f"done: {len(idx)} photos from {folder} ({copied} JPEGs copied as they are, {len(idx) - copied} re-saved)")
+    gi = {k: g for g, (k, _) in enumerate(cams["groups"])}
+    kept_g = [gi.get(cams["key"][keep[i]], 0) for i in idx]          # no EXIF -> the largest group
+    camera_of = ({f"f_{k:05d}_{i:06d}.jpg": g for k, (i, g) in enumerate(zip(idx, kept_g), 1)}
+                 if len(set(kept_g)) > 1 else None)
     return {"version": 1, "source": "images", "folder": str(folder), "fps": 1.0, "total_frames": len(keep),
             "count": len(idx), "size": [int(main[1]), int(main[0])], "left_out": {"unreadable": len(bad), "other_size": other, "other_camera": cam_out},
             "cameras": [[m, f, n] for (m, f), n in cams["groups"]],
+            "camera_focal35": [cams["focal35"].get(k) for k, _ in cams["groups"]],
+            **({"camera_of": camera_of} if camera_of else {}),
             "names": [keep[i].name for i in idx], "args": {"max_frames": max_frames}}
 
 

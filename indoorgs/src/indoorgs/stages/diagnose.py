@@ -398,7 +398,7 @@ def revisit_check(ctx: StageContext, reg: dict | None) -> dict:
     m = cmodel.read_model(mdir)
     if not m.cameras:
         return {"skipped": "no cameras"}
-    pd = revisit.read_pairs(p.db, next(iter(m.cameras.values())), min_gap=dc.revisit_min_gap)
+    pd = revisit.read_pairs(p.db, next(iter(m.cameras.values())), min_gap=dc.revisit_min_gap, cameras=m.cameras)
     recs = revisit.assess(m, pd, ctx.project.cfg.register.refine_max_offset_m)
     kinds: dict[str, int] = {}
     for r in recs:

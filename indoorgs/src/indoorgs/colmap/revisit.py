@@ -58,12 +58,15 @@ def seq_no(name: str) -> int | None:
         return None
 
 
-def read_pairs(db_path: Path, cam: cmodel.Camera, min_inliers: int = 15, min_gap: int = 0) -> PairData:
+def read_pairs(db_path: Path, cam: cmodel.Camera, min_inliers: int = 15, min_gap: int = 0,
+               cameras: dict | None = None) -> PairData:
     """Pairs in DB two_view_geometries with >= min_inliers inliers and name-order gap > min_gap + keypoints of those
-    images."""
-    K, dist = camera_to_cv(cam)
+    images. cameras: {camera_id: Camera} of the model (photo folders with one camera per lens, P14-4); keypoints of an
+    image whose DB camera_id is in it are undistorted with that camera, the rest with cam."""
+    cv = {None: camera_to_cv(cam)}
     uri = f"file:{Path(db_path).resolve().as_posix()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as c:
+        cam_of = dict(c.execute("SELECT image_id, camera_id FROM images"))
         names = dict(c.execute("SELECT image_id, name FROM images"))
         order = {i: k for k, (n, i) in enumerate(sorted((n, i) for i, n in names.items()))}
         pairs = {}
@@ -79,6 +82,10 @@ def read_pairs(db_path: Path, cam: cmodel.Camera, min_inliers: int = 15, min_gap
         for i, r, cc, d in c.execute("SELECT image_id, rows, cols, data FROM keypoints"):
             if i in need and r:
                 x = np.frombuffer(d, np.float32).reshape(r, cc)[:, :2].astype(np.float64)
+                cid = cam_of.get(i) if cameras and cam_of.get(i) in cameras else None
+                if cid not in cv:
+                    cv[cid] = camera_to_cv(cameras[cid])
+                K, dist = cv[cid]
                 kp[i] = cv2.undistortPoints(x.reshape(-1, 1, 2), K, dist).reshape(-1, 2)
     return PairData(names, order, kp, pairs)
 

@@ -61,7 +61,9 @@ class ExtractCfg:
     # photo folders (sections[].images): limit on photos kept (0 = all). Separate from max_frames: a photo set is already
     # a selection, and 3,000 photos silently cut to 1,100 surprised (P14-5)
     max_photos: int = 0
-    # photo folder mixing cameras/lenses (EXIF model + focal length): "largest" keeps the largest group, "all" warns only
+    # photo folder mixing cameras/lenses (EXIF model + focal length): "largest" keeps the largest group, "all" keeps them
+    # all. Whenever 2+ groups are kept (also a zoom lens with no dominant focal length), register gives each group its
+    # own COLMAP camera (colmap/database.split_cameras, P14-4)
     mixed_cameras: str = "largest"
 
 

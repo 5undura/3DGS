@@ -285,6 +285,24 @@ def best_model(sparse: Path) -> tuple[Path | None, int]:
     return best, max(n_best, 0)
 
 
+def split_photo_cameras(p, db, log) -> dict | None:
+    """Photo folder with more than one camera/lens kept (frames/done.json camera_of, stages/extract.pick_photos): give
+    each group its own COLMAP camera right after feature_extractor (P14-4). Video frames: nothing to do."""
+    try:
+        done = schemas.read_json(p.frames_done) if p.frames_done.is_file() else {}
+    except Exception:  # noqa: BLE001
+        return None
+    camera_of = done.get("camera_of")
+    if not isinstance(camera_of, dict) or len(set(camera_of.values())) < 2:
+        return None
+    out = database.split_cameras(Path(db), camera_of, done.get("camera_focal35"))
+    cams = done.get("cameras") or []
+    desc = ", ".join(f"{cams[g][0]} {cams[g][1]} mm: {n}" if g < len(cams) else f"group {g}: {n}"
+                     for g, n in sorted(out["images"].items()))
+    log(f"{out['cameras']} COLMAP cameras, one per camera/lens ({desc})")
+    return out
+
+
 def registered_cover(sparse: Path, n_used: int, n_frames: int) -> dict:
     """{"images", "frames", "frac", "pieces" (image counts of every model under sparse, largest first), "pieces_10"
     (models with >= 10 images), "split"} for register.json "registered" (P14-1)."""
@@ -775,6 +793,7 @@ class Register(Stage):
             if not r.ok:
                 move_aside(db)
                 return fail(f"{CMD_FEATURES} failed (code {r.code})")
+            split_photo_cameras(p, db, ctx.log)
             matcher = "sequential" if (verify or anch or ext) else rc.matcher
             loop = matcher == "sequential" and rc.loop_detection and not (verify or anch or ext)
 
@@ -1353,7 +1372,7 @@ class Register(Stage):
         base = cmodel.read_model(base_dir)
         cam = next(iter(base.cameras.values()))
         t0 = time.time()
-        pd = revisit.read_pairs(p.db, cam, min_gap=rc.verify_seq_keep)
+        pd = revisit.read_pairs(p.db, cam, min_gap=rc.verify_seq_keep, cameras=base.cameras)
         recs = revisit.assess(base, pd, rc.refine_max_offset_m)
         drop, same, sst = revisit.select(recs, rc.refine_epi_keep_px)
         before = revisit.summarize(recs)

@@ -220,17 +220,22 @@ def samples_from_plan(rooms, C, X=None, log: Callable = lambda m: None) -> Sampl
 
 
 # ---------------- color by photo projection ----------------
-def colorize(sm: Samples, images: list[dict], cam: dict, image_dir: Path, step: int = 6,
-             log: Callable = lambda m: None) -> np.ndarray:
-    """Per sample, median color of the 6 most frontal/closest photos at 1/4 size. Unseen samples take the nearest
-    color. (N,3) 0..1"""
-    import cv2
-    from scipy.spatial import cKDTree
-
+def _pinhole(cam: dict) -> tuple:
     if cam["model"] not in (0, 1):
         raise ValueError("only undistorted PINHOLE/SIMPLE_PINHOLE cameras supported (use the model in data/)")
     pp = cam["params"]
-    fxp, fyp, cxp, cyp = (pp[0], pp[0], pp[1], pp[2]) if cam["model"] == 0 else pp
+    return tuple(float(x) for x in ((pp[0], pp[0], pp[1], pp[2]) if cam["model"] == 0 else pp[:4]))
+
+
+def colorize(sm: Samples, images: list[dict], cam: dict, image_dir: Path, step: int = 6,
+             log: Callable = lambda m: None, cams: dict | None = None) -> np.ndarray:
+    """Per sample, median color of the 6 most frontal/closest photos at 1/4 size. Unseen samples take the nearest
+    color. (N,3) 0..1. cams: {camera id: camera} when photos come from more than one camera (P14-4); an image whose
+    "cam" is in it is projected with that camera, the rest with cam."""
+    import cv2
+    from scipy.spatial import cKDTree
+
+    fxp, fyp, cxp, cyp = _pinhole(cam)
     Pw, Nw, S = sm.P, sm.N, sm.S
     bestS = np.full((len(Pw), 6), np.inf); cols = np.zeros((len(Pw), 6, 3), np.float32)
     views = sorted(images, key=lambda d: d["name"])[::max(1, step)]
@@ -244,7 +249,9 @@ def colorize(sm: Samples, images: list[dict], cam: dict, image_dir: Path, step: 
         if img is None:
             continue
         used += 1
-        h, w = img.shape[:2]; rs = cam["w"] / w
+        c = cams[im["cam"]] if cams and im.get("cam") in cams else cam
+        fxp, fyp, cxp, cyp = _pinhole(c)
+        h, w = img.shape[:2]; rs = c["w"] / w
         Xc = Pw @ im["R"].T + im["t"]; zc = Xc[:, 2]; ok = zc > 0.05 * S
         zsafe = np.maximum(zc, 1e-6)
         u = (fxp * Xc[:, 0] / zsafe + cxp) / rs; v = (fyp * Xc[:, 1] / zsafe + cyp) / rs
