@@ -40,6 +40,11 @@
   doubling: 25~59 px before fix, 0.8~0.9 px after. Synthetic revisit-scene doubling (20 cm, along the corridor) is
   invisible in epipolar error (0.5 px) but shows as 39~53 cm 3D offset (PSNR passed since it only looks near the
   captured path, RESULT_5070_CORRIDOR12.md 3-4)
+- paired_jumps (12-18, report only, nothing dropped or moved): along capture order, position jumps (> 20 x median step)
+  that are all whole multiples of one vector = blocks of images put one look-alike stretch further on (repeating
+  corridor; corridor 1 plain runs: one block of 200~400 images 4.4~4.6 m off, experiments/period_shift). Warning for
+  blocks of 20+ images. find_paired_jumps also returns the moved-back positions (2~9 cm from the final model on the 5
+  runs) for a later repair
 - if register judged a fold (register.json folded), copy it to warnings with the problem sections
 - excluded = union of checks with evidence the image itself is wrong (teleport, rotation jump, excursion, low
   observations, high reprojection) -> data_clean/sparse/0 (original data/ untouched). 12-03: outside_space,
@@ -72,6 +77,10 @@ from .base import Stage, StageContext, StageResult
 
 JUMP_FACTOR = 5.0      # teleport from this multiple of the median speed
 JUMP_TOP = 15          # how many fastest spots to drop (corridor 1 experiment value)
+SHIFT_JUMP_X = 20.0    # paired_jumps: a step this many x the median step is a jump
+SHIFT_TOL = 0.15       # paired_jumps: a jump matches k x shift within this fraction of the shift (+ 3 median steps)
+SHIFT_CLUSTER = 10     # paired_jumps: jumps this close (images) to an unexplained one are taken together
+SHIFT_WARN_BLOCK = 20  # paired_jumps: warn only for blocks this long (shorter ones are teleports/excursions; room 3: 6)
 FAR_FROM_PRIOR_M = 1.0   # lower limit of threshold (used if no direct-fit residual)
 FAR_K = 5.0              # 'near prior' up to this multiple of the direct-fit (aligned) median residual
 # upper limit of threshold (large residual may mean a folded model; keep it from getting too loose)
@@ -126,6 +135,107 @@ def find_teleports(names: list[str], C: np.ndarray, k: float = JUMP_FACTOR, top:
     bad = bad[np.argsort(-v[bad])][:top]
     return [{"from": nm[i], "to": nm[i + 1], "speed_x_median": round(float(v[i] / mv), 1), "frames": int(df[i])}
             for i in bad]
+
+
+def find_paired_jumps(names: list[str], C: np.ndarray, k: float = SHIFT_JUMP_X, tol: float = SHIFT_TOL,
+                      gap: int = SHIFT_CLUSTER) -> dict:
+    """Blocks of images moved by one constant vector (a repeating corridor: the mapper put a run of images one
+    look-alike stretch further on). Along capture order, every position jump (> k x median step) must be a whole
+    multiple of one shift vector; state = running sum of those multiples, the most common state is taken as right.
+    A single image thrown off and back is 'unsure'. An unexplained jump takes the jumps within `gap` images of it as one
+    unit: if together they move by a multiple of the shift, their inner images are 'unsure'; else reject.
+    Corridor 1 (experiments/period_shift): 5 plain runs, one block of 200~400 images 4.4~4.6 m off; moving the blocks
+    back gave 2~9 cm median against the final model (1.2~1.8 m before).
+    Report only. Returns {"jumps", "shift", "shift_steps", "blocks": [{"first", "last", "n", "state"}], "unsure",
+    "net", "reject"} and, when not rejected, "corrected": {name: xyz} (not for json)."""
+    out = {"jumps": 0, "shift": None, "shift_steps": 0.0, "blocks": [], "unsure": [], "net": 0, "reject": None}
+    fr = np.array([frame_no(n) if frame_no(n) is not None else -1 for n in names])
+    o = np.argsort(fr, kind="stable")
+    o = o[fr[o] >= 0]
+    if len(o) < 10:
+        out["reject"] = "too few images in capture order"
+        return out
+    P = np.asarray(C, float)[o]
+    nm = [names[i] for i in o]
+    df = np.maximum(np.diff(fr[o]), 1).astype(float)
+    df = df / max(float(np.median(df)), 1.0)      # frame gap in median gaps: a longer gap may walk further (video)
+    s = np.diff(P, axis=0)
+    L = np.linalg.norm(s, axis=1)
+    med = max(float(np.median(L)), 1e-12)
+    J = np.where((L > k * med) & (L > 3 * med * df))[0]     # far more than walking the gap would give
+    out["jumps"] = int(len(J))
+    if len(J) < 2:
+        out["reject"] = "no paired jumps"
+        return out
+    calm = np.setdiff1d(np.arange(len(s)), J)
+    s = s.copy()
+    for j in J:                                   # a jump = shift + the walk's own step there: take the step out
+        near = calm[np.abs(calm - j) <= gap]
+        if len(near):
+            s[j] = s[j] - np.median(s[near], axis=0)
+    d0 = s[J[np.argmax(L[J])]] / L[J].max()
+    sg = np.where(s[J] @ d0 >= 0, 1.0, -1.0)
+    iso = np.array([(j - 1 not in J) and (j + 1 not in J) for j in J])   # edges that flip back and forth come in
+    use = iso if iso.any() else np.ones(len(J), bool)                    # runs of jumps with noisy positions
+    shift = np.median((s[J] * sg[:, None])[use], axis=0)
+    sl = float(np.linalg.norm(shift))
+    if sl < k * med:
+        out["reject"] = "jumps point different ways"
+        return out
+    lim = tol * sl + 3 * med
+    mult = np.rint((s[J] @ shift) / sl ** 2).astype(int)
+    ok = (mult != 0) & (np.linalg.norm(s[J] - mult[:, None] * shift, axis=1) <= lim)
+    out["shift"] = [round(float(x), 4) for x in shift]
+    out["shift_steps"] = round(sl / med, 1)
+    steps = {int(j): int(m) for j, m, g in zip(J, mult, ok) if g}
+    unsure: set[int] = set()
+    done: set[int] = set()
+    for t, j in enumerate(J):
+        j = int(j)
+        if ok[t] or j in done:
+            continue
+        if (t + 1 < len(J) and J[t + 1] == j + 1 and not ok[t + 1]
+                and np.linalg.norm(s[j] + s[j + 1]) <= lim):     # one image out and back
+            unsure.add(j + 1)
+            done.update({j, j + 1})
+            continue
+        lo = hi = j
+        while True:
+            near = [int(x) for x in J if lo - gap <= x <= hi + gap]
+            if min(near) == lo and max(near) == hi:
+                break
+            lo, hi = min(near), max(near)
+        walk = calm[np.abs(calm - lo) <= gap]
+        step = np.median(s[walk], axis=0) if len(walk) else np.zeros(3)
+        tot = P[hi + 1] - P[lo] - (hi + 1 - lo) * step
+        m = int(np.rint(tot @ shift / sl ** 2))
+        if np.linalg.norm(tot - m * shift) > lim:
+            out["reject"] = f"jumps not a multiple of one vector ({nm[lo]} .. {nm[hi + 1]})"
+            return out
+        for x in [x for x in steps if lo <= x <= hi]:
+            del steps[x]
+        if m:
+            steps[hi] = m
+        unsure.update(range(lo + 1, hi + 1))
+        done.update(int(x) for x in J if lo <= x <= hi)
+    st = np.zeros(len(P), int)
+    for j, m in steps.items():
+        st[j + 1:] += m
+    out["net"] = int(st[-1])
+    vals, cnt = np.unique(st, return_counts=True)
+    st = st - int(vals[np.argmax(cnt)])
+    i = 0
+    while i < len(st):
+        j = i
+        while j + 1 < len(st) and st[j + 1] == st[i]:
+            j += 1
+        if st[i]:
+            out["blocks"].append({"first": nm[i], "last": nm[j], "n": j - i + 1, "state": int(st[i])})
+        i = j + 1
+    out["unsure"] = sorted(nm[i] for i in unsure)
+    Pc = P - st[:, None] * shift
+    out["corrected"] = {n: Pc[t] for t, n in enumerate(nm)}
+    return out
 
 
 def rotation_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:
@@ -369,6 +479,8 @@ def diagnose_model(m: cmodel.Model, plan=None, priors: dict | None = None, far_m
     tele = find_teleports(names, C)
     rot = find_rotation_jumps(names, [im.R for im in ims])
     exc = find_excursions(names, [im.R for im in ims], C)
+    pj = find_paired_jumps(names, C)
+    pj.pop("corrected", None)
     qual = quality_flags(image_quality(m)) if ims else {"low_obs": [], "high_reproj": [], "thresholds": {}}
     outside, far = [], []
     if plan is not None:
@@ -380,7 +492,7 @@ def diagnose_model(m: cmodel.Model, plan=None, priors: dict | None = None, far_m
             "excursions": {"short": exc["short"], "long": [{k: v for k, v in s.items() if k != "images"}
                                                            for s in exc["long"]]},
             "low_observations": qual["low_obs"], "high_reproj_error": qual["high_reproj"],
-            "quality_thresholds": qual["thresholds"]}
+            "quality_thresholds": qual["thresholds"], "paired_jumps": pj}
 
 
 def revisit_check(ctx: StageContext, reg: dict | None) -> dict:
@@ -493,6 +605,16 @@ class Diagnose(Stage):
         if timing and timing.get("warn"):
             warn.append(str(timing.get("message", "route timing may be wrong"))
                         + ("; register re-registered with retimed route" if timing.get("retimed") else ""))
+        pj = r["paired_jumps"]
+        long_blocks = [b for b in pj["blocks"] if b["n"] >= SHIFT_WARN_BLOCK]
+        if long_blocks and not pj["reject"]:
+            nb = sum(b["n"] for b in long_blocks)
+            big = max(long_blocks, key=lambda b: b["n"])
+            warn.append(("photo input (capture order = name order): " if _photo_input(ctx) else "")
+                        + f"{nb} images sit one repeating stretch off along the route ({len(long_blocks)} blocks of "
+                        f"{SHIFT_WARN_BLOCK}+ images, largest {big['first']} .. {big['last']}, shift "
+                        f"{pj['shift_steps']:g} x median step): look-alike places joined wrongly (repeating corridor). "
+                        "Not fixed; check the model in a viewer")
         orient = orientation_check(m, reg) if in_plan else None
         if priors and far["basis"] != "default":
             ctx.log(f"far_from_prior threshold {far['m']:.2f} m "
@@ -592,7 +714,7 @@ class Diagnose(Stage):
                "position_warnings": 0 if pos_ex else len(set(r["outside_space"]) | set(r["far_from_prior"])),
                "route_timing": None if not timing else {k: timing.get(k) for k in (
                    "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")},
-               "revisit": rv}
+               "revisit": rv, "paired_jumps": r["paired_jumps"]}
         if orient and orient["tilted"]:
             warn.append(orient["message"])
         for w in warn:

@@ -2,11 +2,12 @@ import json
 import os
 
 import numpy as np
+import pytest
 
 from indoorgs.colmap import model as cm
 from indoorgs.project import Project
 from indoorgs.stages.base import StageContext
-from indoorgs.stages.diagnose import Diagnose, find_teleports
+from indoorgs.stages.diagnose import Diagnose, find_paired_jumps, find_teleports
 from a_fixtures import make_model, make_project
 
 
@@ -230,3 +231,102 @@ def test_diagnose_quality_cap(tmp_path):
     d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
     assert len(d["low_observations"]) == 14 and not set(d["low_observations"]) & set(d["excluded"])
     assert any("low 3D observations" in w for w in d["warnings"])
+
+
+def _walk(n=300, step=0.1, seed=0):
+    """Straight corridor walk along x with a little sideways sway; names like extract's f_{k}_{i}."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) * step
+    C = np.c_[t, 0.05 * np.sin(t) + rng.normal(0, 0.005, n), np.full(n, 1.4) + rng.normal(0, 0.005, n)]
+    return [f"f_{i + 1:05d}_{i:06d}.jpg" for i in range(n)], C
+
+
+def _err(pj, names, C_true):
+    """Largest error after removing one common offset (which half counts as right is a choice)."""
+    d = np.array([pj["corrected"][n] - c for n, c in zip(names, C_true) if n not in set(pj["unsure"])])
+    return float(np.linalg.norm(d - np.median(d, axis=0), axis=1).max())
+
+
+def test_paired_jumps_block_moved_one_stretch():
+    names, C = _walk()
+    D = C.copy()
+    D[100:200] += [4.6, 0, 0]                          # one block put one look-alike stretch further on
+    pj = find_paired_jumps(names, D)
+    assert pj["reject"] is None and pj["net"] == 0
+    assert [(b["first"], b["last"], b["n"]) for b in pj["blocks"]] == [(names[100], names[199], 100)]
+    assert pj["shift"][0] == pytest.approx(4.6, abs=0.05)
+    assert _err(pj, names, C) < 0.05
+
+
+def test_paired_jumps_boundary_images_flip_back_and_forth():
+    names, C = _walk(seed=1)
+    D = C.copy()
+    D[150:] += [-4.4, 0, 0]                            # tail moved (net 1), and images 145..149 flip between the two
+    D[[145, 147]] += [-4.4, 0, 0]
+    D[148] += [0.0, 2.0, 0]                            # one image thrown sideways (not a multiple of the shift)
+    pj = find_paired_jumps(names, D)
+    assert pj["reject"] is None
+    assert names[148] in pj["unsure"]
+    assert _err(pj, names, C) < 0.05
+
+
+def test_paired_jumps_leaves_real_walks_alone():
+    names, C = _walk()
+    pj = find_paired_jumps(names, C)
+    assert pj["jumps"] == 0 and pj["blocks"] == [] and pj["reject"] == "no paired jumps"
+    U = np.r_[C[:150], C[149::-1][:150]]               # walk out and back (U-turn): no jumps
+    pj = find_paired_jumps(names, U)
+    assert pj["blocks"] == []
+    D = C.copy()
+    D[200:] += [3.0, 0, 0]                             # one real capture gap: nothing to pair with
+    assert find_paired_jumps(names, D)["reject"] == "no paired jumps"
+
+
+def test_paired_jumps_refuses_jumps_that_are_not_one_vector():
+    names, C = _walk()
+    D = C.copy()
+    D[100:] += [4.6, 0, 0]
+    D[220:] += [0, 3.1, 0]                             # second jump another way: no single shift explains both
+    pj = find_paired_jumps(names, D)
+    assert pj["reject"] and pj["blocks"] == [] and "corrected" not in pj
+
+
+def test_diagnose_reports_block_one_stretch_off(tmp_path):
+    p, ctx = setup(tmp_path)
+    m = make_model(90)
+    for im in m.images.values():                       # images 31..60 one look-alike stretch further on
+        if 30 <= im.id - 1 < 60:
+            im.t = im.t - np.array([4.6, 0.0, 0.0])
+    cm.write_model(m, ctx.paths.data_model)
+    res = Diagnose().run(ctx)
+    assert res.ok, res.message
+    d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
+    pj = d["paired_jumps"]
+    assert pj["reject"] is None and [b["n"] for b in pj["blocks"]] == [30] and "corrected" not in pj
+    assert any("one repeating stretch off" in w for w in d["warnings"])
+
+
+def test_paired_jumps_long_frame_gaps_are_not_jumps():
+    names, C = _walk()
+    fr = np.arange(300) * 10
+    fr[100:] += 400                                    # extract skipped stretches twice while walking straight on
+    fr[200:] += 400
+    names = [f"f_{i + 1:05d}_{f:06d}.jpg" for i, f in enumerate(fr)]
+    D = C.copy()
+    D[100:] += [4.0, 0, 0]
+    D[200:] += [4.0, 0, 0]
+    pj = find_paired_jumps(names, D)
+    assert pj["jumps"] == 0 and pj["blocks"] == []
+
+
+def test_paired_jumps_noisy_edge_taken_as_one_cluster():
+    names, C = _walk(seed=2)
+    D = C.copy()
+    D[100:200] += [4.6, 0, 0]
+    D[[196, 198]] -= [4.6, 0, 0]                       # images at the far edge flip back, with noisy positions
+    D[[197, 199]] += [0.0, 0.9, 0]
+    D[196] += [0.8, 0, 0]
+    pj = find_paired_jumps(names, D)
+    assert pj["reject"] is None
+    assert {names[i] for i in (196, 197, 198, 199)} <= set(pj["unsure"])
+    assert _err(pj, names, C) < 0.05

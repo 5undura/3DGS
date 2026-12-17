@@ -414,6 +414,9 @@ register.json `{"mode": "import", "mapper": "import", "pair_verify": null, "alig
 `diagnose.exclude_by_position` 이 true(예전)이거나 auto(기본)이고 register.json `folded` 일 때만 빼고 (접힌 조각은 사진끼리 맞아 다른 검사로 안 걸림),
 아니면 `warnings` 에 "동선·도면에서 먼 사진 N장 (#a~#b ...)" 만. 새 항목 `exclude_by_position`(설정값), `excluded_position`(이번에 뺐는지), `excluded_by: {"teleports": n, "rotation_jumps": n, "low_observations": n, "high_reproj_error": n, ("outside_space", "far_from_prior")}`
 (이유별 장수, 겹치면 각각 셈), `position_warnings` (빼지 않고 경고만 한 장수).
+- `paired_jumps` (12-18, 보고만): `{"jumps", "shift": [x, y, z] | null, "shift_steps", "blocks": [{"first", "last", "n", "state"}], "unsure": [...], "net", "reject": null | 이유}`.
+  촬영 순서 위치 점프(중앙 걸음 x 20 초과)가 모두 한 벡터의 정수배면, 그만큼 밀린 덩어리(반복 복도에서 닮은 곳에 붙음). `state` = 몇 배 밀렸나,
+  `unsure` = 경계에서 오간 사진, `net` = 끝까지 밀린 꼬리. 20장 이상 덩어리가 있으면 `warnings` 에 한 줄. 사진은 빼지도 옮기지도 않음.
 - `rotation_jumps`: `{"spikes": [{"image", "deg_prev", "deg_next", "deg_skip"}], "jumps": [{"from", "to", "deg", "limit_deg", "frames"}]}`.
   촬영 순서 회전이 max(15°, 둘레 ±5걸음 회전 속도 중앙값 x 5 x 프레임 간격)를 넘게 튄 곳. spike(앞뒤와 둘 다 다르고 앞뒤끼리는 가까움)는 그 사진, jump 는 양쪽을 뺌.
 - `excursions` (12-04, `colmap/excursion.py`): `{"short": [{"first", "last", "n", "kind", "enter_ratio", "leave_ratio", "enter_deg", "leave_deg", "offset", "offset_deg"}], "long": [...], "images": [...]}`.
