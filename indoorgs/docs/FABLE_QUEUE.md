@@ -163,6 +163,17 @@
 - PC 실험 B (A 통과 뒤, GPU 1회): corridor12 를 검출 면으로 walls.seed + flat_seed 학습, 비침은 final_v3 도면 면으로 측정. 벽 비침 ≤ 6% 이고 PSNR 손실 ≤ 0.1 dB 면 도면 없는 경로 채택 → room5 로.
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
+### P17. 저장소 검토 5회차: 첫 사용자 경험·문서 (Fable, 12-17 13:00, 읽기 전용, 사진 6장 시험 프로젝트로 CPU 확인)
+- 상태: 1·2·3·4·5·6 완료 (PC, 12-17 13:20, 테스트 743 통과). 7·8 대기
+- 1 [첫 사용자·높음] 코드를 어디서 받는지 없음 — `README.md:59-70`, `docs/QUICKSTART.md:24-30`. 기본 브랜치(main)엔 `indoorgs/` 가 없다. → **완료**: README·QUICKSTART 에 `git clone -b indoorgs https://github.com/5undura/3DGS.git`, `cd 3DGS/indoorgs`. 남은 것(사용자 결정): 저장소 분리 또는 기본 브랜치, `pyproject.toml [project.urls]`, CONTRIBUTING 이슈 주소.
+- 2 [첫 사용자·중간] `run --until trian` → "'trian' is not in list", 없는 `--section` → 아무것도 안 돌고 `result: ok` 종료 0, project.yaml 없는 폴더 → Errno 2 만 — `cli.py:217,219`. → **완료**: 단계·구간 이름 목록과 함께 종료 2, project.yaml 없으면 `indoorgs init ... --images` 안내, `--until` 도움말에 단계 목록.
+- 3 [첫 사용자·중간] 결과 보는 법이 한 줄뿐 — `docs/QUICKSTART.md:92`. → **완료**: §6 에 report.html 먼저, superspl.at/editor 에 끌어다 놓기, gui Results, 좌표(바닥 z=0, 단위).
+- 4 [첫 사용자·중간] TROUBLESHOOTING 에 정합 실패·사진 폴더 항목 없음. → **완료**: "registration failed / few registered" 행(로그, exhaustive, --rerun register, 겹침), "Photo folder: some photos not used" 행(jpg/png 만, 하위 폴더·HEIC 안 읽음, 크기 다른 사진 제외, max_photos).
+- 5 [첫 사용자·중간] 문서와 설정 어긋남: CONTRACT `flat_seed_opacity: 0.9`(지금 null), CHANGELOG "사진도 max_frames 로 솎음"(지금 max_photos), init 템플릿 주석. → **완료**. 남은 것: `extract.max_photos`·`register.mapper_args`·`flat_seed_opacity: null` 을 USAGE·CHANGELOG [Unreleased] 에(클라우드).
+- 6 [첫 사용자·낮음] "Every line should say ok" 가 실제 출력과 다름 — `docs/QUICKSTART.md:68`. → **완료**: "마지막 줄 all required items ok 만 보면 됨" + 예시 출력.
+- 7 [첫 사용자·낮음, S 코드] `check` 가 사진 6장도 `all required items ok`, preflight ~0.0 h — `cli.py:131-134`. → 30장 미만 경고. README 시간 예시에 "방 하나 사진 300장 ≈ N분"(실측 필요).
+- 8 [첫 사용자·낮음] docs/ 30여 개 중 사용자용은 5개, 나머지는 한국어 내부 기록(NIGHT_LOG, TEAMMATE_5070, FABLE_QUEUE, RESULT_*…) — 색인 없음. 팀 흔적: `CONTRACT.md:650`(커밋 작성자 규칙), `docs/TOOLS_PIN.md:65`, `docs/USAGE.md:256-261`·`config.py:23-24` (`C:/3DGS/lingbot`), `windows/new_project.bat:91`("student_hall"). → `docs/README.md` 색인("처음이면 이 4개") 또는 `docs/internal/` 로 이동(M, 사용자 결정).
+
 ### P16. 도면 없는 기본값 전환 게이트 (Fable, 12-17 11:35)
 - 클라우드 (12-17): 형태 권고 반영 — `train.flat_seed_opacity` 기본 null = 경로별(도면 0.9, 검출 0.6), trainer 가 Brush 가 아니면 'does not read init.ply → off' 로그와 함께 끔. 기본값(detect off, flat_seed false)은 ②③ 통과 뒤 바꾼다.
 - 상태: ① (b) 허공 판 통과(남은 덮임 8.3% ≤ 10%, PSNR 25.84), (a) 벽 앞 판은 자리에 실제 표면이 있어 무효 → v14b(실제 표면 20 cm 앞 y 11.66) 재시험 통과(덮임 0.0%, PSNR 25.817). **① 완료.** 의심 면 눈 확인(CPU 지도): 복도 auto:w4 판 안 생김, room5 두 벽은 실제 벽(문 구멍 열린 채 채워짐). ② 완료 (PC, 12:35) → RESULT_PREP '안 맞춰 본 방 A/B': room4 모든 규칙 통과(벽 비침 10.1 → 0, PSNR +0.16). room5 PSNR·반투명·VR5 통과, 새 시점 벽 두 seed 모두 +0.9~1.2%p(한 면 광선 3~4개, 잡음 수준) + 19 cm 간격 칸막이 양면이 평행 면 규칙에 걸림 → Fable 판정 대기. ③ 진행 (PC, 12-17 12:54, C:/3DGS/exp_e2e/nofloor: corridor12·room5 import → walls detect auto → train(flat_seed, 불투명도 null=자동) → cleanup·fill·finetune → merge)

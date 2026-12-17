@@ -41,6 +41,16 @@ def test_run_shows_plan(tmp_path, capsys):
     assert "stages to run (1): s1/register" in out and "cannot run: COLMAP not found" in out
 
 
+def test_run_arg_typos_and_missing_project(tmp_path, capsys):
+    root = make_project(tmp_path / "p")
+    assert cli.main(["run", str(root), "--until", "trian"]) == 2
+    assert "unknown stage" in capsys.readouterr().err
+    assert cli.main(["run", str(root), "--section", "nosuch"]) == 2
+    assert "sections: s1" in capsys.readouterr().err
+    assert cli.main(["check", str(tmp_path / "empty")]) == 2
+    assert "indoorgs init" in capsys.readouterr().err
+
+
 def test_run_until_train_end_to_end(tmp_path, monkeypatch):
     """extract (real synthetic video) -> register (fake COLMAP) -> diagnose -> train (fake Brush) in one run."""
     import json

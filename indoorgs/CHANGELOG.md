@@ -35,7 +35,7 @@ corridors and rooms), two corridors and four rooms, about 7,200 frames from an O
 
 ### Your own data
 - `sections[].images`: a folder of photos instead of a video (EXIF orientation applied, photos of another size left
-  out, thinned to `extract.max_frames`).
+  out; all photos used unless `extract.max_photos` is set (`extract.max_frames` is for video frames).
 - No floor plan: `merge.auto_place` levels each section, scales it from camera height and attaches later sections by
   matching images near both ends of the captures (`seam_register` "ends" mode). Unattached sections are put beside
   the others with a warning.

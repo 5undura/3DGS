@@ -175,7 +175,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 12-04 (N1·N5): `scale.known_length: []` (줄자 실측 `{kind: corridor_width|ceiling_height|door_height|points, value_m, section?, where?, model_m?,
 building_factor?}`, 비면 예전 그대로), `scale.consistency_tol: 0.02`, `train.eval_list: null` (`"auto"` | 이름 목록 | 목록 파일),
 `walls.vr_seethrough: true`, `walls.vr_band: 0.05`.
-12-16: `train.exposure: false`, `train.sor: false` (`sor_k: 5`, `sor_beta: 1.3`), `train.flat_seed: false` (`flat_seed_opacity: 0.9`),
+12-16: `train.exposure: false`, `train.sor: false` (`sor_k: 5`, `sor_beta: 1.3`), `train.flat_seed: false` (`flat_seed_opacity: null` = 도면 면 0.9 / 검출 면 0.6, 12-17),
 `joint.exposure: false`. 12-16: `walls.detect: "off"` (`"auto"` = 도면이 없거나 도면 좌표가 아닌 구간은 모델에서 벽·바닥·천장을 찾아
 (`walls/detect.py`) planes.json·data_seed·비침 % 를 도면 구간처럼 만듦. snap·repair·fill walls 는 도면 구간만). 하나라도 켜면 `sections/<s>/data_prep/` (images + sparse/0 + 선택 init.ply + `prep.json`
 `{version, source, options, source_model, resized?: {camera id: [w, h]}, exposure?: {applied, mode, observations, points, images, corrected, clipped, stops, gains},

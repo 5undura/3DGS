@@ -21,9 +21,14 @@ Put COLMAP and Brush anywhere. `C:\tools\...`, `~/tools`, `/opt`, `~/.local/bin`
 below in a terminal afterwards, first run `indoorgs\.venv\Scripts\activate` (or call
 `indoorgs\.venv\Scripts\indoorgs.exe` directly). The double-click scripts in `windows\` need neither.
 
+Get the code first (the package is on the `indoorgs` branch, in the `indoorgs/` folder):
+```
+git clone -b indoorgs https://github.com/5undura/3DGS.git
+```
+
 **Terminal (Windows or Linux)**:
 ```
-cd indoorgs
+cd 3DGS/indoorgs
 python -m venv .venv
 .venv\Scripts\activate          # Linux: source .venv/bin/activate
 pip install -e ".[all]"
@@ -65,9 +70,16 @@ Photos taken in no particular order: add `register: {matcher: exhaustive}` (slow
 ```
 indoorgs check D:/scan/my_building
 ```
-Every line should say `ok`: COLMAP (version 4.2.1), Brush (0.3.0), each video or photo folder, and the GPU line. The GPU line shows
-the splat budget the final training will use. `space (plan.json): missing` only means there is no floor plan,
-which is fine. Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
+Look at the last line: `all required items ok` means you can run. Lines saying `optional`, `not configured`,
+`other detected candidate` or `space (plan.json): missing` (no floor plan) are fine. The GPU line shows the splat
+budget the final training will use. Example:
+```
+COLMAP   : ok  C:/tools/colmap/bin/colmap.exe version 4.2.1
+brush    : ok (version 0.3.0)  C:/tools/brush/brush_app.exe
+lichtfeld: optional, not set
+GPU      : 12 GB (nvidia-smi), gpu_profile auto: ...
+all required items ok
+``` Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
 
 ## 5. Run
 
@@ -94,6 +106,12 @@ indoorgs gui D:/scan/my_building --open      # Windows: double-click windows\Ind
 | `report.html` | per-section image counts (extracted / registered / dropped and why), link placement, scores |
 | `link/link.json` | how much each section moved, shared 3D points per doorway |
 | `merged/building.ply` | the merge-only result (used if link or joint is turned off) |
+
+**Viewing the result**: open `report.html` in a browser first (how many images registered per section; a
+section with few registered images is the usual cause of holes). Then drag the final PLY onto
+https://superspl.at/editor (runs in the browser, nothing installed), or use `indoorgs gui <folder> --open` →
+Results. Coordinates: floor at z = 0, z up; metres when a floor plan or `scale.known_length` was given, otherwise
+estimated from camera height (`register.route_free_camera_height`, 1.4 m).
 
 Want a quality score? Set `joint: {holdout_frac: 0.1}`. Contiguous stretches of 10% of the images are held out,
 trained without and scored. This doubles joint time.

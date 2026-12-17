@@ -36,7 +36,7 @@ gpu_profile: auto            # auto (nvidia-smi) / 8gb / 12gb / 16gb / 24gb / 32
 sections:
   - name: section1           # letters, digits, _ and - (folder name)
     video: videos/1.mp4      # replace: a video, or `images: <photo folder>` instead (docs/QUICKSTART.md)
-extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # video frame picking; max_frames: limit (0 = none)
+extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # video frame picking; max_frames: limit (0 = none). Photo folders: extract.max_photos (0 = all)
 register: {matcher: sequential, mapper: incremental, use_floorplan_prior: true}
 train: {trainer: brush, preset: default}
 fill: {holes_only: true}
@@ -233,8 +233,21 @@ def progress_echo(total: int, out=print):
     return echo
 
 
+def _check_run_args(p: Project, a) -> None:
+    """Typos in --until / --section fail early with the valid names (12-17 review: '--until trian' gave
+    "'trian' is not in list", an unknown --section ran nothing and said ok)."""
+    names = [s.name for s in all_stages()]
+    if a.until and a.until not in names:
+        raise ValueError(f"--until {a.until}: unknown stage (available: {', '.join(names)})")
+    if a.section:
+        secs = [sec.name for sec, _ in p.sections()]
+        if a.section not in secs:
+            raise ValueError(f"--section {a.section}: no such section in project.yaml (sections: {', '.join(secs)})")
+
+
 def cmd_run(a) -> int:
     p = Project(a.folder)
+    _check_run_args(p, a)
     for w in p.warnings():
         print("warning:", w)
     todo = _todo(p, a.section, a.until)
@@ -299,7 +312,8 @@ def main(argv=None) -> int:
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for other candidates")
     s = sub.add_parser("status", help="section x stage progress"); s.add_argument("folder"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("run", help="run unfinished stages in order")
-    s.add_argument("folder"); s.add_argument("--section"); s.add_argument("--until", help="stop after this stage")
+    s.add_argument("folder"); s.add_argument("--section", help="only this section (name in project.yaml)")
+    s.add_argument("--until", help="stop after this stage: " + ", ".join(st.name for st in all_stages()))
     s.add_argument("--rerun", metavar="STAGE", help="rerun from this stage, including finished ones "
                    "(previous results kept: train -> new _2 folder, others -> _prev_<time>)")
     s.add_argument("--no-disk-check", action="store_true", help="run even if free disk looks too small")
@@ -312,6 +326,9 @@ def main(argv=None) -> int:
         if a.debug:
             raise
         print("error:", e, file=sys.stderr)
+        if isinstance(e, FileNotFoundError) and str(getattr(e, "filename", "") or "").endswith("project.yaml"):
+            print(f"  -> no project here yet: `indoorgs init {getattr(a, 'folder', '<folder>')} --images <photo folder>` "
+                  "(or --video <file>) creates one", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("stopped (Ctrl+C). Finished stages are kept; run the same command again to continue.", file=sys.stderr)

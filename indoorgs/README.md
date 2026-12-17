@@ -61,9 +61,9 @@ Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map 
 See **[docs/QUICKSTART.md](docs/QUICKSTART.md)**. In short:
 
 ```
+git clone -b indoorgs https://github.com/5undura/3DGS.git && cd 3DGS/indoorgs   # the package lives on the indoorgs branch
 pip install -e ".[all]"                    # Windows: double-click windows\install.bat
-indoorgs init D:/scan/my_building          # finds COLMAP / Brush, writes project.yaml
-# edit project.yaml: one entry per video under sections:
+indoorgs init D:/scan/my_building --images D:/photos/room   # or --video D:/videos/1.mp4 (repeat per section); finds COLMAP / Brush
 indoorgs check D:/scan/my_building         # tools, videos, GPU
 indoorgs run D:/scan/my_building           # result: joint/building.ply (one section: merged/building.ply), qa.json, report.html
 indoorgs gui D:/scan/my_building --open    # or use the local web UI
