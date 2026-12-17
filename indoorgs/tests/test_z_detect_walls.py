@@ -517,3 +517,46 @@ def test_walls_detect_yaml_bools(val, want):
     from indoorgs import config
     cfg = config.parse({"sections": [{"name": "a", "video": "a.mp4"}], "walls": {"detect": val}})
     assert cfg.walls.detect == want
+
+
+def test_new_defaults_reach_brush_with_flat_seed(tmp_path, monkeypatch):
+    """Fable 12-17 (P20-1): with no settings (detect auto + flat_seed default) detected seeds go through prep for real:
+    Brush gets data_prep with init.ply, seeds sized in model units (0.08 m / m_per_unit)."""
+    from indoorgs.colmap import runner
+    from indoorgs.stages import train as train_stage
+    from indoorgs import plyio
+    from indoorgs.trainers import REGISTRY
+    from indoorgs.trainers.base import TrainerInfo
+    _, ctx, logs = _setup(tmp_path)
+    assert ctx.project.cfg.walls.detect == "auto" and ctx.project.cfg.train.flat_seed
+    for im in cm.read_images(ctx.paths.data_clean / "sparse" / "0").values():     # prep links the image files
+        (ctx.paths.data_clean / "images" / im.name).write_bytes(b"x")
+
+    def fake_seed(planes, model, image_dir, spacing=0.08, **kw):
+        w = [q for q in planes if q.kind == "wall"][0]
+        return w.point(np.linspace(0.5, 2.5, 10), np.full(10, 1.0)), np.full((10, 3), 180, np.uint8), {"n_added": 10}
+    monkeypatch.setattr(seed_mod, "seed_points", fake_seed)
+    assert walls_stage.Walls().run(ctx).ok
+    mpu = schemas.read_json(ctx.paths.planes_json)["frame"]["m_per_unit"]
+    for ad in REGISTRY.values():
+        monkeypatch.setattr(ad, "detect", lambda exe: TrainerInfo(True))
+    seen = {}
+
+    def fake_run(cmd, *a, **k):
+        if "brush" in str(cmd[0]).lower() or any("--total-steps" in str(c) for c in cmd):
+            seen["cmd"] = [str(c) for c in cmd]
+            raise RuntimeError("stop after the trainer command")
+        raise AssertionError(f"unexpected tool call {cmd}")
+    monkeypatch.setattr(runner, "run", fake_run)
+    res = None
+    try:
+        res = train_stage.Train().run(ctx)
+    except RuntimeError:
+        pass
+    prep_dir = ctx.project.root / "sections" / ctx.section.name / "data_prep"
+    assert "cmd" in seen, (res and res.message, logs[-6:])
+    assert any(str(prep_dir) in c for c in seen["cmd"]), seen["cmd"][:3]
+    init = plyio.read(prep_dir / "init.ply")
+    scale = np.exp(np.asarray(init.data["scale_0"]))
+    assert np.isclose(scale[-10:], 0.08 / mpu, rtol=1e-3).all()          # the 10 seeds (appended), spacing in model units
+    assert any("opacity 0.6" in s for s in logs)
