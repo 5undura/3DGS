@@ -167,7 +167,7 @@
 - [견고성·S, 클라우드] YAML 이 `off`/`on`/`no`/`yes` 를 불리언으로 읽는다: 문자열 선택지를 받는 다른 설정(`gpu_profile`, `merge.far_action` 등)도 같은지 확인해 `walls.detect` 처럼 받아 주기 (`config.py:945`).
 
 ### P19. 순서 없는 사진 폴더를 처음 쓰는 사람처럼 (PC 제안, 12-17, 공개 데이터 없이 사진 경로 일반화 확인)
-- 상태: 진행 (PC, 12-17 16:30, C:/3DGS/exp_photo)
+- 상태: 완료 (PC, 12-17 16:43) → RESULT_PHOTO: 설정 손대지 않고 12분, 198/199 등록(sequential 도 통함), 스케일 영상 런 대비 −1.2%, cleanup −3.3%, 막힌 곳 없음. 한계: 영상 프레임이라 겹침이 크고 카메라·높이 같음
 - 할 일: room4 영상 프레임 992장 중 5장마다 1장(199장)을 `IMG_<무작위 번호>.jpg` 로 이름을 섞어 폰 사진 폴더처럼 만든다. `indoorgs init proj --images photos` → `check` → `run` 을 설정 손대지 않고(기본 `matcher: sequential`, detect auto + flat_seed). 등록 장수, 막힌 곳, 경고 문구가 해결법을 알려 주는지 기록. 실패하면 문서대로 `register: {matcher: exhaustive}` + `--rerun register` 로 한 번 더.
 - 볼 것: init 이 사진 폴더인데 sequential 을 적는 것이 함정인지(사진은 순서가 없음), 스케일(카메라 높이 1.4 m 가정)이 맞는지(room4 영상 런: 1 단위 = 0.3667 m), 벽 검출.
 

@@ -322,3 +322,4 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | room6 seed 1 기본값 `v18_room6_det_s1` | 새 기본값 `--seed 1` | 2,830,890 | 98.7% | 30.44 | 11분 25초 | PSNR −0.076 (seed 42 −0.086, 실제 손해 약 −0.08 dB), VR9 벽 74 → 35%. `docs/RESULT_PREP.md` |
 | 12-17 | room6 기본값 + flat 끔 `C:\3DGS\exp_prep\v19_room6_det_noflat` | train.flat_seed false (시드 점만) | 2,804,830 | 98.8% | 30.53 | 12분 34초 | PSNR 무시드와 같음 → −0.08 dB 는 flat 초기화 대가. VR9 벽 54% (flat 34%, 무시드 72%). `docs/RESULT_PREP.md` |
 | 12-17 | room6 기본값 + 불투명도 0.3 `C:\3DGS\exp_prep\v20_room6_det_fso03` | train.flat_seed_opacity 0.3 | 2,740,634 | 98.7% | 30.47 | 11분 31초 | PSNR 절반만 회복, VR9 벽 48% (0.6: 34%) → 0.6 유지. `docs/RESULT_PREP.md` |
+| 12-17 | 사진 폴더 첫 사용 `C:DGS\exp_photo\proj` room4 프레임 199장(이름 섞음) | 설정 없이 init --images → run | 1,224,344 (merge) | 95.5% | - (eval 없음) | 12분 8초 | 198/199 등록, 1 단위 0.3624 m (영상 0.3667). `docs/RESULT_PHOTO.md` |
