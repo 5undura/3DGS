@@ -132,6 +132,7 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             M[0, 3] += hi + GAP - lo
             out[n] = {"matrix": M, "source": "auto_beside", "frame": frec, "tried": tried,
                       "warning": "no overlapping images with any placed section: put beside the others. Fix it with "
-                                 "the GUI 'Adjust Position' or merged/layout.json, or film an overlap between videos"}
+                                 "the GUI 'Adjust Position' or merged/layout.json (set its \"source\" to \"manual\" so the next merge keeps "
+                                 "it), or film an overlap between videos"}
             log(f"{n}: WARNING {out[n]['warning']}")
     return out

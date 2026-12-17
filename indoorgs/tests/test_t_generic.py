@@ -352,6 +352,10 @@ def test_merge_uses_walls_detect_frame_for_the_same_model(tmp_path, monkeypatch)
     M = np.array(a["matrix_4x4"])
     assert np.allclose(M[:3, :3], F[:3, :3]) and M[2, 3] == pytest.approx(0.7)
     assert any("walls floor plane" in s for s in logs)
+    logs = []                                                                    # rerun: auto placement recomputed,
+    assert mg.Merge().run(StageContext(pr, None, None, logs.append)).ok          # not read back from layout.json
+    assert any("walls floor plane" in s for s in logs)
+    assert schemas.read_json(pr.layout_json)["sections"]["a"]["source"] == "auto_frame"
     rec["source_identity"] = {"n_images": 1, "sha1": "other"}                     # model changed since walls
     schemas.write_json(sp.planes_json, rec)
     logs = []

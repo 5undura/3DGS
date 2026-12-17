@@ -95,8 +95,10 @@ def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], li
         e = table.get(keys[n])
         if e is None:
             continue
-        if fmt == "indoorgs" and str(e.get("source", "")).startswith("room_hint"):
-            continue                          # room-hint placements are recomputed each time (captured room may change)
+        if fmt == "indoorgs" and str(e.get("source", "")).startswith(("room_hint", "auto_")):
+            # room-hint and automatic (no-plan) placements are recomputed each time: registration, walls frame or
+            # scale may have changed (12-17: a rerun kept a 14% too small auto scale). Hand edits: "source": "manual"
+            continue
         # re-reading the last merge result: start placement before manual position / auto alignment
         # (else the final matrix, as before)
         M = np.array(e.get("input_matrix_4x4") or e["matrix_4x4"], float)
