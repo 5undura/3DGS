@@ -343,3 +343,15 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_det_s4`) | 기본값, Brush `--seed 4` | 1,578,392 | 97.8% | 33.333 | 9분 27초 | +0.055 |
 | 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_noseed_s5`) | 무시드, Brush `--seed 5` | 1,527,424 | 97.9% | 33.229 | 9분 31초 | 여섯 seed 평균 33.212 |
 | 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_det_s5`) | 기본값, Brush `--seed 5` | 1,597,795 | 97.7% | 33.346 | 9분 20초 | +0.117. 여섯 seed 평균 33.340 = +0.127 (6/6 +, Welch p≈0.003, CI [+0.06, +0.20]): 작지만 믿을 만한 이득, +0.15 기준 미달, room6 은 차이 없음. `docs/RESULT_PREP.md` |
+
+### 특징 크기·개수 (FABLE_QUEUE P8-5, 2026-12-18, 복도 1 사진 1,053장, `C:\3DGS\exp_map`)
+`indoorgs run --until register`, sequential + loop detection, incremental, 도면 prior. 한 번에 하나만 바꿈. 자세한 표·자세 일치 행렬은 `indoorgs/docs/RESULT_SPEED.md` P8-5.
+
+| 런 | 바꾼 것 | 전체 | 등록 | 3D 점 | 재투영 | 재방문 lookalike | 해 갈래 |
+|---|---|---|---|---|---|---|---|
+| base2 | 없음 (기본값 재실행) | 5,546 초 | 1,049 | 641k | 0.965 | 422 | B |
+| img2000 | `--FeatureExtraction.max_image_size 2000` | 4,571 초 | 1,049 | 538k | 0.958 | 372 | B |
+| feat4096 | `--SiftExtraction.max_num_features 4096` | 4,717 초 | 1,049 | 359k | 1.036 | 454 | A~B 사이 |
+| (base, 12-17) | 없음, CPU 경합 | 8,258 초 | 1,050 | 630k | 0.960 | 530 | A |
+
+결론: 기본값 유지. 같은 설정도 두 갈래 해로 갈려(갈래 간 위치 차 범위의 7~9%) 설정 효과보다 실행 간 차이가 크다.
