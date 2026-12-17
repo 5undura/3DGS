@@ -57,9 +57,9 @@ export function createTimeline(app) {
   video.addEventListener('error', () => {
     if (!sec) return;
     dur = 0;
-    $('#video-msg').textContent = app.project.sections.find(s => s.name === sec)?.video_exists
-      ? 'Playback not supported (e.g. H.265). Timeline still works.'
-      : 'Video file not found';
+    const so = app.project.sections.find(s => s.name === sec);
+    $('#video-msg').textContent = so?.images ? 'Photo folder section (no video)' : so?.import_model ? 'Imported registration (no video)'
+      : so?.video_exists ? 'Playback not supported (e.g. H.265). Timeline still works.' : 'Video file not found';
     setMarks();
   });
 

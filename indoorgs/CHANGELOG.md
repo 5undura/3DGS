@@ -28,6 +28,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- GUI: photo-folder and imported-registration sections no longer show "video not found"; they are labelled as such,
+  and a missing photo folder or model is reported instead.
 - Corridors are recognised by shape (facing walls 2.5+ times as long as they are apart; plan rooms by aspect ratio),
   not only by names containing "corr" / "hall".
 - `indoorgs check --verify`: compares the COLMAP / Brush program SHA256 with the pinned builds in docs/TOOLS_PIN.md.

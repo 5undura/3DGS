@@ -234,11 +234,20 @@ def notices(project) -> list[dict]:
     for s, sp in project.sections():
         if is_placeholder(s):
             continue
-        v = Path(s.video)
-        if not v.is_absolute():
-            v = project.root / v
-        if not v.is_file():
-            out.append({"level": "error", "section": s.name, "text": f"{s.name}: video not found ({s.video})"})
+        src = getattr(s, "import_model", None) or getattr(s, "images", None)
+        if src:                                   # photo folder / imported registration: no video to look for
+            q = Path(src.replace("{section}", s.name)) if "{section}" in src else Path(src)
+            if not q.is_absolute():
+                q = project.root / q
+            if not q.exists():
+                kind = "imported model" if getattr(s, "import_model", None) else "photo folder"
+                out.append({"level": "error", "section": s.name, "text": f"{s.name}: {kind} not found ({src})"})
+        else:
+            v = Path(s.video)
+            if not v.is_absolute():
+                v = project.root / v
+            if not v.is_file():
+                out.append({"level": "error", "section": s.name, "text": f"{s.name}: video not found ({s.video})"})
         pw = sp.colmap / "priors_warnings.json"
         if pw.is_file():
             try:

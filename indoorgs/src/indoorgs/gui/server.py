@@ -284,7 +284,8 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
             secs.append({"name": s.name, "video": s.video, "video_exists": bool(str(s.video).strip()) and v.is_file(),
                          "placeholder": workspace.is_placeholder(s), "rooms": list(s.rooms),
                          "has_path": sp.path_json.exists(), "has_frames": sp.frames_done.exists(),
-                         "import_model": getattr(s, "import_model", None), "route_free": _route_free(p, s, sp)})
+                         "import_model": getattr(s, "import_model", None), "images": getattr(s, "images", None),
+                         "route_free": _route_free(p, s, sp)})
         return {"root": str(p.root), "name": p.root.name, "has_space": p.has_space,
                 "has_plan_image": p.plan_image.exists(), "warnings": p.warnings(),
                 "gpu_profile": c.gpu_profile, "tools": vars(c.tools),

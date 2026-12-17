@@ -93,7 +93,8 @@ app.renderLayers = () => {
     </div>`;
   h += secs.map(s => {
     const vis = E.vis.secs[s.name] !== false, sel = E.sec === s.name && !selPlan, d = E.paths[s.name];
-    const sub = !s.video_exists ? '<span class="warn">No video</span>' : d?.stroke ? 'Route set' : 'No route';
+    const sub = s.images ? 'Photo folder' : s.import_model ? 'Imported registration'
+      : !s.video_exists ? '<span class="warn">No video</span>' : d?.stroke ? 'Route set' : 'No route';
     return `<div class="layer ${sel ? 'sel' : ''}" data-layer="${esc(s.name)}">
       <button class="eye ${vis ? '' : 'off'}" data-eye="${esc(s.name)}" title="Show/hide route">${vis ? EYE : EYE_OFF}</button>
       <span class="sw" style="background:${E.secColor(s.name)}"></span>
@@ -456,7 +457,7 @@ function renderSummary() {
     ['Registration', `${esc(p.register.matcher)} · ${esc(p.register.mapper)} · floor plan prior ${p.register.use_floorplan_prior ? 'on' : 'off'}`],
     ['Extraction', `max frames ${p.extract.max_frames > 0 ? p.extract.max_frames : 'unlimited'} · min_diff ${p.extract.min_diff} · sharp_ratio ${p.extract.sharp_ratio}`],
     ['COLMAP', tool(p.tools.colmap)], ['Brush', tool(p.tools.brush)], ['LichtFeld', tool(p.tools.lichtfeld)],
-    ['Sections', p.sections.filter(s => !s.placeholder).map(s => `${esc(s.name)} <span class="${s.video_exists ? 'muted' : 'warn'}">${esc(s.video)}${s.video_exists ? '' : ' (missing)'}</span>`).join('<br>') || '-'],
+    ['Sections', p.sections.filter(s => !s.placeholder).map(s => (s.images || s.import_model) ? `${esc(s.name)} <span class="muted">${s.images ? 'photos ' + esc(s.images) : 'imported ' + esc(s.import_model)}</span>` : `${esc(s.name)} <span class="${s.video_exists ? 'muted' : 'warn'}">${esc(s.video)}${s.video_exists ? '' : ' (missing)'}</span>`).join('<br>') || '-'],
   ];
   $('#proj-summary').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
 }

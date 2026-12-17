@@ -393,3 +393,19 @@ def test_hand_placed_section_keeps_the_auto_ones(tmp_path, monkeypatch):
     assert res.ok, res.message
     lay = schemas.read_json(pr.layout_json)["sections"]
     assert lay["a"]["source"] == "layout.json" and lay["b"]["source"] == "layout.json"
+
+
+def test_walls_frame_recentres_cameras_with_yaw():
+    """P20-8: a planes.json frame with yaw, scale and shift -> cameras' median x, y at 0, z and scale kept."""
+    m = _model(np.eye(4))
+    yaw = math.radians(37.0)
+    R = np.array([[math.cos(yaw), -math.sin(yaw), 0], [math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]])
+    F = np.eye(4)
+    F[:3, :3] = 2.0 * R
+    F[:3, 3] = [5.0, -3.0, 0.4]
+    M, rec = auto_place.walls_frame(m, F, 0.5)
+    _, _, C, _ = sr.cam_table(m)
+    P = C @ M[:3, :3].T + M[:3, 3]
+    assert np.allclose(np.median(P[:, :2], 0), 0, atol=1e-9)
+    assert np.allclose(P[:, 2], (C @ F[:3, :3].T + F[:3, 3])[:, 2])
+    assert rec["scale"] == pytest.approx(2.0) and rec["m_per_unit"] == 0.5

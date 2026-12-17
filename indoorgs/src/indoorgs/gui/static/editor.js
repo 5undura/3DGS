@@ -732,7 +732,8 @@ export function createEditor(app) {
     const scopeTxt = !sc ? '<span class="muted">…</span>' : sc.rooms.length ? `${sc.rooms.map(nm).join(', ')} <span class="muted">(manual)</span>`
       : `Auto <span class="muted">${sc.auto_rooms.length ? '(' + sc.auto_rooms.map(nm).join(', ') + ')' : ''}</span>`;
     el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(E.sec)}"></span> ${esc(E.sec)}</h4>
-      <p class="small ${sec.video_exists ? 'muted' : 'warn'}" title="${esc(sec.video || '')}">${sec.video_exists ? 'Video: ' : 'Video not found: '}${esc(String(sec.video || '').split(/[\\/]/).pop())}</p>
+      ${sec.images ? `<p class="small muted" title="${esc(sec.images)}">Photo folder: ${esc(String(sec.images).split(/[\\/]/).pop())}</p>`
+        : `<p class="small ${sec.video_exists ? 'muted' : 'warn'}" title="${esc(sec.video || '')}">${sec.video_exists ? 'Video: ' : 'Video not found: '}${esc(String(sec.video || '').split(/[\\/]/).pop())}</p>`}
       ${sec.route_free && !pl ? `<p class="small"><b>${sec.route_free === 'import' ? 'Imported registration (no route needed)' : 'Route-free (LingBot)'}</b></p>
       <p class="small">Captured room: ${sc?.rooms.length ? '' : '<span class="warn">not set</span>'}</p>
       <button id="sec-room" class="big" title="Click the room this video captured. Merge places the section there.">Set Captured Room</button>`

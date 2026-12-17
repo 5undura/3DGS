@@ -151,3 +151,16 @@ def test_request_size_caps(client, monkeypatch):
     vids = client.app.state.runner.root / "videos"
     assert not any(vids.glob("big*")) if vids.exists() else True
     assert client.post("/api/videos/upload?filename=ok.mp4", content=b"1" * 50).status_code == 200
+
+
+def test_notices_photo_and_import_sections(tmp_path):
+    """A photo-folder or import_model section has no video: no 'video not found' error; a missing folder is named."""
+    from indoorgs.project import Project
+    (tmp_path / "ph").mkdir()
+    (tmp_path / "project.yaml").write_text(
+        f"sections:\n  - {{name: room, images: '{(tmp_path / 'ph').as_posix()}'}}\n"
+        f"  - {{name: old, import_model: '{(tmp_path / 'gone').as_posix()}'}}\n", encoding="utf-8")
+    texts = [n["text"] for n in workspace.notices(Project(tmp_path))]
+    assert not any("video not found" in t for t in texts)
+    assert any(t.startswith("old: imported model not found") for t in texts)
+    assert not any(t.startswith("room:") and "not found" in t for t in texts)
