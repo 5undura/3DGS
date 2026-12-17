@@ -318,3 +318,5 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | room3 기본값 `v17_room3_det` | 새 기본값(detect auto + flat_seed) | 1,639,191 | 97.6% | 33.35 | 9분 23초 | 새 시점 벽 14.6 → 4.2%, 천장 50 → 10%. `docs/RESULT_PREP.md` |
 | 12-17 | room6 무시드 `v17_room6_noseed` | walls.seed false | 2,610,087 | 98.6% | 30.53 | 11분 32초 | 대조군. `docs/RESULT_PREP.md` |
 | 12-17 | room6 기본값 `v17_room6_det` | 새 기본값 | 2,820,644 | 98.7% | 30.45 | 11분 30초 | VR9 벽 72 → 34%, PSNR −0.09. `docs/RESULT_PREP.md` |
+| 12-17 | room6 seed 1 무시드 `C:\3DGS\exp_prep\v18_room6_noseed_s1` | walls.seed false `--seed 1` | 2,610,170 | 98.6% | 30.51 | 11분 27초 | 잡음 폭용. `docs/RESULT_PREP.md` |
+| 12-17 | room6 seed 1 기본값 `v18_room6_det_s1` | 새 기본값 `--seed 1` | 2,830,890 | 98.7% | 30.44 | 11분 25초 | PSNR −0.076 (seed 42 −0.086, 실제 손해 약 −0.08 dB), VR9 벽 74 → 35%. `docs/RESULT_PREP.md` |
