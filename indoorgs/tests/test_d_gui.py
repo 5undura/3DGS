@@ -42,6 +42,28 @@ def test_index_and_project(client):
     assert p["has_space"] and "report" in p["stages"]
 
 
+def test_gui_token(proj, tmp_path):
+    """P18-3: with a token, /api/ needs the cookie set by /?token=... (or the header); "/" without it shows only a note."""
+    from indoorgs.gui.server import TOKEN_COOKIE, gui_token
+    tok = gui_token(tmp_path / "tok" / "gui_token")
+    assert tok == gui_token(tmp_path / "tok" / "gui_token") and len(tok) >= 32       # kept across restarts
+    c = TestClient(create_app(proj, token=tok))
+    assert c.get("/api/project").status_code == 401
+    r = c.get("/")
+    assert r.status_code == 401 and "?token=" in r.text and "app.js" not in r.text
+    assert c.get("/?token=wrong").status_code == 401
+    r = c.get(f"/?token={tok}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    sc = r.headers["set-cookie"].lower()
+    assert "httponly" in sc and "samesite=strict" in sc
+    assert c.get("/api/project").status_code == 200 and "IndoorGS" in c.get("/").text       # cookie from now on
+    c2 = TestClient(create_app(proj, token=tok))
+    assert c2.get("/api/project", headers={"X-IndoorGS-Token": tok}).status_code == 200
+    c2.cookies.set(TOKEN_COOKIE, "x" * 43)
+    assert c2.post("/api/run", json={}).status_code == 401
+    assert c2.get("/static/app.js").status_code == 200                                  # page code is public
+
+
 def test_plan_roundtrip(client, proj):
     plan = client.get("/api/plan").json()
     plan["rooms"][0]["box"]["center"] = [1.0, 2.0]          # move the box

@@ -28,6 +28,9 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Security: the GUI needs a per-user token (`~/.indoorgs/gui_token`); `indoorgs gui` prints and opens
+  `http://127.0.0.1:8765/?token=...`, which sets a SameSite=Strict cookie. Other accounts or programs on the same PC
+  can no longer call `/api/`.
 - Plan-free sections without detected walls: the camera-height scale now puts the median camera at the assumed height
   above the measured floor (it sat at ~1.16-1.19 m instead of 1.4 m), matching walls.detect's frame.
 - `indoorgs init --images` picks `register.matcher: exhaustive` for photo folders of up to 300 photos (photos have no

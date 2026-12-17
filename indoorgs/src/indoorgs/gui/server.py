@@ -58,6 +58,31 @@ STATIC = Path(__file__).parent / "static"
 LOG_NAME = re.compile(r"^[A-Za-z0-9_\-]+\.log$")
 CHUNK = 1 << 20
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}       # tests add "testserver" (tests/conftest.py)
+TOKEN_COOKIE = "indoorgs_token"
+LOCKED_PAGE = ("<!doctype html><meta charset=utf-8><title>IndoorGS</title><body style='font-family:sans-serif'>"
+               "<h3>IndoorGS GUI</h3><p>Open the address printed in the terminal where <code>indoorgs gui</code> "
+               "runs (it ends with <code>?token=...</code>). This keeps other programs and other accounts on this PC "
+               "out of the GUI.</p>")
+
+
+def gui_token(path: Path | None = None) -> str:
+    """Per-user secret for the GUI (P18-3): another account or program on this PC can reach 127.0.0.1 but cannot read
+    this file, so it cannot drive /api/. Kept in ~/.indoorgs/gui_token (owner-only) so a bookmarked page keeps working
+    after a restart."""
+    import secrets
+    path = path or Path.home() / ".indoorgs" / "gui_token"
+    try:
+        tok = path.read_text(encoding="utf-8").strip()
+        if re.fullmatch(r"[A-Za-z0-9_\-]{32,}", tok):
+            return tok
+    except OSError:
+        pass
+    tok = secrets.token_urlsafe(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(tok)
+    return tok
 
 
 def _within(path: Path, root: Path) -> bool:
@@ -150,7 +175,9 @@ class Runner:
         return dict(self.state)
 
 
-def create_app(project_root: str | Path) -> FastAPI:
+def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
+    """token: required on /api/ (SameSite=Strict cookie set by opening /?token=..., or X-IndoorGS-Token header).
+    None (tests, embedding) = no token check; `indoorgs gui` always passes one."""
     holder = {"root": Path(project_root).resolve()}      # may change via File > Open
     Project(holder["root"])                      # settings errors surface right at startup
     app = FastAPI(title="IndoorGS")
@@ -174,6 +201,12 @@ def create_app(project_root: str | Path) -> FastAPI:
         if request.url.path.startswith("/api/") and \
                 request.headers.get("sec-fetch-site", "same-origin") in ("cross-site", "same-site"):
             return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+        if token is not None and request.url.path.startswith("/api/"):
+            import hmac
+            got = request.cookies.get(TOKEN_COOKIE) or request.headers.get("x-indoorgs-token") or ""
+            if not hmac.compare_digest(got.encode(), token.encode()):
+                return JSONResponse({"detail": "GUI token missing: open the address printed by `indoorgs gui`"},
+                                    status_code=401)
         return await call_next(request)
 
     runner = Runner(holder["root"])
@@ -689,7 +722,19 @@ def create_app(project_root: str | Path) -> FastAPI:
 
     # ---------- UI ----------
     @app.get("/", include_in_schema=False)
-    def index():
+    def index(request: Request):
+        if token is not None:
+            import hmac
+            given = request.query_params.get("token")
+            if given is not None:
+                if not hmac.compare_digest(given.encode(), token.encode()):
+                    return HTMLResponse(LOCKED_PAGE, status_code=401)
+                # drop the token from the address bar (history, screenshots); the cookie carries it from now on
+                r = Response(status_code=303, headers={"Location": "/"})
+                r.set_cookie(TOKEN_COOKIE, token, max_age=365 * 86400, httponly=True, samesite="strict", path="/")
+                return r
+            if not hmac.compare_digest((request.cookies.get(TOKEN_COOKIE) or "").encode(), token.encode()):
+                return HTMLResponse(LOCKED_PAGE, status_code=401)
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
     class _NoCache(StaticFiles):      # a reload picks up code edits immediately (so the browser never uses stale JS)
@@ -737,8 +782,9 @@ def _range_response(path: Path, range_header: str | None) -> Response:
 
 def serve(project_root: str | Path, port: int = 8765, open_browser: bool = False) -> None:
     import uvicorn
-    app = create_app(project_root)
-    url = f"http://127.0.0.1:{port}/"
+    tok = gui_token()
+    app = create_app(project_root, token=tok)
+    url = f"http://127.0.0.1:{port}/?token={tok}"
     print(f"IndoorGS GUI: {url}  (quit: Ctrl+C)")
     if open_browser:
         import webbrowser
