@@ -137,7 +137,7 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
     bad = bat_unsafe(cmd)
     if bad is not None:
         return ToolResult(2, [f"not run: {Path(cmd[0]).name} goes through cmd.exe, which would misread one of "
-                              f"& | < > ^ % ! \" in {bad!r}. Rename that folder (or point the tool path to colmap.exe)"])
+                              f"& | < > ^ % ! \" in {bad!r}. Rename that folder (or point the tool path to colmap.exe in COLMAP's bin folder)"])
     tail: collections.deque[str] = collections.deque(maxlen=keep)
     f = None
     if log_file is not None:
@@ -212,7 +212,7 @@ def bat_unsafe(cmd: list[str]) -> str | None:
     """First argument cmd.exe would misread when cmd[0] is a .bat/.cmd (COLMAP.bat on Windows), else None."""
     if not str(cmd[0]).lower().endswith((".bat", ".cmd")):
         return None
-    for c in cmd[1:]:
+    for c in cmd:                             # the .bat path itself goes through cmd.exe too (review 12-17)
         if any(ch in _BAT_UNSAFE for ch in str(c)):
             return str(c)
     return None

@@ -175,6 +175,7 @@ def test_bat_tool_refuses_cmd_metacharacters(tmp_path):
     r = runner.run(["C:/COLMAP/COLMAP.bat", "feature_extractor", "--image_path", "F:/R&D/images"])
     assert r.code == 2 and "R&D" in r.tail[0]
     assert runner.bat_unsafe(["/usr/bin/colmap", "--image_path", "/data/R&D"]) is None
+    assert runner.bat_unsafe(["C:/R&D/COLMAP/COLMAP.bat", "-h"]) == "C:/R&D/COLMAP/COLMAP.bat"   # the .bat path too
 
 
 def test_input_inside_work_folder_is_not_moved(tmp_path):

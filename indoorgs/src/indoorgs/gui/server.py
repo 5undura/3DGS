@@ -315,7 +315,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 "extract": vars(c.extract), "fill": vars(c.fill),
                 "stages": [s.name for s in all_stages()], "sections": secs,
                 "has_report": p.report.exists(), "has_building": p.building_ply.exists(),
-                "trusted": trusted(p), "programs": trust.program_paths(c),
+                "trusted": trusted(p), "programs": trust.program_paths(c, p.root),
                 "trust_fp": trust.fingerprint(p.root, c),
                 "scale": vars(c.scale) if hasattr(c, "scale") else {}}
 
@@ -348,10 +348,10 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         runner.root = holder["root"]
         return {"ok": True, "root": str(holder["root"])}
 
-    def _add_section(video: str, name: str | None = None) -> dict:
+    def _add_section(video: str, name: str | None = None, images: bool = False) -> dict:
         p = proj()
         try:
-            out = workspace.add_section(p.config_path, video, name, p.root)
+            out = workspace.add_section(p.config_path, video, name, p.root, images=images)
         except workspace.WorkspaceError as e:
             raise HTTPException(400, str(e))
         (p.root / "sections" / out["name"]).mkdir(parents=True, exist_ok=True)
@@ -359,12 +359,17 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.post("/api/sections/add")
     def add_section(body: dict = Body(...)):
-        """Write the video path into project.yaml (no copy, video left as is)."""
+        """Write the video path (or photo folder: sections[].images) into project.yaml (no copy, left as is)."""
         if runner.busy():
             raise HTTPException(409, "cannot add a section while running")
         video = str(body.get("video") or "").strip().strip('"')
+        if video and Path(video).is_dir():
+            from ..stages.extract import list_photos
+            if not list_photos(Path(video)):
+                raise HTTPException(400, f"no .jpg/.jpeg/.png photos directly in {video}")
+            return _add_section(Path(video).as_posix(), body.get("name") or None, images=True)
         if not video or not Path(video).is_file():
-            raise HTTPException(400, f"video file not found: {video}")
+            raise HTTPException(400, f"video file or photo folder not found: {video}")
         if Path(video).suffix.lower() not in workspace.VIDEO_EXT:
             raise HTTPException(400, "video files only (.mp4 .mov etc.)")
         return _add_section(Path(video).as_posix(), body.get("name") or None)

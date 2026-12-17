@@ -19,6 +19,7 @@ u spacing first). Same input -> same output
 """
 from __future__ import annotations
 
+import os
 import statistics
 import time
 from collections import deque
@@ -471,6 +472,24 @@ class Extract(Stage):
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.frames]
+
+    def stale_settings(self, ctx: StageContext) -> str | None:
+        """The section's video / photo folder is not the one the frames came from (review 12-17)."""
+        try:
+            d = schemas.read_json(ctx.paths.frames_done) or {}
+        except Exception:  # noqa: BLE001
+            return None
+        photos = getattr(ctx.section, "images", None)
+        key, now = ("folder", photos) if photos else ("video", ctx.section.video)
+        had = d.get(key)
+        if not had and (d.get("source") == "images") == bool(photos):
+            return None
+
+        def norm(x) -> str:
+            return os.path.normcase(str(Path(x).resolve())) if x else ""
+        if not had or norm(had) != norm(now):
+            return f"sections[].{'images' if photos else 'video'} (frames came from {had or d.get('source', '?')})"
+        return None
 
     def is_done(self, ctx: StageContext) -> bool:
         done = super().is_done(ctx)

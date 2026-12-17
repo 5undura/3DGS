@@ -44,11 +44,16 @@ versions may change the project.yaml format (the changes are listed here).
 - project.yaml values of the wrong type (text where a number goes, a list where a table goes, ...) now stop
   when the file is read, naming the key, instead of failing later inside a stage. `1e-6` written without a dot
   (which YAML reads as text) is taken as a number for number settings.
+  A key left empty (`max_frames:`) means the default.
+- A finished stage skipped by `run` now also warns when `register.mode` or the section's video / photo folder
+  changed since it ran (use `--rerun`).
+- GUI: "Add Video or Photo Folder by Path" takes a photo folder too (adds a `sections[].images` section).
+- A COLMAP.bat whose own path holds `&`, `%`, ... is refused with the rename hint (only its arguments were checked).
 - An unexpected error inside one stage now fails that section with the traceback in its log, and the other
   sections keep running (it used to stop the whole run).
 - Photos taken with digital zoom get their own camera group (the 35 mm focal length differs), so a zoomed batch
   no longer shares lens parameters with unzoomed photos.
-- `register.mode: external` / `anchored` with photos from more than one camera or lens stop at the start with a
+- `register.mode: external` / `self` with photos from more than one camera or lens stop at the start with a
   message (use `two_pass`, or `extract.mixed_cameras: largest`).
 - Programs found on PATH (nvidia-smi, ...) are only taken from absolute PATH folders, never the current folder;
   on Windows the run stop uses taskkill from the system folder.

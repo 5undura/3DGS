@@ -54,6 +54,19 @@ def test_add_section_by_path_keeps_comments(client, proj, tmp_path):
     assert names[-1] == "video3"
 
 
+def test_add_section_photo_folder_by_path(client, proj, tmp_path):
+    """Review 12-17: the GUI could only add videos; a photo folder becomes sections[].images."""
+    d = tmp_path / "lobby photos"
+    d.mkdir()
+    assert client.post("/api/sections/add", json={"video": str(d)}).status_code == 400     # no photos yet
+    (d / "a.jpg").write_bytes(b"x")
+    r = client.post("/api/sections/add", json={"video": str(d)})
+    assert r.status_code == 200, r.text
+    cfg = config_mod.parse(yaml.safe_load((proj / "project.yaml").read_text(encoding="utf-8")))
+    sec = cfg.sections[-1]
+    assert sec.name == r.json()["name"] == "lobby_photos" and sec.images == d.as_posix() and not sec.video
+
+
 def test_add_section_rejects_missing(client):
     assert client.post("/api/sections/add", json={"video": "/no/such.mp4"}).status_code == 400
 

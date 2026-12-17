@@ -73,6 +73,12 @@ async function reloadProject(selectName) {
 }
 
 // ---------- program paths of a project made elsewhere (P18-2) ----------
+// a run/probe refused because project.yaml's program paths changed since this page loaded: show the bar again
+app.runError = async e => {
+  toast(e.message, true);
+  if (e.status !== 403 || !/not confirmed/.test(e.message)) return;
+  try { app.project = await api('/api/project'); renderTrustBar(); } catch { /* the toast already says why */ }
+};
 function renderTrustBar() {
   const p = app.project, bar = $('#trust-bar');
   bar.classList.toggle('hidden', !p || p.trusted !== false);
@@ -231,7 +237,7 @@ app.realign = async section => {
     toast('Re-align started. Keep this window open.');
     E.setFocus(null); app.timeline.setRange(null);
     pollStatus();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { app.runError(e); }
 };
 
 // ---------- underlay (floor plan image) ----------
@@ -385,7 +391,7 @@ async function startMake(section = null, until = null) {
     await api('/api/run', { method: 'POST', body: { section, until } });
     toast('Build started. Keep this window open.');
     pollStatus();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { app.runError(e); }
 }
 let pollT = 0;
 async function pollStatus() {

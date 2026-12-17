@@ -16,6 +16,7 @@ WritePosePrior + built a real DB with pycolmap 4.2.1 to check table layout and b
 """
 from __future__ import annotations
 
+import math
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -92,14 +93,14 @@ NO_FOCAL_MODELS = {17}
 def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = None) -> dict:
     """One COLMAP camera per photo group (P14-4): feature_extractor ran with single_camera 1, so every image shares the
     first image's camera. Group 0 keeps that camera; each other group gets a copy, and images are re-pointed. A group
-    with a 35 mm-equivalent focal length (EXIF) starts at f = focal35 / 36 x long side (prior_focal_length 1); a group
+    with a 35 mm-equivalent focal length (EXIF) starts at f = focal35 / 43.27 x the image diagonal (prior_focal_length 1); a group
     without one starts at the shared value and BA refines it. Names not in camera_of stay on group 0.
     COLMAP 4.x also keeps rigs/frames/frame_data: each new camera gets its own single-sensor rig and the image's frame
     is moved to it (otherwise incremental_mapping stops at "frame.HasDataId(image.DataId())"; checked with pycolmap
     4.2.1 extract_features + incremental_mapping). Returns {"cameras": n, "images": {group: count}}."""
     focal35 = focal35 or []
     with closing(sqlite3.connect(str(db))) as c, c:
-        rows = c.execute("SELECT image_id, name, camera_id FROM images").fetchall()
+        rows = c.execute("SELECT image_id, name, camera_id FROM images ORDER BY image_id").fetchall()
         if not rows:
             return {"cameras": 0, "images": {}}
         base_id = rows[0][2]
@@ -108,18 +109,19 @@ def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = No
             (base_id,)).fetchone()
         base = np.frombuffer(params, np.float64).copy()
         groups = sorted({int(camera_of.get(n, 0)) for _, n, _ in rows})
+        first_g = int(camera_of.get(rows[0][1], 0))   # the shared camera's EXIF focal came from the first image
         cam_of_group = {}
         for g in groups:
             p = base.copy()
             pr = prior
             f35 = focal35[g] if g < len(focal35) else None
             if f35 and int(model) not in NO_FOCAL_MODELS:
-                f = float(f35) / 36.0 * max(int(w), int(h))
+                f = float(f35) / 43.27 * math.hypot(int(w), int(h))   # 35 mm equivalent: 43.27 mm diagonal
                 p[0] = f
                 if int(model) in TWO_FOCAL_MODELS:
                     p[1] = f
                 pr = 1
-            elif g != groups[0]:
+            elif g != first_g:
                 pr = 0                         # another lens's focal copied from the shared camera: a guess, not EXIF
             if g == groups[0]:                     # first group keeps the camera feature_extractor made
                 c.execute("UPDATE cameras SET params=?, prior_focal_length=? WHERE camera_id=?",

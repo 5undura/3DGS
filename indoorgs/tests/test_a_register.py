@@ -950,6 +950,14 @@ def test_stale_settings_named_when_register_is_skipped(tmp_path):
     assert Register().stale_settings(ctx) == "register.matcher"
     (paths.colmap / INFO).write_text(_json.dumps({"mode": "import"}))
     assert Register().stale_settings(ctx) is None
+    ma = 'plain|map=["--Mapper.ba_global_frames_ratio", "1.3"]'
+    (paths.colmap / INFO).write_text(_json.dumps({"mode": ma.replace("plain", "external")}))
+    assert Register().stale_settings(ctx) == "register.mode"          # review 12-17: mode switch was not reported
+    pr.cfg.register.mode = "self"
+    (paths.colmap / INFO).write_text(_json.dumps({"mode": ma}))
+    assert Register().stale_settings(ctx) == "register.mode"
+    pr.cfg.register.mode = "anchored"                                 # may fall back to the default flow: not stale
+    assert Register().stale_settings(ctx) is None
 
 
 def test_registered_cover_pieces(tmp_path):

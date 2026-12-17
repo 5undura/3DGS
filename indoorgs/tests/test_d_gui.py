@@ -251,3 +251,12 @@ def test_trust_covers_lichtfeld_overrides_and_vocab_tree():
                "register": {"vocab_tree": "https://example.invalid/v.bin"}})
     pp = trust.program_paths(c)
     assert pp["train.lichtfeld_overrides"] == '{"opacity_decay": 0}' and "register.vocab_tree" in pp
+
+
+def test_trust_refusal_shows_the_bar_again():
+    """review 12-18: a run refused with 403 (program paths changed while the page was open) re-reads the project so the
+    trust bar the message points at actually appears."""
+    src = (STATIC / "app.js").read_text(encoding="utf-8")
+    fn = src[src.index("app.runError = "):src.index("function renderTrustBar()")]
+    assert "403" in fn and "renderTrustBar()" in fn and "/api/project" in fn
+    assert src.count("app.runError(e)") == 2                     # build and re-align

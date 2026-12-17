@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 
 # fields of config.Tools that name something IndoorGS executes or loads as code
@@ -29,26 +30,38 @@ def store_path() -> Path:
     return (Path(base) if base else Path.home() / ".indoorgs") / "trusted.json"
 
 
-def program_paths(cfg) -> dict[str, str]:
+def _where(v: str) -> str:
+    """What a tool entry runs from here: a bare name is looked up on PATH, a relative path from the current folder
+    (the same text runs another program elsewhere, so the resolved target is part of what the user confirms)."""
+    if Path(v).is_absolute():
+        return v
+    if not any(sep in v for sep in ("/", "\\")):
+        return f"{v} (= {shutil.which(v) or 'not found on PATH'})"
+    return f"{v} (= {os.path.abspath(v)})"
+
+
+def program_paths(cfg, root: Path | None = None) -> dict[str, str]:
     """Program paths and argument lists this project sets (the plain default `python` is not a path and is left out).
-    A relative path is shown with where it points from here: the same text runs another program elsewhere."""
+    root: project folder, for project-relative entries (train.lichtfeld_template)."""
     t = cfg.tools
     out = {}
     for k in TOOL_FIELDS:
         v = getattr(t, k, None)
         if v and not (k == "python" and str(v).strip() == "python"):
-            v = str(v)
-            out[k] = v if Path(v).is_absolute() else f"{v} (= {os.path.abspath(v)})"
+            out[k] = _where(str(v))
     for sec, k in ARG_FIELDS:
         v = getattr(getattr(cfg, sec, None), k, None)
         if v:
-            out[f"{sec}.{k}"] = (" ".join(map(str, v)) if isinstance(v, list)
-                                 else json.dumps(v, sort_keys=True, ensure_ascii=False) if isinstance(v, dict) else str(v))
+            v = (" ".join(map(str, v)) if isinstance(v, list)
+                 else json.dumps(v, sort_keys=True, ensure_ascii=False) if isinstance(v, dict) else str(v))
+            if k == "lichtfeld_template" and root is not None and not Path(v).is_absolute():
+                v = f"{v} (= {Path(root) / v})"
+            out[f"{sec}.{k}"] = v
     return out
 
 
 def fingerprint(root: Path, cfg) -> str:
-    data = json.dumps(program_paths(cfg), sort_keys=True, ensure_ascii=False)
+    data = json.dumps(program_paths(cfg, root), sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
@@ -66,7 +79,7 @@ def _load(store: Path) -> dict:
 
 def is_trusted(root: Path, cfg, store: Path | None = None) -> bool:
     """True if the project sets no program paths, or this user confirmed exactly these paths for this folder."""
-    if not program_paths(cfg):
+    if not program_paths(cfg, root):
         return True
     return _load(store or store_path()).get(_key(root)) == fingerprint(root, cfg)
 

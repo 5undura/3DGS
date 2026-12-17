@@ -28,7 +28,7 @@
       <button data-act="open">Open / New Project…</button>
       <hr>
       <div class="msub">Advanced</div>
-      <button data-act="add-video-path">Add Video by Path…</button>
+      <button data-act="add-video-path">Add Video or Photo Folder by Path…</button>
       <button data-act="settings">Post-Processing Settings…</button>
       <button data-act="run-detail">Stages &amp; Logs…</button>
       <button data-act="results">Results &amp; Report…</button>
@@ -123,9 +123,9 @@
 </dialog>
 
 <dialog id="dlg-vpath" class="dlg">
-  <h2>Add Video by Path</h2>
-  <p class="small muted">The video is used in place, not copied.</p>
-  <div class="form wide"><label>Video File</label><input type="text" id="vpath" placeholder="e.g. D:\videos\1.MP4">
+  <h2>Add Video or Photo Folder by Path</h2>
+  <p class="small muted">Used in place, not copied. A folder adds its photos (.jpg .png, not subfolders) as one section.</p>
+  <div class="form wide"><label>Video File or Photo Folder</label><input type="text" id="vpath" placeholder="e.g. D:\videos\1.MP4 or D:\photos\lobby">
     <label>Section Name</label><input type="text" id="vpath-name" placeholder="Default: file name"></div>
   <div class="btnrow"><button id="vpath-go" class="primary">Add</button><span class="grow"></span><button data-close>Close</button></div>
 </dialog>

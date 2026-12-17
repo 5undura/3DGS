@@ -56,3 +56,5 @@ def test_wrong_value_types_fail_at_load():
         config.parse({**base, "train": ["x"]})
     cfg = config.parse({**base, "finetune": {"lr_mean": "2e-6"}})   # YAML reads 2e-6 as text
     assert cfg.finetune.lr_mean == 2e-6
+    assert config.parse({**base, "extract": {"max_frames": None}}).extract.max_frames == \
+        config.ExtractCfg().max_frames                                 # `max_frames:` left empty = default

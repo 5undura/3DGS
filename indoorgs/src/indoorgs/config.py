@@ -879,6 +879,9 @@ def _build(cls, data: dict | None, where: str):
         if f.name not in data:
             continue
         v, kinds = data[f.name], [t.strip() for t in str(f.type).split("|")]
+        if v is None and "None" not in kinds:
+            del data[f.name]                      # `key:` left empty = the default
+            continue
         if isinstance(v, str) and "e" in v.lower() and "float" in kinds and "str" not in kinds:
             try:                                  # PyYAML reads 1e-6 (no dot) as text
                 v = data[f.name] = float(v)

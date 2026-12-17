@@ -284,12 +284,13 @@ def _check_run_args(p: Project, a) -> None:
             raise ValueError(f"--section {a.section}: no such section in project.yaml (sections: {', '.join(secs)})")
 
 
-def _qa_note(p: Project) -> str:
+def _qa_note(p: Project, since: float = 0.0) -> str:
     """', qa: N gates failed (...), M warnings -> qa.json' when the stages ran but qa found problems (P19 review: qa
     ok false while run printed only 'result: ok'). Empty when qa did not run or everything passed."""
     ply = p.final_ply()
     try:
-        if p.qa_json.stat().st_mtime < ply.stat().st_mtime:      # qa is older than the final PLY: not this result
+        qt = p.qa_json.stat().st_mtime
+        if qt < ply.stat().st_mtime or qt < since:     # qa older than the final PLY or than this run: not this result
             return ""
         q = json.loads(p.qa_json.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -298,7 +299,8 @@ def _qa_note(p: Project) -> str:
     nw = len(q.get("warnings") or [])
     if not bad and not nw:
         return ""
-    parts = ([f"{len(bad)} gate{'s' if len(bad) > 1 else ''} failed ({', '.join(bad)})"] if bad else []) +             ([f"{nw} warning{'s' if nw > 1 else ''}"] if nw else [])
+    parts = (([f"{len(bad)} gate{'s' if len(bad) > 1 else ''} failed ({', '.join(bad)})"] if bad else [])
+             + ([f"{nw} warning{'s' if nw > 1 else ''}"] if nw else []))
     return f" - qa: {', '.join(parts)} -> {p.qa_json}"
 
 
@@ -320,10 +322,11 @@ def cmd_run(a) -> int:
         preflight.report(est, forced=getattr(a, "no_disk_check", False))
         if not est.disk_ok and not getattr(a, "no_disk_check", False):
             return 3
+    t_run = time.time()
     ok = run_all(p, only_section=a.section, until=a.until, echo=progress_echo(len(todo)), rerun=getattr(a, "rerun", None))
     print()
     cmd_status(a)
-    print("result:", ("ok" if ok else "FAILED (see logs/)") + _qa_note(p))
+    print("result:", ("ok" if ok else "FAILED (see logs/)") + _qa_note(p, since=t_run))
     final = p.final_ply()        # one section: merged/building.ply (link/joint run only with 2+ sections)
     if final.exists():
         print("final PLY:", final)

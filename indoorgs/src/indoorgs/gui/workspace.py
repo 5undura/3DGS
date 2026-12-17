@@ -85,8 +85,10 @@ def _yaml_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)        # JSON string = YAML quoted string
 
 
-def add_section(config_path: Path, video: str, name: str | None = None, root: Path | None = None) -> dict:
-    """Add {name, video} to project.yaml sections (replaces the placeholder section if there is one). Returns {name, video, replaced}."""
+def add_section(config_path: Path, video: str, name: str | None = None, root: Path | None = None,
+                images: bool = False) -> dict:
+    """Add {name, video} ({name, images} for a photo folder) to project.yaml sections (replaces the placeholder
+    section if there is one). Returns {name, video, replaced}."""
     text = config_path.read_text(encoding="utf-8")
     raw = yaml.safe_load(text) or {}
     if not isinstance(raw, dict):
@@ -94,16 +96,17 @@ def add_section(config_path: Path, video: str, name: str | None = None, root: Pa
     secs = list(raw.get("sections") or [])
     taken = {str(s.get("name")) for s in secs if isinstance(s, dict)}
     ph = next((i for i, s in enumerate(secs) if isinstance(s, dict) and not str(s.get("video") or "").strip()
+               and not str(s.get("images") or "").strip()
                and not (root and (root / "sections" / str(s.get("name")) / "frames").exists())), None)
     if ph is not None:
         taken.discard(str(secs[ph].get("name")))
     nm = name or section_name_from(video, taken)
     if nm in taken:
         raise WorkspaceError(f"section name already exists: {nm}")
-    item = {"name": nm, "video": video}
+    item = {"name": nm, "images": video} if images else {"name": nm, "video": video}
     want = dict(raw)
     if ph is not None:
-        secs[ph] = {**secs[ph], **item}
+        secs[ph] = {k: v for k, v in {**secs[ph], **item}.items() if not (images and k == "video")}
     else:
         secs.append(item)
     want["sections"] = secs
@@ -146,7 +149,8 @@ def _edit_sections(text: str, secs: list, ph: int | None, item: dict) -> str | N
     if not items:
         return None
     ind = re.match(r"^(\s*)-\s", lines[items[0]]).group(1)
-    new_item = [f"{ind}- name: {item['name']}", f"{ind}  video: {_yaml_str(item['video'])}"]
+    key = "images" if "images" in item else "video"
+    new_item = [f"{ind}- name: {item['name']}", f"{ind}  {key}: {_yaml_str(item[key])}"]
     if ph is not None:
         if ph >= len(items):
             return None
@@ -154,7 +158,7 @@ def _edit_sections(text: str, secs: list, ph: int | None, item: dict) -> str | N
         b = items[ph + 1] if ph + 1 < len(items) else e
         old = yaml.safe_load("\n".join(x[len(ind):] if x.startswith(ind) else x for x in lines[a:b])) or [{}]
         extra = {k: v for k, v in (old[0] if isinstance(old, list) and old and isinstance(old[0], dict) else {}).items()
-                 if k not in ("name", "video")}
+                 if k not in ("name", "video", "images")}
         new_item += [f"{ind}  {k}: {json.dumps(v, ensure_ascii=False)}" for k, v in extra.items()]
         lines[a:b] = new_item
     else:

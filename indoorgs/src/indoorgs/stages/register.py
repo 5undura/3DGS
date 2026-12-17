@@ -288,13 +288,14 @@ def best_model(sparse: Path) -> tuple[Path | None, int]:
 
 
 def photo_camera_groups(p) -> int:
-    """Number of cameras/lenses kept in a photo folder (frames/done.json camera_of); 1 for video frames."""
+    """Number of COLMAP cameras register will make for this section's photo folder (frames/done.json camera_of,
+    P14-4); 1 for video frames and single-camera photo folders."""
     try:
         done = schemas.read_json(p.frames_done) if p.frames_done.is_file() else {}
     except Exception:  # noqa: BLE001
         return 1
     camera_of = done.get("camera_of")
-    return len(set(camera_of.values())) if isinstance(camera_of, dict) and camera_of else 1
+    return max(1, len(set(camera_of.values()))) if isinstance(camera_of, dict) and camera_of else 1
 
 
 def split_photo_cameras(p, db, log) -> dict | None:
@@ -610,6 +611,13 @@ class Register(Stage):
         for k in ("matcher", "camera_model", "pass2_mapper"):
             if k in info and info[k] != getattr(rc, k, info[k]):
                 diff.append(k)
+        # register.mode: anchored may fall back to the default flow (no priors, several lenses), so only a change
+        # between the pose-source modes and the rest counts
+        base = mode.split("|")[0]
+        if (rc.mode in ("external", "self") and base != rc.mode) or (
+                rc.mode not in ("external", "self") and base in ("external", "self")) or (
+                rc.mode == "two_pass" and base == "anchored"):
+            diff.append("mode")
         return ", ".join(f"register.{d}" for d in diff) or None
 
     def outputs(self, ctx: StageContext) -> list[Path]:
@@ -632,7 +640,10 @@ class Register(Stage):
 
     def anchored_mode(self, ctx: StageContext) -> bool:
         rc, p = ctx.project.cfg.register, ctx.paths
-        return bool(rc.mode == "anchored" and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors))
+        # anchored undistorts and estimates the focal with one camera (anchored.read_db cams[0]): off for photo
+        # folders that get one camera per lens (P14-4 review; pair_verify handles each image's camera since 4825de7)
+        return bool(rc.mode == "anchored" and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors)
+                    and photo_camera_groups(p) < 2)
 
     def run(self, ctx: StageContext) -> StageResult:
         if import_spec(ctx):
@@ -652,18 +663,20 @@ class Register(Stage):
         col.mkdir(parents=True, exist_ok=True)
         tool_log = ctx.project.logs / f"{ctx.section.name}_register_colmap.log"
         anch = self.anchored_mode(ctx)
-        if rc.mode == "anchored" and not anch:
+        ncam = photo_camera_groups(p)
+        if ncam > 1 and rc.mode == "anchored" and rc.use_floorplan_prior and p.priors.exists():
+            ctx.log(f"warning: {ncam} cameras/lenses in this photo folder: anchored mode assumes one camera "
+                    "-> default flow")
+        elif rc.mode == "anchored" and not anch:
             ctx.log("warning: register.mode anchored needs position priors (priors.json) -> default flow")
         selfm = rc.mode == "self"                 # P14-1: own sequential-only pass as external poses (no plan needed)
         ext = rc.mode in ("external", "self")
-        if ext or anch:
-            nlens = photo_camera_groups(p)
-            if nlens > 1:
-                # the pose-graph / external flows build one shared camera (anchored.initial_model, read_db) and
-                # would hand COLMAP images whose camera is missing: stop with the way out instead
-                return StageResult(False, f"this photo folder keeps {nlens} cameras/lenses (extract.mixed_cameras), "
-                                          f"which register.mode {rc.mode} does not support yet. Use register.mode "
-                                          "two_pass, or extract.mixed_cameras: largest")
+        if ext and ncam > 1:                      # anchored already falls back to the default flow above
+            # the external flows build one shared camera (read_db) and would hand COLMAP images whose camera is
+            # missing: stop with the way out instead
+            return StageResult(False, f"this photo folder keeps {ncam} cameras/lenses (extract.mixed_cameras), "
+                                      f"which register.mode {rc.mode} does not support yet. Use register.mode "
+                                      "two_pass, or extract.mixed_cameras: largest")
         ext_poses = None
         if ext and not selfm:                     # read before hours of features·matching
             from ..colmap import external_poses as xp
