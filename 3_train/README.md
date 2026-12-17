@@ -337,3 +337,9 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | room3 (v27, `C:\3DGS\exp_prep\v27_room3_det_s1`) | 기본값, Brush `--seed 1` | 1,593,031 | 97.9% | 33.25 | 9분 18초 | 두 seed 평균 33.302 (+0.147), seed 2 쌍 대기. `docs/RESULT_PREP.md` |
 | 12-17 | room3 (v27, `C:\3DGS\exp_prep\v27_room3_noseed_s2`) | 무시드, Brush `--seed 2` | 1,531,468 | 98.0% | 33.211 | 9분 25초 | 세 seed 평균 33.174. `docs/RESULT_PREP.md` |
 | 12-17 | room3 (v27, `C:\3DGS\exp_prep\v27_room3_det_s2`) | 기본값, Brush `--seed 2` | 1,606,517 | 97.9% | 33.377 | 9분 17초 | 세 seed 평균 33.327 = +0.153 (세 번 모두 +, CI [−0.13, +0.43]): 이득 경향·미확정, 손해 없음. `docs/RESULT_PREP.md` |
+| 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_noseed_s3`) | 무시드, Brush `--seed 3` | 1,531,209 | 97.9% | 33.244 | 9분 37초 |  |
+| 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_det_s3`) | 기본값, Brush `--seed 3` | 1,580,452 | 97.9% | 33.377 | 9분 26초 | +0.133 |
+| 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_noseed_s4`) | 무시드, Brush `--seed 4` | 1,520,360 | 97.9% | 33.278 | 9분 35초 |  |
+| 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_det_s4`) | 기본값, Brush `--seed 4` | 1,578,392 | 97.8% | 33.333 | 9분 27초 | +0.055 |
+| 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_noseed_s5`) | 무시드, Brush `--seed 5` | 1,527,424 | 97.9% | 33.229 | 9분 31초 | 여섯 seed 평균 33.212 |
+| 12-18 | room3 (v29, `C:\3DGS\exp_prep\v29_room3_det_s5`) | 기본값, Brush `--seed 5` | 1,597,795 | 97.7% | 33.346 | 9분 20초 | +0.117. 여섯 seed 평균 33.340 = +0.127 (6/6 +, Welch p≈0.003, CI [+0.06, +0.20]): 작지만 믿을 만한 이득, +0.15 기준 미달, room6 은 차이 없음. `docs/RESULT_PREP.md` |
