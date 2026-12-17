@@ -361,3 +361,21 @@ def test_merge_uses_walls_detect_frame_for_the_same_model(tmp_path, monkeypatch)
     logs = []
     assert mg.Merge().run(StageContext(pr, None, None, logs.append)).ok
     assert not any("walls floor plane" in s for s in logs)
+
+
+def test_hand_placed_section_keeps_the_auto_ones(tmp_path, monkeypatch):
+    """Fable 12-17 on 3147a4b: auto_* entries are recomputed, but auto_place only runs with no hand placement; one
+    section set to "manual" must not leave the other (auto) section without a placement."""
+    from indoorgs.stages import merge as mg
+    from indoorgs.stages.base import StageContext
+    pr = _no_plan_project(tmp_path)
+    monkeypatch.setattr(sr, "align_pair", lambda *a, **k: (None, {"applied": False, "reason": "test"}))
+    assert mg.Merge().run(StageContext(pr, None, None, lambda m: None)).ok
+    d = schemas.read_json(pr.layout_json)
+    assert {d["sections"][n]["source"] for n in "ab"} == {"auto_frame", "auto_beside"}
+    d["sections"]["b"]["source"] = "manual"
+    schemas.write_json(pr.layout_json, d)
+    res = mg.Merge().run(StageContext(pr, None, None, lambda m: None))
+    assert res.ok, res.message
+    lay = schemas.read_json(pr.layout_json)["sections"]
+    assert lay["a"]["source"] == "layout.json" and lay["b"]["source"] == "layout.json"

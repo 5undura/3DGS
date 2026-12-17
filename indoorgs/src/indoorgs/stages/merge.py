@@ -91,13 +91,20 @@ def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], li
         keys = {n: str(d.get("section_keys", {}).get(n, n)) for n in names}
         fmt = "layout_v4"
     out = {}
+    # automatic (no-plan) placements are recomputed each time: registration, walls frame or scale may have changed
+    # (12-17: a rerun kept a 14% too small auto scale). auto_place only runs when no section is placed by hand, so
+    # with any hand-placed entry ("source": "manual" or anything not auto_/room_hint) the auto_* ones are kept too
+    def _auto(e):
+        return fmt == "indoorgs" and str(e.get("source", "")).startswith("auto_")
+    hand = any(not _auto(e) and not str(e.get("source", "")).startswith("room_hint")
+               for e in (table.get(keys[n]) for n in names) if isinstance(e, dict))
     for n in names:
         e = table.get(keys[n])
         if e is None:
             continue
-        if fmt == "indoorgs" and str(e.get("source", "")).startswith(("room_hint", "auto_")):
-            # room-hint and automatic (no-plan) placements are recomputed each time: registration, walls frame or
-            # scale may have changed (12-17: a rerun kept a 14% too small auto scale). Hand edits: "source": "manual"
+        if fmt == "indoorgs" and str(e.get("source", "")).startswith("room_hint"):
+            continue                          # room-hint placements are recomputed each time (captured room may change)
+        if _auto(e) and not hand:
             continue
         # re-reading the last merge result: start placement before manual position / auto alignment
         # (else the final matrix, as before)

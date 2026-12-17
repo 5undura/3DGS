@@ -167,12 +167,14 @@
 - [견고성·S, 클라우드] YAML 이 `off`/`on`/`no`/`yes` 를 불리언으로 읽는다: 문자열 선택지를 받는 다른 설정(`gpu_profile`, `merge.far_action` 등)도 같은지 확인해 `walls.detect` 처럼 받아 주기 (`config.py:945`).
 
 ### P19. 순서 없는 사진 폴더를 처음 쓰는 사람처럼 (PC 제안, 12-17, 공개 데이터 없이 사진 경로 일반화 확인)
-- 상태: 완료 (PC, 12-17 16:43) → RESULT_PHOTO: 설정 손대지 않고 12분, 198/199 등록(sequential 도 통함), 스케일 영상 런 대비 −1.2%, cleanup −3.3%, 막힌 곳 없음. 한계: 영상 프레임이라 겹침이 크고 카메라·높이 같음. **Fable 검수로 merge 스케일 버그 발견·고침 (PC, 17:55)**: 도면 없는 구간은 최종 PLY 가 walls 보다 14~17% 작았다(merge 가 바닥을 따로 재서 카메라 1.16~1.19 m) → 같은 모델의 planes.json frame 사용, 테스트 757 통과. 겹침 적은 62장 **완료 (PC, 17:38)**: 61/62 등록·한 조각·7분 30초 완주, 그러나 벽 0(바닥만) → 스케일 −6.5%(기준 ±5% 밖). merge 재실행이 자동 배치를 사용자 값으로 재사용하던 버그 고침(3147a4b).
+- 상태: 완료 (PC, 12-17 16:43) → RESULT_PHOTO: 설정 손대지 않고 12분, 198/199 등록(sequential 도 통함), 스케일 영상 런 대비 −1.2%, cleanup −3.3%, 막힌 곳 없음. 한계: 영상 프레임이라 겹침이 크고 카메라·높이 같음. **Fable 검수로 merge 스케일 버그 발견·고침 (PC, 17:55)**: 도면 없는 구간은 최종 PLY 가 walls 보다 14~17% 작았다(merge 가 바닥을 따로 재서 카메라 1.16~1.19 m) → 같은 모델의 planes.json frame 사용, 테스트 757 통과. 겹침 적은 62장 **완료 (PC, 17:38)**: 61/62 등록·한 조각·7분 30초 완주, 그러나 벽 0(바닥만) → 스케일 −6.5%(기준 ±5% 밖). merge 재실행이 자동 배치를 사용자 값으로 재사용하던 버그 고침(3147a4b). Fable 검수: 3147a4b 회귀(한 구간만 manual 이면 나머지 auto 구간이 배치 안 됨) → 손 배치가 하나라도 있으면 auto_* 도 읽도록 고침, CONTRACT 반영.
 - [견고성·M, 클라우드] `colmap/auto_place.section_frame` 자체가 어긋남: scale 은 카메라 높이 1.4 m 로 잡는데 floor_z 와 같이 쓰면 카메라가 1.16~1.19 m 에 놓인다(세 구간 모두, `scale_cue.measure_floor_any_unit` 의 cam_height 와 median(cam z) − floor_z 가 다른 값). walls 가 없는 구간(detect off)·`snap.py:381` 이 아직 이 값을 쓴다.
 - [첫 사용자·S, 클라우드] init 이 사진 폴더에도 `matcher: sequential` 을 적는데 `config.py:46` 주석은 "순서 없는 사진은 exhaustive". 199장은 통했지만 1000장이면 앞뒤 20장 덮임이 약 4% → 사진 폴더는 장수에 따라(예 ≤ 300 exhaustive) 고르거나 vocab tree 매칭.
 - [견고성·S, 클라우드] qa `ok: false` 인데 run 이 `result: ok` — 결과 줄에 qa 경고 수를 같이.
 - 할 일: room4 영상 프레임 992장 중 5장마다 1장(199장)을 `IMG_<무작위 번호>.jpg` 로 이름을 섞어 폰 사진 폴더처럼 만든다. `indoorgs init proj --images photos` → `check` → `run` 을 설정 손대지 않고(기본 `matcher: sequential`, detect auto + flat_seed). 등록 장수, 막힌 곳, 경고 문구가 해결법을 알려 주는지 기록. 실패하면 문서대로 `register: {matcher: exhaustive}` + `--rerun register` 로 한 번 더.
 - 볼 것: init 이 사진 폴더인데 sequential 을 적는 것이 함정인지(사진은 순서가 없음), 스케일(카메라 높이 1.4 m 가정)이 맞는지(room4 영상 런: 1 단위 = 0.3667 m), 벽 검출.
+
+- [일반화·S, 보류] 성긴 사진에서 벽 검출: `walls/detect.py DetectOpts.min_len` 1.0 → 0.7 을 성긴 모델(점 수 기준, 예 < 30,000)에서만. photo62 0 → 1 벽, 나머지 6개 모델 그대로(게이트 없이 주면 corridor12 7 → 9). 효과 작음(0.76 m 토막 1개), 게이트 기준 표본 2개뿐.
 
 ### P18. 저장소 검토 6회차: 보안 (Fable, 12-17 16:00, 읽기 전용, 스크래치에서 CPU 로 재현)
 - 상태: 1·4·5 완료 (PC, 12-17 16:20, 테스트 통과). 2·3·6·7 대기(클라우드). 원격(웹 페이지·DNS rebinding) 공격면은 막혀 있음(127.0.0.1, Host·Origin·Sec-Fetch 검사 실행 확인). 남은 위험은 "남이 준 폴더"·"같은 PC 다른 사용자"

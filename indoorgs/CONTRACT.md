@@ -109,7 +109,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   "applied", "n", "yaw_deg", "scale", "shift", "resid_m": {구간: m}, "dropped", "rms_m", "matrix_4x4", "reason"?}}`. 도면 없는 프로젝트는 auto 면 예전 그대로(y-down).
   이어서 이음부 사진 맞춤이 앞 구간(복도 등)에 붙여 다듬음 (시작 배치 3 m·20° 안이면). project.yaml 구간 순서 = 복도 먼저.
   merge 가 쓰는 layout.json (IndoorGS 형식) 의 layout.json 출처 구간에 `input_matrix_4x4` (손 위치·자동 맞춤 전 시작 배치) 를 남기고, 다음 merge 는
-  그것을 시작 배치로 읽음 (손 위치를 두 번 곱하지 않음, 없으면 예전처럼 matrix_4x4). source 가 room_hint 인 항목은 안 읽고 다시 구함.
+  그것을 시작 배치로 읽음 (손 위치를 두 번 곱하지 않음, 없으면 예전처럼 matrix_4x4). source 가 room_hint 인 항목은 안 읽고 다시 구함. source 가 `auto_*` 인 항목도 (12-17) 손으로 놓은 항목(`"source": "manual"` 등 auto_·room_hint 가 아닌 것)이 하나도 없으면 안 읽고 다시 구함(정합·walls frame·축척이 바뀌었을 수 있음); 하나라도 있으면 auto_* 도 그대로 읽음.
 - 방 힌트 배치 (12-05, `merge.room_hint` 기본 켬, `placement.room_hint`): 도면 좌표 아님 + layout.json 에도 없는 구간이 찍은 방(수동)을 고르면
   짐벌 수평(`pair_verify.level_rotation`) -> 카메라 높이(`scale_cue.measure_floor`, `register.route_free_camera_height` 1.4 m)로 축척, 바닥 = 방 floor_z
   -> 벽 띠(바닥 + 0.4~1.9 m) 점 수평 주 방향(1°·0.1° 히스토그램 뾰족함)을 방 가장 긴 변 방향에 맞춘 4방향마다 카메라 평균 = 방 중심에서 시작해
@@ -120,7 +120,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   scope.json 이 building.ply 보다 새것이면 merge 가 안 끝난 것 (손 위치와 같음).
 - 도면 없는 자동 배치 (12-15, `merge.auto_place` 기본 켬, `colmap/auto_place.py`): plan.json 이 없고 사용자 layout.json 도 없으면 구간마다
   수평(`pair_verify.level_rotation`) + 카메라 높이 축척(`scale_cue.measure_floor`, `register.route_free_camera_height`; 바닥이 안 보이면 연속 카메라
-  간격 = 0.08 m 로 대충) + 바닥 z = 0 + 카메라 중앙 x = y = 0 (`section_frame`). 구간이 하나여도 적용 (source `auto_frame`, 모델이 없으면 `single`).
+  간격 = 0.08 m 로 대충) + 바닥 z = 0 + 카메라 중앙 x = y = 0 (`section_frame`). 같은 모델로 만든 walls.detect `planes.json` `frame` 이 있으면 그것을 씀 (12-17, `auto_place.walls_frame`: 검출 바닥 평면에 다시 맞춘 축척, 이전엔 14~17% 작았음). 구간이 하나여도 적용 (source `auto_frame`, 모델이 없으면 `single`).
   둘째 구간부터 project.yaml 순서로, 이미 놓인 구간(최근 것부터)에 이음부 사진 맞춤 "ends" 방식(`seam_register.Opts(select="ends")`: 시작 배치를 안 믿음,
   각 영상의 처음·끝 15% 에서 1/3 씩 + 고르게, `merge.auto_place_images` 장, A x B 짝 전부, 시작 배치와 비교 없음, 카메라 퍼짐 하한 0.25 m) -> M = M_ref S
   (source `auto_images`, 이 구간은 뒤 이음부 사진 맞춤을 건너뜀). 아무 데도 못 붙으면 다른 구간 옆(x 방향 2 m 띄움)에 두고 source `auto_beside` + `warning`
