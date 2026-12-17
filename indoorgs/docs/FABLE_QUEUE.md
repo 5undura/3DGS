@@ -164,6 +164,7 @@
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
 ### P16. 도면 없는 기본값 전환 게이트 (Fable, 12-17 11:35)
+- 클라우드 (12-17): 형태 권고 반영 — `train.flat_seed_opacity` 기본 null = 경로별(도면 0.9, 검출 0.6), trainer 가 Brush 가 아니면 'does not read init.ply → off' 로그와 함께 끔. 기본값(detect off, flat_seed false)은 ②③ 통과 뒤 바꾼다.
 - 상태: ① (b) 허공 판 통과(남은 덮임 8.3% ≤ 10%, PSNR 25.84), (a) 벽 앞 판은 자리에 실제 표면이 있어 무효 → v14b(y 11.66) 재시험 대기. 의심 면 눈 확인(CPU 지도): 복도 auto:w4 판 안 생김, room5 두 벽은 실제 벽(문 구멍 열린 채 채워짐). ② 진행 (PC, 11:52, room4 A/B → room5 seed 1 A/B). ③ 대기
 - 배경: 지금 낯선 사용자는 `walls.detect: off`·`flat_seed: false` = 무시드(v12). v12 → v11(검출 + flat 0.6) 은 복도에서 벽 비침 16.2 → 3.1~3.2%, VR5 36 → 18~19, PSNR −0.02 → 방향 확정. 그러나 근거가 한 구간이고 가짜 면 위험(복도 auto:w4, room5 21 cm 간격 반대 방향 벽 2개)을 어느 지표도 벌하지 않음. LichtFeld 에서는 init.ply 를 안 읽어 flat_seed 가 무효일 수 있음(`trainers/brush.py` 에만 있음) → 기본 켬이면 "Brush 아님 → 꺼짐" 로그 필요. 형태 권고: detect auto + flat_seed true, 불투명도는 경로별(검출 0.6, 도면 0.9; `flat_seed_opacity: null` = 자동).
 - ① [GPU 1회] 가짜 면 주입: v11 data_seed 에 (a) 검출 벽 y 11.31 의 20 cm 앞 평행 판, (b) 복도 가운데 z 1.55(천장 아래 허공) 수평 판, 각 1×1 단위(약 1.9 m², 324점)를 track 없는 점으로 추가, 그 밖 v11 과 같음(seed 42). 통과: 가짜 판 ±3 cm 칸 중 불투명도 > 0.5 로 덮인 칸 ≤ 10%, PSNR ≥ 25.81. 불통과 → 면 신뢰도 게이트(점 수·지지 면적 하한, 30 cm 안 평행 면 병합 = P10-6, P13-3) 먼저. 함께 v11 auto:w4·room5 벽 2개 SuperSplat 눈 확인(브라우저 창 필요).
@@ -178,7 +179,7 @@
 - 함께: v0_seed1~3 을 --support 5 로 두 자에 재서 필터 건 자의 잡음 폭(CPU). 그 뒤 v11 seed 1 1회로 (b) 확정 여부.
 
 ### P14. 저장소 검토 4회차: 일반화 — 낯선 데이터셋에서 막히는 곳 (Fable, 12-17 10:00, 읽기 전용, CPU 합성 데이터로 일부 확인)
-- 상태: 3 완료 (PC, 12-17 10:20, 테스트 733 통과, 새 테스트는 고치기 전 실패 확인). 2 완료 (클라우드, 12-17): 도면 좌표가 아닌 구간은 cleanup 의 미터 문턱(floaters 전부·see-through near/front_gap·huge max_axis)에 '단위/m' 를 곱한다. 단위 = walls.detect frame 의 m_per_unit, 없으면 section_frame 카메라 높이 스케일. 바닥을 못 찾으면 floaters·huge 를 건너뛰고 clean.json `skipped` 에 남긴다. 0.05·4.8 단위 테스트(같은 스플랫 제거). 나머지 대기(클라우드)
+- 상태: 3 완료 (PC, 12-17 10:20, 테스트 733 통과, 새 테스트는 고치기 전 실패 확인). 5·6 완료 (클라우드, 12-17): 사진 폴더는 `extract.max_photos`(기본 0 = 전부), 영상은 상한 뒤 남은 프레임 간격 중앙 > 0.7 s 면 경고. 2 완료 (클라우드, 12-17): 도면 좌표가 아닌 구간은 cleanup 의 미터 문턱(floaters 전부·see-through near/front_gap·huge max_axis)에 '단위/m' 를 곱한다. 단위 = walls.detect frame 의 m_per_unit, 없으면 section_frame 카메라 높이 스케일. 바닥을 못 찾으면 floaters·huge 를 건너뛰고 clean.json `skipped` 에 남긴다. 0.05·4.8 단위 테스트(같은 스플랫 제거). 나머지 대기(클라우드)
 - 1 [일반화·높음] 도면 없는 경로는 순정 COLMAP mapper 1회, 일부만 정합돼도 성공 — `stages/register.py:533-535,764,1238,1386,273-284`, `stages/qa.py:62-101`. 흰 벽·순서 없는 사진에서 모델이 쪼개지면 가장 큰 조각(예 600장 중 120장)으로 끝까지 가고 qa ok. → S: 등록 비율 < `register.min_registered_frac`(0.7) 이거나 모델 2개 이상이면 조각별 장수를 로그·report·qa 게이트에, exhaustive·구간 분할 안내. README "Robust registration for white walls" 는 "도면+경로가 있을 때" 로. L: 1차 자세를 자기 prior 로 쓰는 도면 없는 pair_verify.
 - 2 [일반화·높음, 실행 확인] cleanup(floaters) 이 도면 없는 구간에서 미터 상수를 COLMAP 임의 단위에 그대로 — `stages/snap.py:350-358`, `walls/cleanup.py:417-424` (cam_radius 0.2, cluster_voxel 0.10, iso_voxel 0.05, iso_m 0.15, big_min 0.05). 합성 복도: 1 단위 = 4.8 m 면 6.5% 제거(카메라 주변 0.96 m 구가 벽·바닥을 팜), 0.05 m 면 100% 제거. → `in_plan` 아니면 `auto_place.section_frame` scale 로 문턱을 나눠 넘김, 단위 못 구하면 camera·detached 끔, 0.05×·5× 단위 테스트.
 - 3 [일반화·중간, 실행 확인] diagnose 가 사진 세트의 정상 사진을 순간이동·회전 점프·excursion 으로 제외(서서 돌려 찍기 17%, 사진 산책 11%) — `stages/diagnose.py:519-536`. → **완료(PC)**: `frames/done.json` source "images" 면 세 규칙은 경고만.

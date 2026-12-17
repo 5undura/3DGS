@@ -42,8 +42,9 @@ class Section:
     # merged/layout.json (layout_v4 format + section_keys)
     import_model: str | None = None
     # A folder of photos instead of a video (12-15): jpg/jpeg/png, taken in walking order (file name order). The
-    # extract stage copies them to frames/ (thinned evenly to extract.max_frames); photos whose size or orientation
-    # differs from the majority are left out (one camera per section). Unordered photos: register.matcher exhaustive
+    # extract stage copies them to frames/ (thinned evenly to extract.max_photos, default all); photos whose size or
+    # orientation differs from the majority are left out (one camera per section). Unordered photos: register.matcher
+    # exhaustive
     images: str | None = None
 
 
@@ -57,6 +58,9 @@ class ExtractCfg:
     # 1,380-frame room took ~9 h per registration (experiments/e2e_v4/SPEED.md). Registration time grows superlinearly
     # with frame count
     max_frames: int = 1100
+    # photo folders (sections[].images): limit on photos kept (0 = all). Separate from max_frames: a photo set is already
+    # a selection, and 3,000 photos silently cut to 1,100 surprised (P14-5)
+    max_photos: int = 0
 
 
 @dataclass
@@ -351,8 +355,10 @@ class TrainCfg:
     sor_beta: float = 1.3
     # flat_seed: wall seed points (data_seed) start as flat, nearly opaque Gaussians in init.ply (Brush reads it,
     # docs/BRUSH_INIT_CHECK.md). Only when training on data_seed; other points start as Brush would start them
+    # Brush only (LichtFeld does not read init.ply: off with a log line).
+    # flat_seed_opacity null = by path: 0.9 on plan planes, 0.6 on walls.detect planes (RESULT_PREP v11, P12)
     flat_seed: bool = False
-    flat_seed_opacity: float = 0.9
+    flat_seed_opacity: float | None = None
     # seed thickness along the wall normal in metres (null = 0.005, flat). Set = seed_spacing (0.08) for a round,
     # not-flat control (same opacity) to tell shape from opacity
     flat_seed_thin: float | None = None
@@ -948,6 +954,9 @@ def parse(data: dict) -> ProjectConfig:
                     or v < 0:
                 raise ConfigError(f"walls.detect_opts.{k} = {v!r}: a number >= 0"
                                   + (" (integer)" if want is int else ""))
+    mp = cfg.extract.max_photos
+    if isinstance(mp, bool) or not isinstance(mp, int) or mp < 0 or 0 < mp < 50:
+        raise ConfigError(f"extract.max_photos = {mp!r}: 0 (all) or an integer >= 50")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0 (no limit) or an integer >= 50")
@@ -1108,8 +1117,8 @@ def _check_n1_n5(cfg: ProjectConfig) -> None:
             or isinstance(tc.sor_beta, bool) or not isinstance(tc.sor_beta, (int, float)) or tc.sor_beta <= 0:
         raise ConfigError(f"train.sor_k = {tc.sor_k!r} (integer >= 1), sor_beta = {tc.sor_beta!r} (> 0)")
     fo = tc.flat_seed_opacity
-    if isinstance(fo, bool) or not isinstance(fo, (int, float)) or not 0.05 <= fo <= 0.99:
-        raise ConfigError(f"train.flat_seed_opacity = {fo!r}: 0.05 ~ 0.99")
+    if fo is not None and (isinstance(fo, bool) or not isinstance(fo, (int, float)) or not 0.05 <= fo <= 0.99):
+        raise ConfigError(f"train.flat_seed_opacity = {fo!r}: null (by path) or 0.05 ~ 0.99")
     ft = tc.flat_seed_thin
     if ft is not None and (isinstance(ft, bool) or not isinstance(ft, (int, float)) or not 0.0005 <= ft <= 0.5):
         raise ConfigError(f"train.flat_seed_thin = {ft!r}: null or 0.0005 ~ 0.5 (m)")

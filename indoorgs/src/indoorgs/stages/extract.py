@@ -45,6 +45,7 @@ class PickArgs:
     thin_gap_s: float = 0.0      # allowed gap after thinning (s). 0 = auto max(1.5, 2.5 x duration/max_frames)
 
 
+SPARSE_GAP_S = 0.7              # kept frames further apart than this (median) -> warning (40 min video at 1100: 2.17 s)
 FORCED_PENALTY = 0.85            # thinning: forced (gap-fill) candidates get sharpness x this -> kept only if needed
 
 
@@ -324,6 +325,11 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
             + (" (candidates themselves have a longer gap)" if info["max_gap_s"] > info["gap_limit_s"] else ""))
         if info["over_budget"]:
             log(f"note: {len(keep) - a.max_frames} over the limit to keep gaps <= {info['gap_limit_s']:.1f}s")
+        gaps = np.diff(np.sort(np.asarray(keep, float))) / fps if len(keep) > 2 else np.zeros(0)
+        if len(gaps) and float(np.median(gaps)) > SPARSE_GAP_S:
+            log(f"warning: frames are sparse after the limit (median {float(np.median(gaps)):.2f} s apart, over "
+                f"{SPARSE_GAP_S} s): registration may break on white walls. Split the video into sections or raise "
+                "extract.max_frames")
     else:
         log(f"{len(cands)} candidates <= max {a.max_frames}, all kept")
     n = _save_selected(video, out_dir, a, keep, log)
@@ -378,7 +384,7 @@ def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], N
     idx = list(range(len(keep)))
     if max_frames and len(keep) > max_frames:
         idx = sorted({int(round(v)) for v in np.linspace(0, len(keep) - 1, max_frames)})
-        log(f"{len(keep)} photos > extract.max_frames {max_frames}: kept {len(idx)} evenly by name order")
+        log(f"{len(keep)} photos > extract.max_photos {max_frames}: kept {len(idx)} evenly by name order")
     out.mkdir(parents=True, exist_ok=True)
     copied = 0
     for k, i in enumerate(idx, 1):
@@ -467,7 +473,7 @@ class Extract(Stage):
             old = move_aside(frames)
             ctx.log(f"unfinished frames -> moved to {old.name}, retrying")
         try:
-            done = pick_photos(folder, frames, ctx.project.cfg.extract.max_frames, ctx.log)
+            done = pick_photos(folder, frames, ctx.project.cfg.extract.max_photos, ctx.log)
         except Exception as ex:  # noqa: BLE001
             old = move_aside(frames) if frames.exists() else None
             return StageResult(False, f"photo import failed: {ex} (partial results {old.name if old else '-'})")

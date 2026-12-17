@@ -434,3 +434,27 @@ def test_small_high_patch_is_not_the_ceiling():
     m = _make(parts, path, TRANSFORMS[1], rng)
     planes, rep = detect.detect_planes(m, 1.4)
     assert rep["ceiling"]["found"] and abs(rep["ceiling"]["height_m"] - H) < 0.03, rep["ceiling"]
+
+
+@pytest.mark.parametrize("extra,want", [("", 0.6), ("  flat_seed_opacity: 0.8\n", 0.8), ("  trainer: lichtfeld\n", None)])
+def test_flat_seed_opacity_by_path_and_brush_only(tmp_path, monkeypatch, extra, want):
+    """train.flat_seed_opacity null: 0.6 on detected planes (0.9 on plan planes); LichtFeld: flat_seed off (P16)."""
+    from indoorgs.stages import train as train_stage
+    from indoorgs.trainers import prep
+    _, ctx, logs = _setup(tmp_path, "walls: {detect: auto, seed: true}\ntrain:\n  flat_seed: true\n" + extra)
+    assert walls_stage.Walls().run(ctx).ok
+    seen = {}
+
+    def fake_build(data_dir, out_dir, popts, log=None):
+        seen.update(popts)
+        raise ValueError("stop here")
+    monkeypatch.setattr(prep, "build", fake_build)
+    from indoorgs.trainers import REGISTRY
+    from indoorgs.trainers.base import TrainerInfo
+    for ad in REGISTRY.values():
+        monkeypatch.setattr(ad, "detect", lambda exe: TrainerInfo(True))
+    res = train_stage.Train().run(ctx)
+    if want is None:
+        assert not seen.get("flat_seed") and any("does not read init.ply" in s for s in logs), logs[-5:]
+    else:
+        assert seen.get("flat_seed") and seen["flat_seed_opacity"] == want, (res.message, logs[-5:])

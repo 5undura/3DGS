@@ -138,3 +138,24 @@ def test_anchor_point_and_s_prefers_point():
     assert len(p.notes) == 1 and "point" in p.notes[0]
     with pytest.raises(schemas.SchemaError):
         schemas.parse_path({"version": 1, "stroke": [[0, 0], [1, 0]], "anchors": [{"t": 0}, {"t": 1, "s": 1}]})
+
+
+def test_sparse_frames_after_limit_warn(tmp_path):
+    """P14-6: a limit that leaves frames > 0.7 s apart (long video) is said in the log."""
+    v = tmp_path / "v.avi"
+    make_video(v, n=60)                                  # 10 fps, 6 s
+    logs = []
+    pick_frames(str(v), tmp_path / "a", PickArgs(min_diff=1, max_frames=5), log=logs.append)
+    assert any("frames are sparse" in s for s in logs), logs
+    logs.clear()
+    pick_frames(str(v), tmp_path / "b", PickArgs(min_diff=1, max_frames=30), log=logs.append)
+    assert not any("frames are sparse" in s for s in logs)
+
+
+def test_photo_limit_is_max_photos(tmp_path):
+    """P14-5: photo folders keep all photos by default (extract.max_frames is for videos)."""
+    from indoorgs import config
+    base = {"sections": [{"name": "a", "images": "x"}]}
+    assert config.parse(base).extract.max_photos == 0
+    with pytest.raises(config.ConfigError, match="max_photos"):
+        config.parse({**base, "extract": {"max_photos": 10}})

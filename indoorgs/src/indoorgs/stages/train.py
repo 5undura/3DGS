@@ -38,6 +38,9 @@ from .. import schemas
 from ..colmap import runner
 from ..colmap.runner import move_aside
 from ..trainers import REGISTRY
+
+FLAT_OPACITY_PLAN = 0.9      # train.flat_seed_opacity null: plan planes (RESULT_PREP P5)
+FLAT_OPACITY_DETECT = 0.6    # walls.detect planes: less certain, 0.6 gave the same see-through at better PSNR (P12)
 from .base import Stage, StageContext, StageResult
 
 _PLY_TYPES = {"float": "f4", "float32": "f4", "double": "f8", "float64": "f8", "uchar": "u1", "uint8": "u1",
@@ -221,9 +224,17 @@ class Train(Stage):
 
         tc = cfg.train
         from ..trainers import prep
+        flat = tc.flat_seed and data_dir == p.data_seed
+        if flat and tc.trainer != "brush":
+            ctx.log(f"train.flat_seed: {tc.trainer} does not read init.ply (Brush only) -> off")
+            flat = False
+        fso = tc.flat_seed_opacity
+        if flat and fso is None:
+            from .walls import walls_mode
+            fso = FLAT_OPACITY_DETECT if walls_mode(ctx) == "detect" else FLAT_OPACITY_PLAN
         popts = {"exposure": tc.exposure, "exposure_mode": tc.exposure_mode, "sor": tc.sor, "sor_k": tc.sor_k, "sor_beta": tc.sor_beta,
-                 "flat_seed": tc.flat_seed and data_dir == p.data_seed, "seed_spacing": cfg.walls.seed_spacing,
-                 "flat_seed_opacity": tc.flat_seed_opacity}
+                 "flat_seed": flat, "seed_spacing": cfg.walls.seed_spacing,
+                 "flat_seed_opacity": FLAT_OPACITY_PLAN if fso is None else fso}
         if popts["flat_seed"]:
             from .walls import seed_units
             u = seed_units(ctx)            # detected planes: seeds live in model units, not metres
