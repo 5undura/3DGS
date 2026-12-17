@@ -167,7 +167,7 @@
 - [견고성·S, 클라우드] YAML 이 `off`/`on`/`no`/`yes` 를 불리언으로 읽는다: 문자열 선택지를 받는 다른 설정(`gpu_profile`, `merge.far_action` 등)도 같은지 확인해 `walls.detect` 처럼 받아 주기 (`config.py:945`).
 
 ### P19. 순서 없는 사진 폴더를 처음 쓰는 사람처럼 (PC 제안, 12-17, 공개 데이터 없이 사진 경로 일반화 확인)
-- 상태: 완료 (PC, 12-17 16:43) → RESULT_PHOTO: 설정 손대지 않고 12분, 198/199 등록(sequential 도 통함), 스케일 영상 런 대비 −1.2%, cleanup −3.3%, 막힌 곳 없음. 한계: 영상 프레임이라 겹침이 크고 카메라·높이 같음. **Fable 검수로 merge 스케일 버그 발견·고침 (PC, 17:55)**: 도면 없는 구간은 최종 PLY 가 walls 보다 14~17% 작았다(merge 가 바닥을 따로 재서 카메라 1.16~1.19 m) → 같은 모델의 planes.json frame 사용, 테스트 757 통과. 겹침 적은 62장(16장마다 1장) 진행 (PC, 17:30, C:/3DGS/exp_photo16).
+- 상태: 완료 (PC, 12-17 16:43) → RESULT_PHOTO: 설정 손대지 않고 12분, 198/199 등록(sequential 도 통함), 스케일 영상 런 대비 −1.2%, cleanup −3.3%, 막힌 곳 없음. 한계: 영상 프레임이라 겹침이 크고 카메라·높이 같음. **Fable 검수로 merge 스케일 버그 발견·고침 (PC, 17:55)**: 도면 없는 구간은 최종 PLY 가 walls 보다 14~17% 작았다(merge 가 바닥을 따로 재서 카메라 1.16~1.19 m) → 같은 모델의 planes.json frame 사용, 테스트 757 통과. 겹침 적은 62장 **완료 (PC, 17:38)**: 61/62 등록·한 조각·7분 30초 완주, 그러나 벽 0(바닥만) → 스케일 −6.5%(기준 ±5% 밖). merge 재실행이 자동 배치를 사용자 값으로 재사용하던 버그 고침(3147a4b).
 - [견고성·M, 클라우드] `colmap/auto_place.section_frame` 자체가 어긋남: scale 은 카메라 높이 1.4 m 로 잡는데 floor_z 와 같이 쓰면 카메라가 1.16~1.19 m 에 놓인다(세 구간 모두, `scale_cue.measure_floor_any_unit` 의 cam_height 와 median(cam z) − floor_z 가 다른 값). walls 가 없는 구간(detect off)·`snap.py:381` 이 아직 이 값을 쓴다.
 - [첫 사용자·S, 클라우드] init 이 사진 폴더에도 `matcher: sequential` 을 적는데 `config.py:46` 주석은 "순서 없는 사진은 exhaustive". 199장은 통했지만 1000장이면 앞뒤 20장 덮임이 약 4% → 사진 폴더는 장수에 따라(예 ≤ 300 exhaustive) 고르거나 vocab tree 매칭.
 - [견고성·S, 클라우드] qa `ok: false` 인데 run 이 `result: ok` — 결과 줄에 qa 경고 수를 같이.
