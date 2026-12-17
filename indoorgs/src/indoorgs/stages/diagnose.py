@@ -551,6 +551,18 @@ class Diagnose(Stage):
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.diagnose, ctx.paths.data_clean]
 
+    def is_done(self, ctx: StageContext) -> bool:
+        """Also not done when data/sparse/0 changed since data_clean was built (a cut-off --rerun register).
+        diagnose.json without the record (older versions) counts as current."""
+        if not super().is_done(ctx):
+            return False
+        try:
+            old = schemas.read_json(ctx.paths.diagnose).get("input_model")
+        except (OSError, ValueError):
+            return True
+        from .walls import model_identity
+        return old is None or old == model_identity(ctx.paths.data_model)
+
     def run(self, ctx: StageContext) -> StageResult:
         p = ctx.paths
         if not p.data_model.exists():
@@ -715,6 +727,8 @@ class Diagnose(Stage):
                "route_timing": None if not timing else {k: timing.get(k) for k in (
                    "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")},
                "revisit": rv, "paired_jumps": r["paired_jumps"]}
+        from .walls import model_identity
+        out["input_model"] = model_identity(p.data_model)
         if orient and orient["tilted"]:
             warn.append(orient["message"])
         for w in warn:

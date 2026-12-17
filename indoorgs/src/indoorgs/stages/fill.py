@@ -27,7 +27,7 @@ import numpy as np
 from .. import plyio, schemas
 from ..fillcore import backdrop as bd
 from ..fillcore import colmap_io
-from .base import Stage, StageContext, StageResult
+from .base import Stage, StageContext, StageResult, settings_diff, settings_record
 
 VIEW_STEP = 6          # photo step for coloring (fill_section default)
 COVER_THR = 1.0        # coverage threshold (merge_holes default)
@@ -38,6 +38,10 @@ def train_ply(ctx: StageContext) -> Path:
     """Result of the latest training run (_2, _3 ...). repaired > clean > walls > splat.ply (stages/snap.best_ply)."""
     from .snap import train_ply as snapped
     return snapped(ctx)
+
+
+def fill_settings(project) -> dict:
+    return settings_record(project.cfg.fill, "fill", skip=("enabled",))
 
 
 def fill_valid(project, paths) -> bool:
@@ -54,10 +58,13 @@ def fill_valid(project, paths) -> bool:
     js = paths.fill / "fill.json"
     if js.exists():
         try:
-            rec = schemas.read_json(js).get("source")
+            rj = schemas.read_json(js) or {}
         except Exception:  # noqa: BLE001
-            rec = None
+            rj = {}
+        rec = rj.get("source")
         if rec and re.split(r"[\\/]", str(rec))[-2:] != [src.parent.name, src.name]:
+            return False
+        if settings_diff(rj.get("settings"), fill_settings(project)):    # fill.* changed: cheap, so redo
             return False
     return not src.exists() or f.stat().st_mtime >= src.stat().st_mtime
 
@@ -224,7 +231,7 @@ class Fill(Stage):
             # move old results with a changed input aside, don't overwrite
             for old in (ctx.paths.fill_ply, ctx.paths.fill / "fill.json"):
                 if old.exists():
-                    ctx.log(f"input changed, moved old {old.name} to {move_aside(old, 'prev').name}")
+                    ctx.log(f"input or fill settings changed, moved old {old.name} to {move_aside(old, 'prev').name}")
         model, image_dir = model_dirs(ctx)
         if model is None:
             return StageResult(False, "no COLMAP model (sparse/0) in data_clean/ or data/")
@@ -275,7 +282,8 @@ class Fill(Stage):
             out = plyio.read(src)
             info = {"added": 0, "train": out.n, "skipped": str(e)}
         plyio.write(ctx.paths.fill_ply, out)
-        schemas.write_json(ctx.paths.fill / "fill.json", {"version": 1, "source": str(src), "model": str(model), **{
+        schemas.write_json(ctx.paths.fill / "fill.json", {"version": 1, "source": str(src), "model": str(model),
+                                                              "settings": fill_settings(ctx.project), **{
             k: v for k, v in info.items()}, **({"wall_refit_splats": refit_recs} if refit_recs is not None else {})})
         if info.get("skipped"):
             return StageResult(True, f"no backdrop added ({info['skipped']}); trained splats kept", [ctx.paths.fill_ply])

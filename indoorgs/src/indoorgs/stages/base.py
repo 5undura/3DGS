@@ -12,6 +12,23 @@ from ..project import Project, SectionPaths
 from ..config import Section
 
 
+def settings_record(cfg, prefix: str, skip: tuple[str, ...] = ()) -> dict:
+    """A config section as plain JSON values, keyed '<prefix>.<field>', for a result file's "settings" (review 13:
+    changed train/fill/link/joint settings were silently ignored by a finished stage)."""
+    import dataclasses
+    import json
+    d = dataclasses.asdict(cfg)
+    return json.loads(json.dumps({f"{prefix}.{k}": v for k, v in d.items() if k not in skip}, default=str))
+
+
+def settings_diff(old, new: dict) -> str | None:
+    """Which settings differ, or None (also None when the result has no record: made by an older version)."""
+    if not isinstance(old, dict):
+        return None
+    ks = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+    return ", ".join(ks) or None
+
+
 @dataclass
 class StageResult:
     ok: bool
@@ -231,10 +248,10 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
         if not ctx.rerun and st.is_done(ctx):
             if st.scope == "section":
                 ctx.log(f"{st.name}: already done (skipped)")
-                why = st.stale_settings(ctx)
-                if why:
-                    ctx.log(f"warning: {st.name} settings changed since it ran ({why}); the old result is used. "
-                            f"To apply them: indoorgs run --rerun {st.name}")
+            why = st.stale_settings(ctx)
+            if why:
+                ctx.log(f"warning: {st.name} settings changed since it ran ({why}); the old result is used. "
+                        f"To apply them: indoorgs run --rerun {st.name}")
             return None
         if ctx.rerun:
             ctx.log(f"{st.name}: rerun (--rerun)")
@@ -268,12 +285,22 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
                     if res is not None and not res.ok:
                         ok_all = False
                         break
+            if not ok_all:          # still rebuild the report so it shows this run, not the last good one
+                for st in [s for s in stages if s.name == "report"]:
+                    run_one(st, StageContext(project, None, None,
+                                             file_logger(project.logs / "project_report.log", echo)))
             if only_section is None and ok_all:
+                failed: set[str] = set()
                 for st in [s for s in stages if s.scope == "project"]:
                     log = file_logger(project.logs / f"project_{st.name}.log", echo)
+                    if st.name == "joint" and "link" in failed:   # would train hours on merge's placement
+                        log("joint: skipped because link failed (fix link, then run again)")
+                        continue
                     res = run_one(st, StageContext(project, None, None, log))
                     if res is not None:
                         ok_all &= res.ok
+                        if not res.ok:
+                            failed.add(st.name)
     except Cancelled:
         last_log[0]("cancelled: stopped by user (remaining stages continue on the next run)")
         return False

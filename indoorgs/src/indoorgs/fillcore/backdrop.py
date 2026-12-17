@@ -36,6 +36,21 @@ class Samples:
 
 
 # ---------------- estimate from points ----------------
+
+TALL_SUPPORT = 0.05     # share of points above the floor+camera height that must lie above 4 x camera height
+
+
+def ceiling_height(z: np.ndarray, hcam: float) -> float:
+    """Ceiling height above the floor from point heights z (only points above camera height). 99th percentile,
+    kept to 1.6-4.0 x camera height against floaters, unless enough points lie above 4 x (halls, stairwells,
+    atriums): then up to 10 x. A clip of a real 8 m ceiling to 5.6 m put an opaque slab in mid-air."""
+    if len(z) <= 100:
+        return 2.4 * hcam
+    H = float(np.percentile(z, 99))
+    if H > 4.0 * hcam and np.mean(z > 4.0 * hcam) >= TALL_SUPPORT:
+        return min(H, 10.0 * hcam)
+    return float(np.clip(H, 1.6 * hcam, 4.0 * hcam))
+
 def _pca_axis(Cc, up):
     if len(Cc) >= 2 and np.linalg.norm(Cc) > 0:
         ax1 = np.linalg.svd(Cc, full_matrices=False)[2][0]
@@ -110,9 +125,7 @@ def samples_from_points(C, cam_down, X, err, seed: int = 0, log: Callable = lamb
     g = ndi.binary_opening(g, np.ones((5, 5)))
     gi = np.clip(((Xf[:, :2] - mn) / cell).astype(int), 0, np.array(g.shape[::-1]) - 1)
     inside = g[gi[:, 1], gi[:, 0]]
-    zin = Xf[inside & (Xf[:, 2] > hcam), 2]
-    H = float(np.percentile(zin, 99)) if len(zin) > 100 else 2.4 * hcam
-    H = float(np.clip(H, 1.6 * hcam, 4.0 * hcam))
+    H = ceiling_height(Xf[inside & (Xf[:, 2] > hcam), 2], hcam)
     log(f"floor plan area {g.sum() * cell * cell:.2f}, ceiling {H:.3f} (camera height x {H / hcam:.2f})")
     # 3) samples
     SP = 0.025 * S
@@ -187,12 +200,11 @@ def samples_from_plan(rooms, C, X=None, log: Callable = lambda m: None) -> Sampl
         if r.ceiling_z is not None:
             cz = float(r.ceiling_z)
         else:
-            cz = fz + 2.4 * hcam
+            z = np.zeros(0)
             if X is not None:
                 m = points_in_polygon(X[:, 0], X[:, 1], poly) & (X[:, 2] > fz + hcam)
-                if m.sum() > 100:
-                    cz = float(np.percentile(X[m, 2], 99))
-            cz = float(np.clip(cz, fz + 1.6 * hcam, fz + 4.0 * hcam))
+                z = X[m, 2] - fz
+            cz = fz + ceiling_height(z, hcam)
             log(f"room {r.id}: no ceiling_z, estimated {cz:.2f} from points")
         ceil_info[r.id] = (fz, cz)
         mn, mx = poly.min(0), poly.max(0)

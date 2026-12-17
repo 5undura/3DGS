@@ -139,18 +139,18 @@ def read(path: str | Path) -> GaussianPly:
     with open(path, "rb") as f:
         f.seek(h.data_offset)
         need = h.count * h.dtype.itemsize
-        # Virtual drives (Google Drive etc.) may fail on large reads, so read 32MB at a time (tools/fill/merge_ply.py)
-        buf = bytearray(need)
-        mv, got = memoryview(buf), 0
+        # Virtual drives (Google Drive etc.) may fail on large reads, so read 32MB at a time (tools/fill/merge_ply.py).
+        # Read straight into the result array: peak memory = file size (was ~3x with bytearray + bytes + copy)
+        arr = np.empty(h.count, dtype=h.dtype)
+        mv, got = memoryview(arr.view(np.uint8).reshape(-1)), 0
         while got < need:
-            chunk = f.read(min(32 << 20, need - got))
-            if not chunk:
+            n = f.readinto(mv[got:min(got + (32 << 20), need)])
+            if not n:
                 break
-            mv[got:got + len(chunk)] = chunk
-            got += len(chunk)
+            got += n
     if got < need:
         raise PlyError(f"{path}: not enough data ({got}/{need} bytes). Check that the file was fully downloaded")
-    return GaussianPly(np.frombuffer(bytes(buf), dtype=h.dtype).copy(), h.comments)
+    return GaussianPly(arr, h.comments)
 
 
 def finite_rows(data: np.ndarray) -> np.ndarray:
@@ -204,7 +204,7 @@ def _header_bytes(dtype: np.dtype, count: int, comments: list[str]) -> bytes:
             raise PlyError(f"unwritable type {t} ({nm})")
         lines.append(f"property {_TYPE_NAME.get(t, _TYPE_NAME.get(t.newbyteorder('<')))} {nm}")
     lines.append("end_header")
-    return ("\n".join(lines) + "\n").encode("ascii")
+    return ("\n".join(lines) + "\n").encode("ascii", errors="replace")   # non-ASCII comment -> '?', not a crash
 
 
 def _le(dtype: np.dtype) -> np.dtype:
@@ -216,10 +216,14 @@ def write(path: str | Path, ply: GaussianPly) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     dt = _le(ply.data.dtype)
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as f:
-        f.write(_header_bytes(dt, len(ply.data), ply.comments))
-        f.write(np.ascontiguousarray(ply.data.astype(dt, copy=False)).tobytes())
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(_header_bytes(dt, len(ply.data), ply.comments))
+            f.write(np.ascontiguousarray(ply.data.astype(dt, copy=False)).data)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return path
 
 
@@ -520,16 +524,20 @@ def merge_files(out: str | Path, items: list[tuple[str | Path, object]], comment
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
     parts = []
-    with open(tmp, "wb") as f:
-        f.write(_header_bytes(dt, total, comments))
-        for (p, M), h, keep in zip(items, heads, masks):
-            ply = read(p)
-            if keep is not None:
-                ply = GaussianPly(ply.data[np.asarray(keep)], ply.comments)
-            if M is not None:
-                ply = transform(ply, M, warn_sh=warn_sh)
-            f.write(conform(ply.data, dt).tobytes())
-            parts.append(ply.n)
-            del ply
-    os.replace(tmp, out)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(_header_bytes(dt, total, comments))
+            for (p, M), h, keep in zip(items, heads, masks):
+                ply = read(p)
+                if keep is not None:
+                    ply = GaussianPly(ply.data[np.asarray(keep)], ply.comments)
+                if M is not None:
+                    ply = transform(ply, M, warn_sh=warn_sh)
+                f.write(np.ascontiguousarray(conform(ply.data, dt)).data)
+                parts.append(ply.n)
+                del ply
+        os.replace(tmp, out)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return {"count": total, "parts": parts, "names": list(dt.names)}

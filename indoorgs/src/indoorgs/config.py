@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, fields, asdict
 from pathlib import Path
 from typing import Any
 
+import re
 import yaml
 
 
@@ -936,6 +937,11 @@ def parse(data: dict) -> ProjectConfig:
             raise ConfigError(f"sections[{i}].import_model: registration folder path (string)")
         names.add(sec.name)
         sections.append(sec)
+    if len(sections) > 1:   # link/joint image names are <section>__<image>, split at the first '__' (review 13)
+        for i, sec in enumerate(sections):
+            if "__" in sec.name or sec.name.endswith("_"):
+                raise ConfigError(f"sections[{i}].name '{sec.name}': no '__' and no trailing '_' with 2+ sections "
+                                  f"(e.g. '{re.sub('_+', '_', sec.name).strip('_')}')")
     cfg = ProjectConfig(
         sections=sections,
         tools=_build(Tools, data.get("tools"), "tools"),

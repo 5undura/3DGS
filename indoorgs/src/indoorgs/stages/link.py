@@ -17,7 +17,7 @@ import numpy as np
 from .. import schemas
 from ..colmap import sfm_link
 from ..colmap.runner import move_aside
-from .base import Stage, StageContext, StageResult
+from .base import Stage, StageContext, StageResult, settings_diff, settings_record
 
 START = "start.json"
 
@@ -113,6 +113,9 @@ def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
     return out, notes
 
 
+LINK_SKIP = ("enabled", "keep_work", "warn_shift_m", "warn_yaw_deg", "warn_scale")   # not part of the result
+
+
 class Link(Stage):
     name = "link"
     scope = "project"
@@ -134,6 +137,13 @@ class Link(Stage):
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         return [ctx.project.link]
+
+    def stale_settings(self, ctx: StageContext) -> str | None:
+        try:
+            old = json.loads(ctx.project.link_json.read_text(encoding="utf-8")).get("settings")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return settings_diff(old, settings_record(ctx.project.cfg.link, "link", skip=LINK_SKIP))
 
     def run(self, ctx: StageContext) -> StageResult:
         pr, cfg = ctx.project, ctx.project.cfg
@@ -167,6 +177,7 @@ class Link(Stage):
             return StageResult(False, f"link failed: {e} (work kept in {pr.link}, rerun continues)")
         warn, notes = warnings_for(rep, cfg.link)
         rep["warnings"], rep["notes"] = warn, notes
+        rep["settings"] = settings_record(cfg.link, "link", skip=LINK_SKIP)
         pr.link_json.write_text(json.dumps(rep, indent=1), encoding="utf-8")
         for w in warn:
             ctx.log("warning: " + w)

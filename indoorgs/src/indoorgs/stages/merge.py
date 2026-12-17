@@ -1452,8 +1452,9 @@ def bounds_finetune(names, plys, masks, secmap, cfg, out_dir: Path, iters: int, 
         sec, paths = secmap[n]
         src = paths.data_clean if paths.data_clean.exists() else paths.root / "data"
         d = out_dir / n
-        if d.exists():
-            shutil.rmtree(d)
+        if d.exists():                    # an earlier layout.json "ply" may point here: move, never delete
+            from ..colmap.runner import move_aside
+            log(f"{n}: previous bounds finetune -> {move_aside(d, 'prev').name}")
         d.mkdir(parents=True)
         ply = plyio.read(plys[n])
         if n in masks:
@@ -1861,6 +1862,26 @@ def _walls_frame(paths, src) -> tuple[np.ndarray, float] | None:
     except Exception:  # noqa: BLE001
         return None
 
+def _rel_to(p: Path, root: Path) -> str:
+    """Path relative to the project folder (posix), so moving or renaming the project keeps layout.json valid;
+    absolute if outside it."""
+    try:
+        return Path(p).resolve().relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        return str(p)
+
+
+def _same_source(rec: str, now: Path, root: Path) -> bool:
+    """layout.json source_ply record vs the PLY a section picks now. Older records are absolute: after a project
+    move they still match when their last parts equal the path relative to the project."""
+    rel = _rel_to(now, root)
+    if rec == rel or Path(rec) == Path(now):
+        return True
+    rp, np_ = Path(rec).parts, Path(rel).parts
+    return Path(rec).is_absolute() and not Path(rel).is_absolute() and len(rp) >= len(np_) \
+        and tuple(rp[-len(np_):]) == tuple(np_)
+
+
 class Merge(Stage):
     name = "merge"
     scope = "project"
@@ -1896,7 +1917,7 @@ class Merge(Stage):
                 now = section_ply(ctx.project, s, p)
             except Exception:  # noqa: BLE001
                 return None
-            if Path(lay[s.name]["source_ply"]) != now:
+            if not _same_source(lay[s.name]["source_ply"], now, ctx.project.root):
                 return f"{s.name}: now uses {now.name}"
             if now.exists() and now.stat().st_mtime > t:
                 return f"{s.name}: {now.name} is newer than the merged result"
@@ -2199,7 +2220,7 @@ class Merge(Stage):
         for n, k in zip(names, res["parts"]):
             e = layout[n]
             out["sections"][n] = {"matrix_4x4": [[round(float(v), 8) for v in row] for row in e["matrix"]],
-                                  "source": e["source"], "ply": str(plys[n]), "source_ply": str(source_plys[n]), "count": k,
+                                  "source": e["source"], "ply": str(plys[n]), "source_ply": _rel_to(source_plys[n], pr.root), "count": k,
                                   **{a: b for a, b in e.items() if a not in ("matrix", "source", "input")}}
             if e.get("input") is not None:      # next merge reads it as start placement (manual position not applied twice)
                 out["sections"][n]["input_matrix_4x4"] = [[round(float(v), 10) for v in row] for row in e["input"]]

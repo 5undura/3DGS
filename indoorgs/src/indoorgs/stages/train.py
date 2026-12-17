@@ -41,7 +41,7 @@ from ..trainers import REGISTRY
 
 FLAT_OPACITY_PLAN = 0.9      # train.flat_seed_opacity null: plan planes (RESULT_PREP P5)
 FLAT_OPACITY_DETECT = 0.6    # walls.detect planes: less certain, 0.6 gave the same see-through at better PSNR (P12)
-from .base import Stage, StageContext, StageResult
+from .base import Stage, StageContext, StageResult, settings_diff, settings_record
 
 _PLY_TYPES = {"float": "f4", "float32": "f4", "double": "f8", "float64": "f8", "uchar": "u1", "uint8": "u1",
               "char": "i1", "int8": "i1", "ushort": "u2", "uint16": "u2", "short": "i2", "int16": "i2",
@@ -114,6 +114,31 @@ def link_or_copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def _opt(c) -> bool:
+    return isinstance(c, str) and c.startswith("--")
+
+
+def override_args(cmd: list, extra: list) -> list:
+    """cmd + extra, where an option named in extra replaces the default in cmd. Both forms count, `--x=v` and
+    `--x v` (Brush defaults are written as `--x v`; review 13: the old filter only matched `--x=v`, so both values
+    went on the command line). A default's value token goes with it only when extra gives the option a value."""
+    keys = {}
+    for i, a in enumerate(extra):
+        if _opt(a):
+            k, eq, _ = a.partition("=")
+            keys[k] = keys.get(k, False) or bool(eq) or (i + 1 < len(extra) and not _opt(extra[i + 1]))
+    out, i = [], 0
+    while i < len(cmd):
+        c = cmd[i]
+        k = c.partition("=")[0] if _opt(c) else None
+        if k in keys:
+            i += 2 if (keys[k] and "=" not in c and i + 1 < len(cmd) and not _opt(cmd[i + 1])) else 1
+            continue
+        out.append(c)
+        i += 1
+    return out + list(extra)
+
+
 def section_args(args, name: str, log) -> list[str]:
     """train.extra_args with {section} replaced by the section name (one project.yaml, a different noise-infill mesh
     per section). An --opt=<path> that held {section} and whose file does not exist is left out for that section
@@ -152,11 +177,52 @@ class Train(Stage):
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         return []          # previous training stays in place; train into a new numbered folder
 
+    @staticmethod
+    def input_identity(ctx: StageContext) -> dict | None:
+        """Identity of the registration training reads (data_clean, else data). data_seed and data_prep are built
+        from it."""
+        from .walls import model_identity
+        p = ctx.paths
+        src = p.data_clean / "sparse" / "0"
+        return model_identity(src if src.exists() else p.data_model)
+
+    def stale_input(self, ctx: StageContext) -> bool:
+        """The latest finished run was trained on another registration (e.g. --rerun register cut off, then a
+        normal run). Runs without the record (older versions) count as current."""
+        f = self._run_dir(ctx) / "stats.json"
+        if not f.exists():
+            return False
+        try:
+            old = json.loads(f.read_text(encoding="utf-8")).get("input_model")
+        except (OSError, ValueError):
+            return False
+        return old is not None and old != self.input_identity(ctx)
+
+    @staticmethod
+    def settings(ctx: StageContext) -> dict:
+        return {**settings_record(ctx.project.cfg.train, "train"), "gpu_profile": ctx.project.cfg.gpu_profile}
+
+    def stale_settings(self, ctx: StageContext) -> str | None:
+        f = self._run_dir(ctx) / "stats.json"
+        try:
+            old = json.loads(f.read_text(encoding="utf-8")).get("settings") if f.exists() else None
+        except (OSError, ValueError):
+            return None
+        return settings_diff(old, self.settings(ctx))
+
+    def is_done(self, ctx: StageContext) -> bool:
+        if not super().is_done(ctx):
+            return False
+        return not self.stale_input(ctx)
+
     def _target(self, ctx: StageContext) -> Path:
         """Folder to train into now. New number if the latest is finished and this is a rerun; else the latest
         (an unfinished one is moved aside in run)."""
         run = self._run_dir(ctx)
-        if ctx.rerun and all(p.exists() for p in self._files(run)):
+        stale = all(p.exists() for p in self._files(run)) and not ctx.rerun and self.stale_input(ctx)
+        if stale:
+            ctx.log(f"{run.name} was trained on an older registration -> training again in a new folder")
+        if all(p.exists() for p in self._files(run)) and (ctx.rerun or stale):
             t = ctx.project.cfg.train
             return ctx.paths.new_train_run(t.trainer, t.preset)
         return run
@@ -270,9 +336,7 @@ class Train(Stage):
         cmd = ad.command(exe, data_dir, run, preset, cfg.gpu_profile, eval_split=es)
         extra = section_args(cfg.train.extra_args, ctx.section.name, ctx.log)
         if extra:
-            keys = {a.split("=", 1)[0] for a in extra if a.startswith("--") and "=" in a}
-            cmd = [c for c in cmd if not (isinstance(c, str) and c.startswith("--") and "=" in c
-                                          and c.split("=", 1)[0] in keys)] + extra
+            cmd = override_args(cmd, extra)
             ctx.log(f"train.extra_args: {' '.join(extra)}")
         lfo = None
         if cfg.train.lichtfeld_overrides:
@@ -317,6 +381,8 @@ class Train(Stage):
             stats["lichtfeld_overrides"] = lfo
         if prep_rec is not None:
             stats["prep"] = prep.summary(prep_rec)
+        stats["input_model"] = self.input_identity(ctx)
+        stats["settings"] = self.settings(ctx)
         schemas.write_json(run / "stats.json", stats)
         only = None
         if split is not None:

@@ -29,7 +29,7 @@ from ..colmap import model as cm
 from ..colmap import runner, sfm_link
 from ..colmap.runner import move_aside
 from ..trainers import REGISTRY, chunksplit, evalsplit
-from .base import Stage, StageContext, StageResult
+from .base import Stage, StageContext, StageResult, settings_diff, settings_record
 from .link import plan_doors, section_data
 from .qa import ply_health
 from .train import link_or_copy
@@ -229,10 +229,15 @@ def holdout_names(pr, model: cm.Model, frac: float, chunks: int) -> tuple[list[s
     return held, recs
 
 
+def joint_settings(pr) -> dict:
+    return {**settings_record(pr.cfg.joint, "joint", skip=("enabled",)), "gpu_profile": pr.cfg.gpu_profile}
+
+
 class Joint(Stage):
     name = "joint"
     scope = "project"
     uses_gpu = True
+    invalidate_when_skipped = True
 
     def applies(self, ctx: StageContext) -> bool:
         cfg = ctx.project.cfg
@@ -240,6 +245,13 @@ class Joint(Stage):
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.project.joint_ply, ctx.project.joint / "joint.json"]
+
+    def stale_settings(self, ctx: StageContext) -> str | None:
+        try:
+            old = json.loads((ctx.project.joint / "joint.json").read_text(encoding="utf-8")).get("settings")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return settings_diff(old, joint_settings(ctx.project))
 
     def is_done(self, ctx: StageContext) -> bool:
         pr = ctx.project
@@ -261,7 +273,8 @@ class Joint(Stage):
                "--export-every", str(jc.iters), "--export-path", str(run)]
         if eval_every:
             cmd += ["--eval-split-every", str(eval_every), "--eval-every", str(jc.iters), "--eval-save-to-disk"]
-        cmd += [str(a) for a in jc.extra_args]
+        from .train import override_args
+        cmd = override_args(cmd, [str(a) for a in jc.extra_args])
         run.mkdir(parents=True)
         ctx.log(f"joint: brush {data.name} cap {cap:,}" + (f", eval every {eval_every}" if eval_every else ""))
         r = runner.run(cmd, log_file=run / "train_log.txt")
@@ -349,6 +362,7 @@ class Joint(Stage):
             return StageResult(False, f"joint training failed ({err}); data kept in {data}")
         link_or_copy(res, pr.joint_ply)
         rec["health"] = ply_health(pr.joint_ply)
+        rec["settings"] = joint_settings(pr)
         (pr.joint / "joint.json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
         H = rec["health"]
         return StageResult(True, f"{H['count']:,} splats, semi-transparent {100 * H['translucent_ratio']:.1f}%, "

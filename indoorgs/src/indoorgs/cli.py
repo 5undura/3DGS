@@ -107,7 +107,7 @@ def cmd_init(a) -> int:
         lines = []
         for k, (kind, src) in enumerate(inputs, 1):
             raw = src.stem if kind == "video" else src.name
-            base = re.sub(r"[^A-Za-z0-9_-]+", "_", raw).strip("_")
+            base = re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9_-]+", "_", raw)).strip("_")
             if not base or not raw.isascii():     # 거실 / 방 1 -> photos1 (review 12-17: became "section", "1")
                 base = f"{'photos' if kind == 'images' else 'video'}{k}"
             name, i = base, 2
@@ -211,6 +211,9 @@ def cmd_check(a) -> int:
     print(f"GPU      : {f'{vram} GB ({src})' if vram else 'not detected (nvidia-smi missing)'}, "
           f"gpu_profile {p.cfg.gpu_profile}: section cap {gpu.PROFILES[used]['section']:,} ({used}), "
           f"joint budget {jb:,} splats ({jused}" + (", detected GPU wins" if jused != used else "") + ")")
+    if vram and vram < 8:
+        print(f"warning  : {vram} GB GPU: the smallest profile (8gb: 3M splats, 1920 px) was measured on 8 GB and may run "
+              f"out of memory. Lower train.extra_args --max-splats / --max-resolution if training fails")
     if not vram:
         print("warning  : GPU memory unknown (nvidia-smi not found): splat budgets assume 8 GB. Set gpu_profile in "
               "project.yaml or INDOORGS_VRAM_GB if your GPU has more")
@@ -376,6 +379,11 @@ def missing_tools(p: Project, stages: set[str]) -> list[str]:
     tr = p.cfg.train.trainer
     if stages & TRAIN_STAGES and not (getattr(t, tr, None) and Path(getattr(t, tr)).exists()):
         out.append(f"{tr} not found ({getattr(t, tr, None) or f'tools.{tr} not set'})")
+    jc = p.cfg.joint
+    if "joint" in stages and jc.enabled and len(p.cfg.sections) > 1 and tr != "brush" \
+            and not (t.brush and Path(t.brush).exists()):
+        out.append(f"Brush not found ({t.brush or 'tools.brush not set'}); joint training (2+ sections) always "
+                   f"uses Brush. Set tools.brush, or joint: {{enabled: false}}")
     return out
 
 

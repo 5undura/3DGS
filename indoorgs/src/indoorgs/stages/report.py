@@ -191,6 +191,32 @@ def _vr_cell(vr: dict | None, ft: dict | None = None) -> str:
     return a + (f" → {b} (fine-tuned)" if b else "")
 
 
+def final_html(data: dict) -> str:
+    """Final PLY (joint or merged), qa gates and warnings, link warnings (review 13: report never showed them)."""
+    out = [f"<p>Final PLY: {_e(data['final_ply']) if data.get('final_ply') else NONE}</p>"]
+    qa = data.get("qa")
+    if isinstance(qa, dict):
+        gates = qa.get("gates") or {}
+        bad = [k for k, v in gates.items() if not v]
+        out.append(f'<p class="{"warn" if bad else ""}">QA: {"passed" if qa.get("ok") else "failed"}'
+                   + (f" (failed gates: {_e(', '.join(bad))})" if bad else "")
+                   + (f" · checked {_e(qa['ply'])}" if qa.get("ply") else "") + "</p>")
+        if qa.get("ply") and data.get("final_ply") and str(qa["ply"]) != str(data["final_ply"]):
+            out.append('<p class="warn">QA was run on another PLY than the final one (run again to recheck)</p>')
+        ws = qa.get("warnings") or []
+        if ws:
+            out.append("<ul>" + "".join(f'<li class="warn">{_e(w)}</li>' for w in ws) + "</ul>")
+    else:
+        out.append(f"<p>QA: {NONE}</p>")
+    link = data.get("link")
+    if isinstance(link, dict):
+        lw = link.get("warnings") or []
+        out.append(f"<p>Link: {len(lw)} warning(s)</p>" if lw else "<p>Link: done, no warnings</p>")
+        if lw and not isinstance(qa, dict):
+            out.append("<ul>" + "".join(f'<li class="warn">{_e(w)}</li>' for w in lw) + "</ul>")
+    return "".join(out)
+
+
 def build_html(project) -> str:
     data = collect(project)
     secs = data["sections"]
@@ -249,7 +275,7 @@ def build_html(project) -> str:
     lay_secs = (lay or {}).get("sections")
     lay_txt = (NONE if lay is None else
                f"sections: {len(lay_secs)}" if isinstance(lay_secs, (list, dict)) else "present")
-    merged = f"building.ply: {'present' if data['building'] else NONE} · layout.json: {lay_txt}"
+    merged = f"merged/building.ply: {'present' if data['building'] else NONE} · layout.json: {lay_txt}"
     lsc = (lay or {}).get("scale") if isinstance(lay, dict) else None
     if isinstance(lsc, dict):      # real scale (merge.scale_correction): one plain line
         if lsc.get("applied"):
@@ -372,6 +398,7 @@ Normally higher than novel-view see-through.</p>
 (fine-tune again when inputs change).</p>
 <h2>Space and camera positions</h2>{space}
 <h2>Merge</h2><p>{merged}</p>
+<h2>Final result and QA</h2>{final_html(data)}
 </body></html>
 """
 

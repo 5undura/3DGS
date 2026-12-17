@@ -34,6 +34,19 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Review 13 fixes (stages after registration):
+  - A cut-off `--rerun register` no longer leaves diagnose and train "done" on the old registration (input model
+    recorded; train goes to a new folder).
+  - Fill follows tall ceilings (halls, stairwells) instead of putting an opaque slab at 4x camera height.
+  - The final PLY is joint's only when joint applies and is newer than the merge; moving a project folder no longer
+    re-merges (layout.json `source_ply` is relative).
+  - Changed train / link / joint settings give a warning; changed fill settings redo fill.
+  - `train.extra_args` / `joint.extra_args` replace Brush defaults in both `--x v` and `--x=v` forms.
+  - Section names with `__` are rejected for 2+ sections (init collapses underscores); `check` reports a missing
+    Brush for joint and warns on GPUs under 8 GB; joint waits for a failed link.
+  - report.html shows the final PLY, QA gates and link warnings, and is rebuilt after a failed run.
+  - plyio reads straight into the array (about 1x file size), tolerates non-ASCII header comments and removes its
+    temp file on failure; bounds finetune moves earlier results aside instead of deleting them.
 - Merge auto placement ("ends" attach): when section B's size is only a guess, B's residual tolerance and spread are now measured in A's metres after the first fit (`b_scale_vs_guess` in layout.json).
 - Review 12 fixes (first-time-user path):
   - `init` quotes section paths (`#`, `: ` in folder names broke project.yaml) and names sections from non-ASCII

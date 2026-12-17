@@ -125,8 +125,13 @@ class Project:
     def qa_json(self) -> Path: return self.root / "qa.json"
 
     def final_ply(self) -> Path:
-        """joint/building.ply if the joint stage produced it, else merged/building.ply."""
-        return self.joint_ply if self.joint_ply.exists() else self.building_ply
+        """joint/building.ply if joint applies (on, 2+ sections) and its result is at least as new as
+        merged/building.ply, else merged/building.ply. An old joint result is not the final one after joint was
+        turned off, a section was dropped, or merge was rebuilt (e.g. run --until merge)."""
+        j, b = self.joint_ply, self.building_ply
+        if not (self.cfg.joint.enabled and len(self.cfg.sections) > 1 and j.exists()):
+            return b
+        return j if not b.exists() or j.stat().st_mtime >= b.stat().st_mtime else b
 
     @property
     def report(self) -> Path: return self.root / "report.html"
