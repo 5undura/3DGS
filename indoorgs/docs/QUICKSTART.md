@@ -63,7 +63,8 @@ sections, each one is attached to an earlier one by matching photos near the sta
 attached is put beside the others with a warning in `report.html`; move it in the web UI ("Adjust Position").
 A floor plan (evacuation map photo, DXF, SVG) is optional and helps with look-alike corridors.
 
-Photos taken in no particular order: add `register: {matcher: exhaustive}` (slow above a few hundred photos).
+`indoorgs init --images` sets `register: {matcher: exhaustive}` by itself for a folder of up to 300 photos (any order
+works). Above that it keeps `sequential` (photos named in walking order); switch to `exhaustive` if they are not (slow).
 
 ## 4. Check
 

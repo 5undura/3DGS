@@ -39,7 +39,7 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 화면(아래 4절)에 영상 파일을 끌어다 놓아도 구간이 생깁니다 (영상은 프로젝트 `videos\` 에 복사, 원본은 그대로. 복사 없이 쓰려면 메뉴 > 고급 > 영상을 경로로 추가).
 
 **사진 폴더 (12-15)**: 영상 대신 `images: D:/capture/lobby_photos` (jpg/png, 걸은 순서 = 파일 이름 순). 크기·방향이 다른 사진은 빠짐 (전부 가로 또는 전부 세로로).
-순서 없이 찍은 사진이면 `register: {matcher: exhaustive}` (수백 장 넘으면 느림). `video`·`images` 의 상대 경로는 프로젝트 폴더 기준.
+`init --images` 는 사진 폴더(300장 이하)면 `register: {matcher: exhaustive}` 를 알아서 적음. 그보다 많고 순서 없이 찍은 사진이면 직접 `exhaustive` (느림). `video`·`images` 의 상대 경로는 프로젝트 폴더 기준.
 
 **도면 없이 (12-15, `merge.auto_place` 기본 켬)**: 구간마다 수평·바닥 z = 0·카메라 높이(기본 1.4 m, `register.route_free_camera_height`)로 크기를 맞추고,
 둘째 구간부터 앞 구간에 영상 처음·끝 부분 사진을 맞춰 붙임. 그래서 **다음 영상은 앞 영상이 끝난 곳에서 시작해 몇 m 겹치게** 찍으면 됨.

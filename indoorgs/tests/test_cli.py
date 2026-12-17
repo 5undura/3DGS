@@ -35,6 +35,26 @@ def test_init_with_inputs_and_run_needs_tools(tmp_path, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "lichtfeld: optional, not set" in out and "problem(s): COLMAP missing" in out
 
+    assert p.cfg.register.matcher == "sequential"             # a video is in order
+
+
+def test_init_photo_folder_picks_matcher(tmp_path, capsys, monkeypatch):
+    """P19: a photo folder alone (no walking order) -> exhaustive up to 300 photos; above, sequential + how to switch."""
+    from test_g_tools_detect import no_machine_tools
+    no_machine_tools(monkeypatch)
+    small, big = tmp_path / "small", tmp_path / "big"
+    small.mkdir(), big.mkdir()
+    for i in range(40):
+        (small / f"IMG_{i}.jpg").write_bytes(b"x")
+    for i in range(cli.EXHAUSTIVE_MAX + 1):
+        (big / f"IMG_{i}.jpg").write_bytes(b"x")
+    assert cli.main(["init", str(tmp_path / "a"), "--images", str(small)]) == 0
+    assert Project(tmp_path / "a").cfg.register.matcher == "exhaustive"
+    assert "exhaustive (photo folder, 40 photos" in capsys.readouterr().out
+    assert cli.main(["init", str(tmp_path / "b"), "--images", str(big)]) == 0
+    assert Project(tmp_path / "b").cfg.register.matcher == "sequential"
+    assert "not named in walking order" in capsys.readouterr().out
+
 
 def test_prior_stage_runs_on_demo(tmp_path):
     root = tmp_path / "demo"

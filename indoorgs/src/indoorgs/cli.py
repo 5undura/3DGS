@@ -44,6 +44,27 @@ fill: {holes_only: true}
 """
 
 
+EXHAUSTIVE_MAX = 300     # photo folders up to this many photos: exhaustive matching (pairs grow with n^2)
+
+
+def photo_matcher_note(inputs: list[tuple[str, Path]]) -> tuple[str, str] | None:
+    """init with photo folders only (P19): photos have no walking order, so sequential matching (20 neighbours by
+    file name) misses pairs. Up to EXHAUSTIVE_MAX photos per folder -> exhaustive; larger -> keep sequential and say
+    how to switch. None when a video is among the inputs (videos are in order)."""
+    if not inputs or any(k != "images" for k, _ in inputs):
+        return None
+    from .stages.extract import list_photos
+    try:
+        n = max(len(list_photos(src)) for _, src in inputs)
+    except (OSError, ValueError):
+        return None
+    if n <= EXHAUSTIVE_MAX:
+        return "exhaustive", (f"register.matcher: exhaustive (photo folder, {n} photos: every pair is matched, "
+                              "so file order does not matter)")
+    return "sequential", (f"register.matcher: sequential ({n} photos; exhaustive is slow above {EXHAUSTIVE_MAX}). "
+                          "If the photos are not named in walking order, set register: {matcher: exhaustive}")
+
+
 def cmd_init(a) -> int:
     root = Path(a.folder)
     cfg = root / "project.yaml"
@@ -68,6 +89,12 @@ def cmd_init(a) -> int:
             names.add(name)
             lines.append(f"  - name: {name}\n    {kind}: {src.resolve().as_posix()}\n")
         text = re.sub(r"(?ms)^sections:\n.*?(?=^\S)", "sections:\n" + "".join(lines), text)
+        note = photo_matcher_note(inputs)
+        if note:
+            matcher, msg = note
+            if matcher != "sequential":
+                text = text.replace("register: {matcher: sequential,", f"register: {{matcher: {matcher},")
+            print(msg)
     for name in ("colmap", "brush", "lichtfeld"):
         if found[name]:
             text = td.set_tool_line(text, name, found[name])
