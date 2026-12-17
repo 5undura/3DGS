@@ -24,7 +24,7 @@ DOCS = ["QUICKSTART.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "US
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
 # never published (12-17 Fable): this script lists the private patterns below. docs/img/gui_2_plan_route.png was the
 # real building's evacuation plan until 12-18; it is now re-captured on a synthetic plan (ROADMAP R7).
-EXCLUDE = {"scripts/export_public.py"}   # gui_2_plan_route.png is now a synthetic plan (plan_synth "hall")
+EXCLUDE = {"scripts/export_public.py", "tests/test_export_public.py"}   # gui_2_plan_route.png is now a synthetic plan (plan_synth "hall")
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "venv"}
 SKIP_SUFFIX = {".pyc", ".pyo"}
 # strings worth a look before publishing (local paths, people, the validation site)

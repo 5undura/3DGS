@@ -34,6 +34,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- `off` written without quotes is accepted by every setting that offers "off" (e.g. `merge.layout_to_plan: off`
+  used to stop with a config error).
 - GUI: a project folder made elsewhere whose project.yaml names programs (tools.colmap, brush, lingbot_python, ...)
   shows those paths in a bar and does not build or probe LingBot until you press Trust. The confirmation is kept in
   `~/.indoorgs/trusted.json` (folder + hash of the paths; changing a path asks again). Projects made by `indoorgs init`

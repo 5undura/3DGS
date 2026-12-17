@@ -24,3 +24,18 @@ def test_demo_loads():
 def test_bad_configs(bad, msg):
     with pytest.raises(config.ConfigError, match=msg):
         config.parse(bad)
+
+
+def test_yaml_bare_off_for_string_choices(tmp_path):
+    """YAML 1.1 reads a bare `off` as false: every string choice that offers "off" takes it (merge.layout_to_plan used
+    to fail with "one of ['auto', 'off']")."""
+    import yaml
+    from indoorgs import config
+    text = ("sections: [{name: a, video: x}]\nmerge: {layout_to_plan: off, split: off}\nwalls: {detect: off}\n"
+            "fill: {walls: off}\n")
+    cfg = config.parse(yaml.safe_load(text))
+    assert cfg.merge.layout_to_plan == "off" and cfg.merge.split == "off"
+    assert cfg.walls.detect == "off" and cfg.fill.walls == "off"
+    import pytest
+    with pytest.raises(config.ConfigError):            # a choice without "off" still refuses false
+        config.parse(yaml.safe_load("sections: [{name: a, video: x}]\nregister: {matcher: off}\n"))

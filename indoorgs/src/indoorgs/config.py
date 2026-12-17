@@ -917,9 +917,12 @@ def parse(data: dict) -> ProjectConfig:
     if cfg.fill.walls is False:                # YAML 1.1: off -> False
         cfg.fill.walls = "off"
     for path, allowed in _ENUMS.items():
-        v = cfg
+        v, owner = cfg, None
         for p in path:
-            v = getattr(v, p)
+            owner, v = v, getattr(v, p)
+        if v is False and "off" in allowed:   # YAML 1.1 reads a bare off as false ("layout_to_plan: off")
+            setattr(owner, path[-1], "off")
+            v = "off"
         if v not in allowed:
             raise ConfigError(f"{'.'.join(path)} = {v!r}: one of {sorted(allowed, key=str)}")
     jc = cfg.joint
