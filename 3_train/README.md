@@ -308,3 +308,4 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | 도면 없는 flat_seed `v11_detect_fso06` | v10 + flat_seed_opacity 0.6 | 3,000,000 | 69.0% | 25.84 | 16분 20초 | 검출 면 기준 비침 11.1/16.0%, 화질 대가 없음. `docs/RESULT_PREP.md` |
 | 12-17 | 진짜 무시드 대조군 `C:\3DGS\exp_prep\v12_noseed` corridor12 | walls.seed false (data_clean) | 3,000,000 | 68.3% | 25.86 | 11분 58초 | SfM 근거 칸 새 시점 벽 비침 16.2%(도면 면)/12.7%(검출 면) — 도면 시드 일반 점(v0) 4.8/6.6% 보다 크게 나쁨. `docs/RESULT_PREP.md` |
 | 12-17 | 검출 시드 room5 `C:\3DGS\exp_prep\v13_room5_detect_fso06` | walls.detect auto + flat_seed 0.6 (벽 2 검출) | 1,861,301 | 97.0% | 32.94 | 10분 55초 | 무시드 32.79 대비 +0.15, 바닥·천장 비침 약 절반, 벽 비슷. 눈 확인 전. `docs/RESULT_PREP.md` |
+| 12-17 | 도면 없는 flat_seed 반복 `C:\3DGS\exp_prep\v11_detect_fso06_s1` corridor12 | v11 `--seed 1` | 3,000,000 | 69.3% | 25.84 | 15분 46초 | 도면 면 새 시점 벽 3.2%, VR5 19.1% (기준선 5.0±0.8 / 17.8±0.7). 부분 확정. `docs/RESULT_PREP.md` |

@@ -125,7 +125,7 @@
 ### P8. 저장소 검토 2회차: 성능 (Fable, 12-17 04:00, 읽기 전용)
 시간은 거의 전부 COLMAP 에서 나간다. 복도 정합 3~4시간 중 2차 pose_prior_mapper 2~3시간, link 8시간 중 전체 BA 2회 4시간 35분·초기 정렬 3시간. 파이썬 단계는 각 30초 안팎.
 - 상태: ★S 수정 완료 (PC, 12-17 04:10, 결과 불변): link 초기 정렬 마지막 라운드의 버려지는 삼각측량 생략(12-14 로그 기준 약 48분), near() 의 자세 계산을 사진마다가 아니라 한 번만, 등록 장수만 셀 때 points3D 안 읽음(`cm.read_images`). 테스트 703 통과(아래 test_cli 1개는 별건)
-- 1 [M] (1회차 무효: plain 경로라 옵션 미전달, P13 참고. 8645389 로 고친 뒤 재실행 진행 (PC, 12-17 09:15, 매칭 재사용·mapper 만). 이전: `register.mapper_args` 추가(ba58572, 기본 없음). C:/3DGS/exp_map 에서 복도 1 프레임 1,053장 사진 입력으로 base 대 ba_global_frames/points_ratio 1.3, --until register) 2차 mapper 가 COLMAP 기본값 — `stages/register.py:1019,221`. `register.mapper_args` 통과 옵션(기본 빈 목록) 추가 후 `--Mapper.ba_global_frames_ratio 1.3 --Mapper.ba_global_points_ratio 1.3`, `ba_global_max_refinements 2` 를 같은 db_verified 사본에서 pose_prior_mapper 만 다시 돌려 시간·등록 수·접힘·자세 차 비교. 기대 −40~60%(가설).
+- 1 [M] (완료 (PC, 12-17 11:35) → docs/RESULT_SPEED.md: ratio 1.3 mapper 6,640 초 대 7,470 초(−11%, 둘 다 CPU 경합, 같은 설정 2회 차이 7%), 등록 1,049 대 1,050, 자세 중앙 3.5 mm 차이 → 기본값 안 바꿈. 이전: `register.mapper_args` 추가(ba58572, 기본 없음). C:/3DGS/exp_map 에서 복도 1 프레임 1,053장 사진 입력으로 base 대 ba_global_frames/points_ratio 1.3, --until register) 2차 mapper 가 COLMAP 기본값 — `stages/register.py:1019,221`. `register.mapper_args` 통과 옵션(기본 빈 목록) 추가 후 `--Mapper.ba_global_frames_ratio 1.3 --Mapper.ba_global_points_ratio 1.3`, `ba_global_max_refinements 2` 를 같은 db_verified 사본에서 pose_prior_mapper 만 다시 돌려 시간·등록 수·접힘·자세 차 비교. 기대 −40~60%(가설).
 - 2 [S, 결과 바뀜] link 전체 BA 두 번 다 100회 상한까지(BA1 8,849초 0.704→0.695 px, BA2 7,543초 0.702→0.701 px, NO_CONVERGENCE) — `colmap/sfm_link.py:514-527`. `--BundleAdjustmentCeres.function_tolerance 1e-6` 또는 BA2 10회. link.keep_work 로 tri1 남기고 bundle_adjuster 만 비교.
 - 4 [M] 초기 정렬 1라운드에서 judge_fit 통과하면 멈추기, 계속할 때 `--clear_points 0` — `sfm_link.py:600-640`. 기대 1~1.5시간.
 - 5 [S 설정 실험] 특징 `max_image_size 2000`, `max_num_features 4096` (link 는 2000 px 로 잘 돎). 흰 벽 등록 수 감소 위험.
@@ -164,7 +164,7 @@
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
 ### P15. 검출 시드가 빈약한 방에서 해가 없는가: room5 (Fable, 12-17 10:05)
-- 상태: 완료(눈 확인 제외) (PC, 12-17 10:30) → RESULT_PREP '검출 시드가 빈약한 방'. PSNR 32.940(+0.15), 반투명 97.0%, 검출 벽 VR5 36.3 ≤ 40.0, 바닥·천장 비침 약 절반 → 규칙 셋 통과. SuperSplat 눈 확인 남음(브라우저 창 필요). v11 seed 1 진행 (PC, 10:30, v11_detect_fso06_s1)
+- 상태: 완료(눈 확인 제외) (PC, 12-17 10:30) → RESULT_PREP '검출 시드가 빈약한 방'. PSNR 32.940(+0.15), 반투명 97.0%, 검출 벽 VR5 36.3 ≤ 40.0, 바닥·천장 비침 약 절반 → 규칙 셋 통과. SuperSplat 눈 확인 남음(브라우저 창 필요). v11 seed 1 완료 (PC, 11:35): PSNR 25.842, 도면 면 새 시점 벽 3.21(기준선 5.00±0.84)·VR9 47.8(59.9±1.5) 우위 확정, VR5 19.08 은 기준선과 같거나 약간 나쁨(규칙 18.52 초과) → 부분 확정
 - 설정: room5 에 walls.detect auto + flat_seed + flat_seed_opacity 0.6, Brush seed 42, 평가 final_v3/eval_list_room5.txt(174장). 대조군 v0_base room5(final_v2 data_clean, 무시드): PSNR 32.794, SSIM .9362, 반투명 96.9%.
 - 통과(셋 모두): PSNR ≥ 32.69, 반투명 ≤ 97.9%, 검출 벽 VR5(--support 5) 가 v0_base room5 보다 높지 않음. 불통과: PSNR −0.1 dB 초과 하락 또는 SuperSplat 에서 방 한가운데 판. 통과 → 검출 경로 기본 켬 후보. 불통과 → 면 신뢰도 게이트(지지 면적·카메라 범위 안쪽 면 제외) 먼저.
 - 함께: v0_seed1~3 을 --support 5 로 두 자에 재서 필터 건 자의 잡음 폭(CPU). 그 뒤 v11 seed 1 1회로 (b) 확정 여부.
