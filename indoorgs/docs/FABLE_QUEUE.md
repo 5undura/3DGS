@@ -178,6 +178,11 @@
 
 - [일반화·S, 보류] 성긴 사진에서 벽 검출: `walls/detect.py DetectOpts.min_len` 1.0 → 0.7 을 성긴 모델(점 수 기준, 예 < 30,000)에서만. photo62 0 → 1 벽, 나머지 6개 모델 그대로(게이트 없이 주면 corridor12 7 → 9). 효과 작음(0.76 m 토막 1개), 게이트 기준 표본 2개뿐.
 
+### P21. room3 PSNR 이득 확정 (Fable, 12-17 21:50)
+- 상태: 대기 (GPU 가 비었을 때, 약 40분)
+- 할 일: room3 무시드(`v17_room3_noseed`)·기본값(`v17_room3_det`) 을 Brush `--seed 1`·`--seed 2` 로 각각 반복(4런, `train.extra_args`). 새 폴더 `C:/3DGS/exp_prep/v27_room3_*`.
+- 판정: 세 seed 평균 차 ≥ +0.15 면 room3 PSNR 이득 확정, 그 밖이면 "방 잡음 안" 으로 RESULT_PREP 358·376행 정리. room6 실측 sd 0.09~0.13 이라 방 PSNR 판정은 seed 3개 이상.
+
 ### P20. 저장소 검토 7회차: 테스트 (Fable, 12-17 19:00, 읽기 전용, CPU 전체 실행 758 통과 / 15 건너뜀 / 149초)
 - 상태: 1·2·3·8 완료 (PC, 12-17 19:45, 테스트 768 통과). 4·5·6·7 대기
 - 1 [테스트·높음, M] 새 기본값(detect auto + flat_seed)이 실제로 train 까지 이어지는 테스트가 없음: stranger 테스트 모델이 점 23~28개라 "no planes detected" → data_seed 안 씀, `test_z_detect_walls.py:447` 은 prep.build 를 가짜로 끊음 — `tests/test_t_generic.py:252-312`. → box_room 모델(임의 스케일)로 cli run: Brush 가 data_prep 을 받고 init.ply 존재, stats `prep.flat_seed.seeds > 0`, 시드 크기 = 0.08 m / m_per_unit. → **완료**: `test_new_defaults_reach_brush_with_flat_seed`(설정 없이 walls → train: Brush 가 data_prep 을 받고, init.ply 끝 10개 시드 크기 = 0.08 m / m_per_unit, 불투명도 0.6 로그).
