@@ -353,13 +353,26 @@ def list_photos(folder: Path) -> list[Path]:
                   key=lambda f: f.name.lower())
 
 
+def camera_groups(files: list[Path]) -> dict:
+    """{"key": {file: (model, focal) | None}, "groups": [((model, focal), count), ...] largest first, no-EXIF left out}."""
+    from .. import exif
+    key = {f: exif.camera_key(exif.camera_info(f)) for f in files}
+    cnt: dict = {}
+    for k in key.values():
+        if k is not None:
+            cnt[k] = cnt.get(k, 0) + 1
+    return {"key": key, "groups": sorted(cnt.items(), key=lambda kv: (-kv[1], str(kv[0])))}
+
+
 def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], None] = print,
-                jpeg_quality: int = 95) -> dict:
+                jpeg_quality: int = 95, mixed_cameras: str = "largest") -> dict:
     """Photo folder -> frames/f_<5-digit>_<6-digit photo index>.jpg like pick_frames, done.json dict (fps 1: one photo
     = one "second", so time-based code sees capture order). JPEGs that are upright as stored are copied byte for byte
     (EXIF focal length stays for COLMAP); others are decoded with their EXIF orientation applied (cv2) and re-saved,
     so every saved frame is upright; photos whose size differs from the most common size are left out (COLMAP
-    gets one camera per section). Thinned evenly by order to max_frames (0 = all)."""
+    gets one camera per section). Photos whose EXIF camera model / focal length differ (phone 0.5x + 1x, two phones) are
+left out too except the largest group (mixed_cameras "largest"; "all" = warn only; photos with no EXIF are kept).
+Thinned evenly by order to max_frames (0 = all)."""
     import cv2
     import numpy as np
     files = list_photos(folder)
@@ -381,6 +394,26 @@ def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], N
     if other:
         log(f"photos with another size/orientation than {main[1]}x{main[0]} left out: {other} "
             "(turn them all the same way, or put them in their own section)")
+    cams = camera_groups(keep)
+    cam_out = 0
+    if len(cams["groups"]) > 1:
+        desc = ", ".join(f"{m} {f if f is not None else '?'} mm: {n}" for (m, f), n in cams["groups"])
+        n_keyed = sum(n for _, n in cams["groups"])
+        if mixed_cameras == "largest" and cams["groups"][0][1] * 2 < n_keyed:
+            log(f"warning: photos from {len(cams['groups'])} cameras/focal lengths ({desc}), none with half the photos "
+                "(zoom lens?); all kept. COLMAP uses one camera per section, so registration may fail: fix the zoom, "
+                "or put each camera/lens in its own section")
+        elif mixed_cameras == "largest":
+            big = cams["groups"][0][0]
+            before = len(keep)
+            keep = [f for f in keep if cams["key"][f] in (None, big)]
+            cam_out = before - len(keep)
+            log(f"warning: photos from {len(cams['groups'])} cameras/lenses ({desc}); kept the largest group, "
+                f"left out {cam_out}. COLMAP uses one camera per section: put each camera/lens in its own section "
+                "(or extract.mixed_cameras: all to keep them)")
+        else:
+            log(f"warning: photos from {len(cams['groups'])} cameras/lenses ({desc}); COLMAP uses one camera per "
+                "section, so registration may fail (extract.mixed_cameras: largest, or one section per camera)")
     idx = list(range(len(keep)))
     if max_frames and len(keep) > max_frames:
         idx = sorted({int(round(v)) for v in np.linspace(0, len(keep) - 1, max_frames)})
@@ -403,7 +436,8 @@ def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], N
         buf.tofile(str(dst))
     log(f"done: {len(idx)} photos from {folder} ({copied} JPEGs copied as they are, {len(idx) - copied} re-saved)")
     return {"version": 1, "source": "images", "folder": str(folder), "fps": 1.0, "total_frames": len(keep),
-            "count": len(idx), "size": [int(main[1]), int(main[0])], "left_out": {"unreadable": len(bad), "other_size": other},
+            "count": len(idx), "size": [int(main[1]), int(main[0])], "left_out": {"unreadable": len(bad), "other_size": other, "other_camera": cam_out},
+            "cameras": [[m, f, n] for (m, f), n in cams["groups"]],
             "names": [keep[i].name for i in idx], "args": {"max_frames": max_frames}}
 
 
@@ -473,7 +507,8 @@ class Extract(Stage):
             old = move_aside(frames)
             ctx.log(f"unfinished frames -> moved to {old.name}, retrying")
         try:
-            done = pick_photos(folder, frames, ctx.project.cfg.extract.max_photos, ctx.log)
+            done = pick_photos(folder, frames, ctx.project.cfg.extract.max_photos, ctx.log,
+                               mixed_cameras=ctx.project.cfg.extract.mixed_cameras)
         except Exception as ex:  # noqa: BLE001
             old = move_aside(frames) if frames.exists() else None
             return StageResult(False, f"photo import failed: {ex} (partial results {old.name if old else '-'})")

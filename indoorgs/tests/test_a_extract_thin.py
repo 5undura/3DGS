@@ -159,3 +159,88 @@ def test_photo_limit_is_max_photos(tmp_path):
     assert config.parse(base).extract.max_photos == 0
     with pytest.raises(config.ConfigError, match="max_photos"):
         config.parse({**base, "extract": {"max_photos": 10}})
+
+
+def _jpeg_with_exif(path, model: str | None, focal: float | None, w=64, h=48, big_endian=False):
+    """cv2 JPEG + a hand-built APP1 EXIF (IFD0 Model, Exif IFD FocalLength)."""
+    import struct
+    import cv2
+    import numpy as np
+    ok, buf = cv2.imencode(".jpg", np.full((h, w, 3), 128, np.uint8))
+    jpg = buf.tobytes()
+    if model is None and focal is None:
+        path.write_bytes(jpg)
+        return
+    bo = ">" if big_endian else "<"
+    mb = (model or "").encode() + b"\0"
+    # layout: header(8) | IFD0 at 8: 2 entries (12 each) + next(4) = 30 -> 38 | ExifIFD at 38: 1 entry = 18 -> 56 |
+    # model string at 56 | rational after it
+    ifd0_n = (1 if model else 0) + 1
+    ifd0_size = 2 + 12 * ifd0_n + 4
+    exif_off = 8 + ifd0_size
+    exif_size = 2 + 12 * (1 if focal else 0) + 4
+    data_off = exif_off + exif_size
+    model_off = data_off
+    rat_off = model_off + len(mb)
+    t = (b"MM" if big_endian else b"II") + struct.pack(bo + "HI", 42, 8)
+    t += struct.pack(bo + "H", ifd0_n)
+    if model:
+        t += struct.pack(bo + "HHII", 0x0110, 2, len(mb), model_off)
+    t += struct.pack(bo + "HHII", 0x8769, 4, 1, exif_off) + struct.pack(bo + "I", 0)
+    t += struct.pack(bo + "H", 1 if focal else 0)
+    if focal:
+        t += struct.pack(bo + "HHII", 0x920A, 5, 1, rat_off)
+    t += struct.pack(bo + "I", 0)
+    t += mb
+    if focal:
+        t += struct.pack(bo + "II", int(round(focal * 100)), 100)
+    seg = b"Exif\0\0" + t
+    path.write_bytes(jpg[:2] + b"\xff\xe1" + struct.pack(">H", len(seg) + 2) + seg + jpg[2:])
+
+
+def test_exif_camera_info(tmp_path):
+    from indoorgs import exif
+    p = tmp_path / "a.jpg"
+    _jpeg_with_exif(p, "Pixel 8", 6.9)
+    assert exif.camera_info(p) == {"model": "Pixel 8", "focal": 6.9}
+    _jpeg_with_exif(p, "iPhone", 2.2, big_endian=True)
+    assert exif.camera_key(exif.camera_info(p)) == ("iPhone", 2.2)
+    _jpeg_with_exif(p, None, None)
+    assert exif.camera_info(p) == {} and exif.camera_key({}) is None
+    (tmp_path / "b.jpg").write_bytes(b"\xff\xd8\xff\xe1\xff\xff garbage")
+    assert exif.camera_info(tmp_path / "b.jpg") == {}
+
+
+def test_pick_photos_mixed_cameras(tmp_path):
+    """P14-4: phone 1x + 0.5x in one folder -> keep the largest group (no-EXIF photos kept); 'all' only warns."""
+    from indoorgs.stages.extract import pick_photos
+    src = tmp_path / "photos"
+    src.mkdir()
+    for i in range(6):
+        _jpeg_with_exif(src / f"a{i}.jpg", "Phone", 6.9)
+    for i in range(3):
+        _jpeg_with_exif(src / f"b{i}.jpg", "Phone", 2.2)
+    _jpeg_with_exif(src / "c.jpg", None, None)
+    logs = []
+    d = pick_photos(src, tmp_path / "f1", 0, logs.append)
+    assert d["count"] == 7 and d["left_out"]["other_camera"] == 3
+    assert d["cameras"][0] == ["Phone", 6.9, 6] and not any(n.startswith("b") for n in d["names"])
+    assert any("2 cameras/lenses" in m and "left out 3" in m for m in logs)
+    logs.clear()
+    d = pick_photos(src, tmp_path / "f2", 0, logs.append, mixed_cameras="all")
+    assert d["count"] == 10 and d["left_out"]["other_camera"] == 0 and any("warning" in m for m in logs)
+    # zoom: no group with half the photos -> keep all, warn
+    for i in range(4):
+        _jpeg_with_exif(src / f"z{i}.jpg", "Phone", 10 + i)
+    for i in range(2, 6):
+        (src / f"a{i}.jpg").unlink()
+    logs.clear()
+    d = pick_photos(src, tmp_path / "f3", 0, logs.append)
+    assert d["left_out"]["other_camera"] == 0 and any("zoom" in m for m in logs)
+
+
+def test_mixed_cameras_config():
+    base = {"sections": [{"name": "a", "video": "x"}]}
+    assert parse(base).extract.mixed_cameras == "largest"
+    with pytest.raises(ConfigError):
+        parse({**base, "extract": {"mixed_cameras": "first"}})

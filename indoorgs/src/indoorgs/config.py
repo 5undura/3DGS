@@ -61,6 +61,8 @@ class ExtractCfg:
     # photo folders (sections[].images): limit on photos kept (0 = all). Separate from max_frames: a photo set is already
     # a selection, and 3,000 photos silently cut to 1,100 surprised (P14-5)
     max_photos: int = 0
+    # photo folder mixing cameras/lenses (EXIF model + focal length): "largest" keeps the largest group, "all" warns only
+    mixed_cameras: str = "largest"
 
 
 @dataclass
@@ -965,6 +967,8 @@ def parse(data: dict) -> ProjectConfig:
     mp = cfg.extract.max_photos
     if isinstance(mp, bool) or not isinstance(mp, int) or mp < 0 or 0 < mp < 50:
         raise ConfigError(f"extract.max_photos = {mp!r}: 0 (all) or an integer >= 50")
+    if cfg.extract.mixed_cameras not in ("largest", "all"):
+        raise ConfigError(f"extract.mixed_cameras = {cfg.extract.mixed_cameras!r}: largest | all")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0 (no limit) or an integer >= 50")
