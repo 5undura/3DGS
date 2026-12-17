@@ -61,7 +61,7 @@ def test_stage_skips_for_import_and_route_free_external(built, tmp_path):
     pr, _ = built
     rows = {(s, st): v for s, st, v in status(pr)}
     assert rows[("r3", "extract")] == "skip" and rows[("r3", "prior")] == "skip" and rows[("r3", "poses")] == "skip"
-    assert rows[("r3", "register")] == "done" and rows[("r3", "walls")] == "skip"
+    assert rows[("r3", "register")] == "done" and rows[("r3", "walls")] == "todo"   # detect auto (default)
     from indoorgs.stages.register import route_free
     sec, sp = next((s, p) for s, p in pr.sections() if s.name == "r3")
     assert route_free(SimpleNamespace(project=pr, section=sec, paths=sp)) == "import"

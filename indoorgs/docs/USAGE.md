@@ -293,8 +293,8 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 3. `train: {trainer: lichtfeld}` — LichtFeld MRNF (GPL, 별도 설치)
 4. `train: {exposure: true}` — 사진마다 밝기 보정 (SfM 점 색이 사진끼리 같도록 이득을 맞춤, `trainers/prep.py`). 기본은 밝기만(`exposure_mode: luma`), 색까지는 `rgb` (corridor12 에서 벽이 노랗게 됨). 건물 전체는 `joint: {exposure: true}` (1920 으로 줄여 저장)
 5. `train: {sor: true}` — 이웃에서 멀리 떨어진 SfM 점 제거 (K 5, 평균 + 1.3 표준편차). 벽 seed 점은 남김
-6. `train: {flat_seed: true}` (`walls.seed` 와 함께) — 벽 seed 점을 처음부터 납작하고 거의 불투명한 가우시안으로 시작 (`init.ply`, Brush 가 읽음)
-7. `walls: {detect: auto}` (12-16, 실험용, 기본 끔) — 도면이 없는 구간도 모델에서 벽·바닥·천장을 찾아 초기 점·비침 % 를 만듦 (`walls/detect.py`).
+6. `train: {flat_seed: true}` (12-17 부터 기본 켬, `walls.seed` 와 함께) — 벽 seed 점을 처음부터 납작하고 거의 불투명한 가우시안으로 시작 (`init.ply`, Brush 가 읽음)
+7. `walls: {detect: auto}` (12-17 부터 기본 켬, 끄려면 `detect: off`) — 도면이 없는 구간도 모델에서 벽·바닥·천장을 찾아 초기 점·비침 % 를 만듦 (`walls/detect.py`).
    먼저 로그의 "detected N walls … rejected …" 와 `walls\planes.json` `detect` 를 확인 (가구 앞면이 벽으로 잡히면 안 됨). 6 과 함께 쓰면 비교가 쉬움.
    이미 있는 PLY 의 비침 % 도 `measure.py <ply> walls\planes.json data_clean` 으로 같은 면에서 잴 수 있음 (frame 자동 적용)
 4~6 은 `data_prep/` 를 만들어 거기서 학습한다 (`prep.json` 에 기록, 설정이 같으면 다시 안 만듦). 결과 `stats.json` 의 `prep`.

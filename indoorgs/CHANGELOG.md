@@ -5,8 +5,16 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
-### Plan-free walls (off by default)
-- `walls.detect: auto` (default `off`): sections without a floor plan, or not registered in plan coordinates, find
+### Plan-free walls, on by default (12-17)
+- **Default change:** `walls.detect: auto` and `train.flat_seed: true` (`flat_seed_opacity: null` = 0.9 on plan
+  planes, 0.6 on detected planes). Measured against no-seed runs on one building (corridor + 3 rooms, gimbal video):
+  wall see-through in new views 16 → 3% (corridor), 10 → 0% (room4), PSNR equal or higher; fake planes injected
+  into the seeds are made transparent by training; end-to-end run without a plan removes < 2% in cleanup. Sections
+  where detection finds nothing train exactly as before. Opposite-facing detected walls < 30 cm apart keep seeds
+  only on a face with SfM points and a camera on its side. flat_seed is Brush only (LichtFeld: off, logged).
+  Not yet checked on other buildings or phone photos: set `walls: {detect: off}` / `train: {flat_seed: false}` for
+  the old behaviour. `detect: off` written bare in YAML (read as false) is accepted.
+- `walls.detect: auto`: sections without a floor plan, or not registered in plan coordinates, find
   walls, floor and ceiling in the model itself (`walls/detect.py`): level from the gimbal camera axes and the floor,
   metric from camera height (`register.route_free_camera_height`), dominant wall directions from local point normals,
   walls kept only with enough points, length and height, with cameras on one side and no farther wall right behind

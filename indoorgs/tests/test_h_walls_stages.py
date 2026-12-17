@@ -100,7 +100,7 @@ def test_walls_stage_refits_and_seeds(tmp_path, monkeypatch):
 
 
 def test_walls_stage_skips_without_plan_coords(tmp_path):
-    p, ctx, _ = setup(tmp_path)
+    p, ctx, _ = setup(tmp_path, extra="walls: {detect: off}\n")     # detect auto (default) would take over
     (ctx.paths.colmap / "register.json").write_text(json.dumps({"version": 1, "mapper": "mapper"}))
     assert not walls_stage.Walls().applies(ctx)
     assert not snap_stage.Snap().applies(ctx)
@@ -355,7 +355,7 @@ def test_train_stage_falls_back_to_data_clean(tmp_path, monkeypatch):
 def test_rerun_moves_walls_outputs_when_walls_no_longer_applies(tmp_path, monkeypatch):
     """If register is rerun and the section leaves plan coords, walls/ and data_seed move to _prev_ even though Walls
     doesn't apply."""
-    p, ctx, _ = setup(tmp_path)
+    p, ctx, _ = setup(tmp_path, extra="walls: {detect: off}\n")
     ctx.paths.walls.mkdir(parents=True)
     ctx.paths.planes_json.write_text("{}")
     (ctx.paths.data_seed / "sparse" / "0").mkdir(parents=True)

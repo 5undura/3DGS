@@ -357,7 +357,9 @@ class TrainCfg:
     # docs/BRUSH_INIT_CHECK.md). Only when training on data_seed; other points start as Brush would start them
     # Brush only (LichtFeld does not read init.ply: off with a log line).
     # flat_seed_opacity null = by path: 0.9 on plan planes, 0.6 on walls.detect planes (RESULT_PREP v11, P12)
-    flat_seed: bool = False
+    # Default on since 12-17 (P16: no-seed A/B on corridor + 2 rooms, fake-plane test, end-to-end run, RESULT_PREP).
+    # No seed points in a section -> off for that section (stages/walls.seed_usable)
+    flat_seed: bool = True
     flat_seed_opacity: float | None = None
     # seed thickness along the wall normal in metres (null = 0.005, flat). Set = seed_spacing (0.08) for a round,
     # not-flat control (same opacity) to tell shape from opacity
@@ -470,8 +472,9 @@ class WallsCfg:
     depth_seed_min_frames: int = 2
     # Plan-free planes (12-16, walls/detect.py): "auto" = sections without a floor plan or plan coords detect walls,
     # floor and ceiling from the model (level + camera-height scale, Manhattan walls) and get planes.json, data_seed
-    # and see-through % like plan sections (snap/repair stay plan-only). "off" (default until measured on real data)
-    detect: str = "off"
+    # and see-through % like plan sections (snap/repair stay plan-only). Default "auto" since 12-17 (P16, measured on one
+    # building: 3 rooms + corridor, gimbal video). "off" = no planes without a floor plan. Plan sections ignore it
+    detect: str = "auto"
     # detection thresholds, e.g. {top_cam: 1.15, min_len: 0.8}: any field of walls/detect.py DetectOpts (names and
     # defaults are listed there); unknown names are an error
     detect_opts: dict = field(default_factory=dict)
@@ -939,6 +942,8 @@ def parse(data: dict) -> ProjectConfig:
             for v in (wd.depth_seed_cell, wd.depth_seed_max_frac, wd.depth_seed_plane_tol)):
         raise ConfigError("walls.depth_seed*: depth_seed is true/false, min_sfm·min_frames are integers >= 1, "
                           "cell·max_frac·plane_tol are numbers > 0")
+    if wd.detect is False or wd.detect is True:     # YAML reads bare off/on as booleans ("detect: off")
+        wd.detect = "auto" if wd.detect else "off"
     if wd.detect not in WALLS_DETECT:
         raise ConfigError(f"walls.detect = {wd.detect!r}: one of {list(WALLS_DETECT)}")
     if not isinstance(wd.detect_opts, dict):

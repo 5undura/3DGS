@@ -111,6 +111,37 @@ def seed_sources(wc) -> tuple[str, ...]:
     return ("fit", "infer", "fit_scaled") if getattr(wc, "seed_scaled", False) else ("fit", "infer")
 
 
+THIN_PAIR_GAP = 0.30     # m: opposite-facing detected walls closer than this = the two faces of one partition
+THIN_PAIR_BAND = 0.06    # m: SfM support band around a face
+
+
+def thin_pair_drops(planes, xyz, centers, min_points: int) -> list[dict]:
+    """Detected walls facing opposite ways less than THIN_PAIR_GAP apart, overlapping (P16 guard). Each face keeps its
+    seeds only if it has >= min_points SfM points within ±THIN_PAIR_BAND inside its extent and at least one camera on
+    its own side (normal side) over its extent; else it is listed with drop=True (kept for display, no seeds).
+    Metric frame (planes, xyz, centers in metres)."""
+    walls = [q for q in planes if q.kind == "wall"]
+    out = []
+    for i, a in enumerate(walls):
+        for b in walls[i + 1:]:
+            if float(a.n @ b.n) > -0.9:
+                continue
+            gap = abs(a.d + b.d)
+            if gap >= THIN_PAIR_GAP:
+                continue
+            cb = b.point(b.size[0] / 2, b.size[1] / 2)
+            if not a.contains_uv(a.uv(cb[None]), margin=0.5)[0]:
+                continue
+            for f in (a, b):
+                inside = f.contains_uv(f.uv(xyz)) if len(xyz) else np.zeros(0, bool)
+                support = int(np.sum(inside & (np.abs(f.signed_dist(xyz)) < THIN_PAIR_BAND))) if len(xyz) else 0
+                cams = int(np.sum((f.signed_dist(centers) > THIN_PAIR_BAND)
+                                  & f.contains_uv(f.uv(centers), margin=1.0))) if len(centers) else 0
+                out.append({"id": f.id, "pair": (b if f is a else a).id, "gap_m": round(gap, 3), "support": support,
+                            "cameras": cams, "drop": support < min_points or cams == 0})
+    return out
+
+
 def seed_usable(ctx: StageContext) -> tuple[bool, str]:
     """Whether train may use data_seed, and why. Conditions: wall feature applies to this section (plan coords,
     walls.enabled), walls.seed is on, and the source model identity in planes.json matches the current data_clean
@@ -132,6 +163,10 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
         return False, f"failed to read planes.json: {e}"
     if not _source_matches(ctx, d):
         return False, f"planes.json is from {planes_source(d)} planes but this section is now {walls_mode(ctx)}"
+    if walls_mode(ctx) == "detect" and not (d.get("seed") or {}).get("n_added"):
+        # 12-17 P16 guard: detection gave no seed points -> train exactly as without walls (else flat_seed would
+        # still rewrite every point into init.ply)
+        return False, "no wall seed points (nothing detected or no fitted planes)"
     now = model_identity(source_dir(ctx) / "sparse" / "0")
     if not rec or rec != now:
         return False, "data_seed source model differs from current data_clean (diagnose/register rerun?)"
@@ -386,6 +421,16 @@ class Walls(Stage):
             if seed_dir.exists():
                 ctx.log(f"incomplete data_seed moved to {move_aside(seed_dir).name}")
             trusted = [q for q, i in zip(fitted_f, info) if i.get("source") in seed_sources(wc)]
+            if fitted_f:
+                pairs = thin_pair_drops(fitted_f, xyz_f, centers, opts.min_points)
+                if pairs:
+                    out["thin_pairs"] = pairs
+                    for r in pairs:
+                        ctx.log(f"thin partition {r['id']} / {r['pair']} {r['gap_m'] * 100:.0f} cm apart: support "
+                                f"{r['support']}, cameras on its side {r['cameras']}"
+                                + (" -> no seeds on this face" if r["drop"] else ""))
+                    gone = {r["id"] for r in pairs if r["drop"]}
+                    trusted = [q for q in trusted if q.id not in gone]
             try:
                 if not wc.seed:
                     sxyz, srgb, sinfo = np.zeros((0, 3)), np.zeros((0, 3), np.uint8), {"n_added": 0,

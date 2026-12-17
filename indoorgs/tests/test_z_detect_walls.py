@@ -284,9 +284,11 @@ def _setup(tmp_path, extra="", E=TRANSFORMS[1]):
     return p, StageContext(p, sec, paths, logs.append), logs
 
 
-def test_walls_stage_detect_off_by_default(tmp_path):
+def test_walls_stage_detect_auto_by_default(tmp_path):
     _, ctx, _ = _setup(tmp_path)
-    assert ctx.project.cfg.walls.detect == "off"
+    assert ctx.project.cfg.walls.detect == "auto" and ctx.project.cfg.train.flat_seed      # P16 default flip
+    assert walls_stage.Walls().applies(ctx) and walls_stage.walls_mode(ctx) == "detect"
+    _, ctx, _ = _setup(tmp_path / "off", "walls: {detect: off}\n")
     assert not walls_stage.Walls().applies(ctx)
     assert walls_stage.walls_mode(ctx) is None
 
@@ -332,6 +334,12 @@ def test_walls_stage_detect_auto(tmp_path, monkeypatch):
     assert ok, why
     assert st.is_done(ctx)
     assert walls_stage.seed_units(ctx) == pytest.approx(1 / d["frame"]["m_per_unit"])
+    # P16 guard: a detect run that found nothing must not hand data_seed to train (flat_seed would rewrite init.ply)
+    assert d["seed"]["n_added"] == 10
+    d["seed"]["n_added"] = 0
+    schemas.write_json(ctx.paths.planes_json, d)
+    ok, why = walls_stage.seed_usable(ctx)
+    assert not ok and "no wall seed points" in why
 
 
 def test_detect_seethrough_in_frame(tmp_path, monkeypatch):
@@ -442,6 +450,11 @@ def test_flat_seed_opacity_by_path_and_brush_only(tmp_path, monkeypatch, extra, 
     from indoorgs.stages import train as train_stage
     from indoorgs.trainers import prep
     _, ctx, logs = _setup(tmp_path, "walls: {detect: auto, seed: true}\ntrain:\n  flat_seed: true\n" + extra)
+
+    def fake_seed(planes, model, image_dir, spacing=0.08, **kw):   # synthetic room has no images to colour seeds
+        w = [q for q in planes if q.kind == "wall"][0]
+        return w.point(np.linspace(0.5, 2.5, 10), np.full(10, 1.0)), np.full((10, 3), 180, np.uint8), {"n_added": 10}
+    monkeypatch.setattr(seed_mod, "seed_points", fake_seed)
     assert walls_stage.Walls().run(ctx).ok
     seen = {}
 
@@ -458,3 +471,26 @@ def test_flat_seed_opacity_by_path_and_brush_only(tmp_path, monkeypatch, extra, 
         assert not seen.get("flat_seed") and any("does not read init.ply" in s for s in logs), logs[-5:]
     else:
         assert seen.get("flat_seed") and seen["flat_seed_opacity"] == want, (res.message, logs[-5:])
+
+
+def test_thin_partition_pair_guard():
+    """P16: opposite-facing detected walls < 30 cm apart keep seeds only on a face with SfM support and a camera on
+    its own side; a face seen from nowhere (e.g. the back of a plate or a mirror image) gets no seeds."""
+    from indoorgs.walls.planes import Plane
+    U, V = np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
+    a = Plane("auto:w0", "wall", "auto", np.array([0, -1.0, 0]), -2.0, np.array([0, 2.0, 0]), U, V, (4.0, 2.5))
+    b = Plane("auto:w1", "wall", "auto", np.array([0, 1.0, 0]), 2.2, np.array([0, 2.2, 0]), U, V, (4.0, 2.5))
+    far = Plane("auto:w2", "wall", "auto", np.array([0, 1.0, 0]), 3.0, np.array([0, 3.0, 0]), U, V, (4.0, 2.5))
+    rng = np.random.default_rng(0)
+    xa = np.c_[rng.uniform(0, 4, 200), np.full(200, 2.0), rng.uniform(0, 2.5, 200)]
+    xb = np.c_[rng.uniform(0, 4, 200), np.full(200, 2.2), rng.uniform(0, 2.5, 200)]
+    cams_a = np.c_[np.linspace(0.5, 3.5, 5), np.full(5, 0.5), np.full(5, 1.4)]     # in front of a (y < 2) only
+    rec = {r["id"]: r for r in walls_stage.thin_pair_drops([a, b, far], np.r_[xa, xb], cams_a, 60)}
+    assert set(rec) == {"auto:w0", "auto:w1"}                                      # w2 is 1 m away: no pair
+    assert rec["auto:w0"]["gap_m"] == pytest.approx(0.2) and not rec["auto:w0"]["drop"]
+    assert rec["auto:w1"]["cameras"] == 0 and rec["auto:w1"]["drop"]
+    cams_b = cams_a + [0, 3.0, 0]                                                  # now cameras on both sides
+    rec = {r["id"]: r for r in walls_stage.thin_pair_drops([a, b], np.r_[xa, xb], np.r_[cams_a, cams_b], 60)}
+    assert not rec["auto:w0"]["drop"] and not rec["auto:w1"]["drop"]
+    rec = {r["id"]: r for r in walls_stage.thin_pair_drops([a, b], xa, np.r_[cams_a, cams_b], 60)}
+    assert rec["auto:w1"]["support"] == 0 and rec["auto:w1"]["drop"]               # no SfM points on b

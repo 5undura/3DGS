@@ -113,6 +113,13 @@ https://superspl.at/editor (runs in the browser, nothing installed), or use `ind
 Results. Coordinates: floor at z = 0, z up; metres when a floor plan or `scale.known_length` was given, otherwise
 estimated from camera height (`register.route_free_camera_height`, 1.4 m).
 
+**Walls without a floor plan** (default since 12-17): IndoorGS finds walls, floor and ceiling in each section and
+starts training with flat seed Gaussians on them, which cuts see-through white walls. It was checked on one building
+(gimbal video) only. Walls not at right angles are skipped; glass, mirrors or large furniture fronts can be taken for
+a wall: check `sections/<s>/walls/planes.json` (`detect`) and the result, and set `walls: {detect: off}` if it looks
+wrong. If the camera was not held at about 1.4 m, set `register: {route_free_camera_height: <m>}`. The flat seeds
+need Brush (LichtFeld trains without them).
+
 Want a quality score? Set `joint: {holdout_frac: 0.1}`. Contiguous stretches of 10% of the images are held out,
 trained without and scored. This doubles joint time.
 
