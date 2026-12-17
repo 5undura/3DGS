@@ -34,9 +34,6 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
-- `indoorgs.colmap.period_shift.find_shift`: finds a block of images registered one corridor period away (entered
-  and left through jumps of the same length and direction) and proposes moving it back. Not wired into the
-  pipeline yet.
 - Review 12 fixes (first-time-user path):
   - `init` quotes section paths (`#`, `: ` in folder names broke project.yaml) and names sections from non-ASCII
     folders `photos1`, `video2` (printing which folder each is). It warns about missing inputs, a folder given as a

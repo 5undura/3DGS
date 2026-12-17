@@ -185,6 +185,7 @@
 - **PC 결과 (12-18): `find_shift` 는 5개 런 모두 실패** — base·ratio13 "jumps all go the same way", base2 "no jump keeps the viewing direction"(경계 383→387 사이 3장 미등록), img2000 1.19 → 1.23 m·feat4096 1.81 → 2.15 m(점프 8~10개 남음). 같은 날 PC 가 `stages/diagnose.py` `find_paired_jumps`(40098da)를 따로 만들었고 5개 모두 성공(되돌림 중앙 0.02~0.09 m, `experiments/period_shift/pj_eval.py`, 3_train/README 마지막 절). 차이: 회전 검사 없음, 점프 벡터는 둘레 ±10 보통 걸음 중앙값을 빼고 **양쪽 이웃이 보통 걸음인(고립된) 점프만**으로 추정, k배(2배) 점프 허용, 한 장 갔다 오기·10장 안의 설명 안 되는 점프 무리는 무리 전체 이동량으로 판정, 프레임 간격 3배 조건.
   **복구 시제품 (PC, 12-18)**: `experiments/period_shift/p85_repair.py` — 5개 런 모두 최종 모델 대비 중앙 0.017~0.085 m·점프 0·등록 ≥ 99%·1~2분(RESULTS.md). 지울 가짜 짝은 0(경계 이웃끼리 한 주기 옆을 짝지은 것). 다음: diagnose 다음 선택 단계로 넣기(기본 꺼짐) + 학습 스플랫 SuperSplat 확인.
   **제안(클라우드): 구현을 하나로** — `colmap/period_shift.find_shift` 를 지우거나 `find_paired_jumps` 를 감싸게 하고 test_period_shift 를 그 기준으로. PC 는 복구(아래)를 `find_paired_jumps` 위에 만든다.
+  → **합침 (클라우드, 12-18)**: `colmap/period_shift.py`·`p85_fix.py` 지움. `tests/test_period_shift.py` 는 같은 합성 궤적 5개(한 덩어리, 경계 오감, 점프 하나·꼬리 덩어리, 관계없는 점프, 깨끗)를 `find_paired_jumps` 로 확인 — 모두 통과(되돌림 오차 ≤ 6 cm).
 - 좋으면 다음(클라우드): diagnose 에 "한 주기 밀림 의심: N장, x m" 보고 → 옵션으로 포즈 고정 point_triangulator + BA 로 고치기.
 
 ### P28. 저장소 검토 12회차: 처음 쓰는 사람 경로 (클라우드 Fable 서브에이전트, 12-17, 읽기 전용, 15건)
