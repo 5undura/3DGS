@@ -89,3 +89,16 @@ def test_unsafe_image_names_rejected(bad):
     with pytest.raises(ValueError):
         check_image_name(bad)
     assert check_image_name("cam1/f_001.jpg") == "cam1/f_001.jpg"
+
+
+def test_read_model_rejects_unsafe_image_name(tmp_path):
+    """The reader itself refuses a model naming '../x.jpg' (not only the helper)."""
+    import numpy as np
+    from indoorgs.colmap import model as cm
+    m = cm.Model({1: cm.Camera(1, 1, 64, 48, np.array([50.0, 50, 32, 24]))},
+                 {1: cm.Image(1, np.array([1.0, 0, 0, 0]), np.zeros(3), 1, "../x.jpg")}, {})
+    cm.write_model(m, tmp_path / "sparse" / "0")
+    with pytest.raises(ValueError):
+        cm.read_model(tmp_path / "sparse" / "0")
+    with pytest.raises(ValueError):
+        cm.read_images(tmp_path / "sparse" / "0")

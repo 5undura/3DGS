@@ -177,6 +177,17 @@
 
 - [일반화·S, 보류] 성긴 사진에서 벽 검출: `walls/detect.py DetectOpts.min_len` 1.0 → 0.7 을 성긴 모델(점 수 기준, 예 < 30,000)에서만. photo62 0 → 1 벽, 나머지 6개 모델 그대로(게이트 없이 주면 corridor12 7 → 9). 효과 작음(0.76 m 토막 1개), 게이트 기준 표본 2개뿐.
 
+### P20. 저장소 검토 7회차: 테스트 (Fable, 12-17 19:00, 읽기 전용, CPU 전체 실행 758 통과 / 15 건너뜀 / 149초)
+- 상태: 2·8 완료 (PC, 12-17 19:15, 테스트 765 통과). 1·3·4·5·6·7 대기
+- 1 [테스트·높음, M] 새 기본값(detect auto + flat_seed)이 실제로 train 까지 이어지는 테스트가 없음: stranger 테스트 모델이 점 23~28개라 "no planes detected" → data_seed 안 씀, `test_z_detect_walls.py:447` 은 prep.build 를 가짜로 끊음 — `tests/test_t_generic.py:252-312`. → box_room 모델(임의 스케일)로 cli run: Brush 가 data_prep 을 받고 init.ply 존재, stats `prep.flat_seed.seeds > 0`, 시드 크기 = 0.08 m / m_per_unit.
+- 2 [테스트·높음, 실제 버그] `thin_pair_drops` 가 면 순서에 의존(10 m 벽 뒤 1 m 면이 먼저 오면 쌍을 못 잡음) — `stages/walls.py:118`. → **완료**: 양방향 겹침 검사 + 두 순서 테스트(옛 코드에서 실패 확인).
+- 3 [테스트·중간, S] thin-pair 가드의 stage 연결(`planes.json thin_pairs`, `seed.planes` 에서 빠짐, 양면 drop → n_added 0 → seed_usable False) 테스트 없음 — `stages/walls.py:424-433`.
+- 4 [테스트·중간] CI 가 이 저장소에서 안 돎: 워크플로가 `indoorgs/.github/workflows/tests.yml`(하위 폴더라 GitHub 무시, 공개 내보내기에서만 동작). 이 PC venv 에 httpx 가 없어 GUI 테스트 57개가 안 돌고 오늘 GUI·보안 수정(CSP 등)이 자동 검증 없이 푸시됨. → 루트 `.github/workflows` 에 `working-directory: indoorgs` 사본(S), venv 에 `pip install httpx`(사용자 확인).
+- 5 [테스트·중간, S] 공개 CI 에서 조용히 빠질 테스트: `tools/layout_v4.json`(패키지 밖) 없으면 20개 skip, Pillow 가 extras 에 없어 `test_z_corridor_match.py:89` skip. → CI 에 `pytest -rs` + 건너뜀 상한, 테스트용 작은 layout 을 `tests/data`, dev 에 pillow.
+- 6 [테스트·중간, S~M] Windows 손자 프로세스 종료(COLMAP.bat → colmap.exe) 테스트가 Windows 에서 skip — `tests/test_a_runner_timeout.py:33`. → tasklist 로 확인.
+- 7 [테스트·낮음, S] 시간 29% 가 실험 스크립트 테스트 2개(`test_z_learned_reloc.py:125,143`, 각 21초) → 카메라·점 수 줄이거나 slow 표시. 흔들림 위험: `test_o_revisit.py:455-472`(2.5초 안 로그), `test_f_rerun.py:185-199`(sleep 0.5).
+- 8 [테스트·낮음] 작은 빈틈 → **완료**: walls.detect YAML true/false/auto, `read_model`/`read_images` 가 `../x.jpg` 모델 거부. 남은 것: `test_t_generic.py:335` 에 yaw 있는 F + 카메라 중앙 xy ≈ 0.
+
 ### P18. 저장소 검토 6회차: 보안 (Fable, 12-17 16:00, 읽기 전용, 스크래치에서 CPU 로 재현)
 - 상태: 1·4·5 완료 (PC, 12-17 16:20, 테스트 통과). 2 완료 (클라우드, 12-17): GET `/api/settings/lingbot` 은 파일만 확인(실행 없음, 'torch/CUDA not checked'), torch 검사는 새 'Check torch/CUDA' 버튼 → POST `/api/settings/lingbot/probe` 만. probe 는 `lingbot.unsafe_python` 이 상대·UNC·프로젝트 폴더 안 경로면 400 으로 거부. 남은 것(M): 남이 만든 프로젝트 첫 열기 경고·`~/.indoorgs/` 신뢰 표시, CLI `indoorgs check` 는 그대로 실행(사용자가 직접 부름). 3·6·7 대기(클라우드). 원격(웹 페이지·DNS rebinding) 공격면은 막혀 있음(127.0.0.1, Host·Origin·Sec-Fetch 검사 실행 확인). 남은 위험은 "남이 준 폴더"·"같은 PC 다른 사용자"
 - 1 [보안·높음] COLMAP 모델의 이미지 이름이 검사 없이 경로로 쓰여 data/images 밖에 파일이 써짐(`../../payload.bat` 재현) — `colmap/import_model.py:82,105`, `trainers/prep.py:293,308,460`, `stages/joint.py:208`. → **완료**: `colmap/model.py check_image_name` — 모델을 읽을 때 절대 경로·드라이브·`..` 이름은 오류(하위 폴더는 허용).

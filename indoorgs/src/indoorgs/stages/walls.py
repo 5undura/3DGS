@@ -129,8 +129,10 @@ def thin_pair_drops(planes, xyz, centers, min_points: int) -> list[dict]:
             gap = abs(a.d + b.d)
             if gap >= THIN_PAIR_GAP:
                 continue
-            cb = b.point(b.size[0] / 2, b.size[1] / 2)
-            if not a.contains_uv(a.uv(cb[None]), margin=0.5)[0]:
+            ca, cb = a.point(a.size[0] / 2, a.size[1] / 2), b.point(b.size[0] / 2, b.size[1] / 2)
+            # overlap either way (12-17 Fable: one direction only missed a short face behind a long wall when the
+            # short one came first)
+            if not (a.contains_uv(a.uv(cb[None]), margin=0.5)[0] or b.contains_uv(b.uv(ca[None]), margin=0.5)[0]):
                 continue
             for f in (a, b):
                 inside = f.contains_uv(f.uv(xyz)) if len(xyz) else np.zeros(0, bool)

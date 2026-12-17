@@ -494,3 +494,26 @@ def test_thin_partition_pair_guard():
     assert not rec["auto:w0"]["drop"] and not rec["auto:w1"]["drop"]
     rec = {r["id"]: r for r in walls_stage.thin_pair_drops([a, b], xa, np.r_[cams_a, cams_b], 60)}
     assert rec["auto:w1"]["support"] == 0 and rec["auto:w1"]["drop"]               # no SfM points on b
+
+
+@pytest.mark.parametrize("order", [0, 1])
+def test_thin_pair_guard_any_order(order):
+    """Fable 12-17: a 1 m face 20 cm behind a 10 m wall, seen from nowhere, is dropped whichever comes first."""
+    from indoorgs.walls.planes import Plane
+    U, V = np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
+    long_ = Plane("auto:w0", "wall", "auto", np.array([0, -1.0, 0]), -2.0, np.array([0, 2.0, 0]), U, V, (10.0, 2.5))
+    short = Plane("auto:w1", "wall", "auto", np.array([0, 1.0, 0]), 2.2, np.array([0, 2.2, 0]), U, V, (1.0, 2.5))
+    rng = np.random.default_rng(1)
+    x = np.c_[rng.uniform(0, 10, 400), np.full(400, 2.0), rng.uniform(0, 2.5, 400)]
+    cams = np.c_[np.linspace(0.5, 9.5, 9), np.full(9, 0.5), np.full(9, 1.4)]
+    planes = [long_, short] if order == 0 else [short, long_]
+    rec = {r["id"]: r for r in walls_stage.thin_pair_drops(planes, x, cams, 60)}
+    assert rec["auto:w1"]["drop"] and not rec["auto:w0"]["drop"]
+
+
+@pytest.mark.parametrize("val,want", [(False, "off"), (True, "auto"), ("auto", "auto")])
+def test_walls_detect_yaml_bools(val, want):
+    """YAML reads bare off/on as booleans: walls.detect accepts them (12-17)."""
+    from indoorgs import config
+    cfg = config.parse({"sections": [{"name": "a", "video": "a.mp4"}], "walls": {"detect": val}})
+    assert cfg.walls.detect == want
