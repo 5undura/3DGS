@@ -50,6 +50,16 @@ def test_diagnose_excludes_teleport(tmp_path):
     assert Diagnose().is_done(ctx)
 
 
+def test_diagnose_photo_input_keeps_jumps(tmp_path):
+    """Photo folders have no smooth capture order: a jump between consecutive names is warned, not dropped."""
+    p, ctx = setup(tmp_path, teleport_at=12)
+    ctx.paths.frames_done.write_text(json.dumps({"version": 1, "source": "images"}), encoding="utf-8")
+    assert Diagnose().run(ctx).ok
+    d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
+    assert "f_00013_000120.jpg" not in d["excluded"]
+    assert any("photo input" in w for w in d.get("warnings", []))
+
+
 def test_diagnose_space_and_prior(tmp_path):
     # room: x 0~2 (only images 0~20 inside), priors put only image 5 3 m away
     p, ctx = setup(tmp_path, mapper="pose_prior_mapper")

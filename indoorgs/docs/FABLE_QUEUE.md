@@ -163,6 +163,17 @@
 - PC 실험 B (A 통과 뒤, GPU 1회): corridor12 를 검출 면으로 walls.seed + flat_seed 학습, 비침은 final_v3 도면 면으로 측정. 벽 비침 ≤ 6% 이고 PSNR 손실 ≤ 0.1 dB 면 도면 없는 경로 채택 → room5 로.
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
+### P14. 저장소 검토 4회차: 일반화 — 낯선 데이터셋에서 막히는 곳 (Fable, 12-17 10:00, 읽기 전용, CPU 합성 데이터로 일부 확인)
+- 상태: 3 완료 (PC, 12-17 10:20, 테스트 733 통과, 새 테스트는 고치기 전 실패 확인). 나머지 대기(클라우드)
+- 1 [일반화·높음] 도면 없는 경로는 순정 COLMAP mapper 1회, 일부만 정합돼도 성공 — `stages/register.py:533-535,764,1238,1386,273-284`, `stages/qa.py:62-101`. 흰 벽·순서 없는 사진에서 모델이 쪼개지면 가장 큰 조각(예 600장 중 120장)으로 끝까지 가고 qa ok. → S: 등록 비율 < `register.min_registered_frac`(0.7) 이거나 모델 2개 이상이면 조각별 장수를 로그·report·qa 게이트에, exhaustive·구간 분할 안내. README "Robust registration for white walls" 는 "도면+경로가 있을 때" 로. L: 1차 자세를 자기 prior 로 쓰는 도면 없는 pair_verify.
+- 2 [일반화·높음, 실행 확인] cleanup(floaters) 이 도면 없는 구간에서 미터 상수를 COLMAP 임의 단위에 그대로 — `stages/snap.py:350-358`, `walls/cleanup.py:417-424` (cam_radius 0.2, cluster_voxel 0.10, iso_voxel 0.05, iso_m 0.15, big_min 0.05). 합성 복도: 1 단위 = 4.8 m 면 6.5% 제거(카메라 주변 0.96 m 구가 벽·바닥을 팜), 0.05 m 면 100% 제거. → `in_plan` 아니면 `auto_place.section_frame` scale 로 문턱을 나눠 넘김, 단위 못 구하면 camera·detached 끔, 0.05×·5× 단위 테스트.
+- 3 [일반화·중간, 실행 확인] diagnose 가 사진 세트의 정상 사진을 순간이동·회전 점프·excursion 으로 제외(서서 돌려 찍기 17%, 사진 산책 11%) — `stages/diagnose.py:519-536`. → **완료(PC)**: `frames/done.json` source "images" 면 세 규칙은 경고만.
+- 4 [일반화·중간] 구간당 카메라 1대 강제 — `stages/register.py:715` (`--ImageReader.single_camera 1`), `stages/extract.py:370`, `stages/fill.py:102`. 폰 0.5×+1× 섞기·폰 두 대면 내부 파라미터 공유로 정합이 깨지는데 경고 없음. → S: `pick_photos` 에서 EXIF FocalLength·Model 그룹 2개 이상이면 경고 + 가장 큰 그룹만. M: 그룹별 카메라.
+- 5 [일반화·중하] `extract.max_frames 1100`(영상 기본값)이 사진 폴더에도 적용 — `stages/extract.py:378-381,470`. 사진 3,000장 중 1,900장이 로그 한 줄로 빠짐. → 사진은 기본 상한 없음 또는 `extract.max_photos`, check·report 에 "N장 중 M장".
+- 6 [일반화·낮음] 긴 영상 하나는 경고 없이 성기게 — `stages/extract.py:105` (40분 영상 간격 중앙 2.17 s). → 간격 중앙 > 0.7 s 면 "영상을 나누거나 max_frames 올리기" 경고.
+- 7 [일반화·낮음] 사진 폴더에서 바닥을 못 찾으면 스케일이 프레임 간격 0.08 m 가정 — `colmap/auto_place.py:50-53`, `colmap/scale_cue.py` STEP_GUESS. 사진 간격 0.5 m 면 6배 작게. → source images 면 ROOM_GUESS 2.8 대체 + "스케일 불확실, scale.known_length" 경고.
+- 8 [일반화·낮음] 구간 이름으로 복도 판정("corr", "복도", "hall") — `colmap/known_length.py:217`, `placement.py:327-328`. → plan room kind 나 종횡비로.
+
 ### P13. 측정·대조군 바로잡기 (Fable 진단, 12-17 09:00)
 - 상태: 1 진행 (PC, v12_noseed 학습 중). 2 완료 (클라우드, 12-17): `measure.py --support 5` (± `--support-band 0.06`) — 새 시점·VR 비침을 SfM 점(track 있는 것만, 벽 seed 제외) 5개 이상 있는 칸만 센다. 학습 시점 비침은 그대로. 결과 json 에 `support`. 3 대기
 - 1 [PC] 진짜 무시드 대조군: `walls.seed: false` 로 data_clean 학습(v12_noseed). 지금까지 exp_prep 의 "기준선"은 모두 도면 시드 38,021개를 일반 점으로 넣은 data_seed 학습이었다.

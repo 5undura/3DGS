@@ -101,6 +101,14 @@ def frame_no(name: str) -> int | None:
     return int(m.group(2)) if m else None
 
 
+def _photo_input(ctx) -> bool:
+    """Section built from a photo folder (extract wrote source "images"), not a video."""
+    try:
+        return schemas.read_json(ctx.paths.frames_done).get("source") == "images"
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def find_teleports(names: list[str], C: np.ndarray, k: float = JUMP_FACTOR, top: int = JUMP_TOP) -> list[dict]:
     """Spots along capture order where speed jumps above k x median (fastest first, up to top).
     C: camera centers (N,3). Returns [{"from", "to", "speed_x_median", "frames"}]"""
@@ -520,18 +528,29 @@ class Diagnose(Stage):
         tel = set()
         for t in r["teleports"]:
             tel |= {t["from"], t["to"]}
-        by["teleports"] = tel
-        excluded |= tel
         rj = r["rotation_jumps"]
         rot = {s_["image"] for s_ in rj["spikes"]}
         for t in rj["jumps"]:
             rot |= {t["from"], t["to"]}
+        photos = _photo_input(ctx)
+        if photos and (tel or rot):
+            # photo sets: no smooth capture order (stand-and-turn, walk-and-snap) -> jumps are normal, warn only
+            # (12-17 review: 11~17% of correct photos dropped on synthetic photo walks)
+            from ..colmap.recover import ranges
+            warn.append(f"photo input: {len(tel)} position jumps / {len(rot)} rotation jumps between consecutive "
+                        f"names, not dropped (photos have no smooth capture order) ({ranges(tel | rot)})")
+            tel, rot = set(), set()
+        by["teleports"] = tel
+        excluded |= tel
         by["rotation_jumps"] = rot
         excluded |= rot
         exs = r["excursions"]
         # rotation only = may be a fast head turn (corridor 2) -> warning only
         ex_cut = [s_ for s_ in exs["short"] if s_.get("kind") != "rot"]
         ex_rot = [s_ for s_ in exs["short"] if s_.get("kind") == "rot"]
+        if photos and ex_cut:                 # capture-order rule too: photo sets warn only
+            warn.append(f"photo input: {len(ex_cut)} short excursions along name order, not dropped")
+            ex_cut = []
         exi = set().union(*[set(s_["images"]) for s_ in ex_cut]) if ex_cut else set()
         by["excursions"] = exi
         excluded |= exi
