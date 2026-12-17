@@ -439,7 +439,8 @@ class Walls(Stage):
                                                                                         "reason": "walls.seed off"}
                 elif trusted:
                     sxyz_f, srgb, sinfo = seed.seed_points(trusted, detect.transform_model(m, F), src / "images",
-                                                           spacing=wc.seed_spacing)
+                                                           spacing=wc.seed_spacing,
+                                                           skip_near_existing=wc.seed_skip_near)
                     sxyz = detect.apply(detect.invert(F), sxyz_f)
                 else:
                     sxyz, srgb, sinfo = np.zeros((0, 3)), np.zeros((0, 3), np.uint8), {"n_added": 0,

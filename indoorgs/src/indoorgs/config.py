@@ -424,6 +424,9 @@ class WallsCfg:
     enabled: bool = True             # refit floor plan plane positions with registered points (walls/planes.json)
     seed: bool = True                # plant initial points on planes -> train from data_seed/ (white wall holes·fog)
     seed_spacing: float = 0.08       # planted point spacing (m)
+    # detected planes only: do not plant a seed within this distance (m) of an existing SfM point (0 = plant all).
+    # 12-17: room6 floor/ceiling seeds duplicate a dense SfM floor (PSNR −0.08 dB with seeds)
+    seed_skip_near: float = 0.0
     # after training snap splats near walls onto planes -> splat_walls.ply. Off by default (weak evidence: +0.24 dB
     # with seed+retraining, mini3dgs 1 run = noise level. Snapping without retraining −4.4 dB)
     snap: bool = False
