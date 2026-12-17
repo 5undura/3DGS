@@ -5,6 +5,12 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Checks and CI (12-18)
+- `indoorgs run` names failed qa gates and warnings on the `result:` line.
+- Tests: Windows child-process-tree kill is tested on Windows too; two ~20 s tests marked `slow`; CI checks the skip
+  count and a minimum number of passed tests (`scripts/skip_cap.py`), Python 3.10-3.13; dev extras include Pillow.
+- GUI: a video upload cut off by the server (low disk) now says to check free disk space instead of only 'Upload failed'.
+
 ### Plan-free walls, on by default (12-17)
 - **Default change:** `walls.detect: auto` and `train.flat_seed: true` (`flat_seed_opacity: null` = 0.9 on plan
   planes, 0.6 on detected planes). Measured against no-seed runs on one building (corridor + 3 rooms, gimbal video):
