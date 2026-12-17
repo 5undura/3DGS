@@ -298,7 +298,7 @@ v12_noseed = `walls.seed: false` (data_clean, 점 1,508,968개, 시드 0) — PS
 
 ## 가짜 면 주입·의심 면 눈 확인 (12-17, P16 ①)
 
-`C:DGS\exp_prep14_fake_planes` = v11(검출 + flat 0.6, seed 42) data_seed 에 track 없는 가짜 판 2장(각 1×1 모델 단위 ≈ 1.9 m², 324점) 추가. 학습 후 판 ±3 cm(0.0216 단위) 안 가우시안을 판 위 칸(0.0575)에 불투명도 합성해 "덮임 > 0.5" 칸 비율을 셈(`diag/plate_map.py`). PSNR 25.840 (v11 과 같음).
+`C:\3DGS\exp_prep14_fake_planes` = v11(검출 + flat 0.6, seed 42) data_seed 에 track 없는 가짜 판 2장(각 1×1 모델 단위 ≈ 1.9 m², 324점) 추가. 학습 후 판 ±3 cm(0.0216 단위) 안 가우시안을 판 위 칸(0.0575)에 불투명도 합성해 "덮임 > 0.5" 칸 비율을 셈(`diag/plate_map.py`). PSNR 25.840 (v11 과 같음).
 
 | 판 | v14 (가짜 판 있음) | v11 (없음) | v12 무시드 | 판정 |
 |---|---|---|---|---|
@@ -309,7 +309,7 @@ v12_noseed = `walls.seed: false` (data_clean, 점 1,508,968개, 시드 0) — PS
 - 복도 `auto:w4`(y 13.86, 1.97×1.79): v11 22.6%, v12 21.6%, v0 20.4% — **시드가 판을 만들지 않았다**(세 런 같음).
 - room5 `auto:w1`(10.1×6.67 단위): v13 52.5%, v0 23.5%. 지도에 문틀·창 테두리가 두 런 모두 선명 → **실제 벽**. v0 은 벽 면이 비어(비침) 테두리만 있고, v13 은 벽 면이 채워졌으며 **문 구멍은 열린 채로 남았다**.
 - room5 `auto:w0`(4.66×6.67): v13 60.9%, v0 12.7%. v0 은 벽 모서리 선만 있고 속이 빔 → 실제 벽의 비침을 시드가 채움. (Fable 이 말한 "21 cm 간격 반대 방향" 은 다른 좌표계 해석이었고, 두 면은 d −2.29 / +2.82 로 서로 다른 벽.)
-- 이미지: `C:DGS\exp_prep\diag\map_r5_w0.png`, `map_r5_w1.png`, `map_c12_w4.png`, `plate_a.png`, `plate_b.png`.
+- 이미지: `C:\3DGS\exp_prep\diag\map_r5_w0.png`, `map_r5_w1.png`, `map_c12_w4.png`, `plate_a.png`, `plate_b.png`.
 
 ## 못 한 것
 
