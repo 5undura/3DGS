@@ -168,6 +168,7 @@
 - 1 [PC] 진짜 무시드 대조군: `walls.seed: false` 로 data_clean 학습(v12_noseed). 지금까지 exp_prep 의 "기준선"은 모두 도면 시드 38,021개를 일반 점으로 넣은 data_seed 학습이었다.
 - 2 [S, 클라우드 또는 PC] `experiments/seethrough/measure.py` 에 칸 필터: SfM 근거가 있는 칸(면 ±6 cm 안 점 5개 이상)만 센다. 도면 면 전체 % 는 허공 칸(복도 48%) 때문에 시드를 깐 쪽이 무조건 유리하다. 이후 비교는 이 필터 + 한 가지 면 집합으로.
 - 3 [M, 클라우드] 검출 시드: 바닥·천장은 SfM 점이 드문 칸에만, 바닥은 구간별 맞춤 또는 주변 SfM 높이에 스냅(corr1_2 에서 2.6 cm 뜸). 의심 면(시드 0, 세 런 모두 60~77% 비침) 점검.
+- 4 [S, 클라우드, UX] 설정을 바꿔도 단계가 다시 안 돈다: `Stage.is_done` 은 결과 폴더만 보므로 register.extract_args·match_args·mapper_args·pass2_mapper 를 바꾼 뒤 `indoorgs run` 은 'already done (skipped)' 로 끝난다(옵션 비교는 run() 안에서만, 즉 `--rerun register` 때만). 최소: status/run 이 register.json 의 mode·태그와 현재 설정이 다르면 '설정이 바뀜 → --rerun register' 경고. (PC 12-17 09:03 에 exp_map ratio13 에서 겪음)
 - 참고: P8-1 mapper 실험(ratio 1.3) 은 plain 경로라 옵션이 COLMAP 에 안 갔다 → 같은 설정 2회 측정이 됨(8,258 초 / 1,050장 대 8,835 초 / 1,051장 = 실행 간 차이 7%). 8645389 에서 plain·대체 경로에도 전달하도록 고침. 다시 돌릴지는 P8-1 에서 결정.
 
 ### P12. 도면 없는 flat_seed 의 불투명도 0.6 (Fable, 12-17 08:40)
