@@ -65,8 +65,10 @@ def evaluate(pr, ply: Path) -> dict:
     H = ply_health(ply)
     res["health"] = H
     g = res["gates"]
-    g["health"] = H["nan_rows"] == 0 and H["inf_rows"] == 0
-    if not g["health"]:
+    g["health"] = H["nan_rows"] == 0 and H["inf_rows"] == 0 and H["count"] > 0
+    if not H["count"]:
+        res["warnings"].append("no splats in the result")
+    elif not g["health"]:
         res["warnings"].append(f"{H['nan_rows']:,} NaN / {H['inf_rows']:,} inf rows (viewer may crash; retrain)")
     g["budget"] = H["count"] <= qc.max_splats
     if not g["budget"]:
@@ -109,6 +111,7 @@ def evaluate(pr, ply: Path) -> dict:
     if part:
         g["registration"] = False
         res["partly_registered"] = part
+    _placement(pr, res)
     if pr.link_json.exists():
         lw = json.loads(pr.link_json.read_text(encoding="utf-8")).get("warnings", [])
         res["link_warnings"] = lw
@@ -116,6 +119,27 @@ def evaluate(pr, ply: Path) -> dict:
         res["warnings"] += [f"link: {w}" for w in lw]
     res["ok"] = all(g.values())
     return res
+
+
+def _placement(pr, res: dict) -> None:
+    """Merge placements that are guesses (review 12-17: qa passed a building with a section merely put beside the
+    others, and sizes from a frame-spacing guess). auto_beside fails the "placement" gate; a guessed size only warns,
+    since plan-free data often has nothing better (scale.known_length fixes it)."""
+    try:
+        lay = schemas.read_json(pr.layout_json) if pr.layout_json.exists() else {}
+    except Exception:  # noqa: BLE001
+        return
+    secs = lay.get("sections") if isinstance(lay.get("sections"), dict) else {}
+    beside = sorted(n for n, e in secs.items() if isinstance(e, dict) and e.get("source") == "auto_beside")
+    if beside:
+        res["gates"]["placement"] = False
+        res["warnings"].append(f"{', '.join(beside)}: only put beside the others (no overlapping images); place by hand "
+                               "(GUI 'Adjust Position') or film an overlap")
+    scaled = bool((lay.get("scale") or {}).get("applied"))
+    guess = sorted(n for n, e in secs.items() if isinstance(e, dict)
+                   and str((e.get("frame") or {}).get("scale_from", "")).startswith(("camera step", "none")))
+    if guess and not scaled:
+        res["warnings"].append(f"{', '.join(guess)}: size is a guess (no floor found); add scale.known_length")
 
 
 class Qa(Stage):

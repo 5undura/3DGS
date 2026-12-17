@@ -318,7 +318,13 @@ class Cleanup(Stage):
     def is_done(self, ctx: StageContext) -> bool:
         run = latest_run(ctx)
         src = cleanup_input(ctx)
-        return super().is_done(ctx) and src.exists() and _made_from(run / CLEAN_PLY, run / CLEAN_JSON, src)
+        if not (super().is_done(ctx) and src.exists() and _made_from(run / CLEAN_PLY, run / CLEAN_JSON, src)):
+            return False
+        try:                       # review 12-17: a changed cleanup.steps kept the old result
+            steps = schemas.read_json(run / CLEAN_JSON).get("steps")
+        except Exception:  # noqa: BLE001
+            return False
+        return steps is None or list(steps) == list(ctx.project.cfg.cleanup.steps)
 
     def run(self, ctx: StageContext) -> StageResult:
         from ..colmap import model as cmodel
@@ -365,6 +371,11 @@ class Cleanup(Stage):
         info.update(input=src.name, plan_coords=in_plan, n_planes=len(planes) if planes else 0,
                     model=str(mdir) if model is not None else None)
         schemas.write_json(run / CLEAN_JSON, {"version": schemas.VERSION, **_jsonable(info)})
+        if info["quality_before"].get("count", 0) and not info["quality_after"].get("count", 0):
+            for f in (run / CLEAN_PLY, run / CLEAN_JSON):  # not left as a finished result
+                move_aside(f, "empty")
+            return StageResult(False, "cleanup removed every splat (" + clean_summary(info) + "); the model unit or "
+                               "cleanup settings are probably wrong. Set cleanup.enabled: false to skip it")
         return StageResult(True, clean_summary(info), self.outputs(ctx))
 
 
@@ -374,7 +385,7 @@ def model_unit(ctx: StageContext, model) -> tuple[float | None, str]:
     p = ctx.paths
     if p.planes_json.exists():
         fr = (schemas.read_json(p.planes_json) or {}).get("frame") or {}
-        if fr.get("m_per_unit"):
+        if fr.get("m_per_unit") and fr.get("unit_known", True):
             return 1.0 / float(fr["m_per_unit"]), "walls.detect frame"
     if model is None or not model.images:
         return None, "no model"
@@ -396,6 +407,8 @@ def clean_summary(info: dict) -> str:
         rb["huge"] = hg["n_removed"]
     n0 = (info.get("quality_before") or {}).get("count")
     n1 = (info.get("quality_after") or {}).get("count")
+    if info.get("nonfinite_dropped"):
+        rb = {"NaN/inf": info["nonfinite_dropped"], **rb}
     parts = ["removed " + (", ".join(f"{k} {v:,}" for k, v in rb.items()) if rb else "removed 0")]
     if nd:
         parts.append(f"needles {nd.get('n_needles', 0):,} split into {nd.get('n_pieces', 0):,} pieces")

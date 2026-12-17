@@ -304,6 +304,16 @@ def fix_huge(ply: GaussianPly, *, max_axis: float = HUGE_AXIS, translucent: floa
 
 
 # ---------------- 2) floaters ----------------
+def _grid_origin(P: np.ndarray) -> np.ndarray:
+    """Voxel grid origin from the bulk of the splats, not the single lowest one (review 12-17: one splat 200 km out put
+    every real splat past the 21-bit key range, they were clipped into one voxel and every faint splat counted as
+    isolated). Far splats below it clip to index 0, away from the real ones."""
+    lo, hi = np.quantile(P, [0.001, 0.999], axis=0)
+    span = hi - lo
+    inb = np.all((P >= lo - span - 1.0) & (P <= hi + span + 1.0), axis=1)
+    return (P[inb] if inb.any() else P).min(0) - 1.0
+
+
 def _voxel_index(P: np.ndarray, v: float, origin: np.ndarray) -> np.ndarray:
     lim = (1 << _KEY_BITS) - 1
     return np.clip(np.floor((P - origin) / v), 0, lim).astype(np.int64)
@@ -479,7 +489,7 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
     smax = np.empty(N)
     for s in range(0, N, CHUNK):
         smax[s:s + CHUNK] = _scales(d, slice(s, s + CHUNK)).max(1)
-    origin = P.min(0) - 1.0
+    origin = _grid_origin(P)
     reason = np.zeros(N, np.int8)                         # 0 none, 1 camera, 2 detached, 3 faint, 4 big
 
     # camera
@@ -716,8 +726,11 @@ def cleanup_file(in_ply, out_ply, *, planes=None, plan=None, cameras=None, model
         raise ValueError("removed_ply is the same as in_ply or out_ply")
     t0 = time.perf_counter()
     ply = plyio.read(in_ply)
+    ply, nonfinite = plyio.drop_nonfinite(ply)
     info: dict = {"in": str(in_ply), "out": str(out_ply), "steps": list(steps),
                   "quality_before": ply_quality(ply), "seconds": {"read": round(time.perf_counter() - t0, 2)}}
+    if nonfinite:
+        info["nonfinite_dropped"] = nonfinite       # NaN/inf splats (diverged training) removed before any step
     removed: list[np.ndarray] = []
     for name in steps:
         t = time.perf_counter()

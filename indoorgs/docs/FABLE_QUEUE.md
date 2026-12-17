@@ -191,7 +191,8 @@
 - 9 [낮음-중간] ends 붙이기가 B 의 추측 스케일로 허용오차·퍼짐을 잼.
 - 10 [낮음] walls·cleanup 설정 바뀜(카메라 높이, detect_opts, cleanup.steps)을 is_done 이 안 봄.
 - 11 [낮음] 아주 먼 스플랫 하나가 floaters 복셀을 뭉개 흐린 스플랫을 다 지움.
-- 상태: 클라우드가 위에서부터 고치는 중. 재현 스크립트 `scratchpad/review11/`.
+- 상태 (클라우드, 12-17): 10건 고침, 테스트 `tests/test_z_review11.py`. 1 frame 에 unit_known(모르면 m_per_unit_guess). 2 layout.json 에 source_ply 기록, 구간 추가·삭제·PLY 바뀜·더 새 PLY 면 다시 합침. 3 옆에 놓기는 스플랫 범위(1~99%)로 띄우고 그 구간은 split 안 함. 4 NaN/inf 행은 cleanup 에서 빼고 merge 는 merged/finite 에 사본. 5 cleanup 100% 제거·merge 0개는 실패(결과는 *_empty 로 옮김), qa 는 0개면 health 실패. 6 layout.json 다시 읽을 때 지난 scale factor 를 빼고 읽음. 7 카메라 3개 미만이면 scale 1. 8 qa placement 게이트(auto_beside 실패), 크기 추측은 경고. 10 walls detect_settings(카메라 높이·detect_opts) 와 cleanup.steps 바뀌면 다시. 11 floaters 격자 원점을 0.1~99.9% 범위로.
+- 남은 것 9 (ends 붙이기가 B 의 추측 스케일로 허용오차·퍼짐을 잼): COLMAP 이 있어야 확인 가능. **PC 할 일**: 도면 없는 두 구간(한쪽 바닥 안 보임)에서 merge 자동 배치 로그의 `attached to … resid` 와 min_spread 판정을 보고, B 스케일이 틀려도 붙는지 확인.
 
 ### P26. register.mode self 실제 데이터 확인 (클라우드 제안, 12-17, PC)
 - 합성 v4 3 seed 모두 깨끗해짐(P25). 실제로: 4차 한 구간(루프 있는 복도)을 $Work 새 폴더에서 도면·경로 없이 `register: {mode: self}` vs 기본 two_pass. 한 번에 이것만 바꿈.

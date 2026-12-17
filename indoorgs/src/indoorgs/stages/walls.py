@@ -159,6 +159,21 @@ def seed_settings_changed(ctx: StageContext, d: dict) -> str:
     return ", ".join(out)
 
 
+def detect_settings(ctx: StageContext) -> dict:
+    return {"camera_height": float(ctx.project.cfg.register.route_free_camera_height),
+            "detect_opts": dict(ctx.project.cfg.walls.detect_opts or {})}
+
+
+def detect_settings_changed(ctx: StageContext, d: dict) -> str:
+    """walls.detect settings that differ from those planes.json was made with ('' = none or not recorded). Review
+    12-17: changing the camera height or walls.detect_opts kept the old planes and metric frame."""
+    old = d.get("detect_settings")
+    if walls_mode(ctx) != "detect" or not isinstance(old, dict):
+        return ""
+    now = detect_settings(ctx)
+    return ", ".join(f"{k} {old.get(k)} -> {v}" for k, v in now.items() if old.get(k) != v)
+
+
 def seed_usable(ctx: StageContext) -> tuple[bool, str]:
     """Whether train may use data_seed, and why. Conditions: wall feature applies to this section (plan coords,
     walls.enabled), walls.seed is on, and the source model identity in planes.json matches the current data_clean
@@ -267,7 +282,7 @@ class Walls(Stage):
             return False
         try:
             d = schemas.read_json(ctx.paths.planes_json)
-            return _source_matches(ctx, d) and not seed_settings_changed(ctx, d)
+            return _source_matches(ctx, d) and not seed_settings_changed(ctx, d) and not detect_settings_changed(ctx, d)
         except Exception:  # noqa: BLE001
             return False
 
@@ -414,12 +429,21 @@ class Walls(Stage):
         out = {"version": schemas.VERSION, "planes_source": DETECTED, "rooms": [], "rooms_source": DETECTED,
                "source_model": src.name, "source_identity": model_identity(src / "sparse" / "0"),
                "planes": [], "fit": [], "detect": rep,
-               "plan_align": {"apply": False, "message": "detected planes (no floor plan)"}}
+               "plan_align": {"apply": False, "message": "detected planes (no floor plan)"},
+               "detect_settings": detect_settings(ctx)}
         fitted_f, info, F = [], [], None
         if "frame_4x4" in rep:
             F = np.asarray(rep["frame_4x4"], float)
-            out["frame"] = {"matrix_4x4": rep["frame_4x4"], "m_per_unit": rep["m_per_unit"],
+            # the unit is known only from the camera height over a found floor; without a floor m_per_unit is a
+            # frame-spacing guess, and cleanup/merge must not take it as metres (review 12-17: cleanup removed 100%)
+            known = (rep.get("frame") or {}).get("scale_from") == "camera height" and \
+                bool((rep.get("floor") or {}).get("ok")) and "reason" not in rep
+            out["frame"] = {"matrix_4x4": rep["frame_4x4"], "unit_known": known,
                             "note": "model -> metric level frame (z up, floor z = 0); planes are in model coords"}
+            if known:
+                out["frame"]["m_per_unit"] = rep["m_per_unit"]
+            else:
+                out["frame"]["m_per_unit_guess"] = rep["m_per_unit"]
         if frame_planes:
             Fi = detect.invert(F)
             xyz_f = detect.apply(F, xyz)

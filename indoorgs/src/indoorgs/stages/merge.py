@@ -91,6 +91,11 @@ def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], li
         keys = {n: str(d.get("section_keys", {}).get(n, n)) for n in names}
         fmt = "layout_v4"
     out = {}
+    # the last merge's real-scale factor is in its final matrices; it is worked out again on every run, so take it
+    # back out (review 12-17: marking one section manual multiplied every section by the factor a second time)
+    sc = d.get("scale") if fmt == "indoorgs" and isinstance(d.get("scale"), dict) else {}
+    unscale = np.diag([1.0 / float(sc["factor"])] * 3 + [1.0]) \
+        if sc.get("applied") and isinstance(sc.get("factor"), (int, float)) and sc["factor"] > 0 else None
     # automatic (no-plan) placements are recomputed each time: registration, walls frame or scale may have changed
     # (12-17: a rerun kept a 14% too small auto scale). auto_place only runs when no section is placed by hand, so
     # with any hand-placed entry ("source": "manual" or anything not auto_/room_hint) the auto_* ones are kept too
@@ -109,6 +114,8 @@ def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], li
         # re-reading the last merge result: start placement before manual position / auto alignment
         # (else the final matrix, as before)
         M = np.array(e.get("input_matrix_4x4") or e["matrix_4x4"], float)
+        if unscale is not None and not e.get("input_matrix_4x4"):
+            M = unscale @ M                   # (input_matrix_4x4 is from before the factor)
         plyio.similarity_parts(M)             # check it is a similarity (else ValueError)
         out[n] = M
         if "unity_fix_4x4" in e:
@@ -768,6 +775,10 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
     for n in names:
         c = seams.section_cameras(secmap[n][1])
         cams.append(None if c is None else seams.place_cameras(c, layout[n]["matrix"]))
+    beside = [n for n, c in zip(names, cams) if c is not None and layout[n].get("source") == "auto_beside"]
+    if beside:          # put next to the others, not where it really is: splitting there would cut real walls away
+        cams = [None if n in beside else c for n, c in zip(names, cams)]
+        notes.append(f"no split for {', '.join(beside)}: placed beside the others (keeps all its splats)")
     have = [n for n, c in zip(names, cams) if c is not None]
     if len(have) < 2:
         notes.append(f"no split: fewer than two sections with cameras (registration model) ({have})")
@@ -1118,6 +1129,33 @@ def squash_cov(Sl: np.ndarray, u_l: np.ndarray, f: np.ndarray) -> np.ndarray:
     """Covariances (k,3,3) shrunk by factor f (k,) along unit directions u_l (k,3)."""
     A = np.eye(3)[None] - (1.0 - f)[:, None, None] * np.einsum("ki,kj->kij", u_l, u_l)
     return A @ Sl @ np.transpose(A, (0, 2, 1))
+
+
+def _xyz_sample(path: Path, at_most: int = 200_000) -> np.ndarray:
+    """Finite splat centres, every k-th row (bounds only)."""
+    P = plyio.read_xyz(path)
+    P = P[:: max(1, len(P) // at_most)]
+    return P[np.isfinite(P).all(1)]
+
+
+def finite_copy(path: Path, out_dir: Path, name: str, log=lambda m: None) -> Path:
+    """path, or a copy without NaN/inf splats in out_dir/<name>.ply when it has any (the source is never changed)."""
+    h = plyio.read_header(path)
+    if h.count == 0:
+        return path
+    mm = np.memmap(path, dtype=h.dtype, mode="r", offset=h.data_offset, shape=(h.count,))
+    try:
+        bad = int((~plyio.finite_rows(mm)).sum())
+    finally:
+        del mm
+    if not bad:
+        return path
+    ply, _ = plyio.drop_nonfinite(plyio.read(path))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{name}.ply"
+    plyio.write(out, ply)
+    log(f"warning: {name}: {bad:,} splats with NaN/inf values left out (training diverged there?)")
+    return out
 
 
 def split_bounds(names, plys, layout, masks, mc, notes, log=lambda m: None, bounds_path=None, out_dir=None) -> None:
@@ -1814,8 +1852,9 @@ def _walls_frame(paths, src) -> tuple[np.ndarray, float] | None:
         from .walls import model_identity
         d = schemas.read_json(paths.planes_json)
         fr = d.get("frame") or {}
-        if d.get("planes_source") != "detected" or "matrix_4x4" not in fr:
-            return None
+        if d.get("planes_source") != "detected" or "matrix_4x4" not in fr or not fr.get("unit_known", True) \
+                or not fr.get("m_per_unit"):
+            return None             # no floor found: its scale is a guess, auto_place measures (and warns) itself
         if not d.get("source_identity") or d["source_identity"] != model_identity(src.model_dir):
             return None
         return np.asarray(fr["matrix_4x4"], float), fr.get("m_per_unit")
@@ -1833,8 +1872,35 @@ class Merge(Stage):
         if not super().is_done(ctx):
             return False
         t = ctx.project.building_ply.stat().st_mtime      # re-run if manual position or captured room changed
-        return not any(f.exists() and f.stat().st_mtime > t
-                       for _, p in ctx.project.sections() for f in (p.root / MANUAL_OFFSET, p.scope_json))
+        if any(f.exists() and f.stat().st_mtime > t
+               for _, p in ctx.project.sections() for f in (p.root / MANUAL_OFFSET, p.scope_json)):
+            return False
+        return not self._inputs_changed(ctx, t)
+
+    @staticmethod
+    def _inputs_changed(ctx: StageContext, t: float) -> str | None:
+        """Why the merged result is out of date (review 12-17): a section added or removed since, a section now picking
+        another PLY (rerun train, cleanup or fill toggled), or its PLY newer than building.ply. None = up to date or
+        unknown (layout.json from before it recorded source_ply)."""
+        try:
+            lay = (schemas.read_json(ctx.project.layout_json) or {}).get("sections") or {}
+        except Exception:  # noqa: BLE001
+            return None
+        secs = ctx.project.sections()
+        if not lay or not all(isinstance(e, dict) and e.get("source_ply") for e in lay.values()):
+            return None
+        if set(lay) != {s.name for s, _ in secs}:
+            return "sections changed"
+        for s, p in secs:
+            try:
+                now = section_ply(ctx.project, s, p)
+            except Exception:  # noqa: BLE001
+                return None
+            if Path(lay[s.name]["source_ply"]) != now:
+                return f"{s.name}: now uses {now.name}"
+            if now.exists() and now.stat().st_mtime > t:
+                return f"{s.name}: {now.name} is newer than the merged result"
+        return None
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         # layout.json is also the next merge's input -> keep it; run preserves it as layout_input_<time>.json
@@ -1852,6 +1918,9 @@ class Merge(Stage):
         missing = [f"{n} ({p})" for n, p in plys.items() if not p.exists()]
         if missing:
             return StageResult(False, "missing section PLY: " + ", ".join(missing))
+        source_plys = dict(plys)                          # what each section gave (plys[n] may be rewritten below)
+        for n in names:                                   # NaN/inf splats (diverged training) -> finite copy
+            plys[n] = finite_copy(plys[n], pr.merged / "finite", n, ctx.log)
         from .diagnose import paths_in_plan_coords
         on_plan = [s.name for s, p in secs if pr.has_space and paths_in_plan_coords(p)]
         user_layout, notes = {}, []
@@ -1922,7 +1991,8 @@ class Merge(Stage):
                     given[n] = g
             placed = auto_place.place(lost, srcs, pr.cfg.tools.colmap, pr.merged, opts,
                                       pr.cfg.register.route_free_camera_height, pr.cfg.register.extract_args,
-                                      pr.cfg.register.match_args, ctx.log, given=given)
+                                      pr.cfg.register.match_args, ctx.log, given=given,
+                                      extents={n: _xyz_sample(plys[n]) for n in lost})
             for n, rec in placed.items():
                 layout[n] = rec
                 if rec.get("warning"):
@@ -2111,6 +2181,14 @@ class Merge(Stage):
         for w in {str(w.message) for w in caught}:
             ctx.log("warning: " + w)
             notes.append(w)
+        if not res["count"]:
+            from ..colmap.runner import move_aside
+            move_aside(pr.building_ply, "empty")
+            return StageResult(False, "merged result has no splats (every section empty or cropped away)")
+        for n, k in zip(names, res["parts"]):
+            if not k:
+                ctx.log(f"warning: section {n} adds no splats to the building")
+                notes.append(f"section {n} adds no splats")
         if pr.layout_json.exists():
             keep = pr.merged / f"layout_input_{dt.datetime.now():%Y%m%d_%H%M%S}.json"
             shutil.move(str(pr.layout_json), str(keep))
@@ -2121,7 +2199,7 @@ class Merge(Stage):
         for n, k in zip(names, res["parts"]):
             e = layout[n]
             out["sections"][n] = {"matrix_4x4": [[round(float(v), 8) for v in row] for row in e["matrix"]],
-                                  "source": e["source"], "ply": str(plys[n]), "count": k,
+                                  "source": e["source"], "ply": str(plys[n]), "source_ply": str(source_plys[n]), "count": k,
                                   **{a: b for a, b in e.items() if a not in ("matrix", "source", "input")}}
             if e.get("input") is not None:      # next merge reads it as start placement (manual position not applied twice)
                 out["sections"][n]["input_matrix_4x4"] = [[round(float(v), 10) for v in row] for row in e["input"]]

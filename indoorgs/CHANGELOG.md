@@ -34,6 +34,19 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Review 11 fixes (stages after registration, plan-free data):
+  - walls.detect without a found floor records its unit as a guess (`unit_known: false`, `m_per_unit_guess`).
+    Cleanup and merge no longer take it as metres (cleanup had removed every splat).
+  - Merge reruns when a section is added or removed, when a section now gives another PLY, or when a PLY is newer
+    than building.ply. layout.json records `source_ply` per section.
+  - NaN/inf splats are left out of cleanup and merge (a finite copy in merged/finite), instead of crashing.
+  - Empty results fail: cleanup that removes every splat, merge with no splats, and qa on an empty building.
+  - The known-length scale factor is no longer applied twice after one section is marked manual.
+  - Models with fewer than 3 cameras get a scale of 1 (KeyError before).
+  - One splat far away no longer collapses the floater voxel grid.
+  - Sections put beside the others are spaced by their splat extent and are not split.
+  - qa has a `placement` gate (fails on auto_beside) and warns when sizes are a guess.
+  - walls.detect reruns when the camera height or detect_opts change; cleanup reruns when cleanup.steps change.
 - Experimental `register.mode: self` for videos without a floor plan or route: a first COLMAP pass on neighbor pairs
   only (on its own copy of the database) gives the poses that far (loop) pairs are checked against, so false loop
   pairs cannot fold the model. When that pass breaks into pieces, they are cut at capture gaps and scale jumps and

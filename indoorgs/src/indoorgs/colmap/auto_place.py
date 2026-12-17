@@ -36,7 +36,7 @@ def section_frame(m: cmodel.Model, cam_height: float = 1.4) -> tuple[np.ndarray,
     names, Rw, C, _ = seam_register.cam_table(m)
     rec: dict = {"images": len(names)}
     if len(C) < 3:
-        return np.eye(4), {**rec, "scale_from": "none (too few cameras)"}
+        return np.eye(4), {**rec, "scale_from": "none (too few cameras)", "scale": 1.0}
     Q = level_rotation(Rw, C)
     Cl = C @ Q.T
     pts = list(m.points.values())
@@ -84,17 +84,24 @@ def walls_frame(m: cmodel.Model, F: np.ndarray, m_per_unit: float | None = None)
                "m_per_unit": m_per_unit}
 
 
-def _extent(M: np.ndarray, C: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _extent(M: np.ndarray, C: np.ndarray, X: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Placed bounds of the cameras C, widened to the bulk (1-99 %) of the section's splats X when given (review
+    12-17: from the cameras alone a 5 m room walked in a 2 m loop was put 2 m beside the next and the two overlapped)."""
     P = C @ M[:3, :3].T + M[:3, 3]
-    return P.min(0), P.max(0)
+    lo, hi = P.min(0), P.max(0)
+    if X is not None and len(X):
+        Q = np.quantile(X @ M[:3, :3].T + M[:3, 3], [0.01, 0.99], axis=0)
+        lo, hi = np.minimum(lo, Q[0]), np.maximum(hi, Q[1])
+    return lo, hi
 
 
 def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: seam_register.Opts,
           cam_height: float = 1.4, extract_args=(), match_args=(), log=lambda m: None,
-          given: dict | None = None) -> dict[str, dict]:
+          given: dict | None = None, extents: dict | None = None) -> dict[str, dict]:
     """{name: {"matrix": 4x4, "source": "auto_images"|"auto_frame"|"auto_beside", ...}} for sections with a model.
     sources: {name: seam_register.Source | None}. given: {name: (4x4 frame, m_per_unit)} from walls.detect planes.json
-    (same model) used instead of measuring the floor again."""
+    (same model) used instead of measuring the floor again. extents: {name: (N, 3) splat centres in model coords} so
+    sections put side by side do not overlap."""
     out: dict[str, dict] = {}
     frames, cams = {}, {}
     for n in names:
@@ -110,7 +117,7 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         frames[n] = walls_frame(m, g[0], g[1]) if g is not None else section_frame(m, cam_height)
         cams[n] = seam_register.cam_table(m)[2]
         log(f"{n}: level frame, scale from {frames[n][1]['scale_from']} (x{frames[n][1]['scale']})")
-        if str(frames[n][1]["scale_from"]).startswith("camera step"):
+        if str(frames[n][1]["scale_from"]).startswith(("camera step", "none")):
             log(f"warning: {n} size is a guess ({STEP_GUESS} m between frames; photo sets are often far sparser). "
                 "Add a tape-measured distance under scale.known_length for true size (P14-7)")
     ends = seam_register.Opts(**{**opts.__dict__, "select": "ends", "min_spread": MIN_SPREAD_ENDS})
@@ -136,8 +143,9 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             tried.append({"ref": ref, "reason": rec.get("reason")})
             log(f"{n}: not attached to {ref}: {rec.get('reason')}")
         else:
-            hi = max(_extent(o["matrix"], cams[k])[1][0] for k, o in out.items())
-            lo = _extent(M0, cams[n])[0][0]
+            ex = extents or {}
+            hi = max(_extent(o["matrix"], cams[k], ex.get(k))[1][0] for k, o in out.items())
+            lo = _extent(M0, cams[n], ex.get(n))[0][0]
             M = M0.copy()
             M[0, 3] += hi + GAP - lo
             out[n] = {"matrix": M, "source": "auto_beside", "frame": frec, "tried": tried,

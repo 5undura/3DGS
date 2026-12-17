@@ -153,6 +153,23 @@ def read(path: str | Path) -> GaussianPly:
     return GaussianPly(np.frombuffer(bytes(buf), dtype=h.dtype).copy(), h.comments)
 
 
+def finite_rows(data: np.ndarray) -> np.ndarray:
+    """Rows whose position, scale, rotation and opacity are all finite (a diverged training step can leave NaN/inf
+    splats; one of them breaks KD-trees and voxel grids downstream). Fields missing from the file are not checked."""
+    ok = np.ones(len(data), bool)
+    for k in ("x", "y", "z", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3", "opacity"):
+        if k in data.dtype.names:
+            ok &= np.isfinite(np.asarray(data[k], float))
+    return ok
+
+
+def drop_nonfinite(ply: GaussianPly) -> tuple[GaussianPly, int]:
+    """(ply without non-finite rows, number dropped). Returns the same object when nothing is dropped."""
+    ok = finite_rows(ply.data)
+    bad = int((~ok).sum())
+    return (ply if not bad else GaussianPly(ply.data[ok], list(ply.comments))), bad
+
+
 def read_xyz(path: str | Path) -> np.ndarray:
     """Splat centers (N, 3) float64 only (memmap, does not read the whole file; for merge cropping)."""
     h = read_header(path)
