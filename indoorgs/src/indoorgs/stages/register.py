@@ -578,6 +578,8 @@ class Register(Stage):
         if rc.extract_args or rc.match_args:      # feature·matching options changed -> redo from matching
             mode += "|feat=" + json.dumps([list(map(str, rc.extract_args)), list(map(str, rc.match_args))],
                                           ensure_ascii=False)
+        if rc.mapper_args and not verify:         # plain path: mapper options changed -> redo mapping (pair_verify: pass-2 tag)
+            mode += "|map=" + json.dumps(list(map(str, rc.mapper_args)), ensure_ascii=False)
 
         def colmap(*args) -> runner.ToolResult:
             ctx.log(f"COLMAP {args[0]}")
@@ -2474,6 +2476,8 @@ class Register(Stage):
                 ctx.log(f"warning: {CMD_PRIOR_MAPPER} failed (code {r.code}) -> retry with mapper. "
                         f"intermediates {old.name if old else '-'}")
         if rc.mapper == "global":
+            if rc.mapper_args:
+                ctx.log("note: register.mapper_args are incremental-mapper options, not passed to the global mapper")
             # GLOMAP needs focal length estimation (video frames have no EXIF) -> view_graph_calibrator.
             # It modifies the DB directly, so use a copy (falling back to incremental uses the original DB as-is)
             dbg = db.with_name("db_global.db")

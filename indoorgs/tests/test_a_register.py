@@ -35,6 +35,25 @@ def test_register_plain(tmp_path, monkeypatch):
     assert Register().is_done(ctx)
 
 
+def test_register_plain_passes_mapper_args_and_reruns_on_change(tmp_path, monkeypatch):
+    """register.mapper_args reach the plain-path mapper, and changing them redoes mapping (12-17: the exp_map
+    ratio 1.3 run went through the plain path and never got the options)."""
+    root = make_project(tmp_path / "p", extra_yaml='register: {pair_verify: false, mapper_args: ["--Mapper.ba_global_frames_ratio", "1.3"]}\n')
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    ctx, logs = ctx_of(root)
+    assert Register().run(ctx).ok
+    mp = [c for c in fake.calls if "mapper" in fake.names()[fake.calls.index(c)]][0]
+    assert arg(mp, "--Mapper.ba_global_frames_ratio") == "1.3"
+    y = root / "project.yaml"
+    y.write_text(y.read_text(encoding="utf-8").replace('"1.3"', '"1.5"'), encoding="utf-8")
+    ctx2, _ = ctx_of(root)
+    fake.calls.clear()
+    assert Register().run(ctx2).ok
+    mp = [c for c in fake.calls if "mapper" in fake.names()[fake.calls.index(c)]]
+    assert mp and arg(mp[0], "--Mapper.ba_global_frames_ratio") == "1.5"
+
+
 def test_register_prior_fallback(tmp_path, monkeypatch):
     root = make_project(tmp_path / "p", extra_yaml="register: {matcher: exhaustive, pair_verify: false}\n")
     ctx, logs = ctx_of(root)
