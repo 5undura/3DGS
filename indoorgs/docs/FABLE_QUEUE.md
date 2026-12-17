@@ -159,8 +159,11 @@
 - 2 [S] spread/top 판정 상대값(`detect.py:68-70,298-307,627`): z 통계는 법선 필터 점이 아니라 평면 ±tol 띠 전체(311 줄 `near` 와 같은 집합), 분모는 찾은 천장 → 없으면 벽 높이대 점 p95. 후보 기본값 `min_height_frac 0.3`, top ≥ max(0.5 H, 1.15 × 카메라 중앙 높이). 실측 벽 3 → 7.
 - 3 [S] 카메라 높이를 중앙값으로(`colmap/scale_cue.py:117`, `colmap/auto_place.py:45-48`): `median(C z) − floor_z`, p10~p90 을 report 에. merge room_hint 도 같은 함수를 써서 detect 전용 함수로 먼저.
 - 4 [S] 문턱 옵션 노출: `stages/walls.py:351` 이 detect_planes 에 opts 를 안 넘김 → `walls.detect_opts` dict → `DetectOpts`.
+- 5 일부 완료 (클라우드, 12-17): 천장 높이 / 가정 카메라 높이가 1.45~2.4 밖이면 경고(planes.json `detect.warnings`, 로그). 상수의 카메라 높이 배수화는 안 함(틀이 이미 카메라 중앙 높이 = 가정값으로 맞춰져 있어 상수와 같은 비율로 움직임)
 - 5 [M] 미터 상수(MAX_R, GRID, DOOR_SCAN, min_len, min_top, max_gap, front_max, snap_end, hole_min; `detect.py:50-52,66-79`)를 카메라 높이 배수로 + 천장/h 비(정상 1.6~2.1) 교차 검사 경고.
+- 6 → 완료 (클라우드, 12-17): `_peaks(along=, gap=max_gap)` — 봉우리가 지우는 점을 그 봉우리 inlier 가 있는 구간(± max_gap)으로 한정. 합성 복도 남쪽 벽이 중간에서 15 cm 물러나면 예전엔 한쪽만(테스트 실패 확인), 지금 둘 다. 기존 detect 테스트(옷장·책상·U 복도·잡음) 그대로 통과. **PC 확인 필요(기본 경로 변경)**: corridor12·room5 walls 다시(`--rerun walls`) → 벽 수·`rejected`·비침이 늘거나 이상한 면이 생기는지. 나쁘면 되돌림
 - 6 [M] NMS 가 검증 전에 점을 지움(`detect.py:233`) → 실패 후보는 자기 구간 inlier 만.
+- 7 → 확인 (클라우드, 12-17): 재현 안 됨. 합성 U 복도 칸막이 6·10 cm 는 양면 모두 벽(`test_thin_partition_faces_not_seen_from_behind`, 회귀 테스트로 둠). 2·4 cm 는 후보조차 안 생김(법선 단계) — 판자 수준이라 보류.
 - 7 [M] 얇은 칸막이: `near` 가 면 방향 구분 없이 ±tol 전부(`detect.py:311-318`) → 10 cm 이하 벽은 양면 모두 "seen from behind".
 - 8 [L] 무늬 없는 방(room5): SfM 점 대신 기준선 학습 스플랫의 불투명 가우시안으로 검출하는 2패스, 또는 바닥·천장 경계에 맨해튼 선. 1~4 뒤에도 room5 가 2벽 이하면.
 - PC 실험 A (수정 뒤, CPU 1분 × 6): corridor12·room5 에 `register.route_free_camera_height` 1.21 / 1.4 / 1.68 로 walls 만. 통과: 세 값에서 벽 집합 같음(±5 cm, 길이 합 ±10%), corridor12 에 y≈11.33(15 m+)·13.83(8 m+)·15.53, 천장 corridor12 ≈1.79·room5 ≈6.67 단위.

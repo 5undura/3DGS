@@ -409,6 +409,14 @@ def test_low_ceiling_found_and_walls_kept():
     assert rep["height_m"] == pytest.approx(2.0, abs=0.03)
     assert abs(rep["cam_height_frame"]["median"] - 1.4) < 0.02
     assert len([q for q in planes if q.kind == "wall"]) == 4, rep["rejected"]
+    assert any("assumed camera height" in w for w in rep.get("warnings", []))     # P10-5: 1.43 x -> scale warning
+
+
+def test_usual_ceiling_no_scale_warning():
+    rng = np.random.default_rng(0)
+    parts, path, truth = box_room(rng)
+    planes, rep = detect.detect_planes(_make(parts, path, TRANSFORMS[0], rng), 1.4)
+    assert rep["ceiling"]["found"] and not rep.get("warnings")
 
 
 def test_detect_opts_config_and_stage(tmp_path, monkeypatch):
@@ -610,3 +618,55 @@ def test_seed_skip_near_validated(val):
     from indoorgs import config
     with pytest.raises(config.ConfigError):
         config.parse({"sections": [{"name": "a", "video": "a.mp4"}], "walls": {"seed_skip_near": val}})
+
+
+def u_corridor_thin(rng, t=0.06):
+    """u_corridor with a partition only t thick (P10-7): both faces lie within one +-tol band."""
+    y0, y1 = 1.4 - t / 2, 1.4 + t / 2
+    parts = [_wall(rng, (0, 0), (10, 0), (0, 1)), _wall(rng, (10, 0), (10, y0), (-1, 0)),
+             _wall(rng, (10, y1), (10, 2.8), (-1, 0)), _wall(rng, (10, 2.8), (0, 2.8), (0, -1)),
+             _wall(rng, (0, 2.8), (0, 0), (1, 0)),
+             _wall(rng, (2, y0), (10, y0), (0, -1)), _wall(rng, (10, y1), (2, y1), (0, 1)),
+             _horiz(rng, 0, 10, 0, y0, 0.0, True, 150), _horiz(rng, 0, 10, y1, 2.8, 0.0, True, 150),
+             _horiz(rng, 0, 2, y0, y1, 0.0, True, 150),
+             _horiz(rng, 0, 10, 0, y0, H, False, 25), _horiz(rng, 0, 10, y1, 2.8, H, False, 25)]
+    truth = {"walls": [((0, 1), 0.0), ((-1, 0), -10.0), ((-1, 0), -10.0), ((0, -1), -2.8), ((1, 0), 0.0),
+                       ((0, -1), -y0), ((0, 1), y1)], "floor": 0.0, "ceiling": H}
+    path = [(9.4, 0.65), (0.8, 0.65), (0.8, 2.15), (9.4, 2.15)]
+    return parts, path, truth
+
+
+@pytest.mark.parametrize("t", [0.06, 0.1])
+def test_thin_partition_faces_not_seen_from_behind(t):
+    """P10-7 (Fable worry: a <= 10 cm partition would be rejected on both faces as 'seen from behind'): not so for 6
+    and 10 cm, both faces are walls. Kept as a regression test. (2-4 cm boards are lost earlier, at the normals.)"""
+    rng = np.random.default_rng(5)
+    parts, path, truth = u_corridor_thin(rng, t)
+    m = _make(parts, path, TRANSFORMS[0], rng)
+    planes, rep = detect.detect_planes(m, 1.4)
+    walls = [q for q in planes if q.kind == "wall"]
+    ys = sorted(round(float(-q.d * q.n[1]), 2) for q in walls if abs(q.n[1]) > 0.9 and 1.2 < abs(q.d) < 1.6)
+    assert len(ys) == 2, ([r.get("reason") for r in rep["rejected"]], ys)
+
+
+def jog_corridor(rng, jog=0.15):
+    """12 m corridor whose south wall steps back by `jog` halfway (pilaster / thicker wall): y = 0 for x 0..6,
+    y = -jog for x 6..12 (P10-6)."""
+    parts = [_wall(rng, (0, 0), (6, 0), (0, 1)), _wall(rng, (6, -jog), (12, -jog), (0, 1)),
+             _wall(rng, (12, -jog), (12, 2.0), (-1, 0)), _wall(rng, (12, 2.0), (0, 2.0), (0, -1)),
+             _wall(rng, (0, 2.0), (0, 0), (1, 0)),
+             _horiz(rng, 0, 12, -jog, 2.0, 0.0, True, 150), _horiz(rng, 0, 12, -jog, 2.0, H, False, 25)]
+    path = [(0.8, 1.0), (11.2, 1.0)]
+    return parts, path
+
+
+@pytest.mark.parametrize("jog", [0.15, 0.3])
+def test_wall_jog_both_segments(jog):
+    """P10-6: the peak search consumed every point within 0.2 m of a found wall along the whole axis, so the stepped-
+    back half of a wall a few cm-dm behind (another stretch of the corridor) was never a candidate."""
+    rng = np.random.default_rng(3)
+    parts, path = jog_corridor(rng, jog)
+    m = _make(parts, path, TRANSFORMS[0], rng)
+    planes, rep = detect.detect_planes(m, 1.4)
+    south = sorted(round(float(q.d), 2) for q in planes if q.kind == "wall" and q.n[1] > 0.9)
+    assert len(south) == 2 and abs(south[0] + jog) < 0.04 and abs(south[1]) < 0.04, (south, rep["rejected"])

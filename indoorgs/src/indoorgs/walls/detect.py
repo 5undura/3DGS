@@ -85,6 +85,9 @@ class DetectOpts:
 
 
 # ---------------------------------------------------------------- frame helpers
+CEIL_CAM_RATIO = (1.45, 2.4)    # ceiling height / camera height outside this -> scale warning (P10-5)
+
+
 def invert(M: np.ndarray) -> np.ndarray:
     A = M[:3, :3]
     s2 = float(np.cbrt(np.linalg.det(A))) ** 2
@@ -213,10 +216,13 @@ def _runs(occ: np.ndarray, max_gap_cells: int) -> list[tuple[int, int]]:
     return out
 
 
-def _peaks(x: np.ndarray, binw: float, tol: float, min_points: int, nms: float = 0.2):
+def _peaks(x: np.ndarray, binw: float, tol: float, min_points: int, nms: float = 0.2,
+           along: np.ndarray | None = None, cell: float = 0.25, gap: float = 1.0):
     """Greedy histogram peaks: yields (center, inlier mask) from strongest down. Inlier band = 2.5 x robust spread,
     clipped to [tol, 3 tol] (noisy SfM walls); everything within nms of a peak is then consumed, so the noise tails
-    of a dense wall (or a poster/recess a few cm off it) do not become parallel walls."""
+    of a dense wall (or a poster/recess a few cm off it) do not become parallel walls. With `along` (the in-wall
+    coordinate), only points within `gap` of the peak's own stretch are consumed (P10-6): a wall that steps back
+    10-20 cm further along the corridor is still found."""
     alive = np.ones(len(x), bool)
     if not len(x):
         return
@@ -235,7 +241,13 @@ def _peaks(x: np.ndarray, binw: float, tol: float, min_points: int, nms: float =
         near = x[alive & (np.abs(x - c) < 3 * tol)]
         sig = 1.4826 * float(np.median(np.abs(near - c)))
         m = alive & (np.abs(x - c) < min(max(2.5 * sig, tol), 3 * tol))
-        alive &= ~(np.abs(x - c) < max(nms, 3 * tol))
+        band = np.abs(x - c) < max(nms, 3 * tol)
+        if along is not None and m.any():
+            occ = np.unique(np.floor(along[m] / cell).astype(int))
+            k = int(math.ceil(gap / cell))
+            near_cells = np.unique((occ[:, None] + np.arange(-k, k + 1)[None, :]).ravel())
+            band &= np.isin(np.floor(along / cell).astype(int), near_cells)
+        alive &= ~(band | m)
         yield c, m
 
 
@@ -290,7 +302,7 @@ def detect_walls(X: np.ndarray, nrm: np.ndarray, flat: np.ndarray, pi: np.ndarra
             sel = np.flatnonzero(aligned & (side == s))
             if len(sel) < o.min_points:
                 continue
-            for c, m in _peaks(X[sel, axis], o.bin, o.tol, o.min_points):
+            for c, m in _peaks(X[sel, axis], o.bin, o.tol, o.min_points, along=X[sel, b], gap=o.max_gap):
                 P = X[sel[m]]
                 cells = np.floor(P[:, b] / GRID).astype(int)
                 c0 = cells.min()
@@ -689,6 +701,14 @@ def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | N
         zr = zr[(zr > 0.1) & (zr < top - floor_z)]
         height = float(np.percentile(zr, 95)) if len(zr) >= 20 else top - floor_z
     rep["height_m"] = round(height, 3)
+    if ceil_z is not None and not CEIL_CAM_RATIO[0] <= height / cam_height <= CEIL_CAM_RATIO[1]:
+        # P10-5: every metre threshold here assumes the camera height; a usual room is 1.6-2.1 camera heights tall
+        w = (f"ceiling {height:.2f} m above the floor = {height / cam_height:.2f} x the assumed camera height "
+             f"{cam_height:.2f} m (usual {CEIL_CAM_RATIO[0]}-{CEIL_CAM_RATIO[1]}): the camera height "
+             "(register.route_free_camera_height) or the scale may be off; scale.known_length sets it from a tape "
+             "measurement")
+        rep.setdefault("warnings", []).append(w)
+        log("warning: " + w)
     good = (tl >= o.min_track) & (d_cam < MAX_R)
     wsel = np.flatnonzero(good & (X_all[:, 2] > floor_z + 0.1) & (X_all[:, 2] < top - 0.1))
     if len(wsel) > o.max_normals:
