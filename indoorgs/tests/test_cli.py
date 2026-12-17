@@ -75,3 +75,28 @@ def test_prior_stage_runs_on_demo(tmp_path):
     assert len(pri["frames"]) == 10
     log = (root / "logs" / "room_b117_register.log").read_text(encoding="utf-8")
     assert "COLMAP not found" in log
+
+
+def test_pins_verify(tmp_path, monkeypatch):
+    """P18-7: check --verify hashes the tools against docs/TOOLS_PIN.md (COLMAP.bat -> bin/colmap.exe)."""
+    from indoorgs import pins
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "TOOLS_PIN.md").read_text(encoding="utf-8")
+    assert all(h in doc for h in pins.PINS)                       # code and doc agree
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "colmap.exe").write_bytes(b"fake colmap")
+    (tmp_path / "COLMAP.bat").write_text("x")
+    assert pins.program_file("colmap", tmp_path / "COLMAP.bat") == tmp_path / "bin" / "colmap.exe"
+    state, line = pins.verify("colmap", tmp_path / "COLMAP.bat")
+    assert state == "different" and "not a pinned build" in line
+    monkeypatch.setitem(pins.PINS, pins.sha256(tmp_path / "bin" / "colmap.exe"), ("colmap", "test build"))
+    assert pins.verify("colmap", tmp_path / "COLMAP.bat")[0] == "pinned"
+    assert pins.verify("brush", tmp_path / "bin" / "colmap.exe")[0] == "different"   # right hash, wrong tool
+    assert pins.verify("brush", None)[0] == "missing"
+
+
+def test_check_verify_flag(tmp_path, capsys):
+    assert cli.main(["init", str(tmp_path / "p")]) == 0
+    capsys.readouterr()
+    cli.main(["check", str(tmp_path / "p"), "--verify"])
+    out = capsys.readouterr().out
+    assert "colmap:" in out and "brush:" in out

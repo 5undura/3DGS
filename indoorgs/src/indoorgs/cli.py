@@ -188,6 +188,11 @@ def cmd_check(a) -> int:
     for n, others in td.other_candidates(td.find_tools(roots), conf).items():
         for o in others:
             print(f"other detected candidate {n:9}: {o}")
+    if getattr(a, "verify", False):
+        from . import pins
+        for n in ("colmap", "brush"):
+            state, line = pins.verify(n, getattr(t, n))
+            print(("verify   : " if state == "pinned" else "warning  : ") + line)
     print(f"\n{len(problems)} problem(s): {', '.join(problems)}" if problems else "\nall required items ok")
     return 1 if problems else 0
 
@@ -339,7 +344,9 @@ def main(argv=None) -> int:
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for tools (e.g. D:/tools), depth 4")
     s.add_argument("--images", action="append", metavar="FOLDER", help="photo folder = one section (repeatable)")
     s.add_argument("--video", action="append", metavar="FILE", help="video file = one section (repeatable)")
-    s = sub.add_parser("check", help="check tools, videos and settings"); s.add_argument("folder"); s.set_defaults(f=cmd_check)
+    s = sub.add_parser("check", help="check tools, videos and settings"); s.add_argument("folder")
+    s.add_argument("--verify", action="store_true", help="also compare COLMAP / Brush SHA256 with docs/TOOLS_PIN.md")
+    s.set_defaults(f=cmd_check)
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for other candidates")
     s = sub.add_parser("status", help="section x stage progress"); s.add_argument("folder"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("run", help="run unfinished stages in order")

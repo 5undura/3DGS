@@ -125,3 +125,23 @@ def test_merge_without_known_length_unchanged(tmp_path):
     assert sc["applied"] and "known_length" not in sc
     con = sc["consistency"]
     assert con["ceiling_height"]["a"] == pytest.approx(2.7 * 1.3 * sc["factor"], rel=1e-4)   # measured at final size
+
+
+def test_corridor_by_shape_not_name():
+    """P14-8: a long narrow section is a corridor whatever its name; a wide room named 'hall' is not."""
+    long_narrow, wide = box_planes(w=3.0), box_planes(w=8.0)
+    assert kl.is_corridor("section1", long_narrow, (5.0, 0.0))
+    assert not kl.is_corridor("hall_main", wide, (5.0, 0.0))
+    assert kl.is_corridor("corridor1") and not kl.is_corridor("room3")             # no planes: by name
+    out = kl.consistency({"s1": box_planes(h=2.7), "s2": box_planes(w=3.6, h=2.7, cx=20.0, room="B")},
+                         {"s1": (5.0, 0.0), "s2": (20.0, 0.0)})
+    assert set(out["corridor_width"]) == {"s1", "s2"}
+
+
+def test_room_aspect():
+    from indoorgs.placement import room_aspect
+    plan = parse_plan({"version": 1, "units": "m", "rooms": [
+        {"id": "a", "box": {"center": [0, 0], "size": [14, 3], "yaw_deg": 30}, "floor_z": 0, "ceiling_z": 2.7},
+        {"id": "b", "box": {"center": [0, 9], "size": [5, 4]}, "floor_z": 0, "ceiling_z": 2.7}], "doors": []})
+    assert room_aspect(plan.rooms[0]) == pytest.approx(14 / 3, rel=0.01)
+    assert room_aspect(plan.rooms[1]) < 2.5

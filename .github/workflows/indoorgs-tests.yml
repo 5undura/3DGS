@@ -1,0 +1,29 @@
+# Copy of indoorgs/.github/workflows/tests.yml for this repository (GitHub only reads workflows at the repo root;
+# the indoorgs/ copy is for the public export, where indoorgs/ is the root). Public repo: Actions minutes are free.
+name: indoorgs-tests
+on:
+  push:
+    paths: ["indoorgs/**", ".github/workflows/indoorgs-tests.yml"]
+  pull_request:
+    paths: ["indoorgs/**", ".github/workflows/indoorgs-tests.yml"]
+concurrency:
+  group: indoorgs-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: indoorgs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e ".[all,dev]"
+      - run: python -m pytest -q -rs

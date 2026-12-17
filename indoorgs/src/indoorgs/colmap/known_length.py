@@ -24,7 +24,7 @@ factor = 1/k. Tape measurements take priority over the camera-height cue and flo
 scale.auto or floor-plan source). Residual per entry is logged.
 
 Consistency check (always, independent of tape): in the final layout, measure ceiling height (floor-ceiling planes) per
-section and corridor width (only sections whose name contains "corr" or "복도" = Korean for corridor); warn if max / min
+section and corridor width (only sections whose facing walls are 2.5+ times as long as they are apart); warn if max / min
 - 1 > tol (2%) (sections differ in scale = seam / cue problem). Planes are walls/planes.json fitted planes (source fit,
   fit_scaled; infer taken from floor-plan dimensions is floor-plan size, not used) times the section layout matrix.
 """
@@ -212,7 +212,18 @@ def combine(items: list[dict]) -> dict | None:
 
 
 # ---------------- cross-section consistency check ----------------
-def is_corridor(name: str) -> bool:
+CORRIDOR_ASPECT = 2.5     # a pair of facing walls at least this many widths long = corridor
+
+
+def is_corridor(name: str, planes=None, xy=None) -> bool:
+    """Corridor by shape (P14-8: other people's section names say nothing): the facing wall pair around xy is at least
+    CORRIDOR_ASPECT times as long as it is apart. Without planes, by name ("corr", "hall", "복도")."""
+    if planes is not None and xy is not None:
+        r = corridor_width(planes, xy)
+        if r is None:
+            return False
+        by_id = {p.id: p for p in planes}
+        return min(float(by_id[i].size[0]) for i in r["ids"]) >= CORRIDOR_ASPECT * r["value"]
     n = name.lower()
     return "corr" in n or "복도" in name or n.startswith("hall")  # "복도" = Korean "corridor" in section names (data, keep)
 
@@ -229,7 +240,7 @@ def consistency(sec_planes: dict, sec_ref: dict, tol: float = CONSISTENCY_TOL) -
         r = ceiling_height(pl, xy)
         if r:
             ch[s] = round(r["value"], 4)
-        if is_corridor(s):
+        if is_corridor(s, pl, xy):
             r = corridor_width(pl, xy)
             if r:
                 cw[s] = round(r["value"], 4)

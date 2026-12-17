@@ -37,6 +37,18 @@ AX_Y_UP = np.array([[1.0, 0, 0, 0], [0, 0, -1.0, 0], [0, 1.0, 0, 0], [0, 0, 0, 1
 
 
 # ---------------------------------------------------------------- layout_v4 conversion
+
+def room_aspect(room) -> float:
+    """Long / short side of a plan room's floor (principal axes): a corridor is long and narrow whatever it is called
+    (P14-8)."""
+    P = np.asarray(room.floor, float)
+    if len(P) < 3:
+        return 1.0
+    Q = P - P.mean(0)
+    _, _, Vt = np.linalg.svd(Q, full_matrices=False)
+    ext = np.ptp(Q @ Vt.T, axis=0)
+    return float(ext.max() / max(ext.min(), 1e-6))
+
 def up_axis(d: dict) -> str | None:
     """Up axis of the input layout: "-y" | "y" | "z" | None (unknown). Top-level "up_axis" first,
     else from the "_convention" text."""
@@ -325,7 +337,7 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
     if corridor_ids is None:
         corridor_ids = [r.id for r in plan.rooms if r.id not in set(ids)
                         and ("복도" in (r.name or "") or "corridor" in (r.name or "").lower()
-                             or r.id.lower().startswith("corr"))]  # "복도" = corridor (Korean plan data)
+                             or r.id.lower().startswith("corr") or room_aspect(r) >= 2.5)]  # "복도" = corridor (Korean plan data)
     corrs = [r for r in plan.rooms if r.id in set(corridor_ids) and r.id not in set(ids)]
     cands = []
     for q in range(4):

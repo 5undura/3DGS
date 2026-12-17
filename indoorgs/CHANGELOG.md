@@ -28,6 +28,9 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Corridors are recognised by shape (facing walls 2.5+ times as long as they are apart; plan rooms by aspect ratio),
+  not only by names containing "corr" / "hall".
+- `indoorgs check --verify`: compares the COLMAP / Brush program SHA256 with the pinned builds in docs/TOOLS_PIN.md.
 - GUI request limits: JSON bodies up to 20 MB, floor plan uploads up to 100 MB; a video upload stops with 507 when it
   would leave less than 2 GB of free disk.
 - Security: the GUI needs a per-user token (`~/.indoorgs/gui_token`); `indoorgs gui` prints and opens

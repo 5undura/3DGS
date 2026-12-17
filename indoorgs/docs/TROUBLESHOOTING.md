@@ -11,6 +11,7 @@ same command with `--debug` to get the full traceback, and include it when you o
 | `check` says COLMAP version is not 4.2.1 | Other versions may name options differently. Use 4.2.1 if a stage fails with an unknown-option error. |
 | `check` says Brush version is not 0.3.0 / `missing options` | Brush renamed options after 0.3.0 (e.g. `--total-steps`). Use the 0.3.0 release. |
 | `python` opens the Microsoft Store (Windows) | Settings → Apps → App execution aliases → turn off python. Or install from python.org with "Add to PATH". |
+| `pip install -e indoorgs` fails offline (cannot fetch setuptools) | Install the build tools first while online: `pip install "setuptools>=77" wheel`, then `pip install --no-build-isolation -e indoorgs`. |
 | Paths with non-English characters fail | Use an English-only project path (COLMAP and some tools still mishandle them on Windows). |
 
 ## Before / during the run
@@ -22,7 +23,7 @@ same command with `--debug` to get the full traceback, and include it when you o
 | Registration takes many hours | Normal with COLMAP (3–4 h per 1,000 images on an RTX 5090). Keep `extract.max_frames` at 1,100. Fewer frames per section is faster. |
 | `fold` warning: "frames #64–#105 look misplaced" | That stretch of video folded onto another place. In the web UI use **Show Range** then **Re-align Section**, or re-film that part more slowly. |
 | `registration failed: no model` / `result: FAILED` at register / few images registered | Look at `logs/<section>_register.log` and `report.html`. Photos taken in no particular order: set `register: {matcher: exhaustive}` and `indoorgs run <folder> --rerun register`. Too little overlap between neighbouring photos (≥ 60% shared view) or bare white walls: re-shoot with more overlap or add textured objects. |
-| Photo folder: some photos not used | Only `.jpg/.jpeg/.png` directly in the folder are read (no sub-folders, no HEIC: convert to JPG). Photos of a different size than the majority are left out (one camera per section). `extract.max_photos` (default 0 = all) limits the count. |
+| Photo folder: some photos not used | Only `.jpg/.jpeg/.png` directly in the folder are read (no sub-folders, no HEIC: convert to JPG). Photos of a different size than the majority are left out (one camera per section), and so are photos from a second camera or lens (EXIF model / focal length; `extract.mixed_cameras: all` keeps them). `extract.max_photos` (default 0 = all) limits the count. |
 | Many frames dropped in `report.html` | Usually blur or fast turns. The report lists which frames and why. |
 
 ## Building assembly (merge, link)
