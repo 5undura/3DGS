@@ -304,3 +304,5 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | 모양 대조군 `C:\3DGS\exp_prep\v9_fs_round` corridor12 | flat_seed_thin 0.08 (둥근 seed) | 3,000,000 | 78.1% | 25.67 | 15분 4초 | 비침 4.1/3.1%, VR 12.5/7.8%. 비침 감소 대부분 유지, 화질·반투명 대가 큼 → 납작 유지. `docs/RESULT_PREP.md` |
 | 12-17 | 재측정(평가 사진 버그 고친 뒤) `v8_exposure_luma` | exposure luma | 3,000,000 | 67.5% | 25.30 (원본 대비 24.81) | 15분 42초 | 위 v8 줄 정정. 기준선 대비 −1.05 dB. `docs/RESULT_PREP.md` |
 | 12-17 | 재측정(평가 사진 버그 고친 뒤) `v7_fs_sorb2_s1` | flat_seed + sor_beta 2.0 `--seed 1` | 3,000,000 | 70.5% | 25.69 | 15분 19초 | 위 v7 줄 정정. 비침 1.6/1.4%, VR 8.7/3.7%. sor 닫음 그대로. `docs/RESULT_PREP.md` |
+| 12-17 | 도면 없는 flat_seed `C:\3DGS\exp_prep\v10_detect_fs` corridor12 | walls.detect auto + flat_seed | 3,000,000 | 76.8% | 25.76 | 15분 42초 | 검출 면 기준 비침 10.5/15.7%. 도면 면 기준 35.7% 는 측정 착시(허공 칸). `docs/RESULT_PREP.md` |
+| 12-17 | 도면 없는 flat_seed `v11_detect_fso06` | v10 + flat_seed_opacity 0.6 | 3,000,000 | 69.0% | 25.84 | 16분 20초 | 검출 면 기준 비침 11.1/16.0%, 화질 대가 없음. `docs/RESULT_PREP.md` |

@@ -125,7 +125,7 @@
 ### P8. 저장소 검토 2회차: 성능 (Fable, 12-17 04:00, 읽기 전용)
 시간은 거의 전부 COLMAP 에서 나간다. 복도 정합 3~4시간 중 2차 pose_prior_mapper 2~3시간, link 8시간 중 전체 BA 2회 4시간 35분·초기 정렬 3시간. 파이썬 단계는 각 30초 안팎.
 - 상태: ★S 수정 완료 (PC, 12-17 04:10, 결과 불변): link 초기 정렬 마지막 라운드의 버려지는 삼각측량 생략(12-14 로그 기준 약 48분), near() 의 자세 계산을 사진마다가 아니라 한 번만, 등록 장수만 셀 때 points3D 안 읽음(`cm.read_images`). 테스트 703 통과(아래 test_cli 1개는 별건)
-- 1 [M] (진행 (PC, 12-17 04:30): `register.mapper_args` 추가(ba58572, 기본 없음). C:/3DGS/exp_map 에서 복도 1 프레임 1,053장 사진 입력으로 base 대 ba_global_frames/points_ratio 1.3, --until register) 2차 mapper 가 COLMAP 기본값 — `stages/register.py:1019,221`. `register.mapper_args` 통과 옵션(기본 빈 목록) 추가 후 `--Mapper.ba_global_frames_ratio 1.3 --Mapper.ba_global_points_ratio 1.3`, `ba_global_max_refinements 2` 를 같은 db_verified 사본에서 pose_prior_mapper 만 다시 돌려 시간·등록 수·접힘·자세 차 비교. 기대 −40~60%(가설).
+- 1 [M] (1회차 무효: plain 경로라 옵션 미전달, P13 참고. 8645389 로 고친 뒤 재실행 진행 (PC, 12-17 09:15, 매칭 재사용·mapper 만). 이전: `register.mapper_args` 추가(ba58572, 기본 없음). C:/3DGS/exp_map 에서 복도 1 프레임 1,053장 사진 입력으로 base 대 ba_global_frames/points_ratio 1.3, --until register) 2차 mapper 가 COLMAP 기본값 — `stages/register.py:1019,221`. `register.mapper_args` 통과 옵션(기본 빈 목록) 추가 후 `--Mapper.ba_global_frames_ratio 1.3 --Mapper.ba_global_points_ratio 1.3`, `ba_global_max_refinements 2` 를 같은 db_verified 사본에서 pose_prior_mapper 만 다시 돌려 시간·등록 수·접힘·자세 차 비교. 기대 −40~60%(가설).
 - 2 [S, 결과 바뀜] link 전체 BA 두 번 다 100회 상한까지(BA1 8,849초 0.704→0.695 px, BA2 7,543초 0.702→0.701 px, NO_CONVERGENCE) — `colmap/sfm_link.py:514-527`. `--BundleAdjustmentCeres.function_tolerance 1e-6` 또는 BA2 10회. link.keep_work 로 tri1 남기고 bundle_adjuster 만 비교.
 - 4 [M] 초기 정렬 1라운드에서 judge_fit 통과하면 멈추기, 계속할 때 `--clear_points 0` — `sfm_link.py:600-640`. 기대 1~1.5시간.
 - 5 [S 설정 실험] 특징 `max_image_size 2000`, `max_num_features 4096` (link 는 2000 px 로 잘 돎). 흰 벽 등록 수 감소 위험.
@@ -160,8 +160,15 @@
 - PC 실험 B (A 통과 뒤, GPU 1회): corridor12 를 검출 면으로 walls.seed + flat_seed 학습, 비침은 final_v3 도면 면으로 측정. 벽 비침 ≤ 6% 이고 PSNR 손실 ≤ 0.1 dB 면 도면 없는 경로 채택 → room5 로.
 - 사용자 실측 1개(대기): 복도 천장 높이나 문 높이. 천장 2.3 m 이상이면 final_v3 도면 좌표가 미터가 아니다(1 단위 ≥ 1.29 m).
 
+### P13. 측정·대조군 바로잡기 (Fable 진단, 12-17 09:00)
+- 상태: 1 진행 (PC, v12_noseed 학습 중). 2·3 대기
+- 1 [PC] 진짜 무시드 대조군: `walls.seed: false` 로 data_clean 학습(v12_noseed). 지금까지 exp_prep 의 "기준선"은 모두 도면 시드 38,021개를 일반 점으로 넣은 data_seed 학습이었다.
+- 2 [S, 클라우드 또는 PC] `experiments/seethrough/measure.py` 에 칸 필터: SfM 근거가 있는 칸(면 ±6 cm 안 점 5개 이상)만 센다. 도면 면 전체 % 는 허공 칸(복도 48%) 때문에 시드를 깐 쪽이 무조건 유리하다. 이후 비교는 이 필터 + 한 가지 면 집합으로.
+- 3 [M, 클라우드] 검출 시드: 바닥·천장은 SfM 점이 드문 칸에만, 바닥은 구간별 맞춤 또는 주변 SfM 높이에 스냅(corr1_2 에서 2.6 cm 뜸). 의심 면(시드 0, 세 런 모두 60~77% 비침) 점검.
+- 참고: P8-1 mapper 실험(ratio 1.3) 은 plain 경로라 옵션이 COLMAP 에 안 갔다 → 같은 설정 2회 측정이 됨(8,258 초 / 1,050장 대 8,835 초 / 1,051장 = 실행 간 차이 7%). 8645389 에서 plain·대체 경로에도 전달하도록 고침. 다시 돌릴지는 P8-1 에서 결정.
+
 ### P12. 도면 없는 flat_seed 의 불투명도 0.6 (Fable, 12-17 08:40)
-- 상태: 진행 (PC, 12-17 08:45, v11_detect_fso06)
+- 상태: 완료 (PC, 12-17 09:10) → RESULT_PREP '도면 없는 flat_seed 와 측정 착시'. v11: PSNR 25.840, 반투명 69.0%, 검출 면 기준 비침 v10 과 같음 → 화질 대가 없이 유지. 도면 면 기준 v10 악화는 착시(기준선도 도면 시드로 학습, 도면 면 48% 가 허공). 후보 기본값: 검출 경로 flat_seed_opacity 0.6
 - v10(walls.detect auto + flat_seed) 은 PSNR 25.760, 반투명 76.8% 로 v3(도면 면) 보다 나쁨. 확인: seed 배율 버그 없음(미터로 간격 0.08·두께 0.005 그대로), 단 모델 단위로 촘촘해서 seed 57,633 개(v3 38,021).
 - **v10 도면 면 기준 비침 (12-17 08:40, CPU): 기준선보다 나쁨.** 새 시점 벽/바닥/천장 v10 35.71 / 29.07 / 34.33 %, 기준선 18.15 / 13.62 / 27.67, v3 3.13 / 1.63 / 5.94. VR <0.5 벽 v10 51.6, 기준선 29.57, v3 10.27. 도면 면과 4 cm 차이인 벽(corr1_1:w0) 에서도 v10 23.8 > 기준선 13.6. seed 방향(얇은 축 = 법선)·좌표(카메라 위치 같음)는 정상. 원인 진단 중(Fable, CPU).
 - 실험: v10 과 같고 `flat_seed_opacity` 0.9 → 0.6 만. 통과(도면 면으로 측정, 셋 모두): PSNR ≥ 25.81, 반투명 ≤ 71%, VR <0.5 벽 ≤ 15% → detect 경로 기본값 0.6, room5 로. PSNR·반투명이 v10 수준이면 원인은 면 위치·개수 → SfM 점 지지가 있는 곳만 seed. 비침만 15% 초과면 0.9 유지, 면 정확도(P10) 먼저.
