@@ -365,7 +365,11 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         video = str(body.get("video") or "").strip().strip('"')
         if video and Path(video).is_dir():
             from ..stages.extract import list_photos
-            if not list_photos(Path(video)):
+            try:
+                photos = list_photos(Path(video))
+            except OSError as e:
+                raise HTTPException(400, f"cannot read the folder {video}: {e}")
+            if not photos:
                 raise HTTPException(400, f"no .jpg/.jpeg/.png photos directly in {video}")
             return _add_section(Path(video).as_posix(), body.get("name") or None, images=True)
         if not video or not Path(video).is_file():

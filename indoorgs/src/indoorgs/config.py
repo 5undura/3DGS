@@ -882,16 +882,27 @@ def _build(cls, data: dict | None, where: str):
         if v is None and "None" not in kinds:
             del data[f.name]                      # `key:` left empty = the default
             continue
-        if isinstance(v, str) and "e" in v.lower() and "float" in kinds and "str" not in kinds:
+        if isinstance(v, str) and "e" in v.lower() and ("float" in kinds or "int" in kinds) and "str" not in kinds:
             try:                                  # PyYAML reads 1e-6 (no dot) as text
                 v = data[f.name] = float(v)
             except ValueError:
                 pass
+        # 1920.0 or 3e4 for an integer (review 12-17). 1/0 for true/false stays an error, as the per-field checks
+        # always had it
+        if "int" in kinds and isinstance(v, float) and v.is_integer() and "float" not in kinds:
+            v = data[f.name] = int(v)
         if isinstance(v, bool) and "str" in kinds:
             continue                              # bare on/off/yes/no: each field maps it later
+        if type(v) is int and kinds == ["str"] and f.name == "name":
+            v = data[f.name] = str(v)             # section names like 1, 2 (folder names)
         want = _type_error(f, v)
         if want:
             raise ConfigError(f"{where}.{f.name} = {v!r}: expected {want}")
+    from dataclasses import MISSING
+    missing = [f.name for f in fields(cls) if f.name not in data
+               and f.default is MISSING and f.default_factory is MISSING]
+    if missing:
+        raise ConfigError(f"{where}: {', '.join(missing)} missing")
     return cls(**data)
 
 
@@ -1042,6 +1053,11 @@ def parse(data: dict) -> ProjectConfig:
     bp = cfg.register.self_bridge_pairs
     if isinstance(bp, bool) or not isinstance(bp, int) or bp < 0:
         raise ConfigError(f"register.self_bridge_pairs = {bp!r}: integer >= 0 (0 = no bridging)")
+    rg = cfg.register
+    if rg.mode == "self" and isinstance(rg.seq_overlap, int) and 2 * rg.self_stride > rg.seq_overlap:
+        raise ConfigError(f"register.self_stride {rg.self_stride} needs register.seq_overlap >= {2 * rg.self_stride} "
+                          f"(now {rg.seq_overlap}): the self pass keeps neighbor pairs only, so every used image "
+                          "needs matched neighbors among the used ones")
     mrf = cfg.register.min_registered_frac
     if isinstance(mrf, bool) or not isinstance(mrf, (int, float)) or not 0 <= mrf <= 1:
         raise ConfigError(f"register.min_registered_frac = {mrf!r}: number 0..1 (0 = never warn)")

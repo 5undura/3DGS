@@ -50,6 +50,11 @@ versions may change the project.yaml format (the changes are listed here).
 - Photo folders: photos held the other way (portrait among landscape) are kept with their own COLMAP camera instead
   of being left out (`frames/done.json` `turned`). Folders with several cameras/lenses now run feature extraction
   with one camera per image, then fold them into one camera per group (checked with pycolmap 4.2.1).
+- `register.mode: self` (review): a real change of walking speed is no longer cut as a scale break (the depth to the
+  seen points must jump too); bridge pairs go first to where the walk passes from one part to the next, within the
+  budget; level and scale use only images that kept their own pose; the database copy is removed when done.
+- project.yaml: `1920.0` / `3e4` for integers are accepted; a section without a name gives a config error.
+- GUI "Add … by Path" no longer replaces a section that imports a registration (`import_model`).
 - GUI: "Add Video or Photo Folder by Path" takes a photo folder too (adds a `sections[].images` section).
 - A COLMAP.bat whose own path holds `&`, `%`, ... is refused with the rename hint (only its arguments were checked).
 - An unexpected error inside one stage now fails that section with the traceback in its log, and the other

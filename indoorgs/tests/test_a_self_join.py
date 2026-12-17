@@ -144,6 +144,14 @@ def test_bridge_pairs_budget():
     pairs = SJ.bridge_pairs(names, [names[:100], names[120:], names[100:102]], budget=400)
     assert 0 < len(pairs) <= 400 and all(i < j for i, j in pairs)
     assert all(not (i < 100 and j < 100) for i, j in pairs)               # never inside one part
+    # review 12-17: dense pairs where the walk passes from one part to the next, and the budget holds with many parts
+    long = [f"f_{k:05d}.jpg" for k in range(2000)]
+    two = SJ.bridge_pairs(long, [long[:1000], long[1000:]], 1500)
+    near = [q for q in two if q[0] >= 990 and q[1] < 1010]
+    assert len(near) >= 25 and len(two) <= 1500
+    many = [[f"f_{k:05d}.jpg" for k in range(10 * g, 10 * g + 10)] for g in range(60)]
+    allnames = [nm for g in many for nm in g]
+    assert len(SJ.bridge_pairs(allnames, many, 1500)) <= 1500
 
 
 def test_keep_neighbor_pairs(tmp_path):
@@ -174,3 +182,16 @@ def test_join_handles_strided_pass_and_empty_input():
     assert abs(g.step({n: k for k, n in enumerate(names)}) - 0.2) < 1e-9
     poses, info = SJ.join_pieces(names, [{names[0]: truth[names[0]]}])
     assert poses == {} and info["group_names"] == [] and info["base_model"] is None
+
+
+def test_speed_change_is_not_a_scale_break():
+    """Review 12-17: 40 slow then 40 fast frames in one correct model. Steps jump 5x but the depth to the seen points
+    stays: walking speed, not a wrong scale -> no cut. With depth jumping along (a wrong scale) it is still cut."""
+    import numpy as np
+    from indoorgs.colmap.self_join import scale_breaks
+    st = np.r_[np.full(40, 0.2), np.full(40, 1.0)]
+    C = np.c_[np.r_[0, np.cumsum(st)], np.zeros(81), np.zeros(81)]
+    names = [f"f{k:03d}" for k in range(81)]
+    assert scale_breaks(names, C)                                              # steps alone: a break
+    assert scale_breaks(names, C, depth=np.full(81, 3.0)) == []                # same depth: speed change
+    assert scale_breaks(names, C, depth=np.r_[np.full(41, 3.0), np.full(40, 15.0)])   # depth x5 too: wrong scale

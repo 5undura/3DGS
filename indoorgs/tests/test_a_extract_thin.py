@@ -463,6 +463,10 @@ def test_extract_stale_when_section_input_changes(tmp_path):
     assert Extract().stale_settings(ctx) is None
     ctx.section.video = str(tmp_path / "b.mp4")
     assert "sections[].video" in Extract().stale_settings(ctx)
+    ctx.section.video = str(tmp_path / "moved" / "a.mp4")                 # project folder moved: same input
+    assert Extract().stale_settings(ctx) is None
+    (tmp_path / "a.mp4").write_bytes(b"x")                                   # the old one still there: another file
+    assert "sections[].video" in Extract().stale_settings(ctx)
     ctx.section.images = str(tmp_path / "photos")
     assert "sections[].images" in Extract().stale_settings(ctx)
     done.write_text(json.dumps({"source": "images", "folder": str(tmp_path / "photos")}))

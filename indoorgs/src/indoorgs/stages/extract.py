@@ -504,6 +504,10 @@ class Extract(Stage):
         def norm(x) -> str:
             return os.path.normcase(str(Path(x).resolve())) if x else ""
         if not had or norm(had) != norm(now):
+            # a moved or copied project folder (other drive, other PC) names the same input by a new path: only a
+            # different name, or an old path that still holds another input, counts (review 12-17)
+            if had and Path(had).name == Path(now).name and not Path(had).exists():
+                return None
             return f"sections[].{'images' if photos else 'video'} (frames came from {had or d.get('source', '?')})"
         return None
 

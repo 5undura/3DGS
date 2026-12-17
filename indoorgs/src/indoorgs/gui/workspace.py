@@ -96,7 +96,7 @@ def add_section(config_path: Path, video: str, name: str | None = None, root: Pa
     secs = list(raw.get("sections") or [])
     taken = {str(s.get("name")) for s in secs if isinstance(s, dict)}
     ph = next((i for i, s in enumerate(secs) if isinstance(s, dict) and not str(s.get("video") or "").strip()
-               and not str(s.get("images") or "").strip()
+               and not str(s.get("images") or "").strip() and not s.get("import_model")
                and not (root and (root / "sections" / str(s.get("name")) / "frames").exists())), None)
     if ph is not None:
         taken.discard(str(secs[ph].get("name")))

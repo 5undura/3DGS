@@ -31,10 +31,19 @@ def _steps(C: np.ndarray) -> np.ndarray:
     return np.linalg.norm(np.diff(C, axis=0), axis=1)
 
 
-def scale_breaks(names: list[str], C: np.ndarray, win: int = 8, ratio: float = 4.0, moving: float = 0.3) -> list[dict]:
+def _finite_median(x: np.ndarray) -> float:
+    x = x[np.isfinite(x)]
+    return float(np.median(x)) if len(x) else float("nan")
+
+
+def scale_breaks(names: list[str], C: np.ndarray, win: int = 8, ratio: float = 4.0, moving: float = 0.3,
+                 depth: np.ndarray | None = None) -> list[dict]:
     """Where the camera step length jumps and stays: the median of the `win` steps before and after differ by more
     than `ratio`, both sides moving (> moving x the run's median step). The break is placed at the step where the
-    mean log step changes most; "at" = index of the first frame after it. names in capture order, C their centers."""
+    mean log step changes most; "at" = index of the first frame after it. names in capture order, C their centers.
+    depth (optional, per frame, NaN = unknown): median distance to the frame's 3D points. A wrong scale moves the
+    points with the cameras, so depth jumps by the same ratio; a real change of walking speed leaves it as it was,
+    and such a jump (depth ratio below the 4th root of the step ratio) is not a break (review 12-17)."""
     n = len(names)
     if n < 2 * win + 2:
         return []
@@ -57,18 +66,48 @@ def scale_breaks(names: list[str], C: np.ndarray, win: int = 8, ratio: float = 4
                 out[-1] = {"step": j, "at": j + 1, "ratio": r, "score": sc}
             continue
         out.append({"step": j, "at": j + 1, "ratio": r, "score": sc})
+    if depth is not None:
+        # placed from the steps alone; depth only vetoes a whole break (gating single candidates moved breaks onto
+        # worse places: synthetic v4 seed 2, 20 -> 98 images off by > 1 m)
+        keep = []
+        for br in out:
+            j = br["step"]
+            a, b = float(np.median(st[max(0, j - win):j])), float(np.median(st[j:j + win]))
+            da, db = _finite_median(depth[max(0, j - win):j + 1]), _finite_median(depth[j + 1:j + 1 + win])
+            if np.isfinite(da) and np.isfinite(db) and da > 0 and db > 0 and a > 0 and b > 0:
+                dr = db / da if b > a else da / db          # depth change in the step's direction
+                # a speed change keeps the depth (dr ~ 1); a wrong scale moves it with the steps, though less
+                # sharply (the camera nears a wall, points shared across the break): 4th root, not the full ratio
+                if dr < (max(a, b) / min(a, b)) ** 0.25:
+                    continue
+            keep.append(br)
+        out = keep
     return out
 
 
-def split_scale(names: list[str], run: dict[str, Pose], win: int = 8, ratio: float = 4.0) -> tuple[list[dict], list]:
+def split_scale(names: list[str], run: dict[str, Pose], win: int = 8, ratio: float = 4.0,
+                depth: dict[str, float] | None = None) -> tuple[list[dict], list]:
     """Split a run at its scale breaks (scale_breaks). Each part has a scale of its own; parts are joined again only
     through shared images or 3D points like any other piece. Returns (parts, breaks)."""
     order = [nm for nm in names if nm in run]
     if len(order) < 3:
         return [dict(run)], []
-    br = scale_breaks(order, np.array([run[nm][1] for nm in order]), win, ratio)
+    dp = None if depth is None else np.array([depth.get(nm, np.nan) for nm in order], float)
+    br = scale_breaks(order, np.array([run[nm][1] for nm in order]), win, ratio, depth=dp)
     cuts = [0] + [b["at"] for b in br] + [len(order)]
     return [{nm: run[nm] for nm in order[a:b]} for a, b in zip(cuts, cuts[1:])], br
+
+
+def image_depths(m) -> dict[str, float]:
+    """{image name: median distance from the camera to the 3D points it sees} of a COLMAP model."""
+    out = {}
+    pts = m.points
+    for im in m.images.values():
+        ids = [int(q) for q in im.pid if q >= 0 and int(q) in pts]
+        if len(ids) >= 5:
+            X = np.array([pts[q].xyz for q in ids])
+            out[im.name] = float(np.median(np.linalg.norm(X - im.center, axis=1)))
+    return out
 
 
 def mean_rotation(Ms: np.ndarray) -> np.ndarray:
@@ -170,6 +209,8 @@ def ransac_points(src: np.ndarray, dst: np.ndarray, tag: np.ndarray, thr: float,
     if best is None or best_n < 3:
         return None
     for _ in range(2):
+        if best.sum() < 3:
+            return None
         f = umeyama(src[best], dst[best])
         if f is None:
             return None
@@ -284,8 +325,9 @@ def join_pieces(names: list[str], pieces: list[dict[str, Pose]], min_shared: int
     true overlap many. Returns (poses of the largest group, info)."""
     groups, info_p = [], []
     for mi, pc in enumerate(pieces):
+        depth = image_depths(models[mi]) if models is not None else None
         for run in split_gaps(names, pc, max_gap):
-            parts, br = split_scale(names, run, win, ratio)
+            parts, br = split_scale(names, run, win, ratio, depth)
             info_p.append({"model": mi, "images": len(run), "parts": [len(q) for q in parts],
                            "scale_breaks": [{"at": [nm for nm in names if nm in run][b["at"]],
                                              "ratio": round(b["ratio"], 2)} for b in br]})
@@ -380,22 +422,44 @@ def join_pieces(names: list[str], pieces: list[dict[str, Pose]], min_shared: int
 
 
 def bridge_pairs(names: list[str], groups: list[list[str]], budget: int = 1500, min_group: int = 3) -> list[tuple]:
-    """Image pairs to match between parts that share no image: for every two parts (of >= min_group images), images
-    spread evenly over each part in capture order, all pairs between the two samples; budget = total pair count.
-    Returns [(i, j)] indices into names, i < j."""
+    """Image pairs to match between parts that share no image (budget = most pairs returned): images spread evenly
+    over every two parts (a part seen again later), then the rest of the budget where the walk passes from one part
+    to another in capture order (the last frames before x the first frames after: a broken walk overlaps itself
+    there). Returns [(i, j)] indices into names, i < j."""
     idx = {nm: k for k, nm in enumerate(names)}
     gs = [sorted((idx[nm] for nm in g if nm in idx)) for g in groups if len(g) >= min_group]
-    nn = len(gs) * (len(gs) - 1) // 2
-    if not nn or budget <= 0:
+    if len(gs) < 2 or budget <= 0:
         return []
-    per = max(1, int(math.isqrt(budget // nn)))
-    out = set()
-    for a in range(len(gs)):
-        for b in range(a + 1, len(gs)):
-            sa = [gs[a][k] for k in np.unique(np.linspace(0, len(gs[a]) - 1, min(per, len(gs[a]))).round().astype(int))]
-            sb = [gs[b][k] for k in np.unique(np.linspace(0, len(gs[b]) - 1, min(per, len(gs[b]))).round().astype(int))]
-            out.update((min(i, j), max(i, j)) for i in sa for j in sb if i != j)
-    return sorted(out)
+    seq = sorted((i, g) for g, ix in enumerate(gs) for i in ix)
+    pos = [{i: k for k, i in enumerate(ix)} for ix in gs]
+    junc = [(g1, pos[g1][i], g2, pos[g2][j]) for (i, g1), (j, g2) in zip(seq, seq[1:]) if g1 != g2]
+    out: list[tuple] = []
+    seen: set = set()
+
+    def add(i: int, j: int) -> None:
+        q = (min(i, j), max(i, j))
+        if i != j and q not in seen and len(out) < budget:
+            seen.add(q)
+            out.append(q)
+    # spread first, as many pairs as before: the true overlap of a part is often a loop far away in time, and its
+    # agreeing pairs must outnumber lookalikes (synthetic v4 seed 2: halving the spread lost the 126-image join)
+    nn = len(gs) * (len(gs) - 1) // 2
+    per = int(math.isqrt(budget // nn))
+    if per >= 2:                     # fewer than 2 x 2 pairs per two parts cannot reach min_link_pairs anyway
+        for a in range(len(gs)):
+            for b in range(a + 1, len(gs)):
+                sa = [gs[a][q] for q in np.unique(np.linspace(0, len(gs[a]) - 1, min(per, len(gs[a]))).round().astype(int))]
+                sb = [gs[b][q] for q in np.unique(np.linspace(0, len(gs[b]) - 1, min(per, len(gs[b]))).round().astype(int))]
+                for i in sa:
+                    for j in sb:
+                        add(i, j)
+    if junc:                         # then the rest densely where the walk passes from one part to the next
+        k = max(2, int(math.isqrt(max(1, (budget - len(out)) // len(junc)))))
+        for g1, p1, g2, p2 in junc:
+            for i in gs[g1][max(0, p1 - k + 1):p1 + 1]:
+                for j in gs[g2][p2:p2 + k]:
+                    add(i, j)
+    return out
 
 
 def keep_neighbor_pairs(db, window: int) -> int:

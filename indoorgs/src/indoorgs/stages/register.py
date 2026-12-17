@@ -1018,6 +1018,7 @@ class Register(Stage):
             except xp.ExternalPoseError as e:
                 ctx.log(f"self pass: cached {SELF_DIR}/{xp.POSE_JSON} unreadable ({e}) -> redo")
         if sd.exists():
+            (sd / "db_self.db").unlink(missing_ok=True)       # a full copy of db.db: not worth keeping aside
             move_aside(sd)
         (sd / "sparse").mkdir(parents=True)
         names = [f.name for f in frames]
@@ -1074,8 +1075,11 @@ class Register(Stage):
                 jinfo["bridge_pairs"], jinfo["bridge_pairs_matched"] = len(pairs), len(matches)
         n = len(poses)
         base = models[jinfo["base_model"]] if jinfo.get("base_model") is not None else cmodel.read_model(best)
-        # level and scale from the joined part only: a cut-off tail (wrong scale, turned) would skew the floor
-        keep = {i: im for i, im in base.images.items() if im.name in poses}
+        # level and scale from the base model's images that kept their own pose only: a cut-off tail (wrong scale,
+        # turned) is left out even when it was joined again with a corrected pose (review 12-17)
+        bp = pieces[jinfo["base_model"]] if jinfo.get("base_model") is not None else {}
+        keep = {i: im for i, im in base.images.items() if im.name in poses
+                and (not bp or (im.name in bp and np.allclose(poses[im.name][1], bp[im.name][1], atol=1e-9)))}
         pts = {k: q for k, q in base.points.items() if any(int(t[0]) in keep for t in q.track)}
         F, frec = auto_place.section_frame(cmodel.Model(base.cameras, keep, pts), rc.route_free_camera_height)
         sQ = F[:3, :3]
@@ -1110,15 +1114,15 @@ class Register(Stage):
         schemas.write_json(sd / "join.json", {k: v for k, v in jinfo.items() if k != "group_names"})
         ctx.log(f"self pass: {n} images registered, {len(c2w) - n} interpolated -> {SELF_DIR}/{xp.POSE_JSON} "
                 f"(scale from {frec.get('scale_from')})")
-        bad = self._self_coverage(rc, len(c2w), len(names))
-        if bad:
-            return bad
+        dbs.unlink(missing_ok=True)          # its matches live on in join.json; db.db keeps every pair
         try:
             ep = xp.read_external(sd)
         except xp.ExternalPoseError as e:
             return StageResult(False, f"self pass wrote unreadable poses: {e}")
-        mk[SELF_DONE].write_text(tag, encoding="utf-8")             # only a usable pass is reused on the next run
-        return ep
+        # cached even when coverage is too low: the check runs again on the cached poses, so lowering
+        # register.external_min_frac does not redo the mapper
+        mk[SELF_DONE].write_text(tag, encoding="utf-8")
+        return self._self_coverage(rc, len(c2w), len(names)) or ep
 
     @staticmethod
     def _self_coverage(rc, have: int, total: int):
