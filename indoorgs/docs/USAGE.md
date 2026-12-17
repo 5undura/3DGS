@@ -18,8 +18,8 @@
 
 ## 2. 새 프로젝트
 
-`windows\new_project.bat` 더블클릭 → 이름 입력 (예: `student_hall`).
-- 이름만 쓰면 `%USERPROFILE%\IndoorGS_projects\<이름>`, 전체 경로(`D:\scan\student_hall`)도 됨. **영문 경로 권장**
+`windows\new_project.bat` 더블클릭 → 이름 입력 (예: `my_building`).
+- 이름만 쓰면 `%USERPROFILE%\IndoorGS_projects\<이름>`, 전체 경로(`D:\scan\my_building`)도 됨. **영문 경로 권장**
 - COLMAP·Brush·LichtFeld 를 자동으로 찾아 `project.yaml` 에 적음. 찾는 곳: PATH, `C:\tools`, `%LOCALAPPDATA%`·`Program Files` 의 도구 이름 폴더, 환경 변수 `INDOORGS_TOOLS` 또는 bat 맨 위 `SEARCH` 폴더(깊이 4). 여러 개면 가장 최근 파일. 못 찾으면 `project.yaml` 에 `null` 로 남음
 - 도구가 다른 곳에 있으면 메모장으로 `new_project.bat` 을 열어 맨 위 `SEARCH`·`PROJECTS` 를 고치면 됨
 
@@ -368,13 +368,13 @@ merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
    - **위치 손보기** (또는 오른쪽 레이어에서 구간을 고르고 속성의 **위치 손보기**): 그 구간의 카메라 길(선)과 3D 결과의 벽 높이 점이 도면 위에 겹쳐 보임
    - 도면 위를 **끌면 옮기기**(0.1 m 단위), 동그라미 **↻ 손잡이로 돌리기**(1° 단위). 숫자로 넣어도 됨. 대충 맞추면 나머지는 자동 이음부 맞춤이 다듬음
    - **저장** → `sections\<구간>\manual_offset.json`. 위 **만들기 ▶** 를 누르면 합치기만 다시 함 (이전 `building.ply` 는 `building_prev_<시각>.ply`). **처음대로** = 0
-- 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity(AVT 저장소)에서
+- 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity 등 3DGS 를 읽는 엔진에서
 
 ## 문제 해결
 
 - **한글 경로**: COLMAP 은 한글 경로에서 됨(확인함). 그래도 예전에 OpenCV·일부 도구가 조용히 실패한 적이 있어 **프로젝트는 영문 경로** 권장
 - **COLMAP 옵션 오류**: `indoorgs check` 가 버전과 `pose_prior_mapper` 유무를 보여 줌. 4.2.1 이 아니면 옵션 이름이 다를 수 있음 → 최신 4.x 로. 오프라인이면 sequential 매칭의 loop_detection 이 어휘 트리를 못 받아 실패할 수 있음 → `project.yaml` 의 `register: {loop_detection: false}`
-- **LichtFeld 없음/빌드 실패**: [LICHTFELD_SETUP.md](../../3_train/LICHTFELD_SETUP.md). VS **2022** + "C++ Clang Compiler for Windows", CUDA 12.8. 빌드용 bat 에 한글 금지. 3060 Ti 에서 빌드한 exe 는 5070 PC 에서 안 돌 수 있음(`"86;120"` 으로 다시 빌드). Visual Studio·CUDA 설치는 직접 결정
+- **LichtFeld 없음/빌드 실패**: LichtFeld-Studio 저장소의 빌드 안내. VS **2022** + "C++ Clang Compiler for Windows", CUDA 12.8. 빌드용 bat 에 한글 금지. 3060 Ti 에서 빌드한 exe 는 5070 PC 에서 안 돌 수 있음(`"86;120"` 으로 다시 빌드). Visual Studio·CUDA 설치는 직접 결정
 - **Brush 반투명 경고**: 보고서에서 반투명 비율 80% 이상이면 VR 에서 벽이 비칠 수 있음 (Brush 기준선 복도 1 = 86.9%). LichtFeld `default` 는 49.4% → 가능하면 LichtFeld
 - **실패한 단계**: 출력 폴더가 `<이름>_failed_<시각>` 으로 옆에 치워지고 원본은 그대로. 로그를 보고 고친 뒤 다시 실행. 실패 폴더는 확인 후 직접 지워도 됨
 - **영상이 화면에서 재생 안 됨**: Osmo Pocket 3 의 HEVC(10bit)는 브라우저가 못 틀 수 있음. 처리에는 문제없고 아래 시간 막대 미리보기만 안 됨 (시간 막대로 시간 고르기는 됨). 미리보기용 H.264 사본:

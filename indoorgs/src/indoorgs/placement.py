@@ -1,7 +1,7 @@
 """Section placement helpers (12-05, used by merge). Places sections registered without a walking route
 (old registration import, LingBot without path) in floor plan coordinates.
 
-1) layout_v4 input conversion (tools/layout_v4.json, copy of AVT repo v4/layout.json)
+1) layout_v4 input conversion (an older per-section layout file format)
    - matrix = COLMAP model coordinates -> old building coordinates.
      "_convention": "Brush/3DGS y-down: floor y=0, up=-y, 1 unit=1 m".
    - IndoorGS floor plan coordinates are z-up (x right, y up on the plan, floor z = 0).

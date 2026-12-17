@@ -66,6 +66,29 @@ def photo_matcher_note(inputs: list[tuple[str, Path]]) -> tuple[str, str] | None
                           "If the photos are not named in walking order, set register: {matcher: exhaustive}")
 
 
+def input_warnings(kind: str, src: Path) -> list[str]:
+    """What is wrong with a section input, in words a first-time user can act on (review 12-17: init accepted a
+    missing path or an iPhone folder of .HEIC files silently)."""
+    if not src.exists():
+        return [f"{src} does not exist"]
+    if kind == "video":
+        return [f"{src} is a folder: use --images for a photo folder"] if src.is_dir() else []
+    if not src.is_dir():
+        return [f"{src} is a file: use --video for a video, --images for a folder of photos"]
+    from .stages.extract import list_photos
+    try:
+        if list_photos(src):
+            return []
+    except (OSError, ValueError):
+        pass
+    heic = [f for f in src.iterdir() if f.suffix.lower() in (".heic", ".heif")]
+    if heic:
+        return [f"{src}: {len(heic)} .heic photos and no JPG/PNG; convert them to JPG first"]
+    if any(d.is_dir() for d in src.iterdir()):
+        return [f"{src}: no photos directly in the folder (they are in sub-folders?); point --images at that folder"]
+    return [f"{src}: no JPG/PNG photos"]
+
+
 def cmd_init(a) -> int:
     root = Path(a.folder)
     cfg = root / "project.yaml"
@@ -82,13 +105,20 @@ def cmd_init(a) -> int:
     if inputs:
         names: set[str] = set()
         lines = []
-        for kind, src in inputs:
-            base = re.sub(r"[^A-Za-z0-9_-]+", "_", src.stem if kind == "video" else src.name).strip("_") or "section"
+        for k, (kind, src) in enumerate(inputs, 1):
+            raw = src.stem if kind == "video" else src.name
+            base = re.sub(r"[^A-Za-z0-9_-]+", "_", raw).strip("_")
+            if not base or not raw.isascii():     # 거실 / 방 1 -> photos1 (review 12-17: became "section", "1")
+                base = f"{'photos' if kind == 'images' else 'video'}{k}"
             name, i = base, 2
             while name in names:
                 name, i = f"{base}_{i}", i + 1
             names.add(name)
-            lines.append(f"  - name: {name}\n    {kind}: {src.resolve().as_posix()}\n")
+            if name != raw:
+                print(f"section {name}: {src}")
+            for w in input_warnings(kind, src):
+                print("warning:", w)
+            lines.append(f"  - name: {name}\n    {kind}: {td.yaml_path(src.resolve().as_posix())}\n")
         text = re.sub(r"(?ms)^sections:\n.*?(?=^\S)", "sections:\n" + "".join(lines), text)
         note = photo_matcher_note(inputs)
         if note:
@@ -167,10 +197,11 @@ def cmd_check(a) -> int:
                 print(f"  warning: only {n} photos; a room usually needs {MIN_PHOTOS}+ overlapping photos to register "
                       "(docs/CAPTURE.md)")
             continue
-        ok = Path(sec.video).exists()
+        ok = bool(sec.video) and Path(sec.video).is_file()
         if not ok:
             problems.append(f"video of {sec.name}")
-        print(f"video {sec.name:12}: {'ok' if ok else 'missing'}  {sec.video}")
+        why = "a folder (photo folders go under images:)" if sec.video and Path(sec.video).is_dir() else "missing"
+        print(f"video {sec.name:12}: {'ok' if ok else why}  {sec.video}")
     print(f"space (plan.json): {'ok' if p.has_space else 'missing (space features off)'}")
     from . import gpu
     vram = gpu.detect_vram_gb()
@@ -181,8 +212,8 @@ def cmd_check(a) -> int:
           f"gpu_profile {p.cfg.gpu_profile}: section cap {gpu.PROFILES[used]['section']:,} ({used}), "
           f"joint budget {jb:,} splats ({jused}" + (", detected GPU wins" if jused != used else "") + ")")
     if not vram:
-        print("warning  : no NVIDIA GPU detected; training (Brush) needs one. Set INDOORGS_VRAM_GB if detection "
-              "is wrong")
+        print("warning  : GPU memory unknown (nvidia-smi not found): splat budgets assume 8 GB. Set gpu_profile in "
+              "project.yaml or INDOORGS_VRAM_GB if your GPU has more")
     if check_lingbot(p):
         problems.append("LingBot (register.mode: external)")
     from . import tools_detect as td
@@ -349,9 +380,12 @@ def missing_tools(p: Project, stages: set[str]) -> list[str]:
 
 
 def cmd_gui(a) -> int:
-    from .gui.server import serve      # fastapi is an optional gui install ([gui])
-    serve(a.folder, port=a.port, open_browser=a.open)
-    return 0
+    try:
+        from .gui.server import serve      # fastapi is an optional gui install ([gui])
+    except ImportError as e:
+        print(f"error: the GUI needs extra packages ({e.name}): pip install \"indoorgs[gui]\"", file=sys.stderr)
+        return 2
+    return serve(a.folder, port=a.port, open_browser=a.open) or 0
 
 
 def main(argv=None) -> int:

@@ -197,6 +197,14 @@ def _floor(video: str, pct: float, sharp_res: int) -> float:
     return float(np.percentile(np.array(vals), pct))
 
 
+def min_diff_note(a) -> str:
+    """Under 800 frames: suggest a lower extract.min_diff than the one in use (review 12-17: always said 'e.g. 4',
+    which is the default)."""
+    lower = max(1, int(a.min_diff) // 2)
+    return (f"note: under 800 frames. If registration breaks, lower extract.min_diff (now {a.min_diff}, e.g. {lower})"
+            if lower < a.min_diff else "note: under 800 frames")
+
+
 def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
     """Read the video once with the pick_best rules. Calls on_keep(frame, index, forced) for each kept frame.
     Returns: fps, total (frames read), header (frame count from video info), forced,
@@ -215,7 +223,14 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
     idx = kept = forced = 0
     motion: list[float] = []
     t0 = time.time()
+    from ..colmap.runner import check_cancel
     while True:
+        if idx % 32 == 0:
+            try:
+                check_cancel()
+            except BaseException:
+                cap.release()
+                raise
         ok, frame = cap.read()
         if not ok:
             break
@@ -272,7 +287,14 @@ def _save_selected(video: str, out_dir: Path, a: PickArgs, keep: list[int], log:
     cap = _open(video)
     idx = 0
     t0 = time.time()
+    from ..colmap.runner import check_cancel
     while idx <= last:
+        if idx % 32 == 0:
+            try:
+                check_cancel()
+            except BaseException:
+                cap.release()
+                raise
         if idx in want:
             ok, frame = cap.read()
             if not ok:
@@ -305,7 +327,7 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
         if r["kept"] > 3000:
             log("warning: over 3000 frames -> slow registration. Set extract.max_frames (e.g. 1100)")
         elif r["kept"] < 800:
-            log("note: under 800 frames. If registration breaks, lower extract.min_diff (e.g. 4)")
+            log(min_diff_note(a))
         return {"version": schemas.VERSION, "video": str(video), "fps": r["fps"], "total_frames": r["total"],
                 "count": r["kept"], "forced": r["forced"], "args": asdict(a)}
 
@@ -337,7 +359,7 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
     forced_kept = info["forced_kept"]
     log(f"done: {n} frames (forced to fill gaps {forced_kept}), {time.time() - t_start:.0f}s")
     if n < 800:
-        log("note: under 800 frames. If registration breaks, lower extract.min_diff (e.g. 4)")
+        log(min_diff_note(a))
     thin = dict(info)
     thin["read_seconds"] = round(r["seconds"], 1)
     return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"],

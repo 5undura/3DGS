@@ -19,3 +19,18 @@ def test_export_only_flags_pending_credits(tmp_path):
     assert not (tmp_path / "pub" / "tests" / "test_export_public.py").exists()
     hits = m.scan(tmp_path / "pub")
     assert all("teammate" in line for _, _, line in hits), [h for h in hits if "teammate" not in h[2]]
+
+
+def test_export_rewrites_install_lines_and_lists_dead_links(tmp_path):
+    """Review 12-17: the export still sent users to the research repo (`cd 3DGS/indoorgs` does not exist there)."""
+    spec = importlib.util.spec_from_file_location("exp", SCRIPT)
+    exp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exp)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "README.md").write_text("git clone -b indoorgs https://github.com/5undura/3DGS.git && cd 3DGS/indoorgs"
+                                        "   # the package lives on the indoorgs branch\n[x](docs/missing.md) [y](README.md)\n",
+                                        encoding="utf-8")
+    exp.rewrite_clone(tmp_path, "https://github.com/someone/indoorgs.git")
+    t = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "git clone https://github.com/someone/indoorgs.git && cd indoorgs" in t and "3DGS" not in t
+    assert exp.dead_links(tmp_path) == [("README.md", "docs/missing.md")]

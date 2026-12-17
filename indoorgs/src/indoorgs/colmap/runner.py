@@ -38,6 +38,17 @@ class ToolResult:
 _cancel: threading.Event | None = None
 
 
+class Cancelled(Exception):
+    """User cancelled the run (raised by check_cancel inside long Python loops; run_all stops there)."""
+
+
+def check_cancel() -> None:
+    """Raise Cancelled once the cancel_scope Event is set. Long Python-only loops (frame extraction, ...) call it, so
+    GUI Cancel does not wait for the stage to finish (review 12-17: a 4K extract ran on for its whole 10-30 min)."""
+    if _cancel is not None and _cancel.is_set():
+        raise Cancelled
+
+
 @contextlib.contextmanager
 def cancel_scope(ev: threading.Event | None):
     global _cancel

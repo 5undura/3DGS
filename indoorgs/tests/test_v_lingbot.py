@@ -330,7 +330,7 @@ def test_gui_lingbot_toggle_and_plan(tmp_path, monkeypatch):
     c = TestClient(create_app(root))
     plan = c.get("/api/run/plan").json()
     rows = {r["stage"]: r for r in plan["sections"][0]["stages"]}
-    assert "poses" not in rows and rows["register"]["minutes"] == [120, 420]
+    assert "poses" not in rows and rows["register"]["minutes"][1] / rows["register"]["minutes"][0] == 420 / 120   # scaled by frame count
     g = c.get("/api/settings/lingbot").json()
     assert not probes and g["enabled"] is False and "BY-NC" in g["license"]   # opening the GUI runs nothing (P18-2)
     assert any("not checked" in w for w in g["warnings"])
@@ -343,7 +343,7 @@ def test_gui_lingbot_toggle_and_plan(tmp_path, monkeypatch):
     assert "mode: external" in txt and "# 끝 주석" in txt and Project(root).cfg.register.mode == "external"
     plan = c.get("/api/run/plan").json()
     rows = {r["stage"]: r for r in plan["sections"][0]["stages"]}
-    assert rows["poses"]["minutes"] == [3, 15] and rows["register"]["minutes"] == [30, 90]
+    assert rows["poses"]["minutes"] == [3, 15] and abs(rows["register"]["minutes"][1] / rows["register"]["minutes"][0] - 3) < 1e-9
     assert "LingBot" in rows["poses"]["label"]
     assert c.put("/api/settings/lingbot", json={"enabled": "yes"}).status_code == 400
     r = c.put("/api/settings/lingbot", json={"enabled": False})

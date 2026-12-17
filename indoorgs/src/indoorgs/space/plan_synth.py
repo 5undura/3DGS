@@ -5,12 +5,12 @@ Layouts (wall centerline coords in m, building lower-left = 0,0):
   long  long corridor + rooms on both sides, one hatched empty cell
   L     L-shaped corridor (horizontal + right vertical)
   T     T-shaped corridor (horizontal + stem going down)
-  hall  mimics the student-union basement: wide central horizontal corridor, room rows above/below, stairwell going
+  hall  mimics the test-building basement: wide central horizontal corridor, room rows above/below, stairwell going
         up, hatched cell below
 
 Drawing styles (style):
   thick   thick dark walls, coloured corridors, pale/white rooms, green exit arrows
-  thin    like the real student-union evacuation plan: cream background, thin olive double-line walls
+  thin    like the real test-building evacuation plan: cream background, thin olive double-line walls
           (gap = wall thickness), no corridor colour, red arrows/dashed lines, extinguisher symbols, door arcs,
           X-hatched cells, stair diagonals
 Common decorations: room number text, you-are-here (red dot + 'HERE' instead of a person icon), 20m/25m distance

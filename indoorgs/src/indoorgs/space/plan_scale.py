@@ -33,7 +33,7 @@ DOOR_SIGMA = 0.30
 CORRIDOR_M = 2.2             # reference corridor inner width
 CORRIDOR_SIGMA = 0.60          # weak, since wide hall corridors (5 m) are common: matters only with few doors
 DEFAULT_SIGMA = 0.5          # when nothing is found (image-width guess)
-MIN_SIGMA = 0.4              # lower bound on estimate uncertainty: the real student-union evacuation plan draws
+MIN_SIGMA = 0.4              # lower bound on estimate uncertainty: the real test-building evacuation plan draws
                              # doors large, so the estimate comes out ~1.7-2.1x smaller than the distance labels
                              # (20m/25m arrows) (far worse than ±10-30% on synthetic) -> video cues mostly decide
 GUESS_SPAN_M = 60.0          # initial guess: image width is this much (one floor of an evacuation plan)

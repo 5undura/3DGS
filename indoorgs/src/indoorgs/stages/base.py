@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Literal
@@ -62,8 +63,7 @@ class Stage:
     invalidate_when_skipped: bool = False
 
 
-class Cancelled(Exception):
-    """User cancelled the run (used only inside run_all)."""
+from ..colmap.runner import Cancelled  # noqa: E402,F401  (user cancelled the run; also raised by runner.check_cancel)
 
 
 def move_prev(st: Stage, ctx: StageContext) -> None:
@@ -105,6 +105,88 @@ def status(project: Project) -> list[tuple[str, str, str]]:
             state = "skip" if not st.applies(ctx) else ("done" if st.is_done(ctx) else "todo")
             rows.append((sec.name if sec else "*", st.name, state))
     return rows
+
+
+class AlreadyRunning(ValueError):
+    """Another indoorgs process is running this project (logs/run.lock)."""
+
+
+def _pid_alive(pid: int) -> bool:
+    import os
+    if pid <= 0:
+        return False
+    if os.name == "nt":                     # os.kill(pid, 0) would terminate the process on Windows
+        import ctypes
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(h)
+        return bool(ok) and code.value == 259                             # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def lock_holder(project: Project) -> str:
+    """'' or who holds logs/run.lock (another live process)."""
+    import json
+    import os
+    try:
+        old = json.loads((project.logs / "run.lock").read_text(encoding="utf-8"))
+        pid = int(old.get("pid") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ""
+    if pid and pid != os.getpid() and _pid_alive(pid):
+        return f"pid {pid}, since {old.get('started', '?')}"
+    return ""
+
+
+@contextmanager
+def run_lock(project: Project):
+    """Exclusive logs/run.lock while stages run (review 12-17: `indoorgs run` in a terminal and Build in the GUI wrote
+    the same frames/, db.db and train folders at once). A lock left by a process that is gone is taken over."""
+    import json
+    import os
+    lock = project.logs / "run.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    me = {"pid": os.getpid(), "started": dt.datetime.now().isoformat(timespec="seconds")}
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                old = json.loads(lock.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                old = {}
+            pid = int(old.get("pid") or 0)
+            if pid and pid != os.getpid() and _pid_alive(pid):
+                raise AlreadyRunning(f"this project is already running (pid {pid}, since {old.get('started', '?')}). "
+                                     f"Wait for it or stop it; if no IndoorGS is running, delete {lock}")
+            if pid == os.getpid() and old.get("started"):
+                raise AlreadyRunning("this project is already running in this program")
+            try:
+                lock.unlink()                            # stale: its process is gone
+            except FileNotFoundError:
+                pass
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(me, f)
+        break
+    else:
+        raise AlreadyRunning(f"could not take {lock}")
+    try:
+        yield
+    finally:
+        try:
+            lock.unlink()
+        except OSError:
+            pass
 
 
 def run_all(project: Project, only_section: str | None = None, until: str | None = None,
@@ -176,7 +258,7 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
         return res
 
     try:
-        with runner.cancel_scope(cancel):
+        with run_lock(project), runner.cancel_scope(cancel):
             for sec, paths in project.sections():
                 if only_section and sec.name != only_section:
                     continue

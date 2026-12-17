@@ -21,8 +21,8 @@ set "IG=%PKG%\.venv\Scripts\indoorgs.exe"
 if not exist "%IG%" set "IG=%REPO%\.venv\Scripts\indoorgs.exe"
 if not exist "%IG%" goto :no_install
 
-echo Project name, for example student_hall (goes under %PROJECTS%),
-echo or a full path, for example D:\scan\student_hall
+echo Project name, for example my_building (goes under %PROJECTS%),
+echo or a full path, for example D:\scan\my_building
 set "NAME="
 set /p "NAME=Name or path: "
 if "%NAME%"=="" goto :no_name

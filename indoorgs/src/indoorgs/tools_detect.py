@@ -124,7 +124,7 @@ def find_tools(search_roots=(), env: dict | None = None, use_path: bool = True,
     roots: list[tuple[Path, bool, str]] = []
     if use_common:
         roots += [(r, kw, "common") for r, kw in common_roots(env)]
-    roots += [(Path(r), False, "search") for r in search_roots if r]
+    roots += [(Path(r).resolve(), False, "search") for r in search_roots if r]   # absolute (written to project.yaml)
     for root, keyword_only, source in roots:
         if not root.is_dir():
             continue
@@ -169,7 +169,7 @@ def roots_from_config(paths) -> list[str]:
     LichtFeld sits deeper under build, so pass a parent like 'tools' with --search to be exact."""
     out: list[str] = []
     for p in paths:
-        if not p:
+        if not p or not Path(p).is_absolute():       # relative: would scan the current folder (review 12-17)
             continue
         r = str(Path(p).parent.parent)
         if r not in out and Path(r).is_dir():

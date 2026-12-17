@@ -958,6 +958,13 @@ def parse(data: dict) -> ProjectConfig:
                          "walls", "cleanup", "finetune", "merge", "scale", "link", "joint", "qa"}
     if extra:
         raise ConfigError(f"unknown top-level key {sorted(extra)}")
+    for k in ("colmap", "brush", "lichtfeld"):   # bare name on PATH -> its absolute path (review 12-17: `colmap`
+        v = getattr(cfg.tools, k)                 # on PATH counted as missing; never the current folder)
+        if isinstance(v, str) and v and "/" not in v and "\\" not in v:
+            from .colmap.runner import which_on_path
+            found = which_on_path(v)
+            if found:
+                setattr(cfg.tools, k, found)
     ft = cfg.finetune
     for k in ("lr_mean", "lr_scale"):          # PyYAML reads 1e-6 (no dot) as a string
         v = getattr(ft, k)
@@ -1240,4 +1247,12 @@ def _check_n1_n5(cfg: ProjectConfig) -> None:
 def load(path: str | Path) -> ProjectConfig:
     path = Path(path)
     with path.open(encoding="utf-8") as f:
-        return parse(yaml.safe_load(f) or {})
+        try:
+            data = yaml.safe_load(f) or {}
+        except yaml.YAMLError as e:          # review 12-17: was "unexpected error ... report an issue"
+            mark = getattr(e, "problem_mark", None)
+            where = f" line {mark.line + 1}" if mark is not None else ""
+            raise ConfigError(f"{path}{where}: not valid YAML ({getattr(e, 'problem', None) or e}). Write paths with "
+                              "forward slashes or in single quotes ('D:/videos/1.mp4'), and indent with spaces, "
+                              "not tabs") from None
+    return parse(data)

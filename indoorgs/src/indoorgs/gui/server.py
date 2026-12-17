@@ -41,6 +41,7 @@ import mimetypes
 import os
 import re
 import threading
+import sys
 from collections import deque
 from pathlib import Path
 
@@ -654,9 +655,14 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
     @app.post("/api/run")
     def post_run(body: dict | None = Body(default=None)):
         body = body or {}
-        need_trust(proj())
+        p = proj()
+        need_trust(p)
+        section, until = body.get("section") or None, body.get("until") or None
+        why = "" if runner.busy() else run_blockers(p, section, until, bool(body.get("no_disk_check")))
+        if why:
+            raise HTTPException(400, why)
         try:
-            return runner.start(body.get("section") or None, body.get("until") or None)
+            return runner.start(section, until)
         except KeyError as e:
             raise HTTPException(404, str(e).strip("'\""))
 
@@ -845,13 +851,59 @@ def _range_response(path: Path, range_header: str | None) -> Response:
     return StreamingResponse(body(), status_code=206, media_type=ctype, headers=headers)
 
 
-def serve(project_root: str | Path, port: int = 8765, open_browser: bool = False) -> None:
+def run_blockers(p, section: str | None, until: str | None, no_disk_check: bool = False) -> str:
+    """Why Build cannot start, as the CLI says it ('' = it can). Review 12-17: the GUI ran a whole extract before
+    failing on a missing COLMAP, and never checked free disk."""
+    from .. import cli, preflight
+    from ..stages.base import lock_holder
+    who = lock_holder(p)
+    if who:
+        return f"this project is already running in another IndoorGS ({who})"
+    try:
+        todo = cli._todo(p, section, until)
+    except (KeyError, ValueError):
+        return ""                                    # unknown section/stage: start() reports it
+    if not todo:
+        return ""
+    miss = cli.missing_tools(p, {st for _, st in todo})
+    if miss:
+        return "cannot run: " + "; ".join(miss) + ". Set the program paths in Settings (project.yaml tools:)"
+    try:
+        est = preflight.estimate(p, todo)
+    except Exception:  # noqa: BLE001  (estimate is advice only)
+        return ""
+    if not est.disk_ok and not no_disk_check:
+        return (f"not enough disk: about {est.gb:.0f} GB needed (x{preflight.MARGIN} margin), "
+                f"{est.free_gb:.0f} GB free where the project is. Free space or move the project")
+    return ""
+
+
+def bind_port(port: int):
+    """A socket bound to 127.0.0.1:port, or None when the port is taken (review 12-17: the browser still opened on
+    that port, i.e. on another project's GUI with the same token)."""
+    import socket
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", port))
+    except OSError:
+        sock.close()
+        return None
+    return sock
+
+
+def serve(project_root: str | Path, port: int = 8765, open_browser: bool = False) -> int:
     import uvicorn
     tok = gui_token()
     app = create_app(project_root, token=tok, trust_store=trust.store_path())
+    sock = bind_port(port)
+    if sock is None:
+        print(f"error: port {port} is in use (another IndoorGS GUI is open?). Close it, or start this one with "
+              f"--port {port + 1}", file=sys.stderr)
+        return 3
     url = f"http://127.0.0.1:{port}/?token={tok}"
     print(f"IndoorGS GUI: {url}  (quit: Ctrl+C)")
     if open_browser:
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[sock])
+    return 0

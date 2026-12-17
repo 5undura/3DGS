@@ -32,7 +32,17 @@ SKIP_SUFFIX = {".pyc", ".pyo"}
 PERSONAL = [r"[A-Z]:\\\\?Sample", r"[A-Z]:[\\/]3DGS(?![\\/]lingbot)", r"[A-Z]:[\\/]Sample", r"hall_c12",
             r"지운 (PC|승인)|\(지운:|지운:", r"팀원",
             r"중앙대", r"학생회관", r"@naver\.com", r"@gmail\.com", r"[45]차", r"33B1[0-9]{2}",
-            r"teammate", r"lab (RTX 5090 )?PC", r"실습실", r"커밋 작성자", r"\bb117\b|room_b117"]
+            r"teammate", r"lab (RTX 5090 )?PC", r"실습실", r"커밋 작성자", r"\bb117\b|room_b117",
+            r"\bAVT\b", r"student[-_ ](union|hall)", r"5undura/3DGS", r"cd 3DGS/indoorgs"]
+# research-repo install lines -> the public repository (review 12-17: the export still sent users to this repo, and
+# `cd 3DGS/indoorgs` does not exist there; the package is at the root)
+CLONE = [("git clone -b indoorgs https://github.com/5undura/3DGS.git && cd 3DGS/indoorgs   "
+          "# the package lives on the indoorgs branch", "git clone {url} && cd {name}"),
+         ("Get the code first (the package is on the `indoorgs` branch, in the `indoorgs/` folder):",
+          "Get the code first:"),
+         ("git clone -b indoorgs https://github.com/5undura/3DGS.git", "git clone {url}"),
+         ("cd 3DGS/indoorgs", "cd {name}")]
+LINK = re.compile(r"\]\((?!https?:|mailto:|#)([^)\s]+?)(?:#[^)]*)?\)")
 
 
 REF = re.compile(r'"experiments"((?:\s*/\s*"[^"]+")+)|"experiments/([^"]+)"')
@@ -97,10 +107,40 @@ def scan(dst: Path) -> list[tuple[str, int, str]]:
     return hits
 
 
+def rewrite_clone(dst: Path, url: str) -> None:
+    name = url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+    for f in [dst / "README.md", *sorted((dst / "docs").glob("*.md"))]:
+        if not f.is_file():
+            continue
+        t = f.read_text(encoding="utf-8")
+        new = t
+        for old, rep in CLONE:
+            new = new.replace(old, rep.format(url=url, name=name))
+        if new != t:
+            f.write_text(new, encoding="utf-8")
+
+
+def dead_links(dst: Path) -> list[tuple[str, str]]:
+    """Relative markdown links whose target was not exported."""
+    out = []
+    for f in sorted(dst.rglob("*.md")):
+        try:
+            text = f.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for m in LINK.finditer(text):
+            target = (f.parent / m.group(1)).resolve()
+            if dst.resolve() not in target.parents and target != dst.resolve() or not target.exists():
+                out.append((str(f.relative_to(dst)), m.group(1)))
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("target")
     ap.add_argument("--with-history-docs", action="store_true", help="also copy docs/RND_HISTORY.md")
+    ap.add_argument("--repo-url", default="https://github.com/<owner>/indoorgs.git",
+                    help="public repository URL written into the install lines of README and docs")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):     # Korean Windows console (cp949) cannot print every hit line
         sys.stdout.reconfigure(errors="replace")
@@ -136,6 +176,7 @@ def main(argv=None) -> int:
         r = dst / "README.md"
         r.write_text(r.read_text(encoding="utf-8").replace(
             " ·\n개발 과정 [docs/RND_HISTORY.md](docs/RND_HISTORY.md)", ""), encoding="utf-8")
+    rewrite_clone(dst, a.repo_url)
     scripts = copy_experiment_scripts(refs, dst)
     n = sum(1 for f in dst.rglob("*") if f.is_file())
     print(f"copied {n} files to {dst} (incl. {len(scripts)} experiment scripts the tests load)")
@@ -143,6 +184,10 @@ def main(argv=None) -> int:
     print(f"{len(hits)} lines with personal or site-specific strings (review before pushing):")
     for f, i, line in hits:
         print(f"  {f}:{i}: {line}")
+    dead = dead_links(dst)
+    print(f"{len(dead)} relative links to files that were not exported:")
+    for f, target in dead:
+        print(f"  {f}: {target}")
     return 0
 
 

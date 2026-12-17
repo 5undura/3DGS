@@ -43,14 +43,14 @@ class WorkspaceError(ValueError):
 
 
 # ---------- names ----------
-def section_name_from(filename: str, taken: set[str]) -> str:
+def section_name_from(filename: str, taken: set[str], prefix: str = "video") -> str:
     """File name -> section name (ASCII letters, digits, _, -). '1.MP4' -> 'video1', '복도 1.mp4' (Korean "corridor 1") -> 'video1', 'corridor A.mp4' -> 'corridor_A'."""
     stem = Path(str(filename).replace("\\", "/")).stem
     s = re.sub(r"[^A-Za-z0-9_\-]+", "_", stem).strip("_-")
     s = re.sub(r"_+", "_", s)[:40]
     if not s or s.isdigit() or not re.search(r"[A-Za-z]", s):
         digits = "".join(ch for ch in stem if ch.isdigit())[:6]
-        s = f"video{digits}" if digits else "video"
+        s = f"{prefix}{digits}" if digits else prefix
     base, n, out = s, 2, s
     while out in taken:
         out = f"{base}_{n}"
@@ -100,7 +100,8 @@ def add_section(config_path: Path, video: str, name: str | None = None, root: Pa
                and not (root and (root / "sections" / str(s.get("name")) / "frames").exists())), None)
     if ph is not None:
         taken.discard(str(secs[ph].get("name")))
-    nm = name or section_name_from(video, taken)
+    nm = name or section_name_from(video if not images else Path(video).name, taken,
+                                   "photos" if images else "video")
     if nm in taken:
         raise WorkspaceError(f"section name already exists: {nm}")
     item = {"name": nm, "images": video} if images else {"name": nm, "video": video}
@@ -119,11 +120,23 @@ def add_section(config_path: Path, video: str, name: str | None = None, root: Pa
         new = _rewrite_sections(text, want["sections"])
         if yaml.safe_load(new) != want:
             raise WorkspaceError("could not safely edit project.yaml (please edit sections by hand)")
+    note = None
+    if images and all(isinstance(s, dict) and s.get("images") and not s.get("video") for s in secs):
+        # like `indoorgs init --images` (review 12-17): photos have no walking order -> exhaustive up to 300
+        from ..cli import photo_matcher_note
+        got = photo_matcher_note([("images", Path(str(s["images"]))) for s in secs])
+        seq = "register: {matcher: sequential,"
+        if got and got[0] != "sequential" and seq in new:
+            new = new.replace(seq, f"register: {{matcher: {got[0]},", 1)
+        note = got[1] if got else None
     config_mod.parse(yaml.safe_load(new))
     tmp = config_path.with_suffix(config_path.suffix + ".tmp")
     tmp.write_text(new, encoding="utf-8")
     tmp.replace(config_path)
-    return {"name": nm, "video": video, "replaced": ph is not None}
+    out = {"name": nm, "video": video, "replaced": ph is not None}
+    if note:
+        out["note"] = note
+    return out
 
 
 def _sections_block(lines: list[str]) -> tuple[int, int] | None:
@@ -212,7 +225,8 @@ def new_project(folder: Path) -> Path:
 # ---------- notices ----------
 STAGE_KO = {"extract": "Extract Frames", "prior": "Route Prior", "poses": "Fast Poses (LingBot)", "register": "Registration", "diagnose": "Drop Bad Frames",
             "walls": "Fit Walls", "train": "Training", "snap": "Snap to Walls", "cleanup": "Cleanup", "repair": "Fill Holes",
-            "fill": "Fill Gaps", "finetune": "Finetune", "merge": "Merge", "report": "Report"}
+            "fill": "Fill Gaps", "finetune": "Finetune", "merge": "Merge", "link": "Link Sections",
+            "joint": "Joint Training", "qa": "Quality Check", "report": "Report"}
 
 
 def _last_line(f: Path) -> str:
@@ -487,18 +501,38 @@ def cameras_xy(sp, n: int = 400) -> list[list[float]]:
 # registration 2.5~6.6 h (one 2nd-pass registration about 3 h + fold retries), training Brush 21~24 min / LichtFeld 46~52 min.
 STAGE_MINUTES = {"extract": (10, 30), "prior": (0, 1), "poses": (3, 15), "register": (120, 420), "diagnose": (1, 10), "walls": (1, 10),
                  "train": (20, 60), "snap": (1, 5), "cleanup": (1, 5), "repair": (1, 10), "fill": (2, 15),
-                 "finetune": (5, 20), "merge": (1, 10), "report": (0, 2)}
-LONG_STAGES = ("register", "train")
+                 "finetune": (5, 20), "merge": (1, 10), "link": (60, 480), "joint": (20, 60), "qa": (0, 2),
+                 "report": (0, 2)}
+LONG_STAGES = ("register", "train", "link", "joint")
+REF_IMAGES = 1100        # the frame count the times above were measured with
 # register.mode external (fast registration): LingBot on a 5090, 1,100 frames 3~5 min (poses) + registration/diagnosis 40 min (12-04 corridor 1, experiments/lingbot/README.md section 4).
 # longer on slow GPUs or with long revisit correction
 REGISTER_MINUTES_EXTERNAL = (30, 90)
 
 
-def stage_minutes(project, stage: str) -> tuple[float, float]:
-    """Rough stage time (minutes). register depends on the registration mode."""
+def stage_minutes(project, stage: str, images: int | None = None) -> tuple[float, float]:
+    """Rough stage time (minutes). register depends on the registration mode and, with images (the section's frame
+    or photo count), scales with it (review 12-17: a 6-photo folder was quoted 2 h~7 h)."""
     if stage == "register" and project.cfg.register.mode in ("external", "self"):
-        return REGISTER_MINUTES_EXTERNAL
-    return STAGE_MINUTES.get(stage, (1, 10))
+        lo, hi = REGISTER_MINUTES_EXTERNAL
+    else:
+        lo, hi = STAGE_MINUTES.get(stage, (1, 10))
+    if images and stage in ("extract", "register", "diagnose"):
+        f = min(3.0, max(0.01, images / REF_IMAGES))
+        lo, hi = lo * f, hi * f
+    return lo, hi
+
+
+def _section_images(project, sec: str) -> int | None:
+    try:
+        from ..preflight import section_images
+        for s, sp in project.sections():
+            if s.name == sec:
+                return section_images(s, sp, project.cfg.extract.max_frames, project.root,
+                                      int(getattr(project.cfg.extract, "max_photos", 0) or 0))
+    except Exception:  # noqa: BLE001  (estimate only)
+        return None
+    return None
 
 
 def _fmt_minutes(lo: float, hi: float) -> str:
@@ -519,6 +553,7 @@ def run_plan(project, section: str | None = None, until: str | None = None) -> d
         raise KeyError(f"unknown stage {until}")
     upto = names[: names.index(until) + 1] if until else names
     by: dict[str, list] = {}
+    imgs: dict[str, int | None] = {}
     for sec, stage, state in status(project):
         if state != "todo" or stage not in upto or (section and sec not in (section, "*")):
             continue
@@ -526,7 +561,9 @@ def run_plan(project, section: str | None = None, until: str | None = None) -> d
             continue                              # running a single section skips merge and report (run_all)
         log = project.logs / f"{'project' if sec == '*' else sec}_{stage}.log"
         again = log.is_file() and log.stat().st_size > 0
-        lo, hi = stage_minutes(project, stage)
+        if sec not in imgs:
+            imgs[sec] = None if sec == "*" else _section_images(project, sec)
+        lo, hi = stage_minutes(project, stage, imgs[sec])
         by.setdefault(sec, []).append({"stage": stage, "label": STAGE_KO.get(stage, stage), "again": again,
                                        "minutes": [lo, hi]})
     out, tlo, thi, long_ = [], 0, 0, False

@@ -104,7 +104,7 @@ def video_frames(video: str, root: Path) -> int | None:
         return None
 
 
-def section_images(sec, paths, max_frames: int, root: Path = Path(".")) -> int:
+def section_images(sec, paths, max_frames: int, root: Path = Path("."), max_photos: int = 0) -> int:
     """Frames on disk if extracted, else min(video frames, extract limit), else the limit (1,100 by default)."""
     limit = max_frames or 1100
     try:
@@ -126,7 +126,9 @@ def section_images(sec, paths, max_frames: int, root: Path = Path(".")) -> int:
     if getattr(sec, "images", None):
         from .stages.extract import list_photos
         n = len(list_photos(Path(sec.images))) if Path(sec.images).is_dir() else 0
-        return min(n, limit) if n else limit
+        if not n:
+            return limit
+        return min(n, max_photos) if max_photos else n       # all photos are kept by default (not max_frames)
     vf = video_frames(getattr(sec, "video", "") or "", root)
     return min(vf, limit) if vf else limit
 
@@ -144,7 +146,8 @@ def free_gb(path: Path) -> float | None:
 def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
     """todo: (section or '*', stage) pairs that will run (cli._todo)."""
     cfg = project.cfg
-    imgs = {s.name: section_images(s, sp, cfg.extract.max_frames, project.root) for s, sp in project.sections()}
+    imgs = {s.name: section_images(s, sp, cfg.extract.max_frames, project.root,
+                                         int(getattr(cfg.extract, "max_photos", 0) or 0)) for s, sp in project.sections()}
     total = sum(imgs.values())
     mp = {s.name: frame_megapixels(s, sp, project.root) for s, sp in project.sections()}
     pix = {k: min(1.0, max(0.05, (v or REF_MP) / REF_MP)) for k, v in mp.items()}

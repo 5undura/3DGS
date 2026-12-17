@@ -225,7 +225,7 @@ def _adiff(a: float, b: float) -> float:
 def auto_corners(img, min_frac: float = 0.10, max_par_deg: float = 10.0):
     """Photo of a wall-mounted evacuation map taken at an angle -> four floor plan corners [[x, y]x4] (source pixels) or None.
     The largest contour whose convex hull reduces to a quadrilateral with nearly parallel opposite sides (max_par_deg).
-    Large contours merged with neighboring postings are dropped since their sides are not parallel. Finds the inner plan border on real student-union evacuation map photos."""
+    Large contours merged with neighboring postings are dropped since their sides are not parallel. Finds the inner plan border on real test-building evacuation map photos."""
     import cv2
     import numpy as np
     h, w = img.shape[:2]

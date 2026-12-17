@@ -531,7 +531,7 @@ function bindUi() {
   $('#vpath-go').onclick = async () => {
     try {
       const j = await api('/api/sections/add', { method: 'POST', body: { video: $('#vpath').value, name: $('#vpath-name').value.trim() || null } });
-      $('#dlg-vpath').close(); toast(`Section "${j.name}" added`); await reloadProject(j.name); E.setTool('path');
+      $('#dlg-vpath').close(); toast(`Section "${j.name}" added` + (j.note ? `. ${j.note}` : '')); await reloadProject(j.name); E.setTool('path');
     } catch (e) { toast(e.message, true); }
   };
   // drag and drop: anywhere on the window

@@ -34,6 +34,25 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Review 12 fixes (first-time-user path):
+  - `init` quotes section paths (`#`, `: ` in folder names broke project.yaml) and names sections from non-ASCII
+    folders `photos1`, `video2` (printing which folder each is). It warns about missing inputs, a folder given as a
+    video, and folders with only .HEIC photos or photos in sub-folders.
+  - `check` no longer accepts an empty `video:` or a folder there.
+  - Invalid YAML is a config error with the line and a hint (forward slashes or single quotes, spaces not tabs).
+    `indoorgs gui` without the GUI extra says `pip install "indoorgs[gui]"`.
+  - GUI: Build checks the needed programs and free disk before starting, like `indoorgs run`. A busy port is reported
+    and no browser opens (it used to open the other project's GUI). Link, joint training and quality check have
+    labels, so their failures show in notices. Registration time scales with the number of frames or photos. A photo
+    folder on a new project switches to exhaustive matching as `init` does.
+  - One run per project at a time (`logs/run.lock`; a lock left by a finished process is taken over).
+  - Cancel stops frame extraction within a few frames.
+  - The disk/time estimate counts every photo of a folder (extract keeps them all), not at most 1,100.
+  - A bare tool name such as `colmap` is resolved on PATH; relative `--search` folders are made absolute.
+  - The "lower extract.min_diff" note suggests a value below the current one.
+  - Without nvidia-smi, `check` says the GPU memory is unknown, not that an NVIDIA GPU is required.
+  - `scripts/export_public.py` rewrites the install lines for the public repository (`--repo-url`), flags more
+    site-specific words, and lists relative links to files that were not exported.
 - Review 11 fixes (stages after registration, plan-free data):
   - walls.detect without a found floor records its unit as a guess (`unit_known: false`, `m_per_unit_guess`).
     Cleanup and merge no longer take it as metres (cleanup had removed every splat).
