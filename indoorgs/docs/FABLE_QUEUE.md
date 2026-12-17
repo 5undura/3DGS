@@ -51,7 +51,7 @@
 - 할 일: 같은 Brush seed 2개로 flat_seed 단독과 flat_seed+sor 를 함께 돌린다. 효과가 겹치면 flat_seed 만 채택한다.
 
 ### 6. flat_seed 눈 확인
-- 상태: 대기 (12-17 Fable: 기준선 / 0.6 / 0.9 / 0.97 PLY 를 같은 벽 정면·근접·방 안쪽에서. 0.9 에 판·얼룩이 있고 0.6 에 없으면 기본 0.6. PLY: C:/3DGS/exp_prep/{v0_base,v6_fso06,v3_flat_seed,v6_fso097}/sections/corridor12/train/brush_default*/splat.ply. 브라우저 화면이 보여야 해서 사용자 PC 화면 필요)
+- 상태: 완료 (PC, 12-17 16:45, CPU 불투명도 지도로 대체) → RESULT_PREP '불투명도별 벽 눈 확인': 문 구멍은 0.97 까지 열린 채, 0.6/0.9/0.97 은 덮임 양만 다르고 판·얼룩 없음. 카메라가 안 간 벽 끝 2 m 에 지워지지 않은 시드가 점점이 남음(도면 벽이 어긋나면 허공 판 위험 → 카메라 가시성 없는 칸엔 시드 안 깔기 후보). 이전 상태: 대기 (12-17 Fable: 기준선 / 0.6 / 0.9 / 0.97 PLY 를 같은 벽 정면·근접·방 안쪽에서. 0.9 에 판·얼룩이 있고 0.6 에 없으면 기본 0.6. PLY: C:/3DGS/exp_prep/{v0_base,v6_fso06,v3_flat_seed,v6_fso097}/sections/corridor12/train/brush_default*/splat.ply. 브라우저 화면이 보여야 해서 사용자 PC 화면 필요)
 - 할 일: SuperSplat(또는 다른 뷰어)에서 기준선과 flat_seed 의 복도 벽을 정면·근접으로 본다. 벽 색·질감이 맞는지,
   얼룩이나 평평한 판이 보이는지 확인하고 스크린샷 소감을 적는다. 스크린샷 파일은 커밋하지 않아도 된다.
 
