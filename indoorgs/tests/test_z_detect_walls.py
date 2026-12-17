@@ -423,3 +423,14 @@ def test_detect_opts_config_and_stage(tmp_path, monkeypatch):
     walls_stage.Walls().run(ctx)
     assert seen["opts"].min_len == 9.0
     assert any("detect thresholds changed" in s for s in logs)
+
+
+def test_small_high_patch_is_not_the_ceiling():
+    """A small dense patch above the ceiling height (skylight, duct seen through a gap): its peak is higher but covers
+    a few cells; the ceiling below it is taken (RESULT_DETECT A3, corridor at 1.68: 3.84 m patch over a 2.99 m ceiling)."""
+    rng = np.random.default_rng(7)
+    parts, path, truth = box_room(rng, clutter=False)
+    parts.append(_horiz(rng, 2.5, 3.1, 1.8, 2.2, 3.6, False, 3000))
+    m = _make(parts, path, TRANSFORMS[1], rng)
+    planes, rep = detect.detect_planes(m, 1.4)
+    assert rep["ceiling"]["found"] and abs(rep["ceiling"]["height_m"] - H) < 0.03, rep["ceiling"]

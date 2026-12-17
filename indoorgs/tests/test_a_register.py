@@ -882,3 +882,29 @@ def test_register_feature_args_passthrough(tmp_path, monkeypatch):
     Register().run(ctx2)
     assert fake2.names()[0] == "feature_extractor"
     assert any("matching method changed" in m for m in logs)
+
+
+def test_mapper_args_reach_the_plain_and_global_paths(tmp_path):
+    """register.mapper_args go to every incremental mapper call, also the plain (no verification) path; with
+    mapper: global they wait for the incremental fallback (P11-3)."""
+    from a_fixtures import make_project as mk
+    from indoorgs.colmap.runner import ToolResult
+    from indoorgs.project import Project
+    from indoorgs.stages.base import StageContext
+    from indoorgs.stages.register import Register
+    root = mk(tmp_path / "p", extra_yaml="register:\n  mapper: global\n"
+              "  mapper_args: ['--Mapper.ba_global_max_num_iterations', '20']\n")
+    pr = Project(root)
+    sec, paths = pr.sections()[0]
+    calls = []
+
+    def colmap(cmd, *args):
+        calls.append((cmd, [str(a) for a in args]))
+        return ToolResult(1)
+    ctx = StageContext(pr, sec, paths, lambda s: None)
+    (tmp_path / "sp").mkdir()
+    (tmp_path / "db.db").write_bytes(b"")
+    Register()._map(ctx, None, colmap, tmp_path / "db.db", tmp_path / "sp")
+    by = {c: a for c, a in calls}
+    assert "--Mapper.ba_global_max_num_iterations" in by["mapper"]
+    assert "--Mapper.ba_global_max_num_iterations" not in by.get("global_mapper", [])

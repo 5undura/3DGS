@@ -919,7 +919,8 @@ class Register(Stage):
                 ctx.log(f"warning: pass 1 failed -> {CMD_MAPPER} on db.db, no pair verification. "
                         f"intermediates {old.name if old else '-'}")
                 sparse.mkdir(parents=True, exist_ok=True)
-                r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse)
+                r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse,
+                           *map(str, rc.mapper_args))
                 if not (r.ok and _has_models(sparse)):
                     old = move_aside(sparse)
                     return StageResult(False, f"registration failed: no model "
@@ -1002,6 +1003,9 @@ class Register(Stage):
         col, sparse, dbv = p.colmap, p.sparse, p.colmap / DB_VERIFIED
         sparse.mkdir(parents=True, exist_ok=True)
         if rc.pass2_mapper == "global":
+            if rc.mapper_args:
+                ctx.log(f"note: register.mapper_args are for the incremental mappers, not {CMD_GLOBAL} (used only if "
+                        "it fails and the incremental mapper runs)")
             # view_graph_calibrator modifies the DB, so use a copy (on failure incremental uses db_verified.db as-is)
             dbg = col / DB_GLOBAL
             if dbg.exists():
@@ -2462,7 +2466,7 @@ class Register(Stage):
                 ctx.log(f"warning: writing position priors failed: {e} -> mapper")
             if n:
                 r = colmap(CMD_PRIOR_MAPPER, "--database_path", db, "--image_path", p.frames,
-                           "--output_path", sparse, *PRIOR_MAPPER_EXTRA)
+                           "--output_path", sparse, *PRIOR_MAPPER_EXTRA, *map(str, rc.mapper_args))
                 if r.ok and _has_models(sparse):
                     return CMD_PRIOR_MAPPER
                 old = move_aside(sparse, "prior_failed")
@@ -2484,7 +2488,8 @@ class Register(Stage):
             ctx.log(f"warning: global registration failed -> retry with incremental. "
                     f"intermediates {old.name if old else '-'}")
 
-        r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse)
+        r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse,
+                   *map(str, rc.mapper_args))
         if r.ok and _has_models(sparse):
             return CMD_MAPPER
         return None

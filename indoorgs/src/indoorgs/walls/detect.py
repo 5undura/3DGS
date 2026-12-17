@@ -600,9 +600,13 @@ def _ceiling(X, C, tl, floor_z, meas, cam_h, o: DetectOpts) -> tuple[float | Non
         return {tuple(v) for v in np.floor(P[m, :2] / GRID).astype(int)}
     n_floor = len(cells(np.abs(zr) <= 3 * BIN))
     cands = []
-    c = _peak(zr, 1.2 * cam_h, 4.0 * cam_h, lowest=False)    # window wider than the test: edge peaks
-    if c is not None:
+    hi = 4.0 * cam_h
+    for _ in range(4):                   # highest peak first; a small one (pipes, a skylight) fails the area test and
+        c = _peak(zr, 1.2 * cam_h, hi, lowest=False)   # the next lower peak is tried (A3: 3.84 m at 7% over 2.99 m)
+        if c is None:
+            break
         cands.append(("absolute height", c))
+        hi = c - 0.1
     if meas.get("ceiling_z") is not None:
         cands.append(("camera relative", float(meas["ceiling_z"]) - floor_z))
     info: dict = {"found": False, "tried": []}

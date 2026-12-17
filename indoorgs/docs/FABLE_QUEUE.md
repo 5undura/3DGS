@@ -139,7 +139,10 @@
 - 내용: `run` 이 2(도구 없음)로 멈추길 기대하는데 이 PC 에서는 init 이 C:/tools 의 COLMAP·Brush 를 찾아 넣어 추출까지 가서 1 로 끝남. P4 ★2 와 같은 종류. tests/test_g_tools_detect.py 의 `no_machine_tools(monkeypatch)` 를 쓰면 된다.
 
 ### P10. walls.detect 고칠 곳 (Fable 검수, 12-17 06:00, RESULT_DETECT 'Fable 검수' 절) — 클라우드 코드 작업
-- 상태: 1~4 완료 (클라우드, 12-17). 5~8 남음. → PC 실험 A3 (아래)
+- 상태: 1~4 완료 (클라우드, 12-17). A3 완료 (PC) → 복도 B 진행. 5~8 남음.
+  - A3 후속 (클라우드, 12-17): 천장은 가장 높은 봉우리부터 면적 기준을 못 넘으면 그 아래 봉우리로 다시 찾는다(최대 4번; 1.68 의 3.84 m 7% 봉우리 문제). `cam_height_frame` 은 planes.json 의 `detect` 안에 있다(최상위 아님).
+  - P12 원인 후보 (클라우드, 확인 안 됨): A3 의 1.4 결과에 y 13.77 · 13.86 · 13.87 처럼 10 cm 안의 평행 면이 여럿이다. 같은 벽에 seed 층이 두세 겹 생기면 앞쪽 층이 비침·반투명을 늘린다.
+    v10 planes.json `detect.walls` 의 side·pos_m·b0/b1 를 보고 10~15 cm 안에서 겹치는 면 쌍이 있는지, 그 면들에 seed 가 몇 개인지 적어 주면 병합 규칙을 넣는다.
 - A3 완료 (PC, 12-17 07:37) → RESULT_DETECT 'P10 실험 A3'. 복도 벽 7~9, 필수 벽 3개·천장 단위(1.79/6.67) 세 높이 일치, x 벽 30~60 cm 흔들림·1.68 의심 면·복도 1.68 천장 실패 → 부분 통과. room5 벽 1~2. 실험 B 진행 (PC, v10_detect_fs, 재측정 3개 뒤 자동 시작)
   - 1: `detect._ceiling` — 수평 맞춘 뒤 절대 높이 봉우리(1.2~4 × 카메라 높이 창, 가장 높은 것), ≥ 1.4 × 카메라 중앙 높이이고 바닥 0.25 m 칸의 30% 이상을 덮어야 채택, 못 하면 measure_floor 의 카메라 상대 봉우리를 같은 기준으로. `min_room_height` 삭제. report `ceiling.tried`.
   - 2: spread/top 의 z 통계 = 면 ±tol 띠 전체 점. H = 천장 높이, 없으면 벽 높이대 점 p95. `min_height_frac 0.3`, top ≥ max(0.5 H, top_cam × 카메라 중앙 높이).
@@ -172,7 +175,7 @@
   **영향: 12-17 03:30 이후 PC 실행(v7 sor_beta 2.0, v8 exposure luma, v9 round)은 평가 사진이 이전 실행과 35/268 장만 같다.** → 충돌 판정을 (접두사, 번호) 쌍으로 고침. 고친 코드는 corridor12 에서 예전 268장과 똑같이 고른다. v7·v8·v9 는 다시 돌린다.
 - 2 [중간, 확인] 평가 사진이 자리 부족으로 빠지면(eval_dropped ≥ 1) `remove_images` 가 track 없는 벽 seed 점을 전부 지움 — `colmap/model.py:272`. 기준선만 seed 를 잃어 비교가 치우친다. → 원래 track 이 없던 점은 유지. (exp_prep 실행은 모두 dropped 0 이라 아직 영향 없음)
 - 3 [중간, 추론] `register.mapper_args` 를 바꿔도 mapper.done 이 유효로 남아 예전 결과 재사용 — `stages/register.py:578-580,981`. → register.json 태그에 넣고 바뀌면 2차부터 다시.
-  남은 것: pass 1 실패 뒤 대체 mapper(`:918`)·plain 경로(`:2482`)·global 에는 mapper_args 가 안 가고 경고도 없음.
+  남은 것: pass 1 실패 뒤 대체 mapper(`:918`)·plain 경로(`:2482`)·global 에는 mapper_args 가 안 가고 경고도 없음. → 완료 (클라우드, 12-17): 대체 mapper·plain mapper·plain prior mapper 에도 전달, global 일 때는 '증분 mapper 용' 안내 로그. 단 plain 경로는 mapper.done 태그 비교가 없다
 - 4 [낮음] 사진 폴더가 작업 폴더의 상위이면 extract 가 거부(`stages/extract.py:460`, `colmap/runner.py` overlaps 가 양방향 포함을 겹침으로 봄; 메시지도 반대로 읽힘). → `folder == frames or folder.is_relative_to(frames)` 만 막기.
 - 5 [낮음, 확인] prep 극단 입력: 점 0개 + flat_seed 는 `prep.py:350` IndexError 가 traceback 으로(train.py:240 은 OSError/ValueError 만 잡음), 모델에 있는데 파일이 없는 사진은 exposure/sor 켜면 FileNotFoundError.
 
