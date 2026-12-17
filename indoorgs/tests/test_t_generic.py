@@ -19,14 +19,14 @@ from indoorgs.project import Project
 import test_v_seam_image as tv
 
 
-def _model(M, n=40, floor=True, seed=0, step=0.1):
+def _model(M, n=40, floor=True, seed=0, step=0.1, height=lambda k: 1.4):
     """Cameras 1.4 m above a floor, walking along x (step m per frame) and turning (several headings), then moved by
     M."""
     rng = np.random.default_rng(seed)
     images = {}
     for k in range(n):
         Rw = tv.look(0.6 * math.sin(0.3 * k))
-        C = np.array([step * k, 3 * step * math.sin(0.2 * k), 1.4])
+        C = np.array([step * k, 3 * step * math.sin(0.2 * k), height(k)])
         Rm, Cm = tv.apply_pose(M, Rw, C)
         images[k + 1] = cm.Image(k + 1, plyio.mat_to_quat(Rm.T[None])[0], -Rm.T @ Cm, 1, f"f_{k:05d}.jpg")
     pts = {}
@@ -48,6 +48,20 @@ def test_section_frame_levels_and_scales_from_camera_height():
     up = T[:3, :3] @ np.array([0, 0, 1.0])
     assert math.degrees(math.acos(up[2] / np.linalg.norm(up))) < 1.0
     assert abs((T @ [0, 0, 0, 1])[2]) < 0.03                     # floor point at z = 0
+
+
+def test_section_frame_puts_median_camera_at_assumed_height():
+    """P19: cameras at 1.25 m then 1.55 m (median 1.4): the floor-peak height (1.55, lowest peak) scaled the frame so the
+    cameras sat at ~1.26 m; now the median camera is at the assumed 1.4 m with the floor at z = 0."""
+    E = tv.sim3(0.4, 30.0, 4.0, (2.0, 1.0, -1.0))
+    m = _model(E, height=lambda k: 1.25 if k < 20 else 1.55)
+    M, rec = auto_place.section_frame(m, 1.4)
+    assert rec["scale_from"] == "camera height"
+    _, _, C, _ = sr.cam_table(m)
+    z = C @ M[:3, :3].T + M[:3, 3]
+    assert abs(np.median(z[:, 2]) - 1.4) < 0.01, rec
+    T = M @ E
+    assert abs((T @ [0, 0, 0, 1])[2]) < 0.03 and abs(np.cbrt(np.linalg.det(T[:3, :3])) - 1) < 0.02
 
 
 def test_section_frame_any_model_unit():

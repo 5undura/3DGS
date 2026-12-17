@@ -44,8 +44,18 @@ def section_frame(m: cmodel.Model, cam_height: float = 1.4) -> tuple[np.ndarray,
     tl = np.array([len(p.track) for p in pts]) if pts else None
     meas = measure_floor_any_unit(Cl, X, tl, cam_height)       # COLMAP units are arbitrary
     if meas.get("ok") and meas["cam_height"] > 0:
-        s, floor = cam_height / meas["cam_height"], meas["floor_z"]
-        rec.update(scale_from="camera height", cam_height_model=round(meas["cam_height"], 5),
+        # P19 (12-17): scale from the median camera height above the measured floor, like walls.detect's frame. The
+        # floor-peak height (meas cam_height, a mode of point-minus-nearest-camera z) differs from it, so cameras
+        # landed at 1.16-1.19 m instead of cam_height on three sections. The peak value is kept when the two disagree
+        # by more than 2x (a bad floor_z).
+        floor = meas["floor_z"]
+        h_med = float(np.median(Cl[:, 2])) - floor
+        h = h_med if 0.5 < h_med / meas["cam_height"] < 2.0 else meas["cam_height"]
+        s = cam_height / h
+        if h != h_med:
+            floor = float(np.median(Cl[:, 2])) - h
+        rec.update(scale_from="camera height", cam_height_model=round(h, 5),
+                   cam_height_peak=round(meas["cam_height"], 5), cam_height_median=round(h_med, 5),
                    unit_guess_from=meas.get("unit_guess_from"), cam_height_chunks=meas.get("cam_height_chunks"))
     else:
         s = meas.get("unit_guess", 1.0)                         # FALLBACK_STEP m per camera step
