@@ -59,6 +59,16 @@ LOG_NAME = re.compile(r"^[A-Za-z0-9_\-]+\.log$")
 CHUNK = 1 << 20
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}       # tests add "testserver" (tests/conftest.py)
 TOKEN_COOKIE = "indoorgs_token"
+JSON_MAX = 20 << 20              # P18-6: request body caps (JSON settings / plans, floor plan upload)
+PLAN_MAX = 100 << 20
+DISK_SPARE = 2 << 30             # video upload stops while this much disk would still be left
+
+
+def body_cap(path: str) -> int | None:
+    """Largest body accepted on this /api/ path (None = video upload, limited by free disk instead)."""
+    if path == "/api/videos/upload":
+        return None
+    return PLAN_MAX if path == "/api/plan/import" else JSON_MAX
 LOCKED_PAGE = ("<!doctype html><meta charset=utf-8><title>IndoorGS</title><body style='font-family:sans-serif'>"
                "<h3>IndoorGS GUI</h3><p>Open the address printed in the terminal where <code>indoorgs gui</code> "
                "runs (it ends with <code>?token=...</code>). This keeps other programs and other accounts on this PC "
@@ -201,6 +211,14 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
         if request.url.path.startswith("/api/") and \
                 request.headers.get("sec-fetch-site", "same-origin") in ("cross-site", "same-site"):
             return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+        if request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH"):
+            cap = body_cap(request.url.path)
+            if cap is not None:
+                n = request.headers.get("content-length")
+                if n is None and request.headers.get("transfer-encoding"):
+                    return JSONResponse({"detail": "send the body with a Content-Length"}, status_code=411)
+                if n is not None and (not n.isdigit() or int(n) > cap):
+                    return JSONResponse({"detail": f"request too large (limit {cap >> 20} MB)"}, status_code=413)
         if token is not None and request.url.path.startswith("/api/"):
             import hmac
             got = request.cookies.get(TOKEN_COOKIE) or request.headers.get("x-indoorgs-token") or ""
@@ -336,6 +354,11 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
         dst = workspace.unique_path(d, workspace.safe_file_name(filename))
         part = dst.with_name(dst.name + ".part")
         size = 0
+        import shutil
+        room = shutil.disk_usage(d).free - DISK_SPARE
+        n = request.headers.get("content-length")
+        if n and n.isdigit() and int(n) > room:
+            raise HTTPException(507, f"not enough disk space for {int(n) >> 20} MB (keeps {DISK_SPARE >> 30} GB free)")
         try:
             f = part.open("xb")                   # another upload of the same name -> refused, never shared
         except FileExistsError:
@@ -343,8 +366,10 @@ def create_app(project_root: str | Path, token: str | None = None) -> FastAPI:
         try:
             with f:
                 async for chunk in request.stream():
-                    f.write(chunk)
                     size += len(chunk)
+                    if size > room:
+                        raise HTTPException(507, f"disk almost full: upload stopped (keeps {DISK_SPARE >> 30} GB free)")
+                    f.write(chunk)
         except Exception:
             part.unlink(missing_ok=True)
             raise

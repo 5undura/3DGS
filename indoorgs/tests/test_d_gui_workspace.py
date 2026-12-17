@@ -131,3 +131,23 @@ def test_upload_video_path_is_absolute(client, proj):
     client.post("/api/videos/upload?filename=a.mp4", content=b"1")
     v = yaml.safe_load((proj / "project.yaml").read_text(encoding="utf-8"))["sections"][-1]["video"]
     assert Path(v).is_absolute() and Path(v).is_file()
+
+
+def test_request_size_caps(client, monkeypatch):
+    """P18-6: JSON bodies over 20 MB -> 413 before reading; a video upload that would leave < 2 GB free -> 507, nothing
+    left behind."""
+    import shutil
+    from collections import namedtuple
+    from indoorgs.gui import server
+    monkeypatch.setattr(server, "JSON_MAX", 1000)
+    big = b'{"a": "' + b"x" * 2000 + b'"}'
+    r = client.put("/api/settings/post", content=big, headers={"Content-Type": "application/json"})
+    assert r.status_code == 413 and "too large" in r.json()["detail"]
+    assert server.body_cap("/api/plan/import") == server.PLAN_MAX and server.body_cap("/api/videos/upload") is None
+    du = namedtuple("du", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: du(10, 0, server.DISK_SPARE + 100))
+    r = client.post("/api/videos/upload?filename=big.mp4", content=b"1" * 500)
+    assert r.status_code == 507
+    vids = client.app.state.runner.root / "videos"
+    assert not any(vids.glob("big*")) if vids.exists() else True
+    assert client.post("/api/videos/upload?filename=ok.mp4", content=b"1" * 50).status_code == 200

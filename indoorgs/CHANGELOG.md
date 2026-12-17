@@ -28,6 +28,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- GUI request limits: JSON bodies up to 20 MB, floor plan uploads up to 100 MB; a video upload stops with 507 when it
+  would leave less than 2 GB of free disk.
 - Security: the GUI needs a per-user token (`~/.indoorgs/gui_token`); `indoorgs gui` prints and opens
   `http://127.0.0.1:8765/?token=...`, which sets a SameSite=Strict cookie. Other accounts or programs on the same PC
   can no longer call `/api/`.
