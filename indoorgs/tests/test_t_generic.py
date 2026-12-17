@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pytest
 
 from indoorgs import plyio, schemas
 from indoorgs.colmap import auto_place, model as cm, runner, seam_register as sr
@@ -329,3 +330,30 @@ def test_photo_folder_containing_the_project_is_allowed(tmp_path):
     sec.images = str(inside)
     res = Extract().run(StageContext(pr, sec, p, lambda s: None))
     assert not res.ok and "inside" in res.message
+
+
+def test_merge_uses_walls_detect_frame_for_the_same_model(tmp_path, monkeypatch):
+    """12-17: merge re-measured the floor and came out 14-17% smaller than walls.detect on every plan-free section.
+    With a planes.json "frame" built from the same model, auto placement uses it (cameras recentred in x, y)."""
+    from indoorgs.stages import merge as mg
+    from indoorgs.stages.base import StageContext
+    from indoorgs.stages.walls import model_identity
+    pr = _no_plan_project(tmp_path)
+    monkeypatch.setattr(sr, "align_pair", lambda *a, **k: (None, {"applied": False, "reason": "test"}))
+    sp = pr.section("a")
+    F = np.diag([0.5, 0.5, 0.5, 1.0])
+    F[:3, 3] = [0.0, 0.0, 0.7]
+    rec = {"version": 1, "planes_source": "detected", "planes": [], "frame": {"matrix_4x4": F.tolist(), "m_per_unit": 0.5},
+           "source_identity": model_identity(sp.data_clean / "sparse" / "0")}
+    schemas.write_json(sp.planes_json, rec)
+    logs = []
+    assert mg.Merge().run(StageContext(pr, None, None, logs.append)).ok
+    a = schemas.read_json(pr.layout_json)["sections"]["a"]
+    M = np.array(a["matrix_4x4"])
+    assert np.allclose(M[:3, :3], F[:3, :3]) and M[2, 3] == pytest.approx(0.7)
+    assert any("walls floor plane" in s for s in logs)
+    rec["source_identity"] = {"n_images": 1, "sha1": "other"}                     # model changed since walls
+    schemas.write_json(sp.planes_json, rec)
+    logs = []
+    assert mg.Merge().run(StageContext(pr, None, None, logs.append)).ok
+    assert not any("walls floor plane" in s for s in logs)

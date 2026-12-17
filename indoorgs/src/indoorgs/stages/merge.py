@@ -1794,6 +1794,24 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
         log(msg)
 
 
+
+def _walls_frame(paths, src) -> tuple[np.ndarray, float] | None:
+    """walls.detect frame of this section (planes.json "frame") if it was built from the same model merge places;
+    else None (auto_place measures the floor itself)."""
+    if src is None or not paths.planes_json.exists():
+        return None
+    try:
+        from .walls import model_identity
+        d = schemas.read_json(paths.planes_json)
+        fr = d.get("frame") or {}
+        if d.get("planes_source") != "detected" or "matrix_4x4" not in fr:
+            return None
+        if not d.get("source_identity") or d["source_identity"] != model_identity(src.model_dir):
+            return None
+        return np.asarray(fr["matrix_4x4"], float), fr.get("m_per_unit")
+    except Exception:  # noqa: BLE001
+        return None
+
 class Merge(Stage):
     name = "merge"
     scope = "project"
@@ -1887,9 +1905,14 @@ class Merge(Stage):
             opts = seam_register.Opts(max_images=int(mc0.auto_place_images), min_images=int(mc0.seam_image_min),
                                       max_resid=float(mc0.seam_image_max_resid))
             srcs = {n: seam_register.section_source(n, secmap[n][1]) for n in lost}
+            given = {}
+            for n in lost:
+                g = _walls_frame(secmap[n][1], srcs.get(n))
+                if g is not None:
+                    given[n] = g
             placed = auto_place.place(lost, srcs, pr.cfg.tools.colmap, pr.merged, opts,
                                       pr.cfg.register.route_free_camera_height, pr.cfg.register.extract_args,
-                                      pr.cfg.register.match_args, ctx.log)
+                                      pr.cfg.register.match_args, ctx.log, given=given)
             for n, rec in placed.items():
                 layout[n] = rec
                 if rec.get("warning"):

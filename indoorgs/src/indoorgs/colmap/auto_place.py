@@ -59,15 +59,32 @@ def section_frame(m: cmodel.Model, cam_height: float = 1.4) -> tuple[np.ndarray,
     return M, rec
 
 
+def walls_frame(m: cmodel.Model, F: np.ndarray, m_per_unit: float | None = None) -> tuple[np.ndarray, dict]:
+    """Section frame from walls.detect (planes.json "frame": model -> level metric frame, floor z = 0, refitted on the
+    detected floor plane), cameras moved to x = y = 0 like section_frame. 12-17: merge re-measured the floor with
+    scale_cue alone and came out 14-17% smaller than walls on every detected section (corridor12 x1.156 vs 1.391,
+    room5 x0.310 vs 0.366), so the final PLY and the planes/seeds disagreed in size."""
+    M = np.asarray(F, float).copy()
+    _, _, C, _ = seam_register.cam_table(m)
+    if len(C):
+        c = np.median(C @ M[:3, :3].T + M[:3, 3], 0)
+        M[:2, 3] -= c[:2]
+    s = float(np.cbrt(abs(np.linalg.det(M[:3, :3]))))
+    return M, {"images": len(C), "scale_from": "walls floor plane (planes.json frame)", "scale": round(s, 6),
+               "m_per_unit": m_per_unit}
+
+
 def _extent(M: np.ndarray, C: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     P = C @ M[:3, :3].T + M[:3, 3]
     return P.min(0), P.max(0)
 
 
 def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: seam_register.Opts,
-          cam_height: float = 1.4, extract_args=(), match_args=(), log=lambda m: None) -> dict[str, dict]:
+          cam_height: float = 1.4, extract_args=(), match_args=(), log=lambda m: None,
+          given: dict | None = None) -> dict[str, dict]:
     """{name: {"matrix": 4x4, "source": "auto_images"|"auto_frame"|"auto_beside", ...}} for sections with a model.
-    sources: {name: seam_register.Source | None}."""
+    sources: {name: seam_register.Source | None}. given: {name: (4x4 frame, m_per_unit)} from walls.detect planes.json
+    (same model) used instead of measuring the floor again."""
     out: dict[str, dict] = {}
     frames, cams = {}, {}
     for n in names:
@@ -79,7 +96,8 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         except (FileNotFoundError, OSError, ValueError) as e:
             log(f"{n}: auto placement skipped, model read failed: {e}")
             continue
-        frames[n] = section_frame(m, cam_height)
+        g = (given or {}).get(n)
+        frames[n] = walls_frame(m, g[0], g[1]) if g is not None else section_frame(m, cam_height)
         cams[n] = seam_register.cam_table(m)[2]
         log(f"{n}: level frame, scale from {frames[n][1]['scale_from']} (x{frames[n][1]['scale']})")
         if str(frames[n][1]["scale_from"]).startswith("camera step"):
