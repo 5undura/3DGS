@@ -179,7 +179,7 @@
 - [일반화·S, 보류] 성긴 사진에서 벽 검출: `walls/detect.py DetectOpts.min_len` 1.0 → 0.7 을 성긴 모델(점 수 기준, 예 < 30,000)에서만. photo62 0 → 1 벽, 나머지 6개 모델 그대로(게이트 없이 주면 corridor12 7 → 9). 효과 작음(0.76 m 토막 1개), 게이트 기준 표본 2개뿐.
 
 ### P21. room3 PSNR 이득 확정 (Fable, 12-17 21:50)
-- 상태: 대기 (GPU 가 비었을 때, 약 40분)
+- 상태: seed 1 쌍 진행 (PC, 12-17 21:45, `v27_room3_noseed_s1`·`v27_room3_det_s1`), seed 2 쌍 대기
 - 할 일: room3 무시드(`v17_room3_noseed`)·기본값(`v17_room3_det`) 을 Brush `--seed 1`·`--seed 2` 로 각각 반복(4런, `train.extra_args`). 새 폴더 `C:/3DGS/exp_prep/v27_room3_*`.
 - 판정: 세 seed 평균 차 ≥ +0.15 면 room3 PSNR 이득 확정, 그 밖이면 "방 잡음 안" 으로 RESULT_PREP 358·376행 정리. room6 실측 sd 0.09~0.13 이라 방 PSNR 판정은 seed 3개 이상.
 
