@@ -473,6 +473,7 @@ register.json `{"mode": "import", "mapper": "import", "pair_verify": null, "alig
   `detected_planes` (맞추기 전), `fit` (`source` `fit` 또는 `detected` = 다시 맞추기 실패, 안 씀), `plan_align.apply: false`. `planes` 는 **모델 좌표**
   (바닥·천장은 `polygon` 없이 사각형 + 빈 칸 `holes`). 다시 맞추기·초기 점은 frame 안에서 하고 되돌림. train `flat_seed` 크기는 모델 단위로 바꿔 씀
   (`prep.json` options `seed_spacing`·`seed_thin`). 비침 % 는 PLY 를 frame 으로 옮겨 잼 (`wall_seethrough.frame: "detected"`).
+  `walls.seed_skip_near` (m, 기본 0 = 끔, 12-17): 검출 면 시드에서 기존 SfM 점 이 거리 안의 시드를 뺌 (`planes.json seed.n_skipped_near_existing`). room6 0.04 m 시험(v21)은 PSNR 이득 없음.
   depth_seed 는 아직 안 함. planes.json 출처(도면/검출)가 지금 구간과 다르면 walls 는 다시 돌고 data_seed 는 안 씀.
 - snap·repair 는 맞춘 면(`fit`/`infer`)만 쓴다 (도면 그대로인 면은 실제 위치를 모름). repair 는 기본 꺼짐 (`walls.repair`, snap 필요).
   `walls.snap`·`walls.flatten` 은 기본 끔, 적은 값 그대로 (11-29 전에는 finetune+brush+seed 면 자동으로 켰음).
