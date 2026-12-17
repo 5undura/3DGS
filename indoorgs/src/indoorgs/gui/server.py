@@ -315,7 +315,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 "extract": vars(c.extract), "fill": vars(c.fill),
                 "stages": [s.name for s in all_stages()], "sections": secs,
                 "has_report": p.report.exists(), "has_building": p.building_ply.exists(),
-                "trusted": trusted(p), "programs": trust.program_paths(c),
+                "trusted": trusted(p), "programs": trust.program_paths(c, p.root),
                 "trust_fp": trust.fingerprint(p.root, c),
                 "scale": vars(c.scale) if hasattr(c, "scale") else {}}
 

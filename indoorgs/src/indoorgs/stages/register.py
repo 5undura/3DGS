@@ -285,6 +285,17 @@ def best_model(sparse: Path) -> tuple[Path | None, int]:
     return best, max(n_best, 0)
 
 
+def photo_camera_groups(p) -> int:
+    """Number of COLMAP cameras register will make for this section's photo folder (frames/done.json camera_of,
+    P14-4); 1 for video frames and single-camera photo folders."""
+    try:
+        done = schemas.read_json(p.frames_done) if p.frames_done.is_file() else {}
+    except Exception:  # noqa: BLE001
+        return 1
+    camera_of = done.get("camera_of")
+    return max(1, len(set(camera_of.values()))) if isinstance(camera_of, dict) and camera_of else 1
+
+
 def split_photo_cameras(p, db, log) -> dict | None:
     """Photo folder with more than one camera/lens kept (frames/done.json camera_of, stages/extract.pick_photos): give
     each group its own COLMAP camera right after feature_extractor (P14-4). Video frames: nothing to do."""
@@ -609,11 +620,15 @@ class Register(Stage):
 
     def verify_mode(self, ctx: StageContext) -> bool:
         rc, p = ctx.project.cfg.register, ctx.paths
-        return bool(rc.pair_verify and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors))
+        # pair_verify and anchored undistort every image with one camera (Reference.K, anchored.read_db cams[0]):
+        # off for photo folders that get one camera per lens (P14-4 review)
+        return bool(rc.pair_verify and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors)
+                    and photo_camera_groups(p) < 2)
 
     def anchored_mode(self, ctx: StageContext) -> bool:
         rc, p = ctx.project.cfg.register, ctx.paths
-        return bool(rc.mode == "anchored" and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors))
+        return bool(rc.mode == "anchored" and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors)
+                    and photo_camera_groups(p) < 2)
 
     def run(self, ctx: StageContext) -> StageResult:
         if import_spec(ctx):
@@ -633,7 +648,11 @@ class Register(Stage):
         col.mkdir(parents=True, exist_ok=True)
         tool_log = ctx.project.logs / f"{ctx.section.name}_register_colmap.log"
         anch = self.anchored_mode(ctx)
-        if rc.mode == "anchored" and not anch:
+        ncam = photo_camera_groups(p)
+        if ncam > 1 and (rc.mode == "anchored" or rc.pair_verify) and rc.use_floorplan_prior and p.priors.exists():
+            ctx.log(f"warning: {ncam} cameras/lenses in this photo folder: pair verification and anchored mode assume "
+                    "one camera -> default flow")
+        elif rc.mode == "anchored" and not anch:
             ctx.log("warning: register.mode anchored needs position priors (priors.json) -> default flow")
         ext = rc.mode == "external"
         ext_poses = None

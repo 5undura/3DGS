@@ -270,9 +270,46 @@ def test_split_cameras_db(tmp_path):
     assert len(cams) == 2
     assert cams[1][0][0] == 4800 and cams[1][1] == 0                      # group 0 keeps the shared camera
     other = next(k for k in cams if k != 1)
-    assert cams[other][0][:2].tolist() == [13 / 36 * 4000] * 2 and cams[other][1] == 1   # ultra-wide: shorter f
+    import pytest
+    assert cams[other][0][:2].tolist() == pytest.approx([13 / 43.27 * 5000] * 2) and cams[other][1] == 1  # diagonal
     assert cams[other][0][2:4].tolist() == [2000, 1500]
     assert {n for n, cid in by.items() if cid == other} == {n for n, g in groups.items() if g == 1}
+
+
+def test_split_cameras_prior_stays_with_first_image_group(tmp_path):
+    """The shared camera's EXIF focal (prior 1) came from the first image: only that image's group keeps it as a prior;
+    group 0 gets prior 0 when the first image belongs to another lens (review 12-18)."""
+    import sqlite3
+    from contextlib import closing
+    import numpy as np
+    from indoorgs.colmap.database import split_cameras
+    db = tmp_path / "db.db"
+    with closing(sqlite3.connect(str(db))) as c, c:
+        c.execute("CREATE TABLE cameras (camera_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, model INTEGER NOT NULL,"
+                  " width INTEGER NOT NULL, height INTEGER NOT NULL, params BLOB, prior_focal_length INTEGER NOT NULL)")
+        c.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL UNIQUE,"
+                  " camera_id INTEGER NOT NULL)")
+        c.execute("INSERT INTO cameras VALUES (1, 2, 4000, 3000, ?, 1)", (np.array([3000, 2000, 1500, 0.0]).tobytes(),))
+        for n in ("a.jpg", "b.jpg", "c.jpg"):
+            c.execute("INSERT INTO images (name, camera_id) VALUES (?, 1)", (n,))
+    split_cameras(db, {"a.jpg": 1, "b.jpg": 0, "c.jpg": 0})              # no 35 mm focal for either group
+    with closing(sqlite3.connect(str(db))) as c:
+        pr = dict(c.execute("SELECT i.name, k.prior_focal_length FROM images i JOIN cameras k USING (camera_id)"))
+    assert pr == {"a.jpg": 1, "b.jpg": 0, "c.jpg": 0}
+
+
+def test_multi_camera_photo_folder_skips_pair_verify(tmp_path):
+    """pair_verify / anchored undistort with one camera: off when the photo folder gets one camera per lens."""
+    import json
+    from types import SimpleNamespace
+    from indoorgs.stages.register import photo_camera_groups
+    done = tmp_path / "done.json"
+    p = SimpleNamespace(frames_done=done)
+    assert photo_camera_groups(p) == 1                                    # no done.json
+    done.write_text(json.dumps({"version": 1, "camera_of": {"a.jpg": 0, "b.jpg": 1}}), encoding="utf-8")
+    assert photo_camera_groups(p) == 2
+    done.write_text(json.dumps({"version": 1}), encoding="utf-8")
+    assert photo_camera_groups(p) == 1
 
 
 def test_register_splits_photo_cameras(tmp_path):

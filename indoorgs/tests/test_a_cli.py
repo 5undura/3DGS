@@ -120,6 +120,9 @@ def test_result_line_mentions_failed_qa_gates(tmp_path):
     p.qa_json.write_text(json.dumps({"gates": {"health": True}, "warnings": []}))
     assert cli._qa_note(p) == ""
     import os
+    import time
+    p.qa_json.write_text(json.dumps({"gates": {"x": False}, "warnings": []}))
+    assert cli._qa_note(p, since=time.time() + 60) == ""                 # written before this run (e.g. --until register)
     p.qa_json.write_text(json.dumps({"gates": {"x": False}, "warnings": []}))
     os.utime(p.qa_json, (1, 1))                                           # older than the PLY: stale, not shown
     assert cli._qa_note(p) == ""

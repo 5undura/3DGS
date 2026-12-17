@@ -118,3 +118,17 @@ def test_check_verify_flag(tmp_path, capsys):
     cli.main(["check", str(tmp_path / "p"), "--verify"])
     out = capsys.readouterr().out
     assert "colmap:" in out and "brush:" in out
+
+
+def test_trust_shows_what_a_tool_entry_runs(tmp_path, monkeypatch):
+    """review 12-18: a bare name runs from PATH, a project-relative template sits under the project, so the trust bar
+    shows those targets (not the GUI's current folder)."""
+    from types import SimpleNamespace
+    from indoorgs import trust
+    monkeypatch.setattr(trust.shutil, "which", lambda v: f"/usr/bin/{v}" if v == "colmap" else None)
+    cfg = SimpleNamespace(tools=SimpleNamespace(colmap="colmap", brush="nobrush", python="python"),
+                          train=SimpleNamespace(lichtfeld_template="tpl/training_config.json"))
+    out = trust.program_paths(cfg, tmp_path)
+    assert out["colmap"] == "colmap (= /usr/bin/colmap)" and "not found on PATH" in out["brush"]
+    assert str(tmp_path / "tpl/training_config.json") in out["train.lichtfeld_template"]
+    assert "python" not in out
