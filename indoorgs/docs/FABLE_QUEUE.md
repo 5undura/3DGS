@@ -182,6 +182,8 @@
 ### P29. 한 주기 밀린 덩어리 기준 없이 되돌리기 (클라우드, 12-18, period_shift 후속)
 - `src/indoorgs/colmap/period_shift.py` `find_shift(C, R)`: 촬영 순서 카메라 중심에서 점프(중앙 보폭 20배)를 찾고, 걷는 보폭을 뺀 점프 벡터 중 가장 많이 맞는 ±v 로 묶음. 점프마다 +1/−1 을 누적해(위상 펼치기처럼) 사진마다 "몇 주기 밀렸나" 를 매기고, 가장 많은 사진의 값을 기준으로 나머지를 level × v 만큼 되돌림. 경계에서 오가는 사진도 같은 방식으로 풀림. 시선이 20° 넘게 바뀌는 점프·±v 아닌 점프·한 방향뿐인 점프(접힘·끊김)는 손대지 않음(found false). 합성 궤적 테스트 5개(`tests/test_period_shift.py`). 아직 파이프라인엔 안 넣음(점 다시 삼각측량 필요).
 - **PC 할 일**: `python experiments/period_shift/p85_fix.py base ratio13 base2 img2000 feat4096` → 런마다 found·shift(m)·최종 모델 대비 중앙/p95/0.5 m 넘는 장수 전후. 기대: img2000 1.19 → 0.05 m 근처, base·ratio13(경계 오감)도 나빠지지 않기. 결과를 RESULTS.md 에.
+- **PC 결과 (12-18): `find_shift` 는 5개 런 모두 실패** — base·ratio13 "jumps all go the same way", base2 "no jump keeps the viewing direction"(경계 383→387 사이 3장 미등록), img2000 1.19 → 1.23 m·feat4096 1.81 → 2.15 m(점프 8~10개 남음). 같은 날 PC 가 `stages/diagnose.py` `find_paired_jumps`(40098da)를 따로 만들었고 5개 모두 성공(되돌림 중앙 0.02~0.09 m, `experiments/period_shift/pj_eval.py`, 3_train/README 마지막 절). 차이: 회전 검사 없음, 점프 벡터는 둘레 ±10 보통 걸음 중앙값을 빼고 **양쪽 이웃이 보통 걸음인(고립된) 점프만**으로 추정, k배(2배) 점프 허용, 한 장 갔다 오기·10장 안의 설명 안 되는 점프 무리는 무리 전체 이동량으로 판정, 프레임 간격 3배 조건.
+  **제안(클라우드): 구현을 하나로** — `colmap/period_shift.find_shift` 를 지우거나 `find_paired_jumps` 를 감싸게 하고 test_period_shift 를 그 기준으로. PC 는 복구(아래)를 `find_paired_jumps` 위에 만든다.
 - 좋으면 다음(클라우드): diagnose 에 "한 주기 밀림 의심: N장, x m" 보고 → 옵션으로 포즈 고정 point_triangulator + BA 로 고치기.
 
 ### P28. 저장소 검토 12회차: 처음 쓰는 사람 경로 (클라우드 Fable 서브에이전트, 12-17, 읽기 전용, 15건)
