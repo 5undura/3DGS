@@ -585,3 +585,23 @@ def test_register_anchored_timing_warning_retimes_and_diagnose_uses_it(tmp_path,
     assert d.ok
     dj = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
     assert dj["route_timing"]["retimed"] and any("route timing" in w for w in dj["warnings"])
+
+
+def test_pair_verify_relative_pose_two_lenses():
+    """Photos from two lenses: each image is normalized with its own K (one shared K bends the rotation)."""
+    from indoorgs.colmap import pair_verify as pv
+    K1 = np.array([[500.0, 0, 320], [0, 500.0, 240], [0, 0, 1]])
+    K2 = np.array([[900.0, 0, 320], [0, 900.0, 240], [0, 0, 1]])
+    X = _scene()
+    R2 = _rotz(0.08) @ cv2.Rodrigues(np.array([0.03, 0.0, 0.0]))[0]
+    C2 = np.array([0.5, 0.0, 0.3])
+    p1 = _project(X, np.eye(3), np.zeros(3), K1)
+    p2 = _project(X, R2, -R2 @ C2, K2)
+    z = np.zeros(4)
+    R, _ = pv._relative_pose(p1, p2, K1, z, K2, z)
+    good = np.degrees(np.linalg.norm(A._log(R.T @ R2)))
+    shared = pv._relative_pose(p1, p2, K1, z)
+    bad = 180.0 if shared is None else np.degrees(np.linalg.norm(A._log(shared[0].T @ R2)))
+    assert good < 0.3 and bad > 1.0
+    ref = pv.Reference({}, K1, z, cams={"b.jpg": (K2, z)})
+    assert ref.kd("b.jpg")[0] is K2 and ref.kd("a.jpg")[0] is K1

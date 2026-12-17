@@ -64,7 +64,8 @@ versions may change the project.yaml format (the changes are listed here).
 - Photo folders that mix cameras or lenses (EXIF model + focal length, e.g. phone 0.5x and 1x) keep only the largest
   group, with a warning (`extract.mixed_cameras: all` to keep everything); a zoom lens with no dominant focal length
   keeps all. When more than one camera/lens is kept, registration gives each its own COLMAP camera (start focal
-  length from the EXIF 35 mm equivalent), instead of forcing one shared camera.
+  length from the EXIF 35 mm equivalent), instead of forcing one shared camera. Far-pair checks (pass-1 pair verification,
+  revisit) and the coverage map use each image's own camera too.
 - Partial registration is reported: `register.json` gets `registered` (images used / frames, model sizes); below
   `register.min_registered_frac` (0.7) or with the section split into several models, register warns and qa fails a
   `registration` gate.

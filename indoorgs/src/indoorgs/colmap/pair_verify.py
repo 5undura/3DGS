@@ -39,6 +39,12 @@ class Reference:
     info: dict = field(default_factory=dict)
     # image name -> pass-1 model index (largest first 0, 1, ..). Interpolated poses get that model too
     group: dict[str, int] = field(default_factory=dict)
+    # image name -> (K, dist) when the models have more than one camera (photos from several lenses).
+    # Missing names use K, dist
+    cams: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
+
+    def kd(self, name: str) -> tuple[np.ndarray, np.ndarray]:
+        return self.cams.get(name, (self.K, self.dist))
 
 
 def pair_id(i1: int, i2: int) -> int:
@@ -254,18 +260,29 @@ def load_reference(sparse_dir: Path, priors: dict, max_far_m: float = 1.5, min_m
                 group[nm] = gi
                 n_interp += 1
     K, dist = camera_to_cv(next(iter(models[0].cameras.values())))
+    cams = {}
+    if len({cid for m in models for cid in m.cameras}) > 1 or len(models[0].cameras) > 1:
+        cv = {}
+        for mi, m in enumerate(models):
+            for im in m.images.values():
+                if (mi, im.camera_id) not in cv:
+                    cv[mi, im.camera_id] = camera_to_cv(m.cameras[im.camera_id])
+                cams.setdefault(im.name, cv[mi, im.camera_id])
     return Reference(poses, K, dist, {"models": [len(m.images) for m in models], "poses": len(poses),
                                       "far_dropped": far, "unfit_models": unfit, "leveled_deg": tilt,
                                       "focal": float(K[0, 0]), "interpolated": n_interp,
-                                      "interp_far_dropped": far_interp}, group)
+                                      "interp_far_dropped": far_interp}, group, cams)
 
 
-def _relative_pose(p1, p2, K, dist):
-    """Inlier matches -> (R cam2_from_cam1, direction of cam2 center in cam1 coords). None on failure."""
+def _relative_pose(p1, p2, K, dist, K2=None, dist2=None):
+    """Inlier matches -> (R cam2_from_cam1, direction of cam2 center in cam1 coords). None on failure.
+    K2, dist2 = second image's camera (default the first's)"""
+    if K2 is None:
+        K2, dist2 = K, dist
     n1 = cv2.undistortPoints(p1.reshape(-1, 1, 2), K, dist).reshape(-1, 2)
-    n2 = cv2.undistortPoints(p2.reshape(-1, 1, 2), K, dist).reshape(-1, 2)
+    n2 = cv2.undistortPoints(p2.reshape(-1, 1, 2), K2, dist2).reshape(-1, 2)
     try:
-        E, mask = cv2.findEssentialMat(n1, n2, np.eye(3), method=cv2.RANSAC, prob=0.999, threshold=2.0 / K[0, 0])
+        E, mask = cv2.findEssentialMat(n1, n2, np.eye(3), method=cv2.RANSAC, prob=0.999, threshold=4.0 / (K[0, 0] + K2[0, 0]))
         if E is None or E.shape != (3, 3):
             return None
         _, R, t, _ = cv2.recoverPose(E, n1, n2, np.eye(3), mask=mask)
@@ -339,7 +356,7 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
                     rel = None
                     if ya is not None and yb is not None and i1 in kp and i2 in kp:
                         m = np.frombuffer(blob, np.uint32).reshape(r, 2)
-                        rel = _relative_pose(kp[i1][m[:, 0]], kp[i2][m[:, 1]], ref.K, ref.dist)
+                        rel = _relative_pose(kp[i1][m[:, 0]], kp[i2][m[:, 1]], *ref.kd(ims[i1]), *ref.kd(ims[i2]))
                     if rel is None:
                         why = "drop_prior_yaw"
                     else:
@@ -363,7 +380,7 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
         m = np.frombuffer(blob, np.uint32).reshape(r, 2)
         rel = None
         if i1 in kp and i2 in kp:
-            rel = _relative_pose(kp[i1][m[:, 0]], kp[i2][m[:, 1]], ref.K, ref.dist)
+            rel = _relative_pose(kp[i1][m[:, 0]], kp[i2][m[:, 1]], *ref.kd(ims[i1]), *ref.kd(ims[i2]))
         why = None
         if rel is None:
             why = "drop_no_pose"

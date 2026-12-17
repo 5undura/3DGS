@@ -256,6 +256,25 @@ def test_coverage_occlusion_and_run_outputs(tmp_path):
     assert res["gain"]["new_seen"] == 0 and res["gain"]["new_bin"] == 0     # adding the same cameras gives no new coverage
 
 
+def test_coverage_per_camera_intrinsics():
+    """Cameras from two lenses: each keeps its own K (a wide lens sees more cells than a tele one at the same pose);
+    subset/join keep them."""
+    x, y, z = np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), np.array([0, 0, 1.0])
+    planes = [Plane("w:far", WALL, "w", -x, -4.0, np.array([4.0, -3, 0]), y, z, (6.0, 2.5))]
+    Kw = np.array([[300.0, 0, 320], [0, 300.0, 240], [0, 0, 1]])
+    Kt = np.array([[1200.0, 0, 320], [0, 1200.0, 240], [0, 0, 1]])
+    R = np.repeat(_rot(0.0, 0.0).T[None], 2, 0)
+    C = np.array([[0.0, 0.0, 1.25], [0.0, 0.0, 1.25]])
+    cfg = cv.CovCfg(cell=0.2)
+    X, face, uv = cv.plane_cells(planes, cfg.cell)
+    two = cv.Cameras(R, C, Kw, (640, 480), ["w", "t"], np.array([Kw, Kt]), np.array([[640, 480], [640, 480]], float))
+    nw = (cv.coverage(planes, X, face, two.subset([0]), cfg)["n_views"] > 0).sum()
+    nt = (cv.coverage(planes, X, face, two.subset([1]), cfg)["n_views"] > 0).sum()
+    assert nt < nw / 4
+    j = two.subset([1]).join(cv.Cameras(R[:1], C[:1], Kw, (640, 480), ["w2"]))
+    assert j.Ks is not None and j.k_of(0)[0][0, 0] == 1200.0 and j.k_of(1)[0][0, 0] == 300.0
+
+
 def test_new_views_script(room, tmp_path):
     spec = importlib.util.spec_from_file_location("nv", ROOT / "experiments" / "coverage" / "new_views.py")
     m = importlib.util.module_from_spec(spec)

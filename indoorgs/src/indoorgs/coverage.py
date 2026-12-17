@@ -52,27 +52,51 @@ class Cameras:
     K: np.ndarray                 # 3x3 (in image pixel size)
     wh: tuple[int, int]
     names: list[str] = field(default_factory=list)
+    # per-camera intrinsics when the images come from several lenses: (M,3,3) and (M,2). None = K, wh for all
+    Ks: np.ndarray | None = None
+    whs: np.ndarray | None = None
+
+    def k_of(self, i: int) -> tuple[np.ndarray, tuple[int, int]]:
+        if self.Ks is None:
+            return self.K, self.wh
+        return self.Ks[i], (int(self.whs[i][0]), int(self.whs[i][1]))
+
+    def _per(self) -> tuple[np.ndarray, np.ndarray]:
+        if self.Ks is not None:
+            return self.Ks, self.whs
+        return np.repeat(self.K[None], len(self.C), 0), np.repeat(np.array([self.wh], float), len(self.C), 0)
 
     def __len__(self) -> int:
         return len(self.C)
 
     def subset(self, idx) -> "Cameras":
         idx = np.asarray(idx, int)
-        return Cameras(self.R[idx], self.C[idx], self.K, self.wh, [self.names[i] for i in idx] if self.names else [])
+        return Cameras(self.R[idx], self.C[idx], self.K, self.wh, [self.names[i] for i in idx] if self.names else [],
+                       None if self.Ks is None else self.Ks[idx], None if self.whs is None else self.whs[idx])
 
     def join(self, other: "Cameras") -> "Cameras":
+        Ks = whs = None
+        if self.Ks is not None or other.Ks is not None:
+            (a, aw), (b, bw) = self._per(), other._per()
+            Ks, whs = np.concatenate([a, b]), np.concatenate([aw, bw])
         return Cameras(np.concatenate([self.R, other.R]), np.concatenate([self.C, other.C]), self.K, self.wh,
-                       self.names + other.names)
+                       self.names + other.names, Ks, whs)
 
 
 def cameras_from_model(m) -> Cameras:
-    """COLMAP model -> Cameras (name order = capture order). Intrinsics of the first camera (distortion ignored)."""
+    """COLMAP model -> Cameras (name order = capture order). Intrinsics of the first camera (distortion ignored);
+    with several cameras (photos from several lenses) each image keeps its own (Ks, whs)."""
     from .colmap.pair_verify import camera_to_cv
     ims = sorted(m.images.values(), key=lambda im: im.name)
     cam = m.cameras[ims[0].camera_id]
     K, _ = camera_to_cv(cam)
+    Ks = whs = None
+    if len({im.camera_id for im in ims}) > 1:
+        kc = {cid: camera_to_cv(m.cameras[cid])[0] for cid in {im.camera_id for im in ims}}
+        Ks = np.array([kc[im.camera_id] for im in ims])
+        whs = np.array([(m.cameras[im.camera_id].width, m.cameras[im.camera_id].height) for im in ims], float)
     return Cameras(np.array([im.R for im in ims]), np.array([im.center for im in ims]), K, (cam.width, cam.height),
-                   [im.name for im in ims])
+                   [im.name for im in ims], Ks, whs)
 
 
 def cameras_from_external(ep, m, names: list[str] | None = None) -> tuple[Cameras, dict]:
@@ -85,7 +109,12 @@ def cameras_from_external(ep, m, names: list[str] | None = None) -> tuple[Camera
     nm = [n for n in (names if names is not None else pc.order_names(ep.c2w)) if n in ep.c2w]
     R_wc = np.array([A @ ep.c2w[n][:3, :3] for n in nm]).reshape(-1, 3, 3)
     C = np.array([s * A @ ep.c2w[n][:3, 3] + b for n in nm]).reshape(-1, 3)
-    return Cameras(np.transpose(R_wc, (0, 2, 1)), C, base.K, base.wh, nm), st
+    Ks = whs = None
+    if base.Ks is not None:
+        at = {n: i for i, n in enumerate(base.names)}
+        Ks = np.array([base.Ks[at[n]] if n in at else base.K for n in nm]).reshape(-1, 3, 3)
+        whs = np.array([base.whs[at[n]] if n in at else base.wh for n in nm], float).reshape(-1, 2)
+    return Cameras(np.transpose(R_wc, (0, 2, 1)), C, base.K, base.wh, nm, Ks, whs), st
 
 
 def plane_cells(planes: list[Plane], cell: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -159,10 +188,9 @@ def coverage(planes: list[Plane], X: np.ndarray, face: np.ndarray, cams: Cameras
     Uf = np.array([p.U for p in planes])[face]
     Vf = np.array([p.V for p in planes])[face]
     SD = np.stack([p.signed_dist(X) for p in planes], 1)
-    K = cams.K
-    w, h = cams.wh
     cos_min = math.cos(math.radians(cfg.max_incidence_deg))
-    for R, C in zip(cams.R, cams.C):
+    for ci, (R, C) in enumerate(zip(cams.R, cams.C)):
+        K, (w, h) = cams.k_of(ci)
         t = -R @ C
         sdC = np.array([p.signed_dist(C) for p in planes])
         D = C - X                                                     # cell -> camera
