@@ -313,3 +313,4 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | 방 A/B 검출 시드 `v15_room4_det` room4 | walls.detect auto + flat_seed 0.6 (벽 1) | 1,621,742 | 96.1% | 33.67 | 8분 42초 | 벽 비침 10.1 → 0%, VR5 38 → 22%. `docs/RESULT_PREP.md` |
 | 12-17 | room5 seed 1 무시드 `v16_room5_noseed_s1` | walls.seed false `--seed 1` | 1,798,322 | 96.8% | 32.85 | 8분 7초 | 잡음 폭용. `docs/RESULT_PREP.md` |
 | 12-17 | room5 seed 1 검출 시드 `v16_room5_det_s1` | detect auto + flat_seed 0.6 `--seed 1` | 1,861,036 | 97.0% | 32.89 | 9분 13초 | VR5 벽 45 → 37%, 새 시점 벽 5.8 → 7.0%(한 면 광선 4개). `docs/RESULT_PREP.md` |
+| 12-17 | 도면 없이 끝까지 `C:\3DGS\exp_e2e\nofloor` corridor12+room5 | detect auto + flat_seed(null→0.6), run --until merge | 4,873,224 (merge) | 68.6% / 97.0% | - (eval 없음) | 25분 25초 | cleanup −1.7/−1.5%, 7벽 모두 실제 벽만 채움. `docs/RESULT_PREP.md` |
