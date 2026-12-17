@@ -22,13 +22,17 @@ INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENS
            "CONTRACT.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".github"]
 DOCS = ["QUICKSTART.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "USAGE.md", "TECH_REPORT.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
+# never published (12-17 Fable): this script lists the private patterns below; the plan screenshot shows the real
+# building's evacuation plan and room numbers (re-capture it with a synthetic plan, docs/ROADMAP.md R7)
+EXCLUDE = {"scripts/export_public.py", "docs/img/gui_2_plan_route.png"}
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "venv"}
 SKIP_SUFFIX = {".pyc", ".pyo"}
 # strings worth a look before publishing (local paths, people, the validation site)
 # (C:/3DGS/lingbot is LingBot's default search folder in lingbot.py, not a personal path; "지운" alone is also a verb)
 PERSONAL = [r"[A-Z]:\\\\?Sample", r"[A-Z]:[\\/]3DGS(?![\\/]lingbot)", r"[A-Z]:[\\/]Sample", r"hall_c12",
             r"지운 (PC|승인)|\(지운:|지운:", r"팀원",
-            r"중앙대", r"학생회관", r"@naver\.com", r"@gmail\.com", r"[45]차", r"33B1[0-9]{2}"]
+            r"중앙대", r"학생회관", r"@naver\.com", r"@gmail\.com", r"[45]차", r"33B1[0-9]{2}",
+            r"teammate", r"lab (RTX 5090 )?PC", r"실습실", r"커밋 작성자", r"\bb117\b|room_b117"]
 
 
 REF = re.compile(r'"experiments"((?:\s*/\s*"[^"]+")+)|"experiments/([^"]+)"')
@@ -64,6 +68,8 @@ def copy_experiment_scripts(refs: set[Path], dst: Path) -> list[str]:
 def copy_tree(src: Path, dst: Path, refs: set[Path]) -> None:
     for p in sorted(src.rglob("*")):
         rel = p.relative_to(PKG)
+        if rel.as_posix() in EXCLUDE:
+            continue
         if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel.parts) or p.suffix in SKIP_SUFFIX:
             continue
         if p.is_file() and rel.parts[0] == "tests" and p.suffix == ".py":
@@ -81,8 +87,6 @@ def scan(dst: Path) -> list[tuple[str, int, str]]:
     hits = []
     for f in sorted(dst.rglob("*")):
         if not f.is_file() or f.suffix in (".png", ".jpg", ".txt") and f.parent.name == "licenses":
-            continue
-        if f.name == Path(__file__).name:            # this script lists the patterns themselves
             continue
         try:
             for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
@@ -120,6 +124,11 @@ def main(argv=None) -> int:
             shutil.copytree(p, dst / "docs" / name, dirs_exist_ok=True)
         elif p.is_file():
             shutil.copy2(p, dst / "docs" / name)
+    for name in EXCLUDE:
+        (dst / name).unlink(missing_ok=True)
+    u = dst / "docs" / "USAGE.md"
+    if u.exists():                        # drop the excluded screenshot's image line
+        u.write_text(u.read_text(encoding="utf-8").replace("![도면·길](img/gui_2_plan_route.png)\n", ""), encoding="utf-8")
     if not a.with_history_docs:          # README links it; point the link at the technical report instead
         r = dst / "README.md"
         r.write_text(r.read_text(encoding="utf-8").replace(

@@ -83,3 +83,13 @@ def test_bat_commands_exist_in_cli():
     assert re.search(r'init "%TARGET%" %SEARCHARG%', text) and "set SEARCHARG=--search %SEARCH%" in text
     assert "F:" + "\\Sample" not in text                                    # no personal folder in the shipped script
     assert re.search(r'gui "%PROJ%" --open', (WIN / "IndoorGS.bat").read_text(encoding="ascii"))
+
+
+def test_version_single_value():
+    """pyproject version and indoorgs.__version__ agree (12-17 Fable packaging review)."""
+    import re
+    from pathlib import Path
+
+    import indoorgs
+    py = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'^version = "([^"]+)"', py, re.M).group(1) == indoorgs.__version__
