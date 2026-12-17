@@ -620,13 +620,12 @@ class Register(Stage):
 
     def verify_mode(self, ctx: StageContext) -> bool:
         rc, p = ctx.project.cfg.register, ctx.paths
-        # pair_verify and anchored undistort every image with one camera (Reference.K, anchored.read_db cams[0]):
-        # off for photo folders that get one camera per lens (P14-4 review)
-        return bool(rc.pair_verify and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors)
-                    and photo_camera_groups(p) < 2)
+        return bool(rc.pair_verify and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors))
 
     def anchored_mode(self, ctx: StageContext) -> bool:
         rc, p = ctx.project.cfg.register, ctx.paths
+        # anchored undistorts and estimates the focal with one camera (anchored.read_db cams[0]): off for photo
+        # folders that get one camera per lens (P14-4 review; pair_verify handles each image's camera since 4825de7)
         return bool(rc.mode == "anchored" and rc.use_floorplan_prior and p.priors.exists() and _read_priors(p.priors)
                     and photo_camera_groups(p) < 2)
 
@@ -649,9 +648,9 @@ class Register(Stage):
         tool_log = ctx.project.logs / f"{ctx.section.name}_register_colmap.log"
         anch = self.anchored_mode(ctx)
         ncam = photo_camera_groups(p)
-        if ncam > 1 and (rc.mode == "anchored" or rc.pair_verify) and rc.use_floorplan_prior and p.priors.exists():
-            ctx.log(f"warning: {ncam} cameras/lenses in this photo folder: pair verification and anchored mode assume "
-                    "one camera -> default flow")
+        if ncam > 1 and rc.mode == "anchored" and rc.use_floorplan_prior and p.priors.exists():
+            ctx.log(f"warning: {ncam} cameras/lenses in this photo folder: anchored mode assumes one camera "
+                    "-> default flow")
         elif rc.mode == "anchored" and not anch:
             ctx.log("warning: register.mode anchored needs position priors (priors.json) -> default flow")
         ext = rc.mode == "external"

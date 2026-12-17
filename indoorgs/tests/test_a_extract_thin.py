@@ -298,8 +298,8 @@ def test_split_cameras_prior_stays_with_first_image_group(tmp_path):
     assert pr == {"a.jpg": 1, "b.jpg": 0, "c.jpg": 0}
 
 
-def test_multi_camera_photo_folder_skips_pair_verify(tmp_path):
-    """pair_verify / anchored undistort with one camera: off when the photo folder gets one camera per lens."""
+def test_multi_camera_photo_folder_skips_anchored(tmp_path):
+    """anchored undistorts with one camera: off when the photo folder gets one camera per lens."""
     import json
     from types import SimpleNamespace
     from indoorgs.stages.register import photo_camera_groups
