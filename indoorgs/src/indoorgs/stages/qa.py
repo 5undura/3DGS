@@ -93,6 +93,21 @@ def evaluate(pr, ply: Path) -> dict:
             g["holdout"] = ho["psnr"] >= qc.min_holdout_psnr
             if not g["holdout"]:
                 res["warnings"].append(f"held-out PSNR {ho['psnr']} < {qc.min_holdout_psnr}")
+    part = []
+    for sec, paths in pr.sections():
+        info_p = paths.colmap / "register.json"
+        try:
+            cov = (json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}).get("registered")
+        except (OSError, ValueError):
+            cov = None
+        if cov and (cov.get("frac", 1.0) < pr.cfg.register.min_registered_frac or cov.get("split")):
+            part.append(sec.name)
+            res["warnings"].append(f"{sec.name}: only {cov['images']}/{cov['frames']} images registered "
+                                   f"({100 * cov['frac']:.0f}%, models {cov.get('pieces', [])[:5]}); the section is "
+                                   "partly missing (register.matcher exhaustive, more overlap, --rerun register)")
+    if part:
+        g["registration"] = False
+        res["partly_registered"] = part
     if pr.link_json.exists():
         lw = json.loads(pr.link_json.read_text(encoding="utf-8")).get("warnings", [])
         res["link_warnings"] = lw

@@ -950,3 +950,32 @@ def test_stale_settings_named_when_register_is_skipped(tmp_path):
     assert Register().stale_settings(ctx) == "register.matcher"
     (paths.colmap / INFO).write_text(_json.dumps({"mode": "import"}))
     assert Register().stale_settings(ctx) is None
+
+
+def test_registered_cover_pieces(tmp_path):
+    """P14-1: model sizes under sparse; split only when the model used leaves other real models out."""
+    from indoorgs.colmap import model as cm
+    from indoorgs.stages.register import registered_cover
+    sp = tmp_path / "sparse"
+    for d, n in (("0", 60), ("1", 25), ("2", 3)):
+        (sp / d).mkdir(parents=True)
+        (sp / d / "images.bin").write_bytes(int(n).to_bytes(8, "little"))
+        for f in ("cameras.bin", "points3D.bin"):
+            (sp / d / f).write_bytes(b"\0" * 8)
+    (sp / "junk").mkdir()
+    c = registered_cover(sp, 60, 100)
+    assert c["pieces"] == [60, 25, 3] and c["pieces_10"] == 2 and c["split"] and c["frac"] == 0.6
+    merged = registered_cover(sp, 88, 100)      # recover / fold brought the pieces in
+    assert not merged["split"]
+    assert registered_cover(tmp_path / "none", 5, 0)["frac"] == 0.0
+
+
+def test_min_registered_frac_config():
+    import pytest
+    from indoorgs.config import ConfigError, parse
+    base = {"sections": [{"name": "a", "video": "x"}]}
+    assert parse(base).register.min_registered_frac == 0.7
+    assert parse({**base, "register": {"min_registered_frac": 0}}).register.min_registered_frac == 0
+    for bad in (-0.1, 1.5, True, "x"):
+        with pytest.raises(ConfigError):
+            parse({**base, "register": {"min_registered_frac": bad}})

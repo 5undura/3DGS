@@ -28,6 +28,9 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Partial registration is reported: `register.json` gets `registered` (images used / frames, model sizes); below
+  `register.min_registered_frac` (0.7) or with the section split into several models, register warns and qa fails a
+  `registration` gate.
 - Sections not in plan coordinates: cleanup thresholds are converted to model units (from the detected frame or the
   camera height); with no floor found, floater/huge removal is skipped and recorded in `clean.json`.
 - `register.mapper_args`: extra COLMAP mapper options, passed on every incremental mapper path; a change redoes mapping.

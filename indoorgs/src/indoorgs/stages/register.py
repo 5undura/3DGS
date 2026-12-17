@@ -285,6 +285,23 @@ def best_model(sparse: Path) -> tuple[Path | None, int]:
     return best, max(n_best, 0)
 
 
+def registered_cover(sparse: Path, n_used: int, n_frames: int) -> dict:
+    """{"images", "frames", "frac", "pieces" (image counts of every model under sparse, largest first), "pieces_10"
+    (models with >= 10 images), "split"} for register.json "registered" (P14-1)."""
+    pieces = []
+    if sparse.is_dir():
+        for d in sorted(q for q in sparse.iterdir() if q.is_dir()):
+            try:
+                pieces.append(int(cmodel.count_images(d)))
+            except (FileNotFoundError, OSError, ValueError):
+                continue
+    pieces.sort(reverse=True)
+    return {"images": int(n_used), "frames": int(n_frames), "frac": round(n_used / n_frames, 4) if n_frames else 0.0,
+            "pieces": pieces, "pieces_10": sum(1 for k in pieces if k >= 10),
+            # 2+ real models whose images were not brought into the model used (recover / fold can merge them)
+            "split": sum(1 for k in pieces if k >= 10) > 1 and n_used < sum(pieces)}
+
+
 def _has_models(sparse: Path) -> bool:
     return best_model(sparse)[0] is not None
 
@@ -826,6 +843,16 @@ class Register(Stage):
             return fail("no model in sparse")
         ctx.log(f"model: {best.relative_to(col)} ({n} / {len(frames)} images), mapper {used}"
                 + (", fitted directly to priors" if info.get("aligned") else ""))
+        cover = registered_cover(sparse, n, len(frames))
+        try:
+            reg_info = schemas.read_json(col / INFO) if (col / INFO).exists() else {}
+            schemas.write_json(col / INFO, {**reg_info, "registered": cover})
+        except Exception:  # noqa: BLE001
+            pass
+        if cover["frac"] < ctx.project.cfg.register.min_registered_frac or cover["split"]:
+            ctx.log(f"warning: only {n}/{len(frames)} images ({cover['frac']:.0%}) are in the model used; "
+                    f"models: {cover['pieces'][:5]}. The result covers part of the section. Try register.matcher "
+                    "exhaustive (unordered photos), more overlap or splitting into sections, then --rerun register")
         r = colmap(CMD_UNDISTORT, "--image_path", p.frames, "--input_path", best,
                    "--output_path", data, "--output_type", "COLMAP")
         dsp = data / "sparse"

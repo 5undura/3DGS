@@ -561,3 +561,26 @@ def test_joint_budget_from_gpu_caps_init(tmp_path, monkeypatch):
     assert rec["init"]["count"] == 3 and rec["init"]["capped_dropped"] == 1
     assert cmds[-1][cmds[-1].index("--max-splats") + 1] == "3"
     assert sorted(plyio.read(pr.joint_ply).data["opacity"].tolist()) == [1.0, 2.0, 3.0]   # least opaque (-4) dropped
+
+
+def test_qa_partly_registered_section(tmp_path):
+    """P14-1: register.json "registered" below min_registered_frac (or split into models) -> registration gate."""
+    from indoorgs.stages.qa import Qa
+    pr = make_two_sections(tmp_path / "p")
+    ply = plyio.make(10, plyio.brush_names(2))
+    ply.data["opacity"] = 3.0
+    pr.joint.mkdir()
+    plyio.write(pr.joint_ply, ply)
+    for name, cov in (("corr", {"images": 95, "frames": 100, "frac": 0.95, "pieces": [95], "split": False}),
+                      ("room", {"images": 40, "frames": 100, "frac": 0.4, "pieces": [40, 35], "split": True})):
+        c = pr.section(name).colmap
+        c.mkdir(parents=True, exist_ok=True)
+        (c / "register.json").write_text(json.dumps({"registered": cov}), encoding="utf-8")
+    Qa().run(StageContext(pr, None, None, lambda m: None))
+    q = json.loads(pr.qa_json.read_text())
+    assert q["gates"]["registration"] is False and q["partly_registered"] == ["room"]
+    assert any("room: only 40/100" in w for w in q["warnings"])
+    (pr.section("room").colmap / "register.json").write_text(
+        json.dumps({"registered": {"images": 90, "frames": 100, "frac": 0.9, "pieces": [90], "split": False}}))
+    Qa().run(StageContext(pr, None, None, lambda m: None))
+    assert "registration" not in json.loads(pr.qa_json.read_text())["gates"]

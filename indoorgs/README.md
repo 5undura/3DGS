@@ -20,8 +20,9 @@ videos / photos ─► extract ─► register (COLMAP) ─► diagnose ─► t
        ─► merge ─► link (joint SfM + bundle adjustment) ─► joint (train the whole building) ─► qa ─► report
 ```
 
-- **Robust registration for white walls**: two-pass COLMAP with pair verification, fold detection, revisit
-  refinement and recovery of dropped frames. An optional floor plan and rough walking route act as weak priors.
+- **Robust registration for white walls**: with a floor plan and rough walking route (weak priors), two-pass COLMAP
+  with pair verification, fold detection, revisit refinement and recovery of dropped frames. Without them, one plain
+  COLMAP pass; if only part of a section registers, the log, report and qa say so.
 - **No floor plan needed**: each section is levelled, put on the floor (z = 0) and scaled from camera height; the
   next section is attached to an earlier one by matching photos where the captures overlap.
 - **Automatic building assembly (link)**: matches images where sections meet (doorways), aligns each section with a

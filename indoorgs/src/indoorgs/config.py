@@ -68,6 +68,9 @@ class RegisterCfg:
     matcher: str = "sequential"      # sequential | exhaustive
     mapper: str = "incremental"      # incremental | global  (corridor 1 test: global is unusable)
     use_floorplan_prior: bool = True  # only meaningful when plan.json + path.json exist
+    # below this share of frames in the model used (or with 2+ models of >= 10 images) the register log, report and qa
+    # say the section is only partly registered (P14-1: white walls / unordered photos split the model)
+    min_registered_frac: float = 0.7
     camera_model: str = "OPENCV"
     # Extra COLMAP options appended as-is for features·matching (e.g. testing learned features ALIKED·LightGlue; only
     # names confirmed with -h on the PC). extract_args -> feature_extractor, match_args -> all *_matcher and
@@ -968,6 +971,9 @@ def parse(data: dict) -> ProjectConfig:
     st = cfg.register.pass1_stride
     if isinstance(st, bool) or not isinstance(st, int) or st < 1:
         raise ConfigError(f"register.pass1_stride = {st!r}: integer >= 1")
+    mrf = cfg.register.min_registered_frac
+    if isinstance(mrf, bool) or not isinstance(mrf, (int, float)) or not 0 <= mrf <= 1:
+        raise ConfigError(f"register.min_registered_frac = {mrf!r}: number 0..1 (0 = never warn)")
     fr = cfg.register.fold_retries
     if fr is not None and (isinstance(fr, bool) or not isinstance(fr, int) or fr < 0):
         raise ConfigError(f"register.fold_retries = {fr!r}: integer >= 0 or null (auto)")
