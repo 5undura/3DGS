@@ -40,7 +40,7 @@ async function main() {
   app.importer = createImporter(app);
   initSettings();
   app.results = initResults(app);
-  renderSummary();
+  renderSummary(); renderTrustBar();   // first load too, not only after a project switch (P18-2)
   await app.editor.loadPlan();
   await app.editor.loadAllPaths();
   const first = (app.project.sections.find(s => !s.placeholder && s.has_path) || app.project.sections.find(s => !s.placeholder))?.name || null;

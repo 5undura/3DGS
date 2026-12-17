@@ -25,6 +25,12 @@
 ## 클라우드 자율 시간 종료 (12-17 16:00 UTC 무렵)
 - (12-17 사용자: "더 할 게 없을 때까지 돌려" → 클라우드 계속 진행 중) 남은 클라우드 몫: P13-3(PC 데이터 필요), P14-1 L(도면 없는 pair_verify — 12-17 시험: 단순안은 3 seed 중 1 만 성공해 안 넣음, 조각 잇기 필요), P10-8 L(무늬 없는 방 2패스). P22-4 는 PC 가 끝냄(12-18), 클라우드는 내보내기 검사 회귀 테스트 `tests/test_export_public.py`(teammate 말고 0줄, 내보내지 않음)만 더함.
 - PC 확인 부탁: P18-2 기존 프로젝트를 GUI 로 열면 한 번 Trust 막대가 뜨는지(누르면 사라지고 빌드 됨), P18-3 토큰 GUI 가 Windows IndoorGS.bat 에서 열리는지, P19 section_frame 바뀐 뒤 detect 없는 구간 merge 크기, P10-6 detect 봉우리 억제 변경 뒤 corridor12·room5 벽, P14-8 도면 있는 merge 배치 그대로인지.
+  - → **PC 확인 결과 (12-18 02:40)**:
+    - P18-2: **버그 찾아 고침.** 첫 화면을 그리는 `main()` 이 `renderTrustBar()` 를 안 불러, 남이 만든 프로젝트를 열어도 막대가 숨겨져 있었다(서버는 `trusted: false`; 프로젝트를 바꿀 때만 뜸). `app.js` main 에 추가 + 테스트 `test_trust_bar_rendered_on_first_load`(옛 app.js 에서 실패 확인). 고친 뒤 데모 프로젝트에서 막대가 뜨고, Trust 누르면 사라지고 서버 `trusted: true`.
+    - P18-3: 확인 (위 P18 절).
+    - P19: section_frame 이전(5d07eb0~1)·이후 코드로 8개 모델(corridor12, room3~6, 사진 199·62장, demo2 part_a): 새 코드는 카메라 중앙 높이가 모두 정확히 1.400 (예전 1.13~1.38), 스케일은 1.5~23% 커짐(corridor12 1.156 → 1.399, room6 0.738 → 0.911, room3 0.554 → 0.562). walls.detect 스케일(corridor12 1.391)과 이제 일치. 단 corridor12 모델은 이미 미터라고 기록돼 있어(1 단위 = 1.000 m) 이 촬영의 실제 카메라 높이는 1.0 m 근처일 수 있음 → 절대 크기는 `register.route_free_camera_height` 가 맞아야 맞는다(사용자 실측 대기 항목과 같은 문제).
+    - P10-6: detect 이전(20f8811~1)·이후 코드로 7개 모델 검출 결과 같음(corridor12 벽 7, room3~6 벽 1, 사진 199장 1, 62장 2; 바닥·천장 같음) → 실데이터에서 바뀐 것 없음.
+    - P14-8: final_v3 도면 23개 방 중 '긴 방 = 복도'(가로세로비 ≥ 2.5) 규칙으로 새로 복도가 되는 방 0개 → room_hint 4구간 배치 그대로.
 
 ## 큐
 
@@ -132,7 +138,7 @@
 - 1 [M] (완료 (PC, 12-17 11:35) → docs/RESULT_SPEED.md: ratio 1.3 mapper 6,640 초 대 7,470 초(−11%, 둘 다 CPU 경합, 같은 설정 2회 차이 7%), 등록 1,049 대 1,050, 자세 중앙 3.5 mm 차이 → 기본값 안 바꿈. 이전: `register.mapper_args` 추가(ba58572, 기본 없음). C:/3DGS/exp_map 에서 복도 1 프레임 1,053장 사진 입력으로 base 대 ba_global_frames/points_ratio 1.3, --until register) 2차 mapper 가 COLMAP 기본값 — `stages/register.py:1019,221`. `register.mapper_args` 통과 옵션(기본 빈 목록) 추가 후 `--Mapper.ba_global_frames_ratio 1.3 --Mapper.ba_global_points_ratio 1.3`, `ba_global_max_refinements 2` 를 같은 db_verified 사본에서 pose_prior_mapper 만 다시 돌려 시간·등록 수·접힘·자세 차 비교. 기대 −40~60%(가설).
 - 2 [S, 결과 바뀜] link 전체 BA 두 번 다 100회 상한까지(BA1 8,849초 0.704→0.695 px, BA2 7,543초 0.702→0.701 px, NO_CONVERGENCE) — `colmap/sfm_link.py:514-527`. `--BundleAdjustmentCeres.function_tolerance 1e-6` 또는 BA2 10회. link.keep_work 로 tri1 남기고 bundle_adjuster 만 비교.
 - 4 [M] 초기 정렬 1라운드에서 judge_fit 통과하면 멈추기, 계속할 때 `--clear_points 0` — `sfm_link.py:600-640`. 기대 1~1.5시간.
-- 5 [S 설정 실험] 특징 `max_image_size 2000`, `max_num_features 4096` (link 는 2000 px 로 잘 돎). 흰 벽 등록 수 감소 위험.
+- 5 [S 설정 실험] 특징 `max_image_size 2000`, `max_num_features 4096` (link 는 2000 px 로 잘 돎). 흰 벽 등록 수 감소 위험. → **진행 (PC, 12-18 02:55)**: C:/3DGS/exp_map 복도 1 사진 1,053장(3791 px), 한 번에 하나씩 `img2000`(`--FeatureExtraction.max_image_size 2000`) → `feat4096`(`--SiftExtraction.max_num_features 4096`), `--until register`. 비교: base 8,258 초·1,050/1,053장(당시 CPU 경합).
 - 6 [S/M] 후보 매칭 25~30분, 검증 짝 43,599 중 25,599 버림 → 이미 있는 `candidates: strata` 실측(SPEED.md TODO(PC)) 또는 시선 차 90° 넘는 후보 제외.
 - 7 [S~M] 재방문 보정: 복도 2 8라운드 57분에 1.0→0.98 px 로 효과 없음 → BA function_tolerance, "중앙 1 px 이하·10 px 짝 3% 이하"면 건너뜀 — `register.py:1306-1317,1564`.
 - 8 [M~L] 다음 구간 extract·register 를 앞 구간 train 과 겹치기 — `stages/base.py:164-170`. 먼저 mapper 중 CPU 사용률 측정.

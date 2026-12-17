@@ -231,3 +231,11 @@ def test_report_served_without_scripts(client):
     """12-17 security review: report.html shows values from diagnose/register json; served with a no-script CSP."""
     r = client.get("/api/report?rebuild=1")
     assert "default-src 'none'" in r.headers.get("content-security-policy", "")
+
+
+def test_trust_bar_rendered_on_first_load():
+    """PC check 12-18 (P18-2): main() rendered only the summary, so a project made elsewhere opened with the trust bar
+    hidden (it appeared only after a project switch). The first load must render it too."""
+    src = (STATIC / "app.js").read_text(encoding="utf-8")
+    main = src[src.index("async function main()"):src.index("// ---------- sections")]
+    assert "renderTrustBar()" in main
