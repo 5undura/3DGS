@@ -332,3 +332,4 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | room6 (v25, `C:\3DGS\exp_prep\v25_room6_min_init`) | v19 + 위치·색만 담은 init.ply (Brush 가 크기·회전·불투명도 만듦) | 2,810,680 | 98.8% | 30.388 | 12분 | 세 seed 평균 v19 30.450 ≈ v23 30.432: init.ply 무죄. `docs/RESULT_PREP.md` |
 | 12-17 | room6 (v19_s2, `C:\3DGS\exp_prep\v19_room6_det_noflat_s2`) | v19, Brush `--seed 2` | 2,850,476 | 98.8% | 30.36 | 12분 | 세 seed 평균 v19 30.450 ≈ v23 30.432: init.ply 무죄. `docs/RESULT_PREP.md` |
 | 12-17 | room6 (v23_s2, `C:\3DGS\exp_prep\v23_room6_init_ctrl_s2`) | v23, Brush `--seed 2` | 2,850,794 | 98.8% | 30.48 | 12분 | 세 seed 평균 v19 30.450 ≈ v23 30.432: init.ply 무죄. `docs/RESULT_PREP.md` |
+| 12-17 | room6 (무시드 seed 2, `C:\3DGS\exp_prep\v17_room6_noseed_s2`) | 무시드, Brush `--seed 2` | 2,641,498 | 98.6% | 30.306 | 11분 23초 | 무시드 세 seed 평균 30.451 = 기본값 30.442: room6 −0.08 dB 는 잡음. `docs/RESULT_PREP.md` |
