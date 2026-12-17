@@ -243,7 +243,8 @@ def test_check_lists_photo_sections(tmp_path, capsys):
     _photos(root / "photos")
     (root / "project.yaml").write_text("sections:\n  - {name: room, images: photos}\n", encoding="utf-8")
     cli.main(["check", str(root)])
-    assert "photos room" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "photos room" in out and "only 8 photos" in out              # P17-7: few photos warned
 
 
 # ---------------------------------------------------------------- whole run: a stranger's project

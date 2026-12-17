@@ -23,7 +23,19 @@ versions may change the project.yaml format (the changes are listed here).
 - Such sections get `walls/planes.json` (`"planes_source": "detected"`, `frame` = model -> metric frame), `data_seed`,
   `train.flat_seed` (sizes converted to model units) and the see-through % in `stats.json`, like plan sections.
   snap, repair, fill walls and cleanup plane protection stay plan-only. Plan sections are unchanged.
-- `experiments/seethrough/measure.py` measures detected planes in their metric frame.
+- `experiments/seethrough/measure.py` measures detected planes in their metric frame; `--support N` counts only cells
+  with N+ SfM points near the plane (plan planes over empty space no longer favour runs that seed them).
+- `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
+
+### Other changes (12-17)
+- Sections not in plan coordinates: cleanup thresholds are converted to model units (from the detected frame or the
+  camera height); with no floor found, floater/huge removal is skipped and recorded in `clean.json`.
+- `register.mapper_args`: extra COLMAP mapper options, passed on every incremental mapper path; a change redoes mapping.
+- `indoorgs run` warns when register settings changed after it finished (the done stage is skipped; use
+  `--rerun register`).
+- Photo folders: `extract.max_photos` (default 0 = all). Videos: a warning when the frame limit leaves frames more than
+  0.7 s apart (split long videos into sections).
+- `indoorgs check` warns when a photo folder has fewer than 30 photos.
 
 ## [0.1.0] - 2026-12-15
 

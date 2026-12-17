@@ -82,6 +82,9 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         frames[n] = section_frame(m, cam_height)
         cams[n] = seam_register.cam_table(m)[2]
         log(f"{n}: level frame, scale from {frames[n][1]['scale_from']} (x{frames[n][1]['scale']})")
+        if str(frames[n][1]["scale_from"]).startswith("camera step"):
+            log(f"warning: {n} size is a guess ({STEP_GUESS} m between frames; photo sets are often far sparser). "
+                "Add a tape-measured distance under scale.known_length for true size (P14-7)")
     ends = seam_register.Opts(**{**opts.__dict__, "select": "ends", "min_spread": MIN_SPREAD_ENDS})
     for n in names:
         if n not in frames:

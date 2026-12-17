@@ -167,7 +167,7 @@
 - [견고성·S, 클라우드] YAML 이 `off`/`on`/`no`/`yes` 를 불리언으로 읽는다: 문자열 선택지를 받는 다른 설정(`gpu_profile`, `merge.far_action` 등)도 같은지 확인해 `walls.detect` 처럼 받아 주기 (`config.py:945`).
 
 ### P17. 저장소 검토 5회차: 첫 사용자 경험·문서 (Fable, 12-17 13:00, 읽기 전용, 사진 6장 시험 프로젝트로 CPU 확인)
-- 상태: 1·2·3·4·5·6 완료 (PC, 12-17 13:20, 테스트 743 통과). 7·8 대기
+- 상태: 1·2·3·4·5·6 완료 (PC, 12-17 13:20, 테스트 743 통과). 7 코드 부분·5 남은 것 완료 (클라우드, 12-17): check 가 사진 30장 미만이면 경고, CHANGELOG [Unreleased] '기타 변경'·USAGE 에 max_photos·mapper_args·--rerun 경고. README 시간 예시는 실측 필요(PC). 8 대기(사용자 결정)
 - 1 [첫 사용자·높음] 코드를 어디서 받는지 없음 — `README.md:59-70`, `docs/QUICKSTART.md:24-30`. 기본 브랜치(main)엔 `indoorgs/` 가 없다. → **완료**: README·QUICKSTART 에 `git clone -b indoorgs https://github.com/5undura/3DGS.git`, `cd 3DGS/indoorgs`. 남은 것(사용자 결정): 저장소 분리 또는 기본 브랜치, `pyproject.toml [project.urls]`, CONTRIBUTING 이슈 주소.
 - 2 [첫 사용자·중간] `run --until trian` → "'trian' is not in list", 없는 `--section` → 아무것도 안 돌고 `result: ok` 종료 0, project.yaml 없는 폴더 → Errno 2 만 — `cli.py:217,219`. → **완료**: 단계·구간 이름 목록과 함께 종료 2, project.yaml 없으면 `indoorgs init ... --images` 안내, `--until` 도움말에 단계 목록.
 - 3 [첫 사용자·중간] 결과 보는 법이 한 줄뿐 — `docs/QUICKSTART.md:92`. → **완료**: §6 에 report.html 먼저, superspl.at/editor 에 끌어다 놓기, gui Results, 좌표(바닥 z=0, 단위).
@@ -195,7 +195,7 @@
 - 함께: v0_seed1~3 을 --support 5 로 두 자에 재서 필터 건 자의 잡음 폭(CPU). 그 뒤 v11 seed 1 1회로 (b) 확정 여부.
 
 ### P14. 저장소 검토 4회차: 일반화 — 낯선 데이터셋에서 막히는 곳 (Fable, 12-17 10:00, 읽기 전용, CPU 합성 데이터로 일부 확인)
-- 상태: 3 완료 (PC, 12-17 10:20, 테스트 733 통과, 새 테스트는 고치기 전 실패 확인). 5·6 완료 (클라우드, 12-17): 사진 폴더는 `extract.max_photos`(기본 0 = 전부), 영상은 상한 뒤 남은 프레임 간격 중앙 > 0.7 s 면 경고. 2 완료 (클라우드, 12-17): 도면 좌표가 아닌 구간은 cleanup 의 미터 문턱(floaters 전부·see-through near/front_gap·huge max_axis)에 '단위/m' 를 곱한다. 단위 = walls.detect frame 의 m_per_unit, 없으면 section_frame 카메라 높이 스케일. 바닥을 못 찾으면 floaters·huge 를 건너뛰고 clean.json `skipped` 에 남긴다. 0.05·4.8 단위 테스트(같은 스플랫 제거). 나머지 대기(클라우드)
+- 상태: 3 완료 (PC, 12-17 10:20, 테스트 733 통과, 새 테스트는 고치기 전 실패 확인). 7 완료 (클라우드, 12-17): 바닥을 못 찾아 크기가 프레임 간격 추측이면 merge 자동 배치 로그에 경고 + scale.known_length 안내. 5·6 완료 (클라우드, 12-17): 사진 폴더는 `extract.max_photos`(기본 0 = 전부), 영상은 상한 뒤 남은 프레임 간격 중앙 > 0.7 s 면 경고. 2 완료 (클라우드, 12-17): 도면 좌표가 아닌 구간은 cleanup 의 미터 문턱(floaters 전부·see-through near/front_gap·huge max_axis)에 '단위/m' 를 곱한다. 단위 = walls.detect frame 의 m_per_unit, 없으면 section_frame 카메라 높이 스케일. 바닥을 못 찾으면 floaters·huge 를 건너뛰고 clean.json `skipped` 에 남긴다. 0.05·4.8 단위 테스트(같은 스플랫 제거). 나머지 대기(클라우드)
 - 1 [일반화·높음] 도면 없는 경로는 순정 COLMAP mapper 1회, 일부만 정합돼도 성공 — `stages/register.py:533-535,764,1238,1386,273-284`, `stages/qa.py:62-101`. 흰 벽·순서 없는 사진에서 모델이 쪼개지면 가장 큰 조각(예 600장 중 120장)으로 끝까지 가고 qa ok. → S: 등록 비율 < `register.min_registered_frac`(0.7) 이거나 모델 2개 이상이면 조각별 장수를 로그·report·qa 게이트에, exhaustive·구간 분할 안내. README "Robust registration for white walls" 는 "도면+경로가 있을 때" 로. L: 1차 자세를 자기 prior 로 쓰는 도면 없는 pair_verify.
 - 2 [일반화·높음, 실행 확인] cleanup(floaters) 이 도면 없는 구간에서 미터 상수를 COLMAP 임의 단위에 그대로 — `stages/snap.py:350-358`, `walls/cleanup.py:417-424` (cam_radius 0.2, cluster_voxel 0.10, iso_voxel 0.05, iso_m 0.15, big_min 0.05). 합성 복도: 1 단위 = 4.8 m 면 6.5% 제거(카메라 주변 0.96 m 구가 벽·바닥을 팜), 0.05 m 면 100% 제거. → `in_plan` 아니면 `auto_place.section_frame` scale 로 문턱을 나눠 넘김, 단위 못 구하면 camera·detached 끔, 0.05×·5× 단위 테스트.
 - 3 [일반화·중간, 실행 확인] diagnose 가 사진 세트의 정상 사진을 순간이동·회전 점프·excursion 으로 제외(서서 돌려 찍기 17%, 사진 산책 11%) — `stages/diagnose.py:519-536`. → **완료(PC)**: `frames/done.json` source "images" 면 세 규칙은 경고만.

@@ -17,6 +17,7 @@ from .trainers import REGISTRY
 
 COLMAP_WANT = "4.2.1"   # version verified for the pose_priors schema and pose_prior_mapper options
 BRUSH_WANT = "0.3.0"    # version whose --help option names are used (trainers/brush.py)
+MIN_PHOTOS = 30         # check: fewer photos in a photo folder -> warning (P17-7)
 
 
 def colmap_version(exe: str) -> tuple[str, bool]:
@@ -132,6 +133,9 @@ def cmd_check(a) -> int:
             if not n:
                 problems.append(f"photos of {sec.name}")
             print(f"photos {sec.name:11}: {f'{n} photos' if n else 'missing or empty'}  {sec.images}")
+            if 0 < n < MIN_PHOTOS:
+                print(f"  warning: only {n} photos; a room usually needs {MIN_PHOTOS}+ overlapping photos to register "
+                      "(docs/CAPTURE.md)")
             continue
         ok = Path(sec.video).exists()
         if not ok:
