@@ -329,3 +329,6 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 | 12-17 | room6 (v23, `C:\3DGS\exp_prep\v23_room6_init_ctrl`) | v19(flat_seed 끔) + prep 방식 init.ply 대조군 (시드도 일반 점처럼) | 2,769,891 | 98.8% | 30.489 (v19 30.531, 기본값 30.448) | 12분 | 중간값, 잡음 안 → seed 1 반복. `docs/RESULT_PREP.md` |
 | 12-17 | room6 (v19_s1, `C:\3DGS\exp_prep\v19_room6_det_noflat_s1`) | v19 와 같음, Brush `--seed 1` | 2,802,102 | 98.8% | 30.459 | 12분 | 두 seed 평균 30.495. `docs/RESULT_PREP.md` |
 | 12-17 | room6 (v23_s1, `C:\3DGS\exp_prep\v23_room6_init_ctrl_s1`) | v23 과 같음, Brush `--seed 1` | 2,775,465 | 98.8% | 30.328 | 12분 | 두 seed 평균 30.409: init.ply 다시 쓰기가 room6 손해. `docs/RESULT_PREP.md` |
+| 12-17 | room6 (v25, `C:\3DGS\exp_prep\v25_room6_min_init`) | v19 + 위치·색만 담은 init.ply (Brush 가 크기·회전·불투명도 만듦) | 2,810,680 | 98.8% | 30.388 | 12분 | 세 seed 평균 v19 30.450 ≈ v23 30.432: init.ply 무죄. `docs/RESULT_PREP.md` |
+| 12-17 | room6 (v19_s2, `C:\3DGS\exp_prep\v19_room6_det_noflat_s2`) | v19, Brush `--seed 2` | 2,850,476 | 98.8% | 30.36 | 12분 | 세 seed 평균 v19 30.450 ≈ v23 30.432: init.ply 무죄. `docs/RESULT_PREP.md` |
+| 12-17 | room6 (v23_s2, `C:\3DGS\exp_prep\v23_room6_init_ctrl_s2`) | v23, Brush `--seed 2` | 2,850,794 | 98.8% | 30.48 | 12분 | 세 seed 평균 v19 30.450 ≈ v23 30.432: init.ply 무죄. `docs/RESULT_PREP.md` |
