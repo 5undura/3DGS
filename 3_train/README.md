@@ -373,3 +373,5 @@ Brush 에서 쓸 수 있는 관련 옵션: `--scale-loss-weight`(크기 벌점),
 ### 한 주기 밀림 복구 시제품 (2026-12-18, `indoorgs/experiments/period_shift/p85_repair.py`, 결과 `C:\3DGS\exp_map\<run>_repair\tri1`)
 바꾼 것: 덩어리를 되돌린 자세 고정 + point_triangulator(원래 db). 최종 모델 대비 카메라 위치 중앙: base 1.46 → 0.061 m, ratio13 1.30 → 0.034, base2 1.22 → 0.085(+BA),
 img2000 1.19 → 0.017, feat4096 1.81 → 0.020. 등록 1,043~1,049 / 1,053, 점 +6~8%, 재투영 +0.04 px, 1~2분(BA 없이). 학습 전.
+| 12-18 | 복도 1 img2000 (`C:\3DGS\exp_map\tr_orig`) | 원래 정합(한 주기 밀린 덩어리 190장) | 3,000,000 | 87.9% | - | 11분 | 덩어리 자리에 문·안내문 두 겹 |
+| 12-18 | 복도 1 img2000 (`C:\3DGS\exp_map\tr_fix`) | 밀림 복구(`p85_repair.py --no-ba`) | 3,000,000 | 86.3% | - | 10분 30초 | 두 겹 없음, 선명 (SuperSplat `exp_map\ss\period_shift_img2000_compare.jpg`) |
