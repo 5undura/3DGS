@@ -179,7 +179,7 @@
 - [일반화·S, 보류] 성긴 사진에서 벽 검출: `walls/detect.py DetectOpts.min_len` 1.0 → 0.7 을 성긴 모델(점 수 기준, 예 < 30,000)에서만. photo62 0 → 1 벽, 나머지 6개 모델 그대로(게이트 없이 주면 corridor12 7 → 9). 효과 작음(0.76 m 토막 1개), 게이트 기준 표본 2개뿐.
 
 ### P22. 저장소 검토 8회차: 라이선스·패키징 (Fable, 12-17 22:00, 읽기 전용, wheel·내보내기 실제로 만들어 확인)
-- 상태: 1·2·4·5·7 완료 (PC, 12-17 22:10, 테스트 856 통과). 3 사용자 대기, 6 대기
+- 상태: 1·2·4·5·7 완료 (PC, 12-17 22:00, 테스트 856 통과). 3 사용자 대기, 6 대기
 - 확인된 것: Apache-2.0 LICENSE·NOTICE·pyproject `license`·wheel 메타데이터 맞음, GPL 오염 없음(LichtFeld·COLMAP·Brush 는 별도 프로세스), wheel 에 gui/static·shim·진입점 포함·tests/데이터 없음, 런타임 다운로드 없음, LingBot(CC BY-NC)·InteriorGS(비상용) 고지 있음.
 - 1 [라이선스·높음, S] 내보내기 스크립트가 숨길 이름 목록(PERSONAL)을 스스로 공개 — `scripts/export_public.py:21` → **완료**: `EXCLUDE` 로 이 스크립트를 내보내지 않음, 검사 자기 제외 줄 삭제.
 - 2 [라이선스·높음, S] 실제 건물 피난안내도·방 번호 스크린샷 `docs/img/gui_2_plan_route.png` 가 공개본에 들어감 → **완료**: 내보내기에서 빼고 공개본 USAGE 의 이미지 줄 삭제. 남은 것: 합성 도면(`plan_synth`)으로 다시 캡처(ROADMAP R7).
@@ -190,7 +190,7 @@
 - 7 [패키징·낮음, S] `gui/static/*` 한 단계만 → **완료**: `gui/static/**/*`. 남은 것: CI 매트릭스 3.11·3.12 (워크플로 위치 문제 P20-4 와 함께).
 
 ### P21. room3 PSNR 이득 확정 (Fable, 12-17 21:50)
-- 상태: seed 1 쌍 진행 (PC, 12-17 21:45, `v27_room3_noseed_s1`·`v27_room3_det_s1`), seed 2 쌍 대기
+- 상태: seed 1 쌍 **완료 (PC, 22:03)**: 무시드 33.216 / 기본값 33.250 → 두 seed 평균 +0.147(두 번 다 +, 경계 바로 아래). seed 2 쌍 대기
 - 할 일: room3 무시드(`v17_room3_noseed`)·기본값(`v17_room3_det`) 을 Brush `--seed 1`·`--seed 2` 로 각각 반복(4런, `train.extra_args`). 새 폴더 `C:/3DGS/exp_prep/v27_room3_*`.
 - 판정: 세 seed 평균 차 ≥ +0.15 면 room3 PSNR 이득 확정, 그 밖이면 "방 잡음 안" 으로 RESULT_PREP 358·376행 정리. room6 실측 sd 0.09~0.13 이라 방 PSNR 판정은 seed 3개 이상.
 
