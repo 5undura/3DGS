@@ -560,3 +560,28 @@ def test_new_defaults_reach_brush_with_flat_seed(tmp_path, monkeypatch):
     scale = np.exp(np.asarray(init.data["scale_0"]))
     assert np.isclose(scale[-10:], 0.08 / mpu, rtol=1e-3).all()          # the 10 seeds (appended), spacing in model units
     assert any("opacity 0.6" in s for s in logs)
+
+
+def test_thin_pair_drop_is_wired_into_the_stage(tmp_path, monkeypatch):
+    """P20-3: a face the thin-pair guard drops is recorded in planes.json and gets no seeds."""
+    _, ctx, logs = _setup(tmp_path)
+    got = {}
+
+    def fake_seed(planes, model, image_dir, spacing=0.08, **kw):
+        got["ids"] = [q.id for q in planes]
+        w = [q for q in planes if q.kind == "wall"][0]
+        return w.point(np.linspace(0.5, 2.5, 4), np.full(4, 1.0)), np.full((4, 3), 180, np.uint8), {"n_added": 4}
+    monkeypatch.setattr(seed_mod, "seed_points", fake_seed)
+    real = walls_stage.thin_pair_drops
+
+    def fake_pairs(planes, xyz, centers, min_points):
+        assert real(planes, xyz, centers, min_points) == []            # the box room has no thin pair
+        w = [q for q in planes if q.kind == "wall"]
+        return [{"id": w[0].id, "pair": w[1].id, "gap_m": 0.2, "support": 0, "cameras": 0, "drop": True},
+                {"id": w[1].id, "pair": w[0].id, "gap_m": 0.2, "support": 500, "cameras": 9, "drop": False}]
+    monkeypatch.setattr(walls_stage, "thin_pair_drops", fake_pairs)
+    assert walls_stage.Walls().run(ctx).ok
+    d = schemas.read_json(ctx.paths.planes_json)
+    dropped = [r["id"] for r in d["thin_pairs"] if r["drop"]]
+    assert len(dropped) == 1 and dropped[0] not in got["ids"] and len(got["ids"]) >= 2
+    assert any("no seeds on this face" in s for s in logs)

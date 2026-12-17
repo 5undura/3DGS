@@ -178,14 +178,14 @@
 - [일반화·S, 보류] 성긴 사진에서 벽 검출: `walls/detect.py DetectOpts.min_len` 1.0 → 0.7 을 성긴 모델(점 수 기준, 예 < 30,000)에서만. photo62 0 → 1 벽, 나머지 6개 모델 그대로(게이트 없이 주면 corridor12 7 → 9). 효과 작음(0.76 m 토막 1개), 게이트 기준 표본 2개뿐.
 
 ### P20. 저장소 검토 7회차: 테스트 (Fable, 12-17 19:00, 읽기 전용, CPU 전체 실행 758 통과 / 15 건너뜀 / 149초)
-- 상태: 1·2·8 완료 (PC, 12-17 19:30). 3·4·5·6·7 대기
+- 상태: 1·2·3·8 완료 (PC, 12-17 19:45, 테스트 768 통과). 4·5·6·7 대기
 - 1 [테스트·높음, M] 새 기본값(detect auto + flat_seed)이 실제로 train 까지 이어지는 테스트가 없음: stranger 테스트 모델이 점 23~28개라 "no planes detected" → data_seed 안 씀, `test_z_detect_walls.py:447` 은 prep.build 를 가짜로 끊음 — `tests/test_t_generic.py:252-312`. → box_room 모델(임의 스케일)로 cli run: Brush 가 data_prep 을 받고 init.ply 존재, stats `prep.flat_seed.seeds > 0`, 시드 크기 = 0.08 m / m_per_unit. → **완료**: `test_new_defaults_reach_brush_with_flat_seed`(설정 없이 walls → train: Brush 가 data_prep 을 받고, init.ply 끝 10개 시드 크기 = 0.08 m / m_per_unit, 불투명도 0.6 로그).
 - 2 [테스트·높음, 실제 버그] `thin_pair_drops` 가 면 순서에 의존(10 m 벽 뒤 1 m 면이 먼저 오면 쌍을 못 잡음) — `stages/walls.py:118`. → **완료**: 양방향 겹침 검사 + 두 순서 테스트(옛 코드에서 실패 확인).
-- 3 [테스트·중간, S] thin-pair 가드의 stage 연결(`planes.json thin_pairs`, `seed.planes` 에서 빠짐, 양면 drop → n_added 0 → seed_usable False) 테스트 없음 — `stages/walls.py:424-433`.
+- 3 [테스트·중간, S] thin-pair 가드의 stage 연결(`planes.json thin_pairs`, `seed.planes` 에서 빠짐, 양면 drop → n_added 0 → seed_usable False) 테스트 없음 — `stages/walls.py:424-433`. → **완료**: `test_thin_pair_drop_is_wired_into_the_stage`(drop 된 면이 planes.json thin_pairs 에 남고 시드에서 빠짐; 빼는 줄을 지우면 실패 확인).
 - 4 [테스트·중간] CI 가 이 저장소에서 안 돎: 워크플로가 `indoorgs/.github/workflows/tests.yml`(하위 폴더라 GitHub 무시, 공개 내보내기에서만 동작). 이 PC venv 에 httpx 가 없어 GUI 테스트 57개가 안 돌고 오늘 GUI·보안 수정(CSP 등)이 자동 검증 없이 푸시됨. → 루트 `.github/workflows` 에 `working-directory: indoorgs` 사본(S), venv 에 `pip install httpx`(사용자 확인).
 - 5 [테스트·중간, S] 공개 CI 에서 조용히 빠질 테스트: `tools/layout_v4.json`(패키지 밖) 없으면 20개 skip, Pillow 가 extras 에 없어 `test_z_corridor_match.py:89` skip. → CI 에 `pytest -rs` + 건너뜀 상한, 테스트용 작은 layout 을 `tests/data`, dev 에 pillow.
 - 6 [테스트·중간, S~M] Windows 손자 프로세스 종료(COLMAP.bat → colmap.exe) 테스트가 Windows 에서 skip — `tests/test_a_runner_timeout.py:33`. → tasklist 로 확인.
-- 7 [테스트·낮음, S] 시간 29% 가 실험 스크립트 테스트 2개(`test_z_learned_reloc.py:125,143`, 각 21초) → 카메라·점 수 줄이거나 slow 표시. 흔들림 위험: `test_o_revisit.py:455-472`(2.5초 안 로그), `test_f_rerun.py:185-199`(sleep 0.5).
+- 7 [테스트·낮음, S] 시간 29% 가 실험 스크립트 테스트 2개(`test_z_learned_reloc.py:125,143`, 각 21초) → 카메라·점 수 줄이거나 slow 표시. 시험: 매칭 800 → 200 은 21 → 18.8초, 복도 카메라 절반은 → 17초뿐(시간은 931쌍 × `cv2.findEssentialMat` prob 0.9999) → 쌍 수를 줄이거나 slow 표시가 필요. 흔들림 위험: `test_o_revisit.py:455-472`(2.5초 안 로그), `test_f_rerun.py:185-199`(sleep 0.5).
 - 8 [테스트·낮음] 작은 빈틈 → **완료**: walls.detect YAML true/false/auto, `read_model`/`read_images` 가 `../x.jpg` 모델 거부. 남은 것: `test_t_generic.py:335` 에 yaw 있는 F + 카메라 중앙 xy ≈ 0.
 
 ### P18. 저장소 검토 6회차: 보안 (Fable, 12-17 16:00, 읽기 전용, 스크래치에서 CPU 로 재현)
