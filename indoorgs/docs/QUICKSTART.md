@@ -1,6 +1,6 @@
 # IndoorGS quick start
 
-From videos to one building PLY. Every project.yaml setting: [SETTINGS.md](SETTINGS.md). Korean guide: [USAGE.md](USAGE.md).
+From videos to one building PLY. Every project.yaml setting: [SETTINGS.md](SETTINGS.md). Step-by-step Windows GUI guide: [USAGE_EN.md](USAGE_EN.md) (Korean: [USAGE.md](USAGE.md)).
 
 ## 1. Install the tools
 

@@ -6,6 +6,7 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- `docs/USAGE_EN.md`: English version of the Windows GUI guide (USAGE.md), linked from README and QUICKSTART.
 - `indoorgs status` marks finished stages whose settings changed since as `done*`, with what changed and the
   `--rerun` command (they were shown as plain done).
 - Photo folders: HEIC/RAW/TIFF/WEBP files next to the JPGs and photos in sub-folders are named by `init`, `check`

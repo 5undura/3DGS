@@ -1,7 +1,7 @@
 # IndoorGS 사용법 (Windows)
 
 **요약**: `windows\install.bat` 한 번 → `windows\new_project.bat` 로 프로젝트 만들기 → `windows\IndoorGS.bat` 로 화면 열기 → 대피도 사진·영상을 화면에 끌어다 놓기 → 걸어간 길 그리기 → **만들기 ▶** → **완성본 보기**.
-터미널 없이 더블클릭만으로 됩니다. 실제 데이터 검증: 한 건물(두 번 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md).
+터미널 없이 더블클릭만으로 됩니다. 실제 데이터 검증: 한 건물(두 번 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md), 이 문서의 영어판: [USAGE_EN.md](USAGE_EN.md).
 
 ## 1. 설치
 
