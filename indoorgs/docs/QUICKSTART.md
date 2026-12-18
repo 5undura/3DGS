@@ -1,6 +1,6 @@
 # IndoorGS quick start
 
-From videos to one building PLY. Korean guide with every option: [USAGE.md](USAGE.md).
+From videos to one building PLY. Every project.yaml setting: [SETTINGS.md](SETTINGS.md). Korean guide: [USAGE.md](USAGE.md).
 
 ## 1. Install the tools
 
@@ -128,4 +128,5 @@ trained without and scored. This doubles joint time.
 
 - Filming tips that make the link step work: [CAPTURE.md](CAPTURE.md)
 - Errors and fixes: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
+- Every project.yaml setting with its default: [SETTINGS.md](SETTINGS.md)
 - All stages and files: [../CONTRACT.md](../CONTRACT.md), design and measurements: [TECH_REPORT.md](TECH_REPORT.md)

@@ -61,7 +61,7 @@ Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map 
 
 ## Quick start
 
-See **[docs/QUICKSTART.md](docs/QUICKSTART.md)**. In short:
+See **[docs/QUICKSTART.md](docs/QUICKSTART.md)** (every setting: [docs/SETTINGS.md](docs/SETTINGS.md)). In short:
 
 ```
 git clone -b indoorgs https://github.com/5undura/3DGS.git && cd 3DGS/indoorgs   # the package lives on the indoorgs branch

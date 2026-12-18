@@ -34,6 +34,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- `docs/SETTINGS.md`: every project.yaml key with its default, allowed values and notes, generated from
+  `config.py` by `scripts/settings_reference.py` (a test fails when it is out of date). Linked from README and QUICKSTART.
 - Review 13 fixes (stages after registration):
   - A cut-off `--rerun register` no longer leaves diagnose and train "done" on the old registration (input model
     recorded; train goes to a new folder).

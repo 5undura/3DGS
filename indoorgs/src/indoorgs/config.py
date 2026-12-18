@@ -18,7 +18,7 @@ class Tools:
     colmap: str | None = None       # COLMAP 4.x (COLMAP.bat of the Windows CUDA build)
     brush: str | None = None        # brush_app.exe (default trainer)
     lichtfeld: str | None = None    # LichtFeld-Studio.exe (high-quality option if present)
-    python: str = "python"
+    python: str = "python"            # Python used for helper scripts
     # LingBot-Map 2.0 (CC BY-NC 4.0 non-commercial, poses stage of register.mode external. src/indoorgs/lingbot.py).
     # With python·repo·checkpoint set, external poses are made automatically.
     # indoorgs init finds and fills them (e.g. C:/3DGS/lingbot)
@@ -31,8 +31,8 @@ class Tools:
 
 @dataclass
 class Section:
-    name: str
-    video: str = ""
+    name: str                         # section name: letters, digits, _ and - (becomes a folder name)
+    video: str = ""                   # video file of this capture (or use images:). Relative = project folder
     # Capture scope: plan.json room ids this video covers. Empty = automatic (rooms containing the cameras). The GUI
     # writes sections/<name>/scope.json (error if both are set and differ, scope.py). Rooms walls builds planes for,
     # merge's crop scope
@@ -51,8 +51,8 @@ class Section:
 
 @dataclass
 class ExtractCfg:
-    min_diff: float = 4.0
-    sharp_ratio: float = 0.8
+    min_diff: float = 4.0             # keep a frame only if it differs this much (mean 0-255) from the last kept
+    sharp_ratio: float = 0.8          # drop frames below this x the local (~2 s) median sharpness
     # Max frame count (0 = no limit). Above it, thin evenly by time and motion (rotation)
     # (stages/extract.thin_candidates). 1100: the old 4th-scan corridor 1 registration worked well with 1,100 frames
     # (1,084 registered), matching 25 min. 2,878 frames stalled matching for 10+ hours on the 3060 Ti, and the
@@ -318,9 +318,9 @@ class DiagnoseCfg:
     Catches double images that pass PSNR and other checks (corridor 1 hydrant, 25~59 px before refinement). Pairs
     with 3D offset over register.refine_max_offset_m are treated as lookalike places and not counted.
     Floor-plan-coordinate models only."""
-    revisit_check: bool = True
-    revisit_min_gap: int = 30
-    revisit_warn_px: float = 5.0
+    revisit_check: bool = True        # warn about two visits of one place that do not line up (double image)
+    revisit_min_gap: int = 30         # pairs at least this many images apart count as a revisit
+    revisit_warn_px: float = 5.0      # warn above this median epipolar error (px) of a block
     # warn if the median two-visit 3D offset of a 50-frame block exceeds this (floor plan m. connected model 0,
     # synthetic double image 0.39~0.53 m)
     revisit_warn_m: float = 0.08
@@ -336,7 +336,7 @@ class DiagnoseCfg:
 @dataclass
 class TrainCfg:
     trainer: str = "brush"           # brush | lichtfeld
-    preset: str = "default"
+    preset: str = "default"          # trainer preset (trainers/*.py presets(): brush default / fast, lichtfeld default / quick / fast)
     # true = hold out 1 of every 8 frames from training for evaluation (Brush --eval-split-every 8 / LichtFeld --eval
     # --test-every 8): for comparing settings·measuring PSNR. 12-03 default false (final = training feeding merge uses
     # all frames, no PSNR). On corridor 1 evaluation removed 118 frames (11%) from training, leaving holes. Training
@@ -718,17 +718,17 @@ class LinkCfg:
     placement without manual offsets (a room auto-placed 90 deg wrong included), +0.49 dB held-out PSNR over the
     hand-tuned layout. Slow: bundle adjustment ran on the CPU (COLMAP 4.2.1 Windows build, no CUDA Ceres): the whole link took
     ~8 h for 7,200 images."""
-    enabled: bool = True
+    enabled: bool = True                # link step on (2+ sections, needs COLMAP)
     ref: str | None = None            # reference section (gauge); null = the section touching most others
     contact_m: float = 2.5            # sections touch where their cameras come this close (start placement)
     door_radius: float = 2.5          # cross pairs: images of the already placed side within this of a contact
     room_radius: float = 4.5          # cross pairs: images of the side being placed within this (start may be off)
-    max_cross_a: int = 150
-    max_cross_b: int = 250
-    covis_k: int = 12
-    fixed_radius: float = 8.0
-    max_image_size: int = 2000
-    min_reg: int = 10
+    max_cross_a: int = 150            # cross pairs: at most this many images of the placed side per contact
+    max_cross_b: int = 250            # cross pairs: at most this many images of the side being placed
+    covis_k: int = 12                 # pairs within a section: each image with its top-k co-visible images
+    fixed_radius: float = 8.0         # placed-section images within this of the contacts are kept fixed at first
+    max_image_size: int = 2000        # feature extraction image size (px, long side)
+    min_reg: int = 10                 # a section needs this many inlier images to be placed
     broad_fallback: bool = True       # too few images attach near the contacts -> retry with all-image sample pairs
     # plan.json doors as contacts, only between sections whose cameras are in the door's two rooms (12-13: before
     # this check, final_v3's plan rooms were not where the sections were -> every pair got the 4 corridor doors,
@@ -750,7 +750,7 @@ class JointCfg:
     as the start gave 98.7% semi-transparent splats and a dark smear (r6); starting from the section splats fixed it
     (joint10b 26.48 vs 26.11 dB held-out, joint10c 29.19 all images). Splat budget follows the GPU (gpu.joint_budget:
     32 GB 15M, measured on a 5090 in 26 min; smaller GPUs get less)."""
-    enabled: bool = True
+    enabled: bool = True                # whole-building training on (2+ sections, needs Brush)
     layout: str = "link"              # link (link/layout.json, falls back to merge if link is off/failed) | merge
     init: str = "parts"               # parts (merged/parts moved) | points (link model points; not recommended)
     # null = GPU budget (gpu.joint_budget). Raised to the initial count if lower (Brush crashes when cap < initial)
@@ -776,11 +776,11 @@ class JointCfg:
 @dataclass
 class QaCfg:
     """Quality gates on the final PLY (stages/qa.py). Warnings only; the result is still written."""
-    enabled: bool = True
+    enabled: bool = True                # write qa.json checks of the final PLY
     max_splats: int = 15_000_000      # VR budget (warn above)
     max_translucent: float = 0.92     # fraction with opacity < 0.5 (warn above)
     door_fog_radius: float = 0.6      # plan doors: count opacity < 0.5 splats within this of the door centre
-    min_holdout_psnr: float | None = None
+    min_holdout_psnr: float | None = None   # gate: held-out PSNR (joint.holdout_frac) at least this; null = off
 
 
 MERGE_SPLITS = ("trajectory", "off")
@@ -792,7 +792,7 @@ class ScaleCfg:
     estimated (plan.json source.scale.source is estimated·default): register moves the floor to z = 0, merge fixes
     the final size from camera height. Measured floor plans (including unrecorded) are unchanged (camera height is
     recorded for checking only)."""
-    auto: bool = True
+    auto: bool = True                 # fix the final size from camera height when the plan scale is a guess
     # uncertainty of handheld camera height (path.json camera_height) (m). 1.2~1.6 depending on person·pose
     camera_height_sigma: float = 0.12
     min_floor_points: int = 150         # not used as a cue if floor peak points are fewer than this
