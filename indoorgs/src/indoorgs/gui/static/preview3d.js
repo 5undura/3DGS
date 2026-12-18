@@ -1,4 +1,4 @@
-// 3D view: extruded room floor polygons + result PLY points. Walls are floor polygons raised to ceiling height, doors are holes. three.js via import map (CDN)
+// 3D view: extruded room floor polygons + result PLY points. Walls are floor polygons raised to ceiling height, doors are holes. three.js via import map (static/vendor/three, works offline)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { roomPoly } from './model.js';

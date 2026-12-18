@@ -234,7 +234,7 @@ def _summary(c: dict) -> str:
 
 # ---------------- discovery (indoorgs init, GUI new project) ----------------
 def default_roots(env: dict | None = None) -> list[Path]:
-    """Common locations: <system drive>/3DGS/lingbot (same as the test PCs), ~/lingbot, ~/3DGS/lingbot."""
+    """Common install locations searched for LingBot-Map: <system drive>/3DGS/lingbot, ~/lingbot, ~/3DGS/lingbot."""
     explicit = env is not None   # a given env is used as is (tests pass {"PATH": ""}: no real C:/tools)
     env = os.environ if env is None else env
     out = []

@@ -24,5 +24,14 @@ isolation counts only together with low opacity or large size, and the "detached
 connected-component test from _detached, re-implemented on a voxel graph with smaller limits).
 The header of that file lists what was taken and how it was changed.
 
+The local web UI ships three.js 0.160.0 (src/indoorgs/gui/static/vendor/three: build/three.module.js and
+examples/jsm/controls/OrbitControls.js, unmodified from the npm package three-0.160.0.tgz,
+sha512-DLU8lc0zNIPkM7rH5/e1Ks1Z8tWCGRq6g8mPowdDJpw1CFBJMU7UoJjC6PefXW7z//SSl0b2+GCw14LB+uDhng==):
+
+  three.js
+  Copyright (c) 2010-2023 three.js authors
+  https://github.com/mrdoob/three.js
+  Licensed under the MIT License (licenses/three.js-MIT.txt, also next to the files).
+
 The full text of the Apache License, Version 2.0 is in licenses/Apache-2.0.txt
 (also available at http://www.apache.org/licenses/LICENSE-2.0).

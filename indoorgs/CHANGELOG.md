@@ -6,6 +6,8 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- The GUI's 3D view no longer loads three.js from a CDN: three.js 0.160.0 (MIT, unmodified npm files, hash in
+  NOTICE) ships in `gui/static/vendor/three`, so the whole GUI works offline.
 - Release check (review 17): QUICKSTART order fixed (install IndoorGS, then `get-tools`) and a broken code fence
   that swallowed the rest of the page; `get-tools` named in README, install.bat and init; Linux marked
   experimental; install.bat reuses a parent `.venv` only if IndoorGS is already in it.
