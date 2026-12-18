@@ -20,7 +20,7 @@
 | R6 | 공개는 `scripts/export_public.py` 로 새 저장소, 새 이력으로 한다. 이 저장소에는 현장 사진 약 300MB(experiments/), 로그, 노트가 이력에 남아 있다 | 사용자 | 결정 대기 |
 | R7 | GUI 스크린샷 `docs/img/gui_2_plan_route.png` 은 실제 건물 대피도라서 합성 도면으로 다시 찍어야 한다 | 클라우드 | 완료 (PC, 12-18): plan_synth "hall" + 더미 영상, 공개본에 다시 포함 |
 | R8 | 영어 문서: CONTRACT·TECH_REPORT·USAGE 가 대부분 한국어이고, 내보내지 않는 파일을 가리키는 링크가 있다 | 클라우드 | 일부 (12-18): 설정 전체 영어 참고서 `docs/SETTINGS.md` 를 config.py 주석에서 자동 생성(`scripts/settings_reference.py`, 낡으면 테스트 실패), QUICKSTART·README·공개본에 연결. 남은 것: USAGE 의 GUI 안내·CONTRACT·TECH_REPORT 영어 |
-| R9 | 시야각을 카메라 내부값에서 읽기 (seams.py VIEW_HALF_DEG 45 는 Osmo 기준), 시간 추정을 GPU 에 맞추기, status 표 정리 | 클라우드 | 대부분 완료: 구간별 시야각 `seams.section_half_fov` (merge 가 사용), 시간은 `preflight.gpu_factor`·화소 수 비례. status 표는 남음 |
+| R9 | 시야각을 카메라 내부값에서 읽기 (seams.py VIEW_HALF_DEG 45 는 Osmo 기준), 시간 추정을 GPU 에 맞추기, status 표 정리 | 클라우드 | 대부분 완료: 구간별 시야각 `seams.section_half_fov` (merge 가 사용), 시간은 `preflight.gpu_factor`·화소 수 비례. status 는 설정이 바뀐 완료 단계를 `done*` 로 표시하고 다시 돌리는 명령을 보여 줌 (12-18) |
 
 ## 품질·속도 (차별점 강화)
 | # | 할 일 | 근거 | 상태 |

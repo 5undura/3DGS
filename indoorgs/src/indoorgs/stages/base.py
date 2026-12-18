@@ -124,6 +124,27 @@ def status(project: Project) -> list[tuple[str, str, str]]:
     return rows
 
 
+def stale_results(project: Project, rows: list[tuple[str, str, str]] | None = None) -> dict[tuple[str, str], str]:
+    """{(section, stage): what changed} for done stages whose settings changed since their result was made. Those
+    stay done (run skips them, with a warning); `--rerun <stage>` redoes them. Errors in a check are ignored."""
+    rows = status(project) if rows is None else rows
+    done = {(a, b) for a, b, c in rows if c == "done"}
+    out = {}
+    for st in all_stages():
+        targets = ([(s, p) for s, p in project.sections()] if st.scope == "section" else [(None, None)])
+        for sec, paths in targets:
+            key = (sec.name if sec else "*", st.name)
+            if key not in done:
+                continue
+            try:
+                why = st.stale_settings(StageContext(project, sec, paths, lambda m: None))
+            except Exception:  # noqa: BLE001 - status must not fail on an odd old record
+                why = None
+            if why:
+                out[key] = why
+    return out
+
+
 class AlreadyRunning(ValueError):
     """Another indoorgs process is running this project (logs/run.lock)."""
 

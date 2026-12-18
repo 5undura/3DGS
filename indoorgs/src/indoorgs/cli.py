@@ -270,10 +270,14 @@ def cmd_status(a) -> int:
     secs = list(dict.fromkeys(r[0] for r in rows))
     names = [s.name for s in all_stages()]
     table = {(r[0], r[1]): r[2] for r in rows}
-    mark = {"done": "done", "todo": "todo"}
+    from .stages.base import stale_results
+    stale = stale_results(p, rows)
+    for k in stale:
+        table[k] = "stale"
+    mark = {"done": "done", "todo": "todo", "stale": "done*"}
     # stages that apply somewhere (all-skipped columns hidden: off in project.yaml or not applicable to this data)
     sec_rows = [x for x in secs if x != "*"]
-    cols = [n for n in names if any(table.get((x, n)) in ("done", "todo") for x in sec_rows)]
+    cols = [n for n in names if any(table.get((x, n)) in mark for x in sec_rows)]
     w = max([len(x) for x in sec_rows] + [7]) + 2
     if sec_rows and cols:
         print("section".ljust(w) + "".join(n.ljust(max(len(n), 4) + 2) for n in cols))
@@ -284,8 +288,12 @@ def cmd_status(a) -> int:
         if parts:
             print("building".ljust(w) + ", ".join(parts))
     skipped = [n for n in names if n not in cols and not table.get(("*", n)) in mark]
-    print("(todo = will run, - = not for this section" + (f"; off or not needed here: {', '.join(skipped)}"
-                                                          if skipped else "") + ")")
+    print("(todo = will run, - = not for this section" + ("; done* = settings changed since" if stale else "")
+          + (f"; off or not needed here: {', '.join(skipped)}" if skipped else "") + ")")
+    for (sec, st), why in stale.items():
+        where = f"--section {sec} " if sec != "*" else ""
+        print(f"done* {st}{'' if sec == '*' else ' ' + sec}: {why}. To redo it: indoorgs run {a.folder} "
+              f"{where}--rerun {st}")
     return 0
 
 

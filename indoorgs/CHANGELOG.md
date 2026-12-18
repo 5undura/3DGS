@@ -6,6 +6,8 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- `indoorgs status` marks finished stages whose settings changed since as `done*`, with what changed and the
+  `--rerun` command (they were shown as plain done).
 - Photo folders: HEIC/RAW/TIFF/WEBP files next to the JPGs and photos in sub-folders are named by `init`, `check`
   and extract (they were skipped silently when the folder also had JPGs).
 - `indoorgs get-tools [--dest DIR] [--only colmap|brush]`: downloads the pinned COLMAP 4.2.1 / Brush 0.3.0 release
