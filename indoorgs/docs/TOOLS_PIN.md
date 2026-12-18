@@ -4,6 +4,8 @@ IndoorGS was built and measured with these exact builds. `indoorgs check` checks
 `indoorgs check <project> --verify` also hashes the configured `colmap.exe` / `brush_app.exe` and compares them with the
 program hashes below (a warning if they differ). The zip SHA256 lets you check the download itself. Hashes were taken on 2026-12-16: the zips were downloaded again from the
 release pages, and each zip hash equals the `digest` GitHub shows for that release asset.
+`indoorgs get-tools` downloads exactly these files and refuses to unpack one whose SHA256 differs (the pins are in
+`src/indoorgs/get_tools.py`; a test checks they match this page).
 
 | Name | Version | URL | File | SHA256 | License |
 |---|---|---|---|---|---|

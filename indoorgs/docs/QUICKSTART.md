@@ -11,6 +11,10 @@ From videos to one building PLY. Every project.yaml setting: [SETTINGS.md](SETTI
 | Brush | 0.3.0 | github.com/ArthurBrussee/brush releases (`brush_app.exe` / `brush_app`) |
 | NVIDIA driver | recent | `nvidia-smi` should work in a terminal |
 
+Shortcut: `indoorgs get-tools` downloads these exact COLMAP and Brush builds from their release pages, checks the
+SHA256 against [TOOLS_PIN.md](TOOLS_PIN.md) and unpacks them into `C:\tools` (Linux: `~/tools`, Brush only). It
+never overwrites a folder that is already there.
+
 Put COLMAP and Brush anywhere. `C:\tools\...`, `~/tools`, `/opt`, `~/.local/bin` or a folder on PATH is found automatically. Other folders: pass
 `--search <folder>`, or on Windows set the environment variable `INDOORGS_TOOLS` to that folder.
 

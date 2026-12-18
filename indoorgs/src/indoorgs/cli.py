@@ -387,6 +387,20 @@ def missing_tools(p: Project, stages: set[str]) -> list[str]:
     return out
 
 
+def cmd_get_tools(a) -> int:
+    from .get_tools import GetToolsError, get_tools
+    try:
+        got = get_tools(Path(a.dest) if a.dest else None, only=a.only)
+    except GetToolsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    for t, exe in got.items():
+        print(f"{t:9}: {exe}")
+    print("next: indoorgs init <project> (finds these by itself"
+          + (f"; add --search {a.dest}" if a.dest else "") + ")")
+    return 0
+
+
 def cmd_gui(a) -> int:
     try:
         from .gui.server import serve      # fastapi is an optional gui install ([gui])
@@ -422,6 +436,11 @@ def main(argv=None) -> int:
                    "(previous results kept: train -> new _2 folder, others -> _prev_<time>)")
     s.add_argument("--no-disk-check", action="store_true", help="run even if free disk looks too small")
     s.set_defaults(f=cmd_run)
+    s = sub.add_parser("get-tools", help="download the pinned COLMAP / Brush builds (SHA256 checked) into a tools folder")
+    s.add_argument("--dest", help="folder to unpack into (default: C:/tools on Windows, ~/tools on Linux; both are "
+                   "searched by init)")
+    s.add_argument("--only", choices=["colmap", "brush"], help="just this tool")
+    s.set_defaults(f=cmd_get_tools)
     s = sub.add_parser("gui", help="local web UI (127.0.0.1)"); s.add_argument("folder"); s.add_argument("--port", type=int, default=8765); s.add_argument("--open", action="store_true", help="open browser"); s.set_defaults(f=cmd_gui)
     a = ap.parse_args(argv)
     try:
