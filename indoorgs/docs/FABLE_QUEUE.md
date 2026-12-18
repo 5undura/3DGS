@@ -182,6 +182,7 @@
 ### P30. 저장소 검토 13회차: 학습 뒤 단계 (클라우드 Fable 서브에이전트, 12-18, 읽기 전용, 12건, 8건 재현)
 - 상태: 12건 모두 손봄 (클라우드, 12-18, tests/test_z_review13.py 13개). 10 은 경고만(4·6 GB 프로필은 실측 없음, joint 가 찾은 GPU 를 쓰는 건 옛 8gb 설정 프로젝트 보호용 설계라 유지). 5 는 결과 파일에 설정 기록이 있을 때만(옛 결과는 경고 없음).
 - 고친 내용: 1 diagnose.json·stats.json `input_model`(images.bin sha1), 다르면 다시(학습은 새 번호 폴더). 2 `backdrop.ceiling_height`: 카메라 높이 4배 위 점이 5% 이상이면 10배까지. 3 `final_ply()` joint 적용+merged 보다 새 것만, Joint `invalidate_when_skipped`. 4 `source_ply` 프로젝트 기준 상대경로(옛 절대경로도 끝부분 일치면 같음). 5 `settings` 기록: train·link·joint 는 경고(프로젝트 단계도), fill 은 다시. 6 `train.override_args` (`--x v`·`--x=v` 둘 다, joint 도). 7 2구간 이상에서 이름 `__`·끝 `_` 거부, init 이 `_` 합침. 8 check 가 joint 용 Brush 확인, link 실패면 joint 건너뜀. 9 report 에 '최종 결과·QA' 블록, 실패한 실행 뒤에도 report 다시. 10 check 가 8 GB 미만 경고. 11 plyio 읽기를 결과 배열에 바로(최대 메모리 ≈1배), 헤더 비 ASCII → '?', 실패 시 .tmp 지움. 12 bounds_ft 를 rmtree 대신 `_prev_`.
+- **PC 할 일 (작음)**: 아무 구간에서 `indoorgs run --rerun register` 를 extract 직후 취소 → 다시 `indoorgs run --until train` 이 diagnose·train 을 다시 하는지(로그 'older registration', 새 train 폴더), data_clean/images 정션이 새로 잘 생기는지. (Windows CI 러너에서는 테스트용 가짜 폴더 정션이 실패해 테스트는 diagnose 를 가짜로 바꿈.)
 - 1 [높음] `--rerun register` 가 중간에 끊기면 다음 실행에서 diagnose·train 이 "이미 끝남" → 옛 좌표의 splat.ply 가 새 정합과 섞임. 고칠 것: diagnose.json·stats.json 에 입력 모델 식별값, 다르면 not done.
 - 2 [높음] fill: 천장이 카메라 높이 4배보다 높으면 천장 배경막이 허공(예: 5.6 m)에 불투명 판으로 생김. 고칠 것: 위쪽 자르기 대신 점이 받쳐주면 그 높이, 자르기에 걸리면 천장막 생략.
 - 3 [중간] 꺼진 joint 의 옛 joint/building.ply 가 계속 "최종 PLY". 고칠 것: joint 가 적용되고 merged 보다 새 것일 때만.
