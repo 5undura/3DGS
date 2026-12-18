@@ -448,7 +448,8 @@ async function refreshRunDialog(st, rs) {
     secs.map(sec => `<tr><td>${sec === '*' ? '<span class="muted">All</span>' : esc(sec)}</td>${st.stages.map(s => {
       const r = cell[`${sec}|${s}`];
       if (!r) return '<td class="cell"></td>';
-      return `<td class="cell s-${r.state}" ${r.log ? `data-log="${esc(r.log)}" title="View log"` : ''}>${STATE_TXT[r.state] || r.state}</td>`;
+      const tip = r.stale ? `Settings changed since: ${r.stale}. Run from here again to redo it` : r.log ? 'View log' : '';
+      return `<td class="cell s-${r.state}" ${r.log ? `data-log="${esc(r.log)}"` : ''} ${tip ? `title="${esc(tip)}"` : ''}>${STATE_TXT[r.state] || r.state}${r.stale ? '*' : ''}</td>`;
     }).join('')}<td>${sec === '*' ? '' : `<button data-run="${esc(sec)}" ${st.running ? 'disabled' : ''}>Run Section</button>`}</td></tr>`).join('');
   $('#run-grid').querySelectorAll('[data-run]').forEach(b => b.onclick = () => startMake(b.dataset.run, $('#run-until').value || null));
   $('#run-grid').querySelectorAll('[data-log]').forEach(td => td.onclick = () => { curLog = td.dataset.log; refreshLog(); });

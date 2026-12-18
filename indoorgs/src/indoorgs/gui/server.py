@@ -625,7 +625,10 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         p = proj()
         rows = []
         running = runner.busy()
-        for sec, stage, state in status(p):
+        st_rows = status(p)
+        from ..stages.base import stale_results
+        stale = {} if running else stale_results(p, st_rows)      # settings changed since a finished stage
+        for sec, stage, state in st_rows:
             log = p.logs / f"{'project' if sec == '*' else sec}_{stage}.log"
             if state == "todo" and log.exists():
                 last = (_tail(log, 1) or [""])[0]
@@ -634,7 +637,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 elif running and (last.endswith(": start") or last.endswith(": 시작")):  # stage start line (시작 = old logs)
                     state = "running"
             rows.append({"section": sec, "stage": stage, "state": state,
-                         "log": log.name if log.exists() else None})
+                         "log": log.name if log.exists() else None, "stale": stale.get((sec, stage))})
         return {"rows": rows, "stages": [s.name for s in all_stages()], "running": running}
 
     @app.get("/api/run/plan")

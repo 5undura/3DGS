@@ -6,6 +6,10 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- Review 16 fixes: `status` prints one `--rerun` hint per section (the earliest changed stage; it redoes the
+  later ones), quotes folders with spaces, and says to run the whole project afterwards; the GUI stage grid marks
+  them `Done*`. A renamed or moved video (same size and time) is no longer reported as changed. Photo-folder notes
+  skip RAW files that have a JPG of the same name, macOS `._` files, and sub-folders that are their own section.
 - `docs/USAGE_EN.md`: English version of the Windows GUI guide (USAGE.md), linked from README and QUICKSTART.
 - `indoorgs status` marks finished stages whose settings changed since as `done*`, with what changed and the
   `--rerun` command (they were shown as plain done).

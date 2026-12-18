@@ -184,6 +184,9 @@
 - 965ba73: TOOLS_PIN 의 COLMAP 4.2.1·Brush 0.3.0 zip 을 받아 SHA256 확인 뒤 풂. 클라우드는 가짜 다운로드로만 시험함.
 - 할 일: 새 빈 폴더로 `indoorgs get-tools --dest D:\tmp\tools_test` (C:\tools 는 건드리지 않게). 확인할 것: (1) 두 zip 의 SHA256 ok 줄, (2) 출력 경로가 `colmap-4.2.1\...\COLMAP.bat`·`brush-0.3.0\...\brush_app.exe`, (3) 그 경로로 `indoorgs check` 가 버전 ok, (4) 한 번 더 실행하면 "already exists (kept)" 만 나오고 다시 받지 않음. 끝나면 D:\tmp\tools_test 는 지워도 됨(이 확인용으로 새로 만든 것).
 
+### P34. 저장소 검토 16회차: status `done*`·사진 폴더 경고 (bc7236d, 55bb161) (클라우드 Fable 서브에이전트, 12-18, 읽기 전용, 6건, 5건 재현)
+- 상태: **완료 (클라우드, 12-18)**. 심각한 것 없음. 고친 것: (1) `--rerun` 안내가 구간마다 여러 줄(뒤 단계를 또 돌림)·공백 경로 따옴표 없음·`--section` 뒤 건물 단계 안 돎 → 구간당 가장 앞 단계 1줄, 따옴표, "그 뒤 indoorgs run 으로 건물 다시" 안내. (2) 영상 파일 이름만 바꿔도 extract done* → done.json 에 크기·시각 기록, 같으면 같은 입력, 문구 "영상이 바뀐 경우에만". (3) 하위 폴더가 따로 구간이면 경고 → 다른 구간 폴더 제외. (4) RAW+JPG 짝에 "변환하라" → 같은 이름 JPG 있으면 안 셈, iPhone 안내는 HEIC 일 때만. (5) macOS `._` 파일 → 숨김 파일 무시(list_photos 도). (6) GUI 단계 표에 `Done*`·이유 툴팁. 사소: check 가 HEIC 만 있는 폴더 이름 댐, AVIF·BMP 추가.
+
 ### P33. 저장소 검토 15회차: `get-tools` (965ba73) (클라우드 Fable 서브에이전트, 12-18, 읽기 전용, 9건, 8건 재현)
 - 상태: **완료 (클라우드, 12-18)**, tests/test_get_tools.py 에 11개 추가. 보안 문제(zip-slip·tar 링크) 없음, 실패 복구 쪽 문제였음.
 - 고친 것: (1) 끊긴 풀기가 C:/tools 안 `.unpacking` 에 반쪽 colmap.exe 를 남겨 init 이 그걸 고름 → `_downloads` 안에서 풀고 tool 검색이 `_downloads` 를 건너뜀, 실패하면 지움(우리 중간 산출물). (2) 연결이 끊겨 짧게 받으면 "변조" 로 알리고 415 MB `_bad_` 파일이 쌓임 → Content-Length 와 비교해 "cut off, 다시 실행". (3) 깨진 압축·풀기 OSError 가 "unexpected error" 로 → GetToolsError, Windows 이름 바꾸기 PermissionError 는 2초씩 5번 재시도. (4) get-tools 는 COLMAP.bat, init 은 수정 시각 탓에 bin/colmap.exe → find_tools 가 같은 설치(bin 은 부모로) 안에서는 TOOL_FILES 순서. (5) IncompleteRead·Ctrl-C 에 .part 남음 → 지움. (6) 거부한 압축이 빈 `.unpacking` 을 남김 → 검사 먼저. (7) Linux `--only colmap` 이 빌드 안내 없이 "no release" → 안내 먼저. (8) 빈 도구 폴더를 조용히 "kept" → 오류. (9) 기본 폴더 %SystemDrive%/tools, x86-64 아닌 기계 거부.

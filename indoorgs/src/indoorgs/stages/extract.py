@@ -372,36 +372,63 @@ PHOTO_EXT = (".jpg", ".jpeg", ".png")
 
 def list_photos(folder: Path) -> list[Path]:
     """Photos in a folder (not recursive), in file name order."""
-    return sorted((f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in PHOTO_EXT),
+    return sorted((f for f in folder.iterdir()
+                   if not f.name.startswith(".") and f.suffix.lower() in PHOTO_EXT and f.is_file()),
                   key=lambda f: f.name.lower())
 
 
-SKIPPED_EXT = {".heic": "HEIC", ".heif": "HEIC", ".dng": "RAW", ".cr2": "RAW", ".cr3": "RAW", ".nef": "RAW",
-               ".arw": "RAW", ".orf": "RAW", ".rw2": "RAW", ".raf": "RAW", ".tif": "TIFF", ".tiff": "TIFF",
-               ".webp": "WEBP"}
+SKIPPED_EXT = {".heic": "HEIC", ".heif": "HEIC", ".avif": "AVIF", ".dng": "RAW", ".cr2": "RAW", ".cr3": "RAW",
+               ".nef": "RAW", ".arw": "RAW", ".orf": "RAW", ".rw2": "RAW", ".raf": "RAW", ".tif": "TIFF",
+               ".tiff": "TIFF", ".webp": "WEBP", ".bmp": "BMP"}
 
 
-def unused_photos(folder: Path) -> list[str]:
+def unused_photos(folder: Path, exclude=()) -> list[str]:
     """Why some photos in a photo folder will not be used (review: an iPhone folder with a few JPGs and many .HEIC
-    files silently lost most photos): other formats next to the JPG/PNGs, and photos in sub-folders."""
+    files silently lost most photos): other formats next to the JPG/PNGs, and photos in sub-folders. A RAW/HEIC
+    with a JPG/PNG of the same name (camera RAW+JPG) is not counted; hidden files (macOS ._*) are ignored;
+    sub-folders in `exclude` (other sections' photo folders) are not reported."""
     out = []
     try:
-        entries = list(folder.iterdir())
+        entries = [e for e in folder.iterdir() if not e.name.startswith(".")]
     except OSError:
         return out
+
+    def is_file(e):
+        try:
+            return e.is_file()
+        except OSError:
+            return False
+
+    def is_dir(e):
+        try:
+            return e.is_dir()
+        except OSError:
+            return False
+    stems = {e.stem.lower() for e in entries if e.suffix.lower() in PHOTO_EXT}
     kinds: dict[str, int] = {}
     for f in entries:
-        k = SKIPPED_EXT.get(f.suffix.lower()) if f.is_file() else None
-        if k:
+        k = SKIPPED_EXT.get(f.suffix.lower())
+        if k and f.stem.lower() not in stems and is_file(f):
             kinds[k] = kinds.get(k, 0) + 1
     if kinds:
         what = ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
+        hint = " (iPhone: Settings > Camera > Formats > Most Compatible)" if "HEIC" in kinds else ""
         out.append(f"{what} file(s) in {folder.name} are not used (only JPG/PNG are read): export or convert them "
-                   "to JPG (iPhone: Settings > Camera > Formats > Most Compatible)")
+                   f"to JPG{hint}")
+    skip = set()
+    for x in exclude or ():
+        try:
+            skip.add(os.path.normcase(str(Path(x).resolve())))
+        except OSError:
+            pass
     subs = []
     for d in entries:
+        if not is_dir(d):
+            continue
         try:
-            if d.is_dir() and any(f.is_file() and f.suffix.lower() in PHOTO_EXT for f in d.iterdir()):
+            if os.path.normcase(str(d.resolve())) in skip:
+                continue
+            if any(not f.name.startswith(".") and f.suffix.lower() in PHOTO_EXT for f in d.iterdir()):
                 subs.append(d.name)
         except OSError:
             continue
@@ -434,7 +461,7 @@ def _key_label(k: tuple) -> str:
 
 
 def pick_photos(folder: Path, out: Path, max_frames: int, log: Callable[[str], None] = print,
-                jpeg_quality: int = 95, mixed_cameras: str = "largest") -> dict:
+                jpeg_quality: int = 95, mixed_cameras: str = "largest", other_sections=()) -> dict:
     """Photo folder -> frames/f_<5-digit>_<6-digit photo index>.jpg like pick_frames, done.json dict (fps 1: one photo
     = one "second", so time-based code sees capture order). JPEGs that are upright as stored are copied byte for byte
     (EXIF focal length stays for COLMAP); others are decoded with their EXIF orientation applied (cv2) and re-saved,
@@ -446,7 +473,7 @@ each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly
     import cv2
     import numpy as np
     files = list_photos(folder)
-    unused = unused_photos(folder)
+    unused = unused_photos(folder, exclude=other_sections)
     if not files:
         raise ValueError(f"no .jpg/.jpeg/.png photos in {folder}" + (f" ({'; '.join(unused)})" if unused else ""))
     for m in unused:
@@ -568,7 +595,15 @@ class Extract(Stage):
             # different name, or an old path that still holds another input, counts (review 12-17)
             if had and Path(had).name == Path(now).name and not Path(had).exists():
                 return None
-            return f"sections[].{'images' if photos else 'video'} (frames came from {had or d.get('source', '?')})"
+            if not photos and d.get("video_size") is not None:
+                try:
+                    st = Path(now).stat()
+                    if st.st_size == d["video_size"] and int(st.st_mtime) == d.get("video_mtime"):
+                        return None            # renamed or moved, same file
+                except (OSError, TypeError):
+                    pass
+            return (f"sections[].{'images' if photos else 'video'} is another {'folder' if photos else 'file'} than "
+                    f"the frames came from ({had or d.get('source', '?')}); redo only if the footage changed")
         return None
 
     def is_done(self, ctx: StageContext) -> bool:
@@ -605,6 +640,11 @@ class Extract(Stage):
         if done["count"] == 0:
             old = move_aside(frames)
             return StageResult(False, f"0 frames kept (partial results {old.name if old else '-'})")
+        try:                           # same file renamed / moved later is still the same input (stale_settings)
+            st = Path(video).stat()
+            done["video_size"], done["video_mtime"] = st.st_size, int(st.st_mtime)
+        except OSError:
+            pass
         schemas.write_json(ctx.paths.frames_done, done)
         return StageResult(True, f"{done['count']} kept / {done['total_frames']} frames ({done['fps']:.3f} fps)",
                            [ctx.paths.frames_done])
@@ -623,8 +663,10 @@ class Extract(Stage):
             old = move_aside(frames)
             ctx.log(f"unfinished frames -> moved to {old.name}, retrying")
         try:
+            others = [Path(s.images) for s in ctx.project.cfg.sections
+                      if getattr(s, "images", None) and s.name != ctx.section.name]
             done = pick_photos(folder, frames, ctx.project.cfg.extract.max_photos, ctx.log,
-                               mixed_cameras=ctx.project.cfg.extract.mixed_cameras)
+                               mixed_cameras=ctx.project.cfg.extract.mixed_cameras, other_sections=others)
         except Exception as ex:  # noqa: BLE001
             old = move_aside(frames) if frames.exists() else None
             return StageResult(False, f"photo import failed: {ex} (partial results {old.name if old else '-'})")

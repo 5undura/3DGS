@@ -51,3 +51,41 @@ def test_init_and_check_warn(tmp_path, capsys):
     assert "1 HEIC" in capsys.readouterr().out
     cli.main(["check", str(tmp_path / "p")])
     assert "1 HEIC" in capsys.readouterr().out
+
+
+# --- review 16 (12-18) ---
+
+def test_raw_plus_jpg_pairs_and_hidden_files_not_counted(tmp_path):
+    for i in range(2):
+        _jpg(tmp_path / f"IMG_{i}.JPG", seed=i)
+        (tmp_path / f"IMG_{i}.DNG").write_bytes(b"raw")
+    (tmp_path / "._IMG_2.HEIC").write_bytes(b"mac")
+    (tmp_path / "._IMG_3.JPG").write_bytes(b"mac")
+    assert ex.unused_photos(tmp_path) == []
+    assert [f.name for f in ex.list_photos(tmp_path)] == ["IMG_0.JPG", "IMG_1.JPG"]
+    (tmp_path / "IMG_9.DNG").write_bytes(b"raw only")
+    msg = ex.unused_photos(tmp_path)
+    assert len(msg) == 1 and "1 RAW" in msg[0] and "iPhone" not in msg[0]
+
+
+def test_subfolder_that_is_its_own_section_not_reported(tmp_path, capsys):
+    from indoorgs import cli
+    d = tmp_path / "photos"
+    for i in range(3):
+        _jpg(d / f"{i}.jpg", seed=i)
+        _jpg(d / "day2" / f"{i}.jpg", seed=i + 5)
+    assert ex.unused_photos(d, exclude=[d / "day2"]) == []
+    assert cli.main(["init", str(tmp_path / "p"), "--images", str(d), "--images", str(d / "day2")]) == 0
+    cli.main(["check", str(tmp_path / "p")])
+    assert "sub-folders" not in capsys.readouterr().out
+
+
+def test_check_names_heic_only_folder(tmp_path, capsys):
+    from indoorgs import cli
+    d = tmp_path / "photos"
+    _jpg(d / "0.jpg")
+    assert cli.main(["init", str(tmp_path / "p"), "--images", str(d)]) == 0
+    (d / "0.jpg").unlink()
+    (d / "a.heic").write_bytes(b"x")
+    cli.main(["check", str(tmp_path / "p")])
+    assert "1 HEIC" in capsys.readouterr().out

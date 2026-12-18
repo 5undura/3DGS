@@ -66,7 +66,7 @@ def photo_matcher_note(inputs: list[tuple[str, Path]]) -> tuple[str, str] | None
                           "If the photos are not named in walking order, set register: {matcher: exhaustive}")
 
 
-def input_warnings(kind: str, src: Path) -> list[str]:
+def input_warnings(kind: str, src: Path, others=()) -> list[str]:
     """What is wrong with a section input, in words a first-time user can act on (review 12-17: init accepted a
     missing path or an iPhone folder of .HEIC files silently)."""
     if not src.exists():
@@ -78,12 +78,15 @@ def input_warnings(kind: str, src: Path) -> list[str]:
     from .stages.extract import list_photos, unused_photos
     try:
         if list_photos(src):
-            return unused_photos(src)
+            return unused_photos(src, exclude=others)
     except (OSError, ValueError):
         pass
-    heic = [f for f in src.iterdir() if f.suffix.lower() in (".heic", ".heif")]
+    heic = [f for f in src.iterdir() if f.suffix.lower() in (".heic", ".heif") and not f.name.startswith(".")]
     if heic:
         return [f"{src}: {len(heic)} .heic photos and no JPG/PNG; convert them to JPG first"]
+    other = unused_photos(src, exclude=others)
+    if other and not other[0].startswith("photos in sub-folders"):
+        return [f"{src}: no JPG/PNG photos; " + other[0]]
     if any(d.is_dir() for d in src.iterdir()):
         return [f"{src}: no photos directly in the folder (they are in sub-folders?); point --images at that folder"]
     return [f"{src}: no JPG/PNG photos"]
@@ -116,7 +119,7 @@ def cmd_init(a) -> int:
             names.add(name)
             if name != raw:
                 print(f"section {name}: {src}")
-            for w in input_warnings(kind, src):
+            for w in input_warnings(kind, src, [x for k2, x in inputs if k2 == "images" and x != src]):
                 print("warning:", w)
             lines.append(f"  - name: {name}\n    {kind}: {td.yaml_path(src.resolve().as_posix())}\n")
         text = re.sub(r"(?ms)^sections:\n.*?(?=^\S)", "sections:\n" + "".join(lines), text)
@@ -193,9 +196,10 @@ def cmd_check(a) -> int:
             if not n:
                 problems.append(f"photos of {sec.name}")
             print(f"photos {sec.name:11}: {f'{n} photos' if n else 'missing or empty'}  {sec.images}")
-            if n:
+            if Path(sec.images).is_dir():
                 from .stages.extract import unused_photos
-                for m in unused_photos(Path(sec.images)):
+                others = [Path(o.images) for o in p.cfg.sections if getattr(o, "images", None) and o.name != sec.name]
+                for m in unused_photos(Path(sec.images), exclude=others):
                     print(f"  warning: {m}")
             if 0 < n < MIN_PHOTOS:
                 print(f"  warning: only {n} photos; a room usually needs {MIN_PHOTOS}+ overlapping photos to register "
@@ -290,10 +294,18 @@ def cmd_status(a) -> int:
     skipped = [n for n in names if n not in cols and not table.get(("*", n)) in mark]
     print("(todo = will run, - = not for this section" + ("; done* = settings changed since" if stale else "")
           + (f"; off or not needed here: {', '.join(skipped)}" if skipped else "") + ")")
+    folder = f'"{a.folder}"' if any(c in str(a.folder) for c in ' &()') else str(a.folder)
     for (sec, st), why in stale.items():
-        where = f"--section {sec} " if sec != "*" else ""
-        print(f"done* {st}{'' if sec == '*' else ' ' + sec}: {why}. To redo it: indoorgs run {a.folder} "
-              f"{where}--rerun {st}")
+        print(f"done* {st}{'' if sec == '*' else ' ' + sec}: {why}")
+    first: dict[str, str] = {}                         # --rerun redoes the later stages too: the earliest is enough
+    for (sec, st) in sorted(stale, key=lambda k: names.index(k[1])):
+        first.setdefault(sec, st)
+    for sec, st in first.items():
+        if sec == "*":
+            print(f"  to redo: indoorgs run {folder} --rerun {st}   (also redoes the later building stages)")
+        else:
+            print(f"  to redo: indoorgs run {folder} --section {sec} --rerun {st}   (also redoes its later stages; "
+                  f"then indoorgs run {folder} to rebuild the building)")
     return 0
 
 
