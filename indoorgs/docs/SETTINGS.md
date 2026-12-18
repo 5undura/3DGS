@@ -86,7 +86,7 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 8gb / auto. auto (nvidia-smi
 | `refine_revisits` | `true` |  | Revisit refinement (pair_verify flow, after pass 2. colmap/revisit.py, teammate's experiments/real_corridor12/1_refine_poses.py). Re-select far pairs of db.db with the pass-2 model (same-feature 3D offset < refine_max_offset_m means same place; above it, a similar-looking other place, dropped) -> db_refine.db -> repeat point_triangulator + bundle_adjuster at tolerances refine_schedule px (intrinsics fixed) -> similarity transform to original coordinates -> colmap/sparse_refined/0. Not used if revisit-pair epipolar error gets worse. Corridor 1: 25~59 px -> 0.8~0.9 px, about 25 min |
 | `refine_max_offset_m` | `0.6` |  | floor plan m. corridor 1's similar-looking other places (evac maps·signs) were over 1 m apart |
 | `refine_epi_keep_px` | `8.0` |  | far pairs lacking 3D points kept only if current-pose epipolar error is below this |
-| `refine_schedule` | `(lambda: [80.0, 40.0, 20.0, 10.0, 4.0])` |  | tolerance per iteration (px) |
+| `refine_schedule` | `[80.0, 40.0, 20.0, 10.0, 4.0]` |  | tolerance per iteration (px) |
 | `refine_auto_start` | `true` |  | Automatic start tolerance: if the worst same-place group offset (median epipolar px) x 1.25 exceeds the first schedule value, prepend steps starting from it and halving (max refine_start_max_px). Two visits offset more than the tolerance can't be tied into one point by triangulation, so BA can't pull them together -> RTX 5090 test PC corridor 2: 411 px·88 px groups stayed as they were with an 80 px start (12-03) |
 | `refine_start_max_px` | `640.0` |  | see `refine_auto_start` |
 | `gimbal_level` | `true` |  | level the model assuming the horizon is kept level (gimbal). Off for hand-tilted videos |
@@ -225,7 +225,7 @@ Automatic post-training cleanup (all sections, after snap, before repair). stage
 | key | default | values | notes |
 |---|---|---|---|
 | `enabled` | `auto` |  | Writes splat_clean.ply, used by repair·fill·merge. auto (default) = on only when the trainer is in CLEANUP_AUTO_TRAINERS (12-01 real video: floaters on LichtFeld results also removed splats forming wall color, smearing walls -> off for LichtFeld. Brush stays on per 11-28 RESULTS2). If set to true/false, used as-is regardless of trainer |
-| `steps` | `(lambda: ['floaters'])` |  | in order (from CLEANUP_STEPS). RESULTS2: only floaters helps, the rest no effect |
+| `steps` | `[floaters]` |  | in order (from CLEANUP_STEPS). RESULTS2: only floaters helps, the rest no effect |
 
 ## `fill`
 

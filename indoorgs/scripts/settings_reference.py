@@ -53,6 +53,8 @@ def _default(node) -> str:
     if isinstance(node, ast.Call) and ast.unparse(node.func) == "field":
         for kw in node.keywords:
             if kw.arg == "default_factory":
+                if isinstance(kw.value, ast.Lambda):      # lambda: [...] -> its value (unparse differs by version)
+                    return _default(kw.value.body)
                 f = ast.unparse(kw.value)
                 return {"list": "[]", "dict": "{}"}.get(f, f"({f})")
             if kw.arg == "default":
