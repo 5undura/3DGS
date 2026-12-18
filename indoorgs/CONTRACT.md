@@ -1,5 +1,7 @@
 # IndoorGS 계약 (설계 0단계)
 
+영어판: [CONTRACT_EN.md](CONTRACT_EN.md)
+
 여러 에이전트가 동시에 작업하기 전에 고정하는 약속이다. 여기 적힌 **폴더 구조, 파일 형식, 함수 모양**만 지키면 모듈끼리 서로의 코드를 몰라도 된다. 바꿔야 하면 이 문서를 먼저 고치고 모든 작업자에게 알린다. 계획 전체는 [`docs/IndoorGS_PLAN.md`](../docs/IndoorGS_PLAN.md).
 
 ## 1. 코드 위치
@@ -95,8 +97,8 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 - 단위 미터. 공간이 있으면 **도면 좌표**: x 오른쪽, y 위쪽(도면을 위에서 봄), z 위, 바닥 z = 0.
 - COLMAP·학습기 좌표는 공간이 없으면 각자 좌표. merge가 구간별 4x4 변환을 `merged/layout.json`에 적는다.
 - merge 이음부 맞춤 (12-01, `seams.py`, 도면 좌표 구간, 구간 순서대로, plan_align 뒤): `merge.level_floor`(기본 켬) 스플랫 바닥 평면 -> 그 자리 도면
-  floor_z 수평면 (기울기 ≤ 3도, 높이 ≤ 0.3 m, 아니면 안 함), `merge.seam_align`(기본 켬) 주된 벽 방향 -> 가장 가까운 도면 벽 방향 (≤ `seam_max_yaw` 8도),
-  둘째 구간부터 앞 구간들과 겹치는 벽 단면(바닥 + 0.4~1.9 m) 2 cm 점유 그림 상호상관으로 수평 이동 (≤ `seam_max_shift` 2.5 m, 벽 방향 축마다 봉우리가
+  floor_z 수평면 (기울기 ≤ 3도, 높이 ≤ 0.3 m, 아니면 안 함), `merge.seam_align`(기본 켬) 주된 벽 방향 -> 가장 가까운 도면 벽 방향 (≤ `seam_max_yaw`, 기본 2도),
+  둘째 구간부터 앞 구간들과 겹치는 벽 단면(바닥 + 0.4~1.9 m) 2 cm 점유 그림 상호상관으로 수평 이동 (≤ `seam_max_shift`, 기본 0.5 m, 벽 방향 축마다 봉우리가
   뚜렷할 때만, 탐색 끝 봉우리는 안 믿음, 회전이 한도를 넘었으면 안 함). 그 뒤 문 ICP(`merge.door_icp`)는 결과에서 **수평 회전·수평 이동만** 씀.
   `layout.json sections.<구간>`: `level` `{"applied", "cells", "tilt_deg", "dz_m", "rms_m", "one_line", "reason"}`, `seam` `{"yaw": {"applied", "wall_deg",
   "plan_deg", "yaw_deg", "pivot", "reason"}, "shift": {"applied", "shift_m", "shift_uv", "ratio_uv", "used_uv", "at_limit_uv", "near_5cm", "reason"}}`,
@@ -177,8 +179,8 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
 12-04 (N1·N5): `scale.known_length: []` (줄자 실측 `{kind: corridor_width|ceiling_height|door_height|points, value_m, section?, where?, model_m?,
 building_factor?}`, 비면 예전 그대로), `scale.consistency_tol: 0.02`, `train.eval_list: null` (`"auto"` | 이름 목록 | 목록 파일),
 `walls.vr_seethrough: true`, `walls.vr_band: 0.05`.
-12-16: `train.exposure: false`, `train.sor: false` (`sor_k: 5`, `sor_beta: 1.3`), `train.flat_seed: false` (`flat_seed_opacity: null` = 도면 면 0.9 / 검출 면 0.6, 12-17),
-`joint.exposure: false`. 12-16: `walls.detect: "off"` (`"auto"` = 도면이 없거나 도면 좌표가 아닌 구간은 모델에서 벽·바닥·천장을 찾아
+12-16: `train.exposure: false`, `train.sor: false` (`sor_k: 5`, `sor_beta: 1.3`), `train.flat_seed: true`(기본 켬) (`flat_seed_opacity: null` = 도면 면 0.9 / 검출 면 0.6, 12-17),
+`joint.exposure: false`. 12-16: `walls.detect: "auto"`(기본, 도면이 없거나 도면 좌표가 아닌 구간은 모델에서 벽·바닥·천장을 찾아
 (`walls/detect.py`) planes.json·data_seed·비침 % 를 도면 구간처럼 만듦. snap·repair·fill walls 는 도면 구간만). 하나라도 켜면 `sections/<s>/data_prep/` (images + sparse/0 + 선택 init.ply + `prep.json`
 `{version, source, options, source_model, resized?: {camera id: [w, h]}, exposure?: {applied, mode, observations, points, images, corrected, clipped, stops, gains},
 sor?: {k, beta, tracked, removed}, flat_seed?: {points, seeds, spacing, thin, opacity}}`) 에서 학습, stats.json `prep` (gains 뺀 요약).
@@ -383,8 +385,8 @@ register.json `{"mode": "import", "mapper": "import", "pair_verify": null, "alig
 `register.external_poses`(LingBot-Map 2.0 `infer.py --output` 폴더 = `manifest.json` + `<시작>_<끝>.npz`, 또는 일반 `poses.json`
 `{"frames": [{"image", "c2w" 4x4, "K"?}], "image_wh"?}`; `{section}` 치환, 상대 경로는 프로젝트 기준, 없으면 `sections/<s>/external`(manifest.json·poses.json 이 있을 때) 또는 poses 단계 출력 `sections/<s>/external/lingbot`)를 특징점 **전에** 읽어
 못 읽거나 사진의 `external_min_frac`(0.5) 미만이면 실패 → feature_extractor → sequential(위와 같음)
-→ **바깥 자세 고치기**(`register.external_clean`, 기본 켬, 12-04, `colmap/excursion.py`): 순번 이웃 걸음이 둘레 중앙 걸음 x 6(위치) 또는 max(20°, 둘레 회전 속도 x 5)(회전)
-넘게 튀어 들어갔다가 되돌려 나오는 구간(위치 e + l ≈ 0 또는 회전 Q_l Q_e ≈ I, 짧은 짝부터). `external_clean_db`(기본 켬)면 db.db 앞뒤 짝(순번 3 안, inlier 30 이상) 일치점 상대 회전과
+→ **바깥 자세 고치기**(`register.external_clean`, 기본 끔, `colmap/excursion.py`): 순번 이웃 걸음이 둘레 중앙 걸음 x 6(위치) 또는 max(20°, 둘레 회전 속도 x 5)(회전)
+넘게 튀어 들어갔다가 되돌려 나오는 구간(위치 e + l ≈ 0 또는 회전 Q_l Q_e ≈ I, 짧은 짝부터). `external_clean_db`(기본 끔)면 db.db 앞뒤 짝(순번 3 안, inlier 30 이상) 일치점 상대 회전과
 바깥 자세 상대 회전이 10° 넘게 다르고 그 경계를 걸친 짝의 75% 이상이 다른 걸음도 회전 튐으로. 12장 이하 구간 → 앞뒤 정상 자세로 보간(`recover.predict`, 원본 프레임 번호 비율),
 더 긴 구간(사진 30% 까지, 들어가고 나오는 튐이 40°·둘레 걸음 12배 넘음) → uncertain: 동선 맞춤·짝 후보·짝 정리 기준·초기 모델에서 빼고, 보간·uncertain 이 있으면 마무리(ba·windowed) BA 전에 `image_registrator` → `point_triangulator`(`external/pre_registered`, `kept_reg`)로 먼저 붙임 (남은 것은 앞뒤 프레임 재정합).
 보간한 사진도 짝 정리 기준에서 뺌 (그 짝은 남김) → 바깥 자세를 동선에 맞춤(`pose_compare.align_to_priors` =

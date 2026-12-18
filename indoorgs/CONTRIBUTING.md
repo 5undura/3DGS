@@ -26,7 +26,7 @@ python -m pytest -q
 - One change per pull request. Add a test for a fix and a line to `CHANGELOG.md`.
 - Option names of external tools must come from their `--help` output, not from memory.
 - Windows `.bat` files must stay ASCII with CRLF line ends (a test checks this).
-- `CONTRACT.md` describes each stage's inputs and outputs; update it when a file name or field changes.
+- `CONTRACT_EN.md` (English) and `CONTRACT.md` (Korean) describe each stage's inputs and outputs; update both when a file name or field changes.
 - New stage behaviour that changes results should be off by default until it is measured on real data.
 
 ## License

@@ -97,7 +97,7 @@ redistributed; download it yourself from Hugging Face after accepting its terms,
 pip install -e ".[all,dev]"
 PYTHONPATH=src python -m pytest -q          # ~760 tests with fake COLMAP / Brush, a few minutes
 ```
-File formats and stage contracts: [CONTRACT.md](CONTRACT.md). How to report problems and send changes:
+File formats and stage contracts: [CONTRACT_EN.md](CONTRACT_EN.md) (한국어 [CONTRACT.md](CONTRACT.md)). How to report problems and send changes:
 [CONTRIBUTING.md](CONTRIBUTING.md). Release notes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License

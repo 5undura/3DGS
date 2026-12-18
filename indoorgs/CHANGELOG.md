@@ -6,6 +6,9 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- `CONTRACT_EN.md`: English stage/file/coordinate contract, exported; CONTRACT.md defaults corrected
+  (`merge.seam_max_yaw` 2°, `seam_max_shift` 0.5 m, `register.external_clean*` off, `train.flat_seed` on,
+  `walls.detect` auto).
 - `docs/TECH_REPORT_EN.md`: English technical report (current defaults noted where they changed since the
   measurements), linked from README, QUICKSTART and USAGE_EN.
 - Review 16 fixes: `status` prints one `--rerun` hint per section (the earliest changed stage; it redoes the
