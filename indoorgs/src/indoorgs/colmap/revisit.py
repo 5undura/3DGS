@@ -58,13 +58,20 @@ def seq_no(name: str) -> int | None:
         return None
 
 
+def ro_uri(db_path) -> str:
+    """Read-only SQLite URI for a path. Percent-encoded: a '#' or '%' in a folder name ('scan #2') otherwise cut the
+    URI, so SQLite opened a new empty file next to the folder (review 14)."""
+    from urllib.parse import quote
+    return "file:" + quote(Path(db_path).resolve().as_posix(), safe="/:") + "?mode=ro"
+
+
 def read_pairs(db_path: Path, cam: cmodel.Camera, min_inliers: int = 15, min_gap: int = 0,
                cameras: dict | None = None) -> PairData:
     """Pairs in DB two_view_geometries with >= min_inliers inliers and name-order gap > min_gap + keypoints of those
     images. cameras: {camera_id: Camera} of the model (photo folders with one camera per lens, P14-4); keypoints of an
     image whose DB camera_id is in it are undistorted with that camera, the rest with cam."""
     cv = {None: camera_to_cv(cam)}
-    uri = f"file:{Path(db_path).resolve().as_posix()}?mode=ro"
+    uri = ro_uri(db_path)
     with closing(sqlite3.connect(uri, uri=True)) as c:
         cam_of = dict(c.execute("SELECT image_id, camera_id FROM images"))
         names = dict(c.execute("SELECT image_id, name FROM images"))

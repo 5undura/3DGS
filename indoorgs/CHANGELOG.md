@@ -34,6 +34,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
 
 ### Other changes (12-17)
+- Revisit check: the read-only database URI is percent-encoded, so a `#` or `%` in a folder name no longer opens an
+  empty database beside the project.
 - `docs/SETTINGS.md`: every project.yaml key with its default, allowed values and notes, generated from
   `config.py` by `scripts/settings_reference.py` (a test fails when it is out of date). Linked from README and QUICKSTART.
 - Review 13 fixes (stages after registration):

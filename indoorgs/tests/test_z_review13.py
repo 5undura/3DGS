@@ -358,3 +358,20 @@ def test_report_shows_final_qa_link_and_is_rebuilt_after_a_failure(tmp_path, mon
     monkeypatch.setattr(base, "all_stages", lambda: [Bad(), Report()])
     assert not base.run_all(p, echo=None)
     assert p.report.exists() and "Final result and QA" in p.report.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("folder", ["scan #2", "100%25 done", "복도 1"])
+def test_read_only_db_uri_survives_odd_folder_names(tmp_path, folder):
+    """review 14 #6: a '#' in the path cut the URI (empty DB opened beside the folder); '%25' failed to open."""
+    import sqlite3
+    from contextlib import closing
+    from indoorgs.colmap.revisit import ro_uri
+    d = tmp_path / folder
+    d.mkdir()
+    with closing(sqlite3.connect(d / "db.db")) as c:
+        c.execute("CREATE TABLE images (image_id INTEGER, name TEXT)")
+        c.execute("INSERT INTO images VALUES (1, 'a.jpg')")
+        c.commit()
+    with closing(sqlite3.connect(ro_uri(d / "db.db"), uri=True)) as c:
+        assert c.execute("SELECT name FROM images").fetchall() == [("a.jpg",)]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [folder]
