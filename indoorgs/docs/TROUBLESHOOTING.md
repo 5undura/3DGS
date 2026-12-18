@@ -11,7 +11,7 @@ same command with `--debug` to get the full traceback, and include it when you o
 | `check` says COLMAP version is not 4.2.1 | Other versions may name options differently. Use 4.2.1 if a stage fails with an unknown-option error. |
 | `check` says Brush version is not 0.3.0 / `missing options` | Brush renamed options after 0.3.0 (e.g. `--total-steps`). Use the 0.3.0 release. |
 | `python` opens the Microsoft Store (Windows) | Settings → Apps → App execution aliases → turn off python. Or install from python.org with "Add to PATH". |
-| `pip install -e indoorgs` fails offline (cannot fetch setuptools) | Install the build tools first while online: `pip install "setuptools>=77" wheel`, then `pip install --no-build-isolation -e indoorgs`. |
+| `pip install -e .` fails offline (cannot fetch setuptools) | Install the build tools first while online: `pip install "setuptools>=77" wheel`, then `pip install --no-build-isolation -e .` (in the `indoorgs` folder). |
 | Paths with non-English characters fail | Use an English-only project path (COLMAP and some tools still mishandle them on Windows). |
 
 ## Before / during the run

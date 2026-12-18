@@ -2,7 +2,7 @@
 
 English version of [CONTRACT.md](CONTRACT.md) (Korean). Where they differ, the code is right.
 
-These are the agreements fixed before several agents work at the same time. As long as everyone keeps the **folder layout, file formats and function shapes** written here, modules do not need to know each other's code. If something has to change, edit this document first and tell every contributor. For the overall picture, see [README.md](README.md) and [docs/TECH_REPORT_EN.md](docs/TECH_REPORT_EN.md).
+This is the contract between the pipeline's parts. As long as every part keeps the **folder layout, file formats and function shapes** written here, modules do not need to know each other's code. If something has to change, edit this document first and tell every contributor. For the overall picture, see [README.md](README.md) and [docs/TECH_REPORT_EN.md](docs/TECH_REPORT_EN.md).
 
 ## 1. Code location
 

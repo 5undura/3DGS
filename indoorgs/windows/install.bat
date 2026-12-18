@@ -1,13 +1,14 @@
 @echo off
 rem IndoorGS install (double-click).
 rem Makes a private Python environment indoorgs\.venv and installs IndoorGS into it:
-rem pip install -e indoorgs[all]  (all = gui, space, fill). An older install at <parent>\.venv is reused.
+rem pip install -e indoorgs[all]  (all = gui, space, fill). An older IndoorGS install at <parent>\.venv is reused.
 rem Nothing is installed system-wide. Python itself must be installed by you.
 setlocal
 for %%I in ("%~dp0..") do set "PKG=%%~fI"
 for %%I in ("%PKG%\..") do set "REPO=%%~fI"
 set "VENV=%PKG%\.venv"
-if not exist "%VENV%\Scripts\python.exe" if exist "%REPO%\.venv\Scripts\python.exe" set "VENV=%REPO%\.venv"
+rem only a parent venv that already has IndoorGS in it (never an unrelated venv next to a fresh clone)
+if not exist "%VENV%\Scripts\python.exe" if exist "%REPO%\.venv\Scripts\indoorgs.exe" set "VENV=%REPO%\.venv"
 set "VPY=%VENV%\Scripts\python.exe"
 
 if not exist "%PKG%\pyproject.toml" goto :no_pkg
@@ -39,9 +40,10 @@ echo [2/2] Installing IndoorGS into the venv. First time takes a few minutes...
 if errorlevel 1 goto :fail
 echo.
 echo Done. Next:
+echo   0. "%VENV%\Scripts\indoorgs.exe" get-tools  - download COLMAP and Brush into C:\tools (skip if you have them)
 echo   1. new_project.bat  - make a project folder
 echo   2. IndoorGS.bat     - open the screen; or drag a project folder onto it
-echo Guide: docs\QUICKSTART.md (English), docs\USAGE.md (Korean)
+echo Guide: docs\QUICKSTART.md (English), docs\USAGE_EN.md (English), docs\USAGE.md (Korean)
 pause
 exit /b 0
 

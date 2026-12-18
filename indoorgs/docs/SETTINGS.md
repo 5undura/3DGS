@@ -61,7 +61,7 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 8gb / auto. auto (nvidia-smi
 | `matcher` | `sequential` | exhaustive / sequential | sequential \| exhaustive |
 | `mapper` | `incremental` | global / incremental | incremental \| global  (corridor 1 test: global is unusable) |
 | `use_floorplan_prior` | `true` |  | only meaningful when plan.json + path.json exist |
-| `min_registered_frac` | `0.7` |  | below this share of frames in the model used (or with 2+ models of >= 10 images) the register log, report and qa say the section is only partly registered (P14-1: white walls / unordered photos split the model) |
+| `min_registered_frac` | `0.7` |  | below this share of frames in the model used (or with 2+ models of >= 10 images) the register log, report and qa say the section is only partly registered (white walls / unordered photos can split the model) |
 | `camera_model` | `OPENCV` |  | see `min_registered_frac` |
 | `extract_args` | `[]` |  | Extra COLMAP options appended as-is for features·matching (e.g. testing learned features ALIKED·LightGlue; only names confirmed with -h on the PC). extract_args -> feature_extractor, match_args -> all *_matcher and matches_importer. Changing them redoes features from scratch (db.db is moved aside) |
 | `match_args` | `[]` |  | see `extract_args` |
@@ -99,9 +99,9 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 8gb / auto. auto (nvidia-smi
 | `fold_resid_m` | `1.0` |  | fold: median prior-fit residual (m) exceeds max(this, 2.5 x sigma_xy) |
 | `fold_teleports` | `5` |  | fold: teleports at least this many (v4 good incremental 0·global 0~6, folded mostly 9~15. 0 = off) |
 | `fold_rot_frac` | `0.2` |  | fold: fraction of frames rotated over 30° from pass-1 reference poses exceeds this |
-| `mode` | `two_pass` | anchored / external / self / two_pass | Route-anchored registration (experimental, experiments/anchored/RESULTS.md, colmap/anchored.py). Only with position priors. two_pass = flow above as-is (default). anchored = fix poses first from route position + route heading (yaw) + gimbal level, match only pairs near the route -> fixed-pose triangulation -> finish (anchored_finish). No incremental SfM self (experimental, P14-1, no floor plan or route needed): a COLMAP pass on neighbor pairs only gives the poses the external flow below uses (far pairs checked against them), see stages/register.py _self_poses two_pass \| anchored \| external (external poses, below) \| self |
+| `mode` | `two_pass` | anchored / external / self / two_pass | Route-anchored registration (experimental, experiments/anchored/RESULTS.md, colmap/anchored.py). Only with position priors. two_pass = flow above as-is (default). anchored = fix poses first from route position + route heading (yaw) + gimbal level, match only pairs near the route -> fixed-pose triangulation -> finish (anchored_finish). No incremental SfM self (experimental, no floor plan or route needed): a COLMAP pass on neighbor pairs only gives the poses the external flow below uses (far pairs checked against them), see stages/register.py _self_poses two_pass \| anchored \| external (external poses, below) \| self |
 | `self_bridge_pairs` | `1500` |  | mode self: far pairs matched between parts of the neighbor-pair pass that share no image (joined via 3D points) |
-| `self_stride` | `1` |  | mode self: every Nth image in the neighbor-pair pass (1 = all; on the synthetic corridor 3 left pieces too small to join, FABLE_QUEUE P14-1) |
+| `self_stride` | `1` |  | mode self: every Nth image in the neighbor-pair pass (1 = all; on the synthetic corridor 3 left pieces too small to join) |
 | `anchored_max_dist_m` | `6.0` |  | pair candidates: route-position horizontal distance within this (seq_overlap neighbors already matched sequentially) |
 | `anchored_max_yaw_deg` | `60.0` |  | pair candidates: yaw (view direction) difference within this |
 | `anchored_pairs_per_image` | `30` |  | pair candidates: max nearest per image |

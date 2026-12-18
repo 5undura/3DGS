@@ -2,33 +2,19 @@
 
 From videos to one building PLY. Every project.yaml setting: [SETTINGS.md](SETTINGS.md). Step-by-step Windows GUI guide: [USAGE_EN.md](USAGE_EN.md) (Korean: [USAGE.md](USAGE.md)).
 
-## 1. Install the tools
+## 1. Install IndoorGS
 
-| Tool | Version | Where |
-|---|---|---|
-| Python | 3.10+ | python.org (Windows: tick "Add python.exe to PATH") |
-| COLMAP | 4.2.1 (CUDA build) | Windows: github.com/colmap/colmap releases. Linux: build from source ([TOOLS_PIN.md](TOOLS_PIN.md#linux)) |
-| Brush | 0.3.0 | github.com/ArthurBrussee/brush releases (`brush_app.exe` / `brush_app`) |
-| NVIDIA driver | recent | `nvidia-smi` should work in a terminal |
-
-Shortcut: `indoorgs get-tools` downloads these exact COLMAP and Brush builds from their release pages, checks the
-SHA256 against [TOOLS_PIN.md](TOOLS_PIN.md) and unpacks them into `C:\tools` (Linux: `~/tools`, Brush only). It
-never overwrites a folder that is already there.
-
-Put COLMAP and Brush anywhere. `C:\tools\...`, `~/tools`, `/opt`, `~/.local/bin` or a folder on PATH is found automatically. Other folders: pass
-`--search <folder>`, or on Windows set the environment variable `INDOORGS_TOOLS` to that folder.
-
-## 2. Install IndoorGS
+You need Python 3.10+ (python.org; on Windows tick "Add python.exe to PATH"), an NVIDIA GPU with a recent driver
+(`nvidia-smi` should work in a terminal) and git. Get the code (the package is on the `indoorgs` branch, in the
+`indoorgs/` folder):
+```
+git clone -b indoorgs https://github.com/5undura/3DGS.git
+```
 
 **Windows (no terminal)**: double-click `windows\install.bat`. It makes a private Python environment in
 `indoorgs\.venv` and installs everything there. Nothing is installed system-wide. To type the `indoorgs` commands
 below in a terminal afterwards, first run `indoorgs\.venv\Scripts\activate` (or call
 `indoorgs\.venv\Scripts\indoorgs.exe` directly). The double-click scripts in `windows\` need neither.
-
-Get the code first (the package is on the `indoorgs` branch, in the `indoorgs/` folder):
-```
-git clone -b indoorgs https://github.com/5undura/3DGS.git
-```
 
 **Terminal (Windows or Linux)**:
 ```
@@ -37,6 +23,27 @@ python -m venv .venv
 .venv\Scripts\activate          # Linux: source .venv/bin/activate
 pip install -e ".[all]"
 ```
+
+## 2. Get COLMAP and Brush
+
+```
+indoorgs get-tools
+```
+downloads the exact COLMAP and Brush builds below from their release pages, checks the SHA256 against
+[TOOLS_PIN.md](TOOLS_PIN.md) and unpacks them into `C:\tools` (Linux: `~/tools`, Brush only). It never overwrites a
+folder that is already there. (Windows without a terminal: `indoorgs\.venv\Scripts\indoorgs.exe get-tools`.)
+
+| Tool | Version | Where |
+|---|---|---|
+| COLMAP | 4.2.1 (CUDA build) | Windows: github.com/colmap/colmap releases. Linux: build from source ([TOOLS_PIN.md](TOOLS_PIN.md#linux)) |
+| Brush | 0.3.0 | github.com/ArthurBrussee/brush releases (`brush_app.exe` / `brush_app`) |
+
+Or put them anywhere yourself. `C:\tools\...`, `~/tools`, `/opt`, `~/.local/bin` or a folder on PATH is found
+automatically. Other folders: pass `--search <folder>`, or on Windows set the environment variable `INDOORGS_TOOLS`
+to that folder.
+
+Linux is **experimental**: the test suite runs there, but a full real run has not been done yet, and COLMAP with CUDA
+has to be built from source.
 
 ## 3. Make a project
 
@@ -84,7 +91,8 @@ brush    : ok (version 0.3.0)  C:/tools/brush/brush_app.exe
 lichtfeld: optional, not set
 GPU      : 12 GB (nvidia-smi), gpu_profile auto: ...
 all required items ok
-``` Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
+```
+Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
 
 ## 5. Run
 
@@ -118,7 +126,7 @@ https://superspl.at/editor (runs in the browser, nothing installed), or use `ind
 Results. Coordinates: floor at z = 0, z up; metres when a floor plan or `scale.known_length` was given, otherwise
 estimated from camera height (`register.route_free_camera_height`, 1.4 m).
 
-**Walls without a floor plan** (default since 12-17): IndoorGS finds walls, floor and ceiling in each section and
+**Walls without a floor plan** (on by default): IndoorGS finds walls, floor and ceiling in each section and
 starts training with flat seed Gaussians on them, which cuts see-through white walls. It was checked on one building
 (gimbal video) only. Walls not at right angles are skipped; glass, mirrors or large furniture fronts can be taken for
 a wall: check `sections/<s>/walls/planes.json` (`detect`) and the result, and set `walls: {detect: off}` if it looks

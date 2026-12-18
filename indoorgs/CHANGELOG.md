@@ -6,6 +6,9 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- Release check (review 17): QUICKSTART order fixed (install IndoorGS, then `get-tools`) and a broken code fence
+  that swallowed the rest of the page; `get-tools` named in README, install.bat and init; Linux marked
+  experimental; install.bat reuses a parent `.venv` only if IndoorGS is already in it.
 - `CONTRACT_EN.md`: English stage/file/coordinate contract, exported; CONTRACT.md defaults corrected
   (`merge.seam_max_yaw` 2°, `seam_max_shift` 0.5 m, `register.external_clean*` off, `train.flat_seed` on,
   `walls.detect` auto).

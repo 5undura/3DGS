@@ -45,6 +45,7 @@ Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TE
 
 ## Requirements
 
+- Windows 10/11 (validated). Linux is experimental: tests pass, no full real run yet, COLMAP must be built with CUDA
 - Python 3.10+
 - NVIDIA GPU. Per-section training fits in 8 GB; the whole-building splat budget scales with memory
   (`gpu_profile: auto`, 32 GB → 15M splats measured; smaller budgets are estimates).
@@ -66,6 +67,7 @@ See **[docs/QUICKSTART.md](docs/QUICKSTART.md)** (every setting: [docs/SETTINGS.
 ```
 git clone -b indoorgs https://github.com/5undura/3DGS.git && cd 3DGS/indoorgs   # the package lives on the indoorgs branch
 pip install -e ".[all]"                    # Windows: double-click windows\install.bat
+indoorgs get-tools                         # pinned COLMAP + Brush into C:/tools (Linux ~/tools: Brush only)
 indoorgs init D:/scan/my_building --images D:/photos/room   # or --video D:/videos/1.mp4 (repeat per section); finds COLMAP / Brush
 indoorgs check D:/scan/my_building         # tools, videos, GPU
 indoorgs run D:/scan/my_building           # result: joint/building.ply (one section: merged/building.ply), qa.json, report.html
@@ -95,7 +97,7 @@ redistributed; download it yourself from Hugging Face after accepting its terms,
 
 ```
 pip install -e ".[all,dev]"
-PYTHONPATH=src python -m pytest -q          # ~760 tests with fake COLMAP / Brush, a few minutes
+PYTHONPATH=src python -m pytest -q          # ~1,000 tests with fake COLMAP / Brush, a few minutes
 ```
 File formats and stage contracts: [CONTRACT_EN.md](CONTRACT_EN.md) (한국어 [CONTRACT.md](CONTRACT.md)). How to report problems and send changes:
 [CONTRIBUTING.md](CONTRIBUTING.md). Release notes: [CHANGELOG.md](CHANGELOG.md).

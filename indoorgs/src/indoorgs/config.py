@@ -74,7 +74,7 @@ class RegisterCfg:
     mapper: str = "incremental"      # incremental | global  (corridor 1 test: global is unusable)
     use_floorplan_prior: bool = True  # only meaningful when plan.json + path.json exist
     # below this share of frames in the model used (or with 2+ models of >= 10 images) the register log, report and qa
-    # say the section is only partly registered (P14-1: white walls / unordered photos split the model)
+    # say the section is only partly registered (white walls / unordered photos can split the model)
     min_registered_frac: float = 0.7
     camera_model: str = "OPENCV"
     # Extra COLMAP options appended as-is for features·matching (e.g. testing learned features ALIKED·LightGlue; only
@@ -179,13 +179,13 @@ class RegisterCfg:
     # position priors. two_pass = flow above as-is (default). anchored = fix poses first from route position + route
     # heading (yaw) + gimbal level, match only pairs near the route -> fixed-pose triangulation -> finish
     # (anchored_finish). No incremental SfM
-    # self (experimental, P14-1, no floor plan or route needed): a COLMAP pass on neighbor pairs only gives the poses
+    # self (experimental, no floor plan or route needed): a COLMAP pass on neighbor pairs only gives the poses
     # the external flow below uses (far pairs checked against them), see stages/register.py _self_poses
     mode: str = "two_pass"             # two_pass | anchored | external (external poses, below) | self
     # mode self: far pairs matched between parts of the neighbor-pair pass that share no image (joined via 3D points)
     self_bridge_pairs: int = 1500
     # mode self: every Nth image in the neighbor-pair pass (1 = all; on the synthetic corridor 3 left pieces too small
-    # to join, FABLE_QUEUE P14-1)
+    # to join)
     self_stride: int = 1
     # pair candidates: route-position horizontal distance within this
     # (seq_overlap neighbors already matched sequentially)

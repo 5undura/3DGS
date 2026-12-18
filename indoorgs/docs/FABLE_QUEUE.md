@@ -184,6 +184,12 @@
 - 965ba73: TOOLS_PIN 의 COLMAP 4.2.1·Brush 0.3.0 zip 을 받아 SHA256 확인 뒤 풂. 클라우드는 가짜 다운로드로만 시험함.
 - 할 일: 새 빈 폴더로 `indoorgs get-tools --dest D:\tmp\tools_test` (C:\tools 는 건드리지 않게). 확인할 것: (1) 두 zip 의 SHA256 ok 줄, (2) 출력 경로가 `colmap-4.2.1\...\COLMAP.bat`·`brush-0.3.0\...\brush_app.exe`, (3) 그 경로로 `indoorgs check` 가 버전 ok, (4) 한 번 더 실행하면 "already exists (kept)" 만 나오고 다시 받지 않음. 끝나면 D:\tmp\tools_test 는 지워도 됨(이 확인용으로 새로 만든 것).
 
+### P35. 저장소 검토 17회차: 공개본 준비 상태 (클라우드 Fable 서브에이전트, 12-19, export_public 결과물을 처음 쓰는 사람처럼, 공개본에서 pytest 1006 통과/23 건너뜀)
+- 판정: 코드 경로는 멀쩡, 문서·흔적 때문에 "아직". 라이선스는 일관됨.
+- 고침 (클라우드, 12-19): QUICKSTART 닫는 ``` 뒤 문장 때문에 5절부터 끝까지 코드 블록으로 보이던 것, 설치 순서(get-tools 가 설치 전에 나옴) → 1 IndoorGS 설치, 2 get-tools; README 빠른 시작·install.bat 끝 안내·init "not found" 에 get-tools; Linux 는 experimental 로 표시; install.bat 이 상위 폴더 .venv 를 쓰는 조건을 "그 안에 indoorgs.exe 가 있을 때"로 좁힘(새 clone 옆 남의 venv 에 설치하던 위험); 만든 project.yaml 머리말 CONTRACT_EN.md; TROUBLESHOOTING `pip install -e .`; SETTINGS 에 FABLE_QUEUE 문구; "default since 12-17"; README 테스트 수; CONTRACT_EN 첫 문단; CONTRACT.md 깨진 링크.
+- 남은 것 (클라우드, 다음 주기): (a) 한국어 USAGE.md·TECH_REPORT.md 가 공개본에 없는 experiments/*/RESULTS*.md·PC_CHECKLIST·SUBMISSION_DRAFT 를 가리킴, (b) 코드 주석 약 50곳이 내보내지 않는 파일(3_train/, tools/, docs/REVIEW_*) 언급, Fable/CLAUDE 언급 10곳, (c) `lingbot.py:242` 가 `<drive>/3DGS/lingbot` 를 찾음("시험 PC 와 같게"), (d) experiments 스크립트: seethrough/run.py·lingbot/depth_synth.py 가 공개본에서 import 실패, 7개가 한국어 docstring·--help → 번역 또는 빼고 "지원 안 함" README, (e) `_vendor/flashinfer_shim` 한국어 오류 문구, pyproject 주석, examples/demo 한국어, (f) test_y_import_layout 15개가 공개본에선 layout_v4.json 이 없어 전부 건너뜀 → 합성 fixture, (g) GUI 가 three.js 를 jsdelivr CDN 에서 받음 → README 에 적거나 같이 싣기, (h) experiments/room_place/learned_reloc.py 의 romatch 라이선스 표기.
+- **사용자 결정**: "teammate/팀원" 12곳(P22-3), splat-repair 라이선스가 정말 Apache-2.0 인지 출처 확인, 공개 저장소 이름·주소(R1·R6).
+
 ### P34. 저장소 검토 16회차: status `done*`·사진 폴더 경고 (bc7236d, 55bb161) (클라우드 Fable 서브에이전트, 12-18, 읽기 전용, 6건, 5건 재현)
 - 상태: **완료 (클라우드, 12-18)**. 심각한 것 없음. 고친 것: (1) `--rerun` 안내가 구간마다 여러 줄(뒤 단계를 또 돌림)·공백 경로 따옴표 없음·`--section` 뒤 건물 단계 안 돎 → 구간당 가장 앞 단계 1줄, 따옴표, "그 뒤 indoorgs run 으로 건물 다시" 안내. (2) 영상 파일 이름만 바꿔도 extract done* → done.json 에 크기·시각 기록, 같으면 같은 입력, 문구 "영상이 바뀐 경우에만". (3) 하위 폴더가 따로 구간이면 경고 → 다른 구간 폴더 제외. (4) RAW+JPG 짝에 "변환하라" → 같은 이름 JPG 있으면 안 셈, iPhone 안내는 HEIC 일 때만. (5) macOS `._` 파일 → 숨김 파일 무시(list_photos 도). (6) GUI 단계 표에 `Done*`·이유 툴팁. 사소: check 가 HEIC 만 있는 폴더 이름 댐, AVIF·BMP 추가.
 

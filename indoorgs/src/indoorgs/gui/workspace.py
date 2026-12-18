@@ -22,7 +22,7 @@ VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".mts", ".m2ts", ".webm"}
 PLACEHOLDER = "video1"
 
 NEW_TEMPLATE = """\
-# IndoorGS project settings (created by the GUI). Format: indoorgs/CONTRACT.md
+# IndoorGS project settings (created by the GUI). Format: CONTRACT_EN.md, docs/SETTINGS.md
 tools:
   colmap: null               # path to COLMAP 4.2.1 (set it if auto-detection did not find it)
   brush: null                # path to Brush 0.3.0

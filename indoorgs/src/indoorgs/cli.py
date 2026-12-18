@@ -29,7 +29,7 @@ def colmap_version(exe: str) -> tuple[str, bool]:
     return (m.group(1) if m else ""), ("pose_prior_mapper" in r.text)
 
 TEMPLATE = """\
-# IndoorGS project settings. Format: indoorgs/CONTRACT.md
+# IndoorGS project settings. Format: CONTRACT_EN.md, docs/SETTINGS.md
 tools:
   colmap: null               # path to COLMAP 4.2.1 (COLMAP.bat on Windows, colmap on Linux)
   brush: null                # path to Brush 0.3.0 (brush_app.exe / brush_app)
@@ -132,7 +132,7 @@ def cmd_init(a) -> int:
     for name in ("colmap", "brush", "lichtfeld"):
         if found[name]:
             text = td.set_tool_line(text, name, found[name])
-        why = "optional" if name == "lichtfeld" else "required: install it (docs/QUICKSTART.md) and set tools: " + name
+        why = "optional" if name == "lichtfeld" else "required: run `indoorgs get-tools`, then init again; or install it yourself and set tools: " + name
         print(f"{name:9}: {'found ' + found[name] if found[name] else f'not found ({why})'}")
     from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial): C:/3DGS/lingbot etc. + --search
     lbf = lb.discover(getattr(a, "search", None) or [])
