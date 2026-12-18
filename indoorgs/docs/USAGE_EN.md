@@ -3,7 +3,7 @@
 English version of [USAGE.md](USAGE.md) (Korean).
 
 **Summary**: run `windows\install.bat` once → make a project with `windows\new_project.bat` → open the app with `windows\IndoorGS.bat` → drag the evacuation-plan photo and the videos onto the window → draw the route you walked → **Build ▶** → **View Result**.
-Everything works by double-clicking; no terminal needed. Tested on real data: one building (captured twice), Windows + RTX 5090/5070 ([TECH_REPORT.md](TECH_REPORT.md), Korean). Short English guide: [QUICKSTART.md](QUICKSTART.md).
+Everything works by double-clicking; no terminal needed. Tested on real data: one building (captured twice), Windows + RTX 5090/5070 ([TECH_REPORT_EN.md](TECH_REPORT_EN.md)). Short English guide: [QUICKSTART.md](QUICKSTART.md).
 
 ## 1. Install
 

@@ -1,5 +1,7 @@
 # IndoorGS 기술보고서
 
+영어판: [TECH_REPORT_EN.md](TECH_REPORT_EN.md)
+
 실내 촬영 영상을 한 건물 좌표의 3D Gaussian Splatting(PLY) 으로 만드는 파이프라인.
 
 - 작성: 2026-12-14

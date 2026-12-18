@@ -10,7 +10,7 @@ look-alike corridors. Output is meant for VR (Unity) and web viewers.
 > full real run. Phone video, photo folders and projects without a floor plan are supported but so far tested only
 > on synthetic data. Expect rough edges and please report them.
 
-Windows GUI guide: [docs/USAGE_EN.md](docs/USAGE_EN.md) · 한국어: [docs/USAGE.md](docs/USAGE.md) · 기술보고서 [docs/TECH_REPORT.md](docs/TECH_REPORT.md) ·
+Windows GUI guide: [docs/USAGE_EN.md](docs/USAGE_EN.md) · 한국어: [docs/USAGE.md](docs/USAGE.md) · Technical report: [docs/TECH_REPORT_EN.md](docs/TECH_REPORT_EN.md) (한국어 [docs/TECH_REPORT.md](docs/TECH_REPORT.md)) ·
 개발 과정 [docs/RND_HISTORY.md](docs/RND_HISTORY.md)
 
 ## What it does
@@ -35,7 +35,7 @@ videos / photos ─► extract ─► register (COLMAP) ─► diagnose ─► t
 - **Resumable and safe**: finished stages are skipped; `--rerun <stage>` keeps previous results.
 - Local web UI (floor plan import from DXF/SVG/photo, route drawing, run, results), Windows double-click scripts.
 
-Measured on the validation building (details in `docs/TECH_REPORT.md`):
+Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TECH_REPORT_EN.md)):
 
 | | held-out PSNR | note |
 |---|---|---|
