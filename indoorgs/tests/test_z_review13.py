@@ -35,7 +35,16 @@ def test_cut_off_register_rerun_does_not_keep_old_training(tmp_path, monkeypatch
         cm.write_model(make_model(10, start=(100.0, 50.0, 1.4)), c.paths.data / "sparse" / "0")
         return StageResult(True, "new registration")
     monkeypatch.setattr(register.Register, "run", fake_register)
-    (ctx.paths.data / "images").mkdir(parents=True, exist_ok=True)   # Windows junction needs an existing folder
+    from indoorgs.stages import diagnose
+
+    def fake_diagnose(self, c):          # data_clean = data (the image-folder link is tested elsewhere)
+        from indoorgs.colmap.runner import move_aside
+        move_aside(c.paths.data_clean)
+        cm.write_model(cm.read_model(c.paths.data_model), c.paths.data_clean / "sparse" / "0")
+        schemas.write_json(c.paths.diagnose, {"version": 1, "excluded": [],
+                                              "input_model": model_identity(c.paths.data_model)})
+        return StageResult(True, "diagnosed")
+    monkeypatch.setattr(diagnose.Diagnose, "run", fake_diagnose)
     assert not run_all(p, until="train", echo=None, rerun="register")
     mode["v"] = "ok"
     lines = []
