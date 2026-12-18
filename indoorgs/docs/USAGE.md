@@ -97,9 +97,9 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 - **도면 불러오기**(끌어다 놓기 또는 메뉴): DXF·SVG 파일이나 도면 사진에서 방 초안을 만들어 겹쳐 보여 줌 → 이대로 쓰기(바꾸기) / 더하기 / 취소. 사진 속 도면 네 모서리는 자동으로 찾고, 틀리면 "사진이 비뚤면: 네 모서리 찍기". 사진은 완전 자동이 아니라 초안이니 박스로 다듬기.
   **실제 길이는 몰라도 됩니다** — 크기는 자동으로 맞춥니다 (아래 "크기는 자동")
 - 사진(비상대피도 등)은 복도·방을 영역으로 나눠 박스 초안을 만듦: 복도(청록, ㄱ·T 자는 박스 여러 개)·방(보라)·믿음 %(60% 미만 주황)·문.
-  초안 방을 클릭해 **삭제**(Delete) / **촬영 안 함** 표시 / **복도↔방** 바꾸기, **믿음 낮은 것 지우기**.
+  초안 방을 클릭해 **삭제**(Delete) / **Make Room·Make Corridor**(복도↔방) 바꾸기, **믿음 낮은 것 지우기**.
   빠진 방은 **자동 방 찾기(W)**(벽 안쪽을 채움, 벽이 끊긴 곳은 직접 그리기). 촬영 안 한 방은 남겨도 됨(벽 단계는 카메라 있는 방만 씀).
-  예전 방식은 "실제 길이를 아시면 (선택)" 안의 "예전 방식 (이진화)"
+  예전 방식은 "Advanced: Known Dimensions" 안의 "Legacy (binarize)"
 - 레이어 "도면" 을 누르면 속성에 **검사** 목록(방 겹침, 벽 위에 없는 문 등, 알림에도 나옴). 누르면 그 방·문이 선택됨
 - 자동 저장 → `floorplan\plan.json`
 
@@ -109,7 +109,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 - 영상으로 다시 맞춤: 정합 뒤 **바닥에서 카메라까지 높이**를 재서 들고 찍은 높이(동선 `camera_height`, 기본 1.4 m)와 비교 → 합치기(merge)에서
   `merged\building.ply` 크기를 고칩니다. 로그·report 에 "영상으로 크기 맞춤: … ×0.83 (±8%)" 처럼 한 줄. 자세한 값은 `merged\layout.json` `scale`, 구간 `colmap\register.json` `scale_cue`.
 - 정확도는 **들고 찍은 높이를 얼마나 잘 아느냐**에 달림: 실제 1.3 m 인데 1.4 로 두면 약 7% 크게. 키·자세에 맞게 동선 화면 카메라 높이를 넣으면 더 정확 (`project.yaml` `scale.camera_height_sigma` 기본 0.12 m)
-- 실제 길이를 알면 (선택): 불러오기 "실제 길이를 아시면 (선택)" 에서 도면 가로·세로를 넣거나, 초안에서 **두 점 재기**(대피도의 "20m" 화살표도 쓸 수 있음).
+- 실제 길이를 알면 (선택): 불러오기의 "Advanced: Known Dimensions" 에서 도면 가로·세로(Plan Width (m), Plan Height (m)) 또는 px / m 를 넣는다.
   그러면 `"measured"` → 영상으로 고치지 않음 (예전 그대로, 카메라 높이는 확인용으로만 기록)
 - 끄기: `project.yaml` 에 `scale: {auto: false}`. 원리·숫자: `experiments/scale_auto/RESULTS.md`
 - **줄자로 잰 길이가 있으면 (선택, 가장 정확)**: `project.yaml` 에 적으면 합치기가 카메라 높이·도면 추정 대신 그것으로 크기를 맞춤.
@@ -183,7 +183,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 - 괄호 단계는 공간 + 동선이 있어 도면 좌표로 정합됐을 때만 돎. 벽 평탄화는 `project.yaml` 의 `walls:` 로 끄고 켬.
   **기본값 (11-28, `experiments/wall_ab/RESULTS2.md`)**: `enabled`·`seed` 켬 (면 맞추기 + 면 위 초기 점 = 확실한 이득),
   `repair`·`remove_behind` 는 **끔**. `snap`·`flatten`(벽에 붙이고 납작하게)도 **기본 끔** (11-29: 예전엔 finetune+Brush+seed 면 자동으로 켰지만
-  근거가 mini3dgs 1회 +0.24 dB 로 잡음 수준). 켜려면 `walls: {snap: true, flatten: true}` + finetune (아래 사다리 ③). 고치기만 하고 재학습 안 하면 손해 (−4.4 dB).
+  근거가 mini3dgs 1회 +0.24 dB 로 잡음 수준). 켜려면 `walls: {snap: true, flatten: true}` + finetune (Brush 는 기본 켜짐). 고치기만 하고 재학습 안 하면 손해 (−4.4 dB).
   `plan_align` (기본 켬): 마주 보는 맞춘 면 쌍(옆 벽 둘, 바닥-천장, 끝 벽 둘)으로 모델 → 도면 닮음 변환(축척·기울기·위치)을 다시 맞춰
   `walls\planes.json` `plan_align` 에 적고, **합치기 때 그 구간 PLY 에 곱함** (줄자 도면이 그린 동선보다 정확하다고 봄). 학습·벽에 붙이기는 그대로.
   합성 복도: 동선 축척 오차 4.8% → 카메라 도면 오차 중앙 0.31 → 0.08 m. 도면 치수가 틀리면 그만큼 틀어지므로 줄자로 잰 도면일 때만 (아니면 `plan_align: false`)
