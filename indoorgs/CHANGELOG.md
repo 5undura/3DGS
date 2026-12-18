@@ -10,6 +10,11 @@ versions may change the project.yaml format (the changes are listed here).
   archives, checks SHA256 against docs/TOOLS_PIN.md, and unpacks them into C:/tools (Linux ~/tools, Brush only) where
   `init` finds them. Existing folders are kept, a wrong download is moved aside and never unpacked, archives with
   unsafe paths or links are refused.
+- get-tools review fixes: a cut-off download says so and leaves no file (was reported as tampering); an
+  interrupted unpack happens inside `_downloads` (skipped by tool search) and is cleaned up; a corrupt archive is a
+  clean error; an existing empty tool folder is an error; `--only colmap` on Linux says to build it; non-x86-64
+  machines are refused; the default folder follows %SystemDrive%. Tool search ranks COLMAP.bat before its own
+  bin/colmap.exe regardless of file times, so `init` picks what get-tools printed.
 
 ### Checks and CI (12-18)
 - `indoorgs run` names failed qa gates and warnings on the `result:` line.

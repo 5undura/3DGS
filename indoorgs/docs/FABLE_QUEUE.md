@@ -184,6 +184,10 @@
 - 965ba73: TOOLS_PIN 의 COLMAP 4.2.1·Brush 0.3.0 zip 을 받아 SHA256 확인 뒤 풂. 클라우드는 가짜 다운로드로만 시험함.
 - 할 일: 새 빈 폴더로 `indoorgs get-tools --dest D:\tmp\tools_test` (C:\tools 는 건드리지 않게). 확인할 것: (1) 두 zip 의 SHA256 ok 줄, (2) 출력 경로가 `colmap-4.2.1\...\COLMAP.bat`·`brush-0.3.0\...\brush_app.exe`, (3) 그 경로로 `indoorgs check` 가 버전 ok, (4) 한 번 더 실행하면 "already exists (kept)" 만 나오고 다시 받지 않음. 끝나면 D:\tmp\tools_test 는 지워도 됨(이 확인용으로 새로 만든 것).
 
+### P33. 저장소 검토 15회차: `get-tools` (965ba73) (클라우드 Fable 서브에이전트, 12-18, 읽기 전용, 9건, 8건 재현)
+- 상태: **완료 (클라우드, 12-18)**, tests/test_get_tools.py 에 11개 추가. 보안 문제(zip-slip·tar 링크) 없음, 실패 복구 쪽 문제였음.
+- 고친 것: (1) 끊긴 풀기가 C:/tools 안 `.unpacking` 에 반쪽 colmap.exe 를 남겨 init 이 그걸 고름 → `_downloads` 안에서 풀고 tool 검색이 `_downloads` 를 건너뜀, 실패하면 지움(우리 중간 산출물). (2) 연결이 끊겨 짧게 받으면 "변조" 로 알리고 415 MB `_bad_` 파일이 쌓임 → Content-Length 와 비교해 "cut off, 다시 실행". (3) 깨진 압축·풀기 OSError 가 "unexpected error" 로 → GetToolsError, Windows 이름 바꾸기 PermissionError 는 2초씩 5번 재시도. (4) get-tools 는 COLMAP.bat, init 은 수정 시각 탓에 bin/colmap.exe → find_tools 가 같은 설치(bin 은 부모로) 안에서는 TOOL_FILES 순서. (5) IncompleteRead·Ctrl-C 에 .part 남음 → 지움. (6) 거부한 압축이 빈 `.unpacking` 을 남김 → 검사 먼저. (7) Linux `--only colmap` 이 빌드 안내 없이 "no release" → 안내 먼저. (8) 빈 도구 폴더를 조용히 "kept" → 오류. (9) 기본 폴더 %SystemDrive%/tools, x86-64 아닌 기계 거부.
+
 ### P31. 저장소 검토 14회차: `register.period_repair` (3716f1b) (클라우드 Fable 서브에이전트, 12-18, 읽기 전용, 9건, 6건 재현)
 - 상태: **PC 할 일** (PC 가 만든 코드라 클라우드는 6 의 revisit.py 쪽만 고침: `revisit.ro_uri`). 재현 스크립트는 클라우드 scratchpad 에만 있음 — 아래 설명으로 충분하게 적음.
 - 1 [높음] 수용 문이 옳은 모델을 틀리게 옮겨도 통과. 합성: 사진 폴더에서 실제로 4.6 m 앞에 가서 30장 찍고 돌아옴(올바른 모델) → find_paired_jumps 가 왕복 점프를 밀린 덩어리로 봄 → 옮기면 두 층을 잇던 정상 트랙이 끊겨 점 4,594 → 6,021, 걸친 점 2,432 → 7, 재투영 0.364 → 0.361 → 적용(30장이 실제보다 4.6 m 어긋남). 관측 수는 181,863 → 164,412 (−10%). 옮기기 전 걸친 점 비율 53% (실측 런 0.6~1.8%). 제안: (a) 옮기기 전 걸친 점 비율 상한(수 %), (b) 총 관측 수가 줄면 거부, (c) 점 증가를 "같은 DB 로 원래 자세 재삼각측량" 대조군과 비교(재삼각측량만으로 실측 +7%), (d) 헛양성 대조 테스트. RESULTS.md 의 '헛양성 대조군' 미해결 항목과 같은 문제.

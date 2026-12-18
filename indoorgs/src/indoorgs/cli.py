@@ -394,6 +394,9 @@ def cmd_get_tools(a) -> int:
     except GetToolsError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("stopped (nothing half-done is left; run get-tools again)", file=sys.stderr)
+        return 130
     for t, exe in got.items():
         print(f"{t:9}: {exe}")
     print("next: indoorgs init <project> (finds these by itself"

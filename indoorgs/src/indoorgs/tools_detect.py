@@ -26,7 +26,7 @@ KEYWORDS = {"colmap": "colmap", "brush": "brush", "lichtfeld": "lichtfeld"}
 MAX_DEPTH = 4
 # Folders not scanned (large, no executables: vcpkg build cache etc.)
 SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", "vcpkg", "vcpkg_installed",
-             "vcpkg_cache", "cmakefiles", "_deps", "$recycle.bin", "system volume information"}
+             "vcpkg_cache", "cmakefiles", "_deps", "_downloads", "$recycle.bin", "system volume information"}
 
 
 @dataclass(frozen=True)
@@ -144,8 +144,21 @@ def find_tools(search_roots=(), env: dict | None = None, use_path: bool = True,
                     add(_cand(tool, f, source))
     rank = {"search": 0, "path": 1, "common": 2}       # where it came from first, newest within a source
     for t in found:                                    # (newest-first alone let a planted file win, 12-17 review)
-        found[t].sort(key=lambda c: (rank.get(c.source, 3), -c.mtime))
+        names = [n.lower() for n in TOOL_FILES[t]]
+        # one install = one folder (bin/ counts as its parent): newest install first, then TOOL_FILES order inside
+        # it, so COLMAP.bat wins over its own bin/colmap.exe whatever times the unpacker gave them
+        root = {c.path: _install_root(Path(c.path)) for c in found[t]}
+        newest: dict[str, float] = {}
+        for c in found[t]:
+            newest[root[c.path]] = max(newest.get(root[c.path], c.mtime), c.mtime)
+        found[t].sort(key=lambda c: (rank.get(c.source, 3), -newest[root[c.path]], root[c.path],
+                                     names.index(Path(c.path).name.lower())))
     return found
+
+
+def _install_root(p: Path) -> str:
+    d = p.parent
+    return os.path.normcase(str(d.parent if d.name.lower() == "bin" else d))
 
 
 def best(found: dict[str, list[Candidate]]) -> dict[str, str | None]:

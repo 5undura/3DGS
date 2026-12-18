@@ -8,9 +8,13 @@ download whose hash differs is never unpacked. COLMAP for Linux has no release b
 from __future__ import annotations
 
 import hashlib
+import http.client
+import os
+import platform as _platform
 import shutil
 import sys
 import tarfile
+import time
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -58,8 +62,10 @@ class GetToolsError(RuntimeError):
     pass
 
 
-def default_dest(platform: str = sys.platform) -> Path:
-    return Path("C:/tools") if platform == "win32" else Path.home() / "tools"
+def default_dest(platform: str = sys.platform, env=None) -> Path:
+    """Where tools_detect.common_roots looks first: %SystemDrive%/tools on Windows, ~/tools elsewhere."""
+    env = os.environ if env is None else env
+    return Path(env.get("SystemDrive", "C:") + "/tools") if platform == "win32" else Path.home() / "tools"
 
 
 def releases_for(platform: str = sys.platform, only: str | None = None) -> list[Release]:
@@ -78,7 +84,7 @@ def _sha256(path: Path) -> str:
 
 def download(r: Release, dl_dir: Path, log=print, opener=urllib.request.urlopen) -> Path:
     """The release archive in dl_dir, checked. Reused if already there with the right hash; a file with a wrong hash
-    is moved aside (never deleted) and downloaded again."""
+    is moved aside (never deleted) and downloaded again. A cut-off download is removed (our own partial file)."""
     from .colmap.runner import move_aside
     dl_dir.mkdir(parents=True, exist_ok=True)
     out = dl_dir / r.file
@@ -90,9 +96,14 @@ def download(r: Release, dl_dir: Path, log=print, opener=urllib.request.urlopen)
     tmp = out.with_name(out.name + ".part")
     size = f" ({r.size / 1e6:,.0f} MB)" if r.size else ""
     log(f"downloading {r.url}{size}")
-    h, got, step = hashlib.sha256(), 0, 0
+    h, got, step, expect = hashlib.sha256(), 0, 0, r.size
     try:
         with opener(r.url, timeout=60) as resp, open(tmp, "wb") as f:
+            try:
+                expect = int(resp.headers["Content-Length"]) if getattr(resp, "headers", None) and \
+                    resp.headers.get("Content-Length") else r.size
+            except (TypeError, ValueError):
+                expect = r.size
             for b in iter(lambda: resp.read(1 << 20), b""):
                 f.write(b)
                 h.update(b)
@@ -100,10 +111,16 @@ def download(r: Release, dl_dir: Path, log=print, opener=urllib.request.urlopen)
                 if r.size and got * 10 // r.size > step:
                     step = got * 10 // r.size
                     log(f"  {step * 10}%")
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         tmp.unlink(missing_ok=True)       # our own partial download
-        raise GetToolsError(f"{r.file}: download failed ({e}). Download it by hand from {r.url} into {dl_dir} "
-                            "and run get-tools again") from e
+        raise GetToolsError(f"{r.file}: download failed ({e!r}). Run get-tools again, or download it by hand from "
+                            f"{r.url} into {dl_dir}") from e
+    except BaseException:                 # Ctrl-C: no half file left behind
+        tmp.unlink(missing_ok=True)
+        raise
+    if expect and got < expect:           # urllib returns short reads without an error when the connection drops
+        tmp.unlink(missing_ok=True)
+        raise GetToolsError(f"{r.file}: download cut off ({got:,} of {expect:,} bytes). Run get-tools again")
     if h.hexdigest() != r.sha256:
         bad = move_aside(tmp, "bad")
         raise GetToolsError(f"{r.file}: SHA256 {h.hexdigest()} is not the pinned {r.sha256} (kept as {bad.name}; "
@@ -115,46 +132,80 @@ def download(r: Release, dl_dir: Path, log=print, opener=urllib.request.urlopen)
 
 def _safe(name: str) -> bool:
     p = PurePosixPath(name.replace("\\", "/"))
-    return not p.is_absolute() and ".." not in p.parts and not (p.parts and p.parts[0].endswith(":"))
+    return bool(p.parts) and not p.is_absolute() and ".." not in p.parts and ":" not in p.parts[0]
 
 
-def unpack(archive: Path, dest: Path) -> None:
-    """Unpack into dest (a new folder). Entries pointing outside it, and links, are refused."""
-    tmp = dest.with_name(dest.name + ".unpacking")
-    if tmp.exists():
-        from .colmap.runner import move_aside
-        move_aside(tmp, "failed")
-    tmp.mkdir(parents=True)
+def _check(archive: Path) -> None:
+    """Refuse archives with entries that could land outside the target folder, or links/devices."""
     name = archive.name.lower()
-    if name.endswith(".zip"):
-        with zipfile.ZipFile(archive) as z:
-            bad = [n for n in z.namelist() if not _safe(n)]
-            if bad:
-                raise GetToolsError(f"{archive.name}: unsafe paths in the archive ({bad[:3]}); not unpacked")
-            z.extractall(tmp)
-    elif name.endswith((".tar.xz", ".tar.gz", ".tgz", ".tar")):
-        with tarfile.open(archive) as t:
-            members = t.getmembers()
-            bad = [m.name for m in members if not _safe(m.name) or m.issym() or m.islnk() or m.isdev()]
-            if bad:
-                raise GetToolsError(f"{archive.name}: unsafe entries in the archive ({bad[:3]}); not unpacked")
-            if hasattr(tarfile, "data_filter"):       # 3.12+: also strips odd modes; earlier: checked above
-                t.extractall(tmp, members=members, filter="data")
-            else:
-                t.extractall(tmp, members=members)
-    else:
-        raise GetToolsError(f"{archive.name}: unknown archive type")
-    tmp.rename(dest)
+    try:
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(archive) as z:
+                bad = [n for n in z.namelist() if not _safe(n)]
+        elif name.endswith((".tar.xz", ".tar.gz", ".tgz", ".tar")):
+            with tarfile.open(archive) as t:
+                bad = [m.name for m in t.getmembers()
+                       if not _safe(m.name) or m.issym() or m.islnk() or m.isdev()]
+        else:
+            raise GetToolsError(f"{archive.name}: unknown archive type")
+    except (zipfile.BadZipFile, tarfile.TarError, EOFError, OSError) as e:
+        raise GetToolsError(f"{archive.name}: cannot read the archive ({e})") from e
+    if bad:
+        raise GetToolsError(f"{archive.name}: unsafe entries in the archive ({bad[:3]}); not unpacked")
+
+
+def unpack(archive: Path, dest: Path, work: Path | None = None) -> None:
+    """Unpack into dest (a new folder) via <work>/<dest name>.unpacking. work defaults to the archive's folder
+    (_downloads, which tool search skips), so a cut-off unpack never looks like a tool. That folder is only ever our
+    own intermediate, so a leftover one from a failed run is removed."""
+    _check(archive)
+    work = work or archive.parent
+    tmp = work / (dest.name + ".unpacking")
+    if tmp.exists():
+        shutil.rmtree(tmp)                # left by an earlier cut-off unpack of ours
+    tmp.mkdir(parents=True)
+    try:
+        if archive.name.lower().endswith(".zip"):
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(tmp)
+        else:
+            with tarfile.open(archive) as t:
+                if hasattr(tarfile, "data_filter"):   # 3.12+ (and patched 3.10/3.11): also strips odd modes
+                    t.extractall(tmp, filter="data")
+                else:
+                    t.extractall(tmp)                 # links, devices and unsafe names were refused above
+    except BaseException as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        if isinstance(e, (OSError, zipfile.BadZipFile, tarfile.TarError, EOFError)):
+            raise GetToolsError(f"{archive.name}: unpacking failed ({e})") from e
+        raise
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    for i in range(5):                    # Windows: a virus scanner may hold the fresh .exe files for a moment
+        try:
+            tmp.rename(dest)              # same drive: work is dest/_downloads by default
+            return
+        except PermissionError as e:
+            if i == 4:
+                raise GetToolsError(f"cannot move {tmp} to {dest} ({e}). Close programs using it and run again") \
+                    from e
+            time.sleep(2)
 
 
 def get_tools(dest: Path | None = None, only: str | None = None, platform: str = sys.platform, log=print,
-              opener=urllib.request.urlopen) -> dict[str, str]:
-    """Download, check and unpack the pinned tools. Returns {tool: program path} for what is now under dest."""
+              opener=urllib.request.urlopen, machine: str | None = None) -> dict[str, str]:
+    """Download, check and unpack the pinned tools. Returns {tool: program path} for what is now under dest.
+    Raises GetToolsError when a requested tool is not there afterwards."""
     from . import tools_detect as td
     dest = (Path(dest) if dest else default_dest(platform)).expanduser().resolve()
+    linux = platform.startswith("linux")
+    if linux and only in (None, "colmap"):
+        log(NOTES["linux"])
     rs = releases_for(platform, only)
     if not rs:
-        raise GetToolsError(f"no pinned release for this platform ({platform}). See docs/TOOLS_PIN.md")
+        raise GetToolsError(f"no pinned {only or 'tool'} release for this platform ({platform}). See docs/TOOLS_PIN.md")
+    arch = (machine or _platform.machine()).lower()
+    if arch and arch not in ("amd64", "x86_64", "x64"):
+        raise GetToolsError(f"the pinned builds are for x86-64; this machine is {arch}. See docs/TOOLS_PIN.md")
     for r in rs:
         target = dest / r.folder
         if target.exists():
@@ -162,18 +213,21 @@ def get_tools(dest: Path | None = None, only: str | None = None, platform: str =
             continue
         log(f"{r.tool} {r.version} ({r.license}) -> {target}")
         unpack(download(r, dest / "_downloads", log=log, opener=opener), target)
-    if NOTES.get("linux") and platform.startswith("linux") and only in (None, "colmap"):
-        log(NOTES["linux"])
     found = td.find_tools([dest], env={"PATH": ""}, use_path=False, use_common=False)
-    out = {}
+    out, missing = {}, []
     for r in rs:
         names = [n.lower() for n in td.TOOL_FILES[r.tool]]       # COLMAP.bat before bin/colmap.exe
         under = sorted((c for c in found.get(r.tool, []) if Path(c.path).is_relative_to(dest / r.folder)),
                        key=lambda c: names.index(Path(c.path).name.lower()))
-        if under:
-            exe = under[0].path
-            if not platform == "win32" and Path(exe).exists():
-                p = Path(exe)
-                p.chmod(p.stat().st_mode | 0o111)
-            out[r.tool] = exe
+        if not under:
+            missing.append(f"{r.tool}: no {' / '.join(td.TOOL_FILES[r.tool])} under {dest / r.folder} (move that "
+                           "folder aside and run get-tools again)")
+            continue
+        exe = under[0].path
+        if platform != "win32" and Path(exe).exists():
+            p = Path(exe)
+            p.chmod(p.stat().st_mode | 0o111)
+        out[r.tool] = exe
+    if missing:
+        raise GetToolsError("; ".join(missing))
     return out
