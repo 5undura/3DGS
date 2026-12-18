@@ -6,6 +6,8 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- Photo folders: HEIC/RAW/TIFF/WEBP files next to the JPGs and photos in sub-folders are named by `init`, `check`
+  and extract (they were skipped silently when the folder also had JPGs).
 - `indoorgs get-tools [--dest DIR] [--only colmap|brush]`: downloads the pinned COLMAP 4.2.1 / Brush 0.3.0 release
   archives, checks SHA256 against docs/TOOLS_PIN.md, and unpacks them into C:/tools (Linux ~/tools, Brush only) where
   `init` finds them. Existing folders are kept, a wrong download is moved aside and never unpacked, archives with

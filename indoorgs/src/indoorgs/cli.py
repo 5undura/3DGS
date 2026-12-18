@@ -75,10 +75,10 @@ def input_warnings(kind: str, src: Path) -> list[str]:
         return [f"{src} is a folder: use --images for a photo folder"] if src.is_dir() else []
     if not src.is_dir():
         return [f"{src} is a file: use --video for a video, --images for a folder of photos"]
-    from .stages.extract import list_photos
+    from .stages.extract import list_photos, unused_photos
     try:
         if list_photos(src):
-            return []
+            return unused_photos(src)
     except (OSError, ValueError):
         pass
     heic = [f for f in src.iterdir() if f.suffix.lower() in (".heic", ".heif")]
@@ -193,6 +193,10 @@ def cmd_check(a) -> int:
             if not n:
                 problems.append(f"photos of {sec.name}")
             print(f"photos {sec.name:11}: {f'{n} photos' if n else 'missing or empty'}  {sec.images}")
+            if n:
+                from .stages.extract import unused_photos
+                for m in unused_photos(Path(sec.images)):
+                    print(f"  warning: {m}")
             if 0 < n < MIN_PHOTOS:
                 print(f"  warning: only {n} photos; a room usually needs {MIN_PHOTOS}+ overlapping photos to register "
                       "(docs/CAPTURE.md)")

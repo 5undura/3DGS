@@ -376,6 +376,41 @@ def list_photos(folder: Path) -> list[Path]:
                   key=lambda f: f.name.lower())
 
 
+SKIPPED_EXT = {".heic": "HEIC", ".heif": "HEIC", ".dng": "RAW", ".cr2": "RAW", ".cr3": "RAW", ".nef": "RAW",
+               ".arw": "RAW", ".orf": "RAW", ".rw2": "RAW", ".raf": "RAW", ".tif": "TIFF", ".tiff": "TIFF",
+               ".webp": "WEBP"}
+
+
+def unused_photos(folder: Path) -> list[str]:
+    """Why some photos in a photo folder will not be used (review: an iPhone folder with a few JPGs and many .HEIC
+    files silently lost most photos): other formats next to the JPG/PNGs, and photos in sub-folders."""
+    out = []
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return out
+    kinds: dict[str, int] = {}
+    for f in entries:
+        k = SKIPPED_EXT.get(f.suffix.lower()) if f.is_file() else None
+        if k:
+            kinds[k] = kinds.get(k, 0) + 1
+    if kinds:
+        what = ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
+        out.append(f"{what} file(s) in {folder.name} are not used (only JPG/PNG are read): export or convert them "
+                   "to JPG (iPhone: Settings > Camera > Formats > Most Compatible)")
+    subs = []
+    for d in entries:
+        try:
+            if d.is_dir() and any(f.is_file() and f.suffix.lower() in PHOTO_EXT for f in d.iterdir()):
+                subs.append(d.name)
+        except OSError:
+            continue
+    if subs:
+        out.append(f"photos in sub-folders are not used ({', '.join(sorted(subs)[:3])}"
+                   f"{', ...' if len(subs) > 3 else ''}): give each sub-folder as its own --images section")
+    return out
+
+
 def camera_groups(files: list[Path]) -> dict:
     """{"key": {file: exif.camera_key | None}, "groups": [(key, count), ...] largest first, no-EXIF left out,
     "focal35": {key: median 35 mm-equivalent focal length or None}}."""
@@ -411,8 +446,11 @@ each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly
     import cv2
     import numpy as np
     files = list_photos(folder)
+    unused = unused_photos(folder)
     if not files:
-        raise ValueError(f"no .jpg/.jpeg/.png photos in {folder}")
+        raise ValueError(f"no .jpg/.jpeg/.png photos in {folder}" + (f" ({'; '.join(unused)})" if unused else ""))
+    for m in unused:
+        log(f"warning: {m}")
     sizes = {}
     for f in files:
         im = cv2.imdecode(np.fromfile(str(f), np.uint8), cv2.IMREAD_COLOR)
