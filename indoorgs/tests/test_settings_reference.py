@@ -12,9 +12,10 @@ def _gen():
     return m
 
 
-def test_settings_reference_is_up_to_date():
+def test_settings_reference_is_up_to_date(capsys):
     m = _gen()
-    assert m.main(["--check"]) == 0, "run: python scripts/settings_reference.py"
+    rc = m.main(["--check"])
+    assert rc == 0, capsys.readouterr().out
 
 
 def test_every_config_key_is_documented():

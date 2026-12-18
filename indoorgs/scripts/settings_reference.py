@@ -134,9 +134,14 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     text = build()
     if a.check:
-        ok = OUT.exists() and OUT.read_text(encoding="utf-8") == text
+        old = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
+        ok = old == text
         print("docs/SETTINGS.md is up to date" if ok else "docs/SETTINGS.md is out of date: "
               "python scripts/settings_reference.py")
+        if not ok:
+            import difflib
+            print("".join(list(difflib.unified_diff(old.splitlines(True), text.splitlines(True), "SETTINGS.md",
+                                                    "generated"))[:40]))
         return 0 if ok else 1
     OUT.write_text(text, encoding="utf-8", newline="\n")
     print(f"wrote {OUT}")
