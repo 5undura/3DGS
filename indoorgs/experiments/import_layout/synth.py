@@ -6,7 +6,6 @@ merge 가 (1) y-down -> z-up, (2) 찍은 방 중심으로 예전 건물 -> 도�
 """
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 
@@ -228,12 +227,32 @@ def make_project(root: Path, seed: int = 0, seam: bool = True) -> dict:
         ply.data["opacity"][:] = 3.0
         ply.data["scale_0"][:] = ply.data["scale_1"][:] = ply.data["scale_2"][:] = -4.0
         plyio.write(root / "sections" / rid / "train" / "brush_default" / "splat.ply", ply)
-    v4 = json.loads((Path(__file__).resolve().parents[3] / "tools" / "layout_v4.json").read_text(encoding="utf-8"))
-    lay = {"_convention": v4["_convention"], "section_keys": {"r3": "3", "r4": "4", "r5": "5"}}
+    lay = {"_convention": V4_CONVENTION, "section_keys": {"r3": "3", "r4": "4", "r5": "5"}}
     for rid, key in lay["section_keys"].items():
         lay[key] = {"name": rid, "matrix_4x4": V4[rid].tolist()}
     (root / "merged").mkdir(exist_ok=True)
     schemas.write_json(root / "merged" / "layout.json", lay)
+    return out
+
+
+# convention text of the layout_v4 format (y-down Brush/3DGS coordinates); a stand-in, no real building data
+V4_CONVENTION = "Brush/3DGS y-down: floor y=0, up=-y, 1 unit=1 m."
+
+
+def synthetic_v4(seed: int = 0) -> dict:
+    """A layout_v4-format file with made-up placements (keys "3".."6"): y-down similarity matrices
+    (scale s, yaw about -y, shift in x/z) and their "scale" field, like the old Unity layout files."""
+    rng = np.random.default_rng(seed)
+    out = {"_convention": V4_CONVENTION}
+    for k in ("3", "4", "5", "6"):
+        s = float(rng.uniform(0.5, 2.0))
+        yaw = float(rng.uniform(-180, 180))
+        c, d = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
+        M = np.eye(4)
+        M[:3, :3] = s * np.array([[c, 0, d], [0, 1, 0], [-d, 0, c]])
+        M[:3, 3] = [rng.uniform(-20, 20), 0.0, rng.uniform(-20, 20)]
+        out[k] = {"name": f"room{k}", "scale": s, "yaw_deg": yaw, "pos_xz": [M[0, 3], M[2, 3]],
+                  "matrix_4x4": M.tolist()}
     return out
 
 

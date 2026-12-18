@@ -6,6 +6,8 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- The import-layout tests (15) use a made-up layout in the old layout_v4 format, so they also run without the
+  original building's layout file (they were skipped in a fresh checkout).
 - The GUI's 3D view no longer loads three.js from a CDN: three.js 0.160.0 (MIT, unmodified npm files, hash in
   NOTICE) ships in `gui/static/vendor/three`, so the whole GUI works offline.
 - Release check (review 17): QUICKSTART order fixed (install IndoorGS, then `get-tools`) and a broken code fence

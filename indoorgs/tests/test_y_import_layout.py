@@ -1,7 +1,6 @@
 """Old registration import (sections[].import_model) + layout_v4 (y-down) -> plan + room hint placement + route-free decision (12-05).
 Synthetic = experiments/import_layout/synth.py (corridor in plan coordinates + 4 rooms in arbitrary coordinates)."""
 import importlib.util
-import json
 import math
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,10 +15,6 @@ from indoorgs.stages.base import StageContext, run_all, status
 from indoorgs.stages.merge import Merge
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = ROOT.parent
-# synth and these tests read the parent repo's tools/layout_v4.json; absent in the public export
-pytestmark = pytest.mark.skipif(not (REPO / "tools" / "layout_v4.json").is_file(),
-                                reason="needs the parent repo's tools/layout_v4.json")
 _spec = importlib.util.spec_from_file_location("il_synth", ROOT / "experiments" / "import_layout" / "synth.py")
 synth = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(synth)
@@ -134,14 +129,14 @@ def test_import_missing_images_and_distorted(tmp_path):
 
 # ---------------------------------------------------------------- layout_v4 axes, plan
 def test_layout_v4_convention_and_axes():
-    v4 = json.loads((REPO / "tools" / "layout_v4.json").read_text(encoding="utf-8"))
+    v4 = synth.synthetic_v4()                        # layout_v4 format, made-up placements
     assert placement.up_axis(v4) == "-y"
     AX = placement.AX_Y_DOWN
     assert np.linalg.det(AX[:3, :3]) == pytest.approx(1.0)
     # 1.4 m above floor in y-down (Y = -1.4) -> z = 1.4, horizontal X, Z -> x, y
     assert np.allclose(AX[:3, :3] @ [2.0, -1.4, 3.0], [2.0, 3.0, 1.4])
     assert placement.up_axis({"up_axis": "z"}) == "z" and placement.up_axis({}) is None
-    # real v4 matrix: model -> old building. Still a similarity after conversion, same scale
+    # v4 matrix: model -> old building. Still a similarity after conversion, same scale
     from indoorgs import plyio
     for k in ("3", "4", "5", "6"):
         M = AX @ np.asarray(v4[k]["matrix_4x4"], float)
@@ -221,7 +216,7 @@ def test_rerun_reads_input_matrix_not_final(built):
 
 def test_layout_axes_keep_without_plan(tmp_path):
     """Project without a plan (old Unity placement only): auto keeps y-down (same as the old result)."""
-    v4 = json.loads((REPO / "tools" / "layout_v4.json").read_text(encoding="utf-8"))
+    v4 = synth.synthetic_v4(1)
     out, rec = placement.convert_layout(v4, {"a": np.asarray(v4["3"]["matrix_4x4"])}, has_plan=False)
     assert rec["axes_applied"] is None and np.allclose(out["a"], v4["3"]["matrix_4x4"])
     out, rec = placement.convert_layout(v4, {"a": np.asarray(v4["3"]["matrix_4x4"])}, has_plan=False, axes_mode="z_up")
