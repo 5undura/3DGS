@@ -3,4 +3,5 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 build/
+!/src/indoorgs/gui/static/vendor/three/build/
 dist/
