@@ -193,7 +193,8 @@
 - 배경: link 8시간의 대부분이 CPU bundle_adjuster. COLMAP 4.1+ 에 GPU BA 백엔드 **Caspar** (`--BundleAdjustment.backend CASPAR`)가 들어왔고 공식 문서는 Ceres CUDA 보다 10~100배 빠르다고 함. 제한(PINHOLE·SIMPLE_RADIAL 만, 위치 제약 없음, refine_focal = refine_extra)이 link 의 BA(왜곡 편 PINHOLE, 내부값 고정)와 정확히 맞음.
 - 문제: **공식 4.2.1 Windows zip 은 CASPAR_ENABLED 꺼진 빌드**(build-windows.yml 에 옵션 없음, CMake 기본 OFF). 받을 수 있는 곳: 제3자 빌드 lyehe/build_gpu_colmap (Windows CUDA+Caspar zip, SHA256SUMS 있음) 또는 vcpkg `colmap[cuda,caspar]` 직접 빌드. 둘 다 **사용자 허락 필요**(시스템 소프트웨어·비공식 바이너리).
 - 코드: `link.ba_backend: caspar` (기본 ceres). CASPAR 로 실패하면 그 단계를 Ceres 로 다시, 이후 Ceres 만. link.json `ba_backend` 에 실제 쓴 것. 결과 설정이 아니라서 바꿔도 끝난 link 를 다시 돌리지 않음.
-- PC 할 일 (허락 받은 뒤): (1) Caspar 빌드에서 `colmap bundle_adjuster -h` 에 `--BundleAdjustment.backend` 있는지, (2) 5차 link 의 full BA 만 같은 입력으로 Ceres vs Caspar: 시간, model_analyzer 재투영 오차, 구간 배치 차이(m·도), f32 정밀도라 차이가 cm 이하인지.
+- **사용자 허락 받음 (12-19)**: 제3자 빌드 lyehe/build_gpu_colmap 사용 가능. 받은 zip 은 SHA256SUMS 로 확인하고, 기존 COLMAP 은 덮지 말고 별도 폴더에 풀어 `tools.colmap` 대신 그 경로로만 씀(실험 프로젝트 설정에서만).
+- PC 할 일: (1) Caspar 빌드에서 `colmap bundle_adjuster -h` 에 `--BundleAdjustment.backend` 있는지, (2) 5차 link 의 full BA 만 같은 입력으로 Ceres vs Caspar: 시간, model_analyzer 재투영 오차, 구간 배치 차이(m·도), f32 정밀도라 차이가 cm 이하인지.
 
 ### P36. 저장소 검토 18회차: three.js·합성 layout·NOTICE·번역 (2c0bbf6, a8331d3, 1f885db, d88621b) (클라우드 Fable 서브에이전트, 12-19, 읽기 전용, low 8건)
 - 판정: high/mid 없음. three.js 는 npm 원본과 바이트 동일, import map·export·wheel 정상.
