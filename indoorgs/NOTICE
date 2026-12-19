@@ -33,5 +33,16 @@ sha512-DLU8lc0zNIPkM7rH5/e1Ks1Z8tWCGRq6g8mPowdDJpw1CFBJMU7UoJjC6PefXW7z//SSl0b2+
   https://github.com/mrdoob/three.js
   Licensed under the MIT License (licenses/three.js-MIT.txt, also next to the files).
 
+Optional tools, not included
+----------------------------
+
+These are installed by the user (`indoorgs get-tools` downloads COLMAP and Brush on request) and only used when turned on; IndoorGS ships none of their code or weights.
+Their own licenses apply:
+
+  COLMAP (BSD-3-Clause), Brush (Apache-2.0), LichtFeld Studio (GPL, separate program),
+  LingBot-Map (CC BY-NC, non-commercial use only).
+  RoMa / romatch (MIT; its DINOv2 backbone Apache-2.0), https://github.com/Parskatt/RoMa
+  - used only by experiments/room_place/learned_reloc.py (match step).
+
 The full text of the Apache License, Version 2.0 is in licenses/Apache-2.0.txt
 (also available at http://www.apache.org/licenses/LICENSE-2.0).

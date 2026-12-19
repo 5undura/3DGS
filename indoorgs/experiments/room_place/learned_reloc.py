@@ -5,6 +5,9 @@ wall shape fits several spots. Seam image alignment (seam_register, SIFT) attach
 walls). What tells the right door from its neighbor is the context around it (room signs, extinguishers, the far
 corridor end, several doors seen at a slant), which needs image matching that works on low-texture walls.
 
+romatch (RoMa, https://github.com/Parskatt/RoMa) is MIT-licensed (its DINOv2 backbone Apache-2.0) and is not
+included: install it yourself for the match step.
+
 Three steps (only `match` needs the GPU / torch / romatch):
 
   pairs  room frames (start/end corridor runs from the corridor_match json, thinned to --max-b per run) x corridor
