@@ -449,7 +449,8 @@ def footprint(X: np.ndarray, C: np.ndarray, floor_z: float, ceil_z: float | None
     cam = np.zeros_like(occ)
     ij = np.floor((C[:, :2] - [x0, y0]) / GRID).astype(int)
     cam[ij[:, 0], ij[:, 1]] = True
-    occ |= ndimage.binary_dilation(cam, iterations=3)
+    cam_near = ndimage.binary_dilation(cam, iterations=3)
+    occ |= cam_near
     occ = ndimage.binary_closing(occ, iterations=2)
     occ = ndimage.binary_fill_holes(occ)
     cx = x0 + (np.arange(nx) + 0.5) * GRID
@@ -459,7 +460,9 @@ def footprint(X: np.ndarray, C: np.ndarray, floor_z: float, ceil_z: float | None
     for w in walls:
         uv = w.uv(G)
         behind = (w.signed_dist(G) < -0.05) & (uv[:, 0] > -0.05) & (uv[:, 0] < w.size[0] + 0.05)
-        occ &= ~behind.reshape(occ.shape)
+        # review 12-19: no depth limit behind the wall, so a wall's line could cut through where cameras stood;
+        # the (dilated) camera cells are floor by definition and never cleared
+        occ &= ~(behind.reshape(occ.shape) & ~cam_near)
     lab, _ = ndimage.label(occ)
     keep = set(lab[ij[:, 0], ij[:, 1]].tolist()) - {0}
     occ = np.isin(lab, list(keep))
@@ -684,6 +687,10 @@ def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | N
         g = cam_height / h_med
         F = np.diag([g, g, g, 1.0]) @ F
         C, X_all, floor_z, s = C * g, X_all * g, floor_z * g, s * g
+        meas = dict(meas)                # review 12-19: the camera-relative ceiling must follow the same rescale
+        for key in ("floor_z", "ceiling_z"):
+            if meas.get(key) is not None:
+                meas[key] = float(meas[key]) * g
         rep.update(frame_4x4=F.tolist(), m_per_unit=s)
         rep["cam_height_frame"]["rescale"] = round(g, 5)
     ceil_z, rep["ceiling"] = _ceiling(X_all, C, tl, floor_z, meas, cam_height, o)

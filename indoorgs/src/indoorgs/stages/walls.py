@@ -103,6 +103,15 @@ def model_identity(model_dir: Path) -> dict | None:
     return {"n_images": n_images, "images_bin_sha1": h.hexdigest()}
 
 
+STALE_MSG = "walls is out of date: rerun walls (walls/planes.json is from another model than the current data_clean)"
+
+
+def planes_stale(ctx: StageContext, d: dict) -> bool:
+    """planes.json (dict d) was built from another COLMAP model than the current data_clean (else data): its
+    source_identity differs. Used by Walls.is_done and by snap/repair/cleanup before they trust the planes."""
+    return d.get("source_identity") != model_identity(source_dir(ctx) / "sparse" / "0")
+
+
 def seed_sources(wc) -> tuple[str, ...]:
     """fit sources of planes to seed. "fit_scaled" (far planes fitted with a scale-shifted wider search) only with
     walls.seed_scaled: same point criteria (inliers, coverage, tilt), but the search spans up to 1.5 m, so it may have
@@ -199,6 +208,10 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
         # 12-17 P16 guard: detection gave no seed points -> train exactly as without walls (else flat_seed would
         # still rewrite every point into init.ply)
         return False, "no wall seed points (nothing detected or no fitted planes)"
+    if walls_mode(ctx) == "plan" and _recorded_zero(d.get("seed")) and _recorded_zero(d.get("depth_seed"), True):
+        # review 12-19: same guard in plan mode. Only when walls recorded 0 (an older planes.json without counts is
+        # left as it was)
+        return False, "no wall seed points (no fitted planes, or no photo saw them)"
     changed = seed_settings_changed(ctx, d)
     if changed:
         return False, f"data_seed made with other seed settings ({changed}): rerun walls"
@@ -206,6 +219,26 @@ def seed_usable(ctx: StageContext) -> tuple[bool, str]:
     if not rec or rec != now:
         return False, "data_seed source model differs from current data_clean (diagnose/register rerun?)"
     return True, "ok"
+
+
+def _recorded_zero(rec, absent_is_zero: bool = False) -> bool:
+    """A seed record says it added 0 points (a missing record or count counts as zero only if absent_is_zero)."""
+    if not isinstance(rec, dict) or "n_added" not in rec:
+        return absent_is_zero and not isinstance(rec, dict)
+    return not rec.get("n_added")
+
+
+def _check_seed_images(ctx: StageContext, sinfo: dict, image_dir: Path) -> None:
+    """Review 12-19: unreadable photos only went into seed info["missing_images"]. Warn when some are missing; raise
+    when none could be read (the seeds would silently be 0 and training would run as if walls had nothing)."""
+    miss = sinfo.get("missing_images") or []
+    used = sinfo.get("n_cameras_used")
+    if used == 0 and (sinfo.get("n_cameras") or miss):
+        raise RuntimeError(f"none of the {len(miss)} photos in {image_dir} could be read for seed colours "
+                           f"(e.g. {', '.join(miss[:3])}); rerun diagnose to relink the images")
+    if miss:
+        ctx.log(f"warning: {len(miss)} photos missing or unreadable in {image_dir} (e.g. {', '.join(miss[:3])}); "
+                f"seed colours from the other {used}")
 
 
 def seethrough_stats(ctx: StageContext, ply_path: Path) -> dict | None:
@@ -286,7 +319,7 @@ class Walls(Stage):
             return False
         try:
             d = schemas.read_json(ctx.paths.planes_json)
-            if d.get("source_identity") != model_identity(source_dir(ctx) / "sparse" / "0"):
+            if planes_stale(ctx, d):
                 ctx.log("walls: planes.json is from another model than the current data_clean -> rerun")
                 return False
             return _source_matches(ctx, d) and not seed_settings_changed(ctx, d) and not detect_settings_changed(ctx, d)
@@ -345,8 +378,12 @@ class Walls(Stage):
         trust = plan_scale.plan_trust(plan.source)
         search = wc.search if wc.search is not None else (
             plan_scale.SEARCH_EXACT if trust == "exact" else plan_scale.SEARCH_WEAK)
+        search_m = search
+        if kz:          # plan coords = kz x real metres (scale_cue.plan_for_section): metre search -> plan units
+            search = search * kz
         trust_dims = bool(wc.trust_plan_dims) and trust == "exact"
-        ctx.log(f"plan {trust} ({(plan.source or {}).get('kind', 'boxes')}): wall search +-{search:g} m"
+        ctx.log(f"plan {trust} ({(plan.source or {}).get('kind', 'boxes')}): wall search +-{search_m:g} m"
+                + (f" (x{kz:.3f} = {search:.3g} plan units)" if kz else "")
                 + (" (walls.search set)" if wc.search is not None else "")
                 + (", walls.trust_plan_dims ignored (plan not exact CAD)" if wc.trust_plan_dims and not trust_dims
                    else ""))
@@ -381,7 +418,7 @@ class Walls(Stage):
                "plan_planes": [wp.plane_to_json(q) for q in planes],
                "fit": info, "room_widths": refine.room_widths(planes, fitted), "scale_check": sc,
                "scale_search": rep.get("scale_search"),
-               "plan_trust": trust, "search_m": search,
+               "plan_trust": trust, "search_m": search_m, "plan_units_per_m": kz,
                "plan_align": pal,
                "points_flatness_before": before, "points_flatness_after": after}
 
@@ -401,6 +438,7 @@ class Walls(Stage):
                     sinfo = {"n_added": 0, "reason": "walls.seed off"}
                 elif trusted:
                     sxyz, srgb, sinfo = seed.seed_points(trusted, m, src / "images", spacing=wc.seed_spacing)
+                    _check_seed_images(ctx, sinfo, src / "images")
                 else:
                     sxyz, srgb = np.zeros((0, 3)), np.zeros((0, 3), np.uint8)
                     sinfo = {"n_added": 0, "reason": "no fitted planes"}
@@ -497,6 +535,7 @@ class Walls(Stage):
                     sxyz_f, srgb, sinfo = seed.seed_points(trusted, detect.transform_model(m, F), src / "images",
                                                            spacing=wc.seed_spacing,
                                                            skip_near_existing=wc.seed_skip_near)
+                    _check_seed_images(ctx, sinfo, src / "images")
                     sxyz = detect.apply(detect.invert(F), sxyz_f)
                 else:
                     sxyz, srgb, sinfo = np.zeros((0, 3)), np.zeros((0, 3), np.uint8), {"n_added": 0,

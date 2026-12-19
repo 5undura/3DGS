@@ -23,7 +23,7 @@ import numpy as np
 from .. import schemas
 from ..walls import planes as wp
 from .base import Stage, StageContext, StageResult
-from .walls import walls_apply
+from .walls import STALE_MSG, walls_apply
 
 SNAP_PLY = "splat_walls.ply"
 SNAP_JSON = "walls.json"
@@ -172,21 +172,27 @@ class Snap(Stage):
             return StageResult(False, f"{src} missing (run train first)")
         if not p.planes_json.exists():
             return StageResult(False, "walls/planes.json missing (run walls first)")
-        planes, fit, _ = load_planes(p)
+        planes, fit, raw = load_planes(p)
+        if _planes_stale(ctx, raw):
+            return StageResult(False, STALE_MSG)
         used = fitted_planes(planes, fit)
         unfit = [q.id for q in planes if q not in used]
         if unfit:
             ctx.log(f"skipping {len(unfit)} unfitted planes (plan only, real position unknown): {', '.join(unfit)}")
         from ..colmap.scale_cue import plan_for_section
-        plan, _ = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
+        plan, k = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
+        u = float(k) if k else 1.0             # plan units per metre (scale cue applied): metre thresholds x u
+        if k:
+            ctx.log(f"plan coords = {k:.3f} x metres: snap band / behind-wall margin scaled")
         out = run / SNAP_PLY
         # don't leave stale results (fill would pick them)
         for old in (out, run / CLEAN_PLY, run / REMOVED_PLY, run / REPAIR_PLY):
             if old.exists():
                 from ..colmap.runner import move_aside
                 ctx.log(f"stale {old.name} moved to {move_aside(old, 'prev').name}")
-        info = snap.snap_file(src, out, used, plan, band=wc.band, color_tol=wc.color_tol,
-                              remove_behind=wc.remove_behind, flatten=wc.flatten)
+        extra = {"margin": 0.15 * u} if k else {}
+        info = snap.snap_file(src, out, used, plan, band=wc.band * u, color_tol=wc.color_tol,
+                              remove_behind=wc.remove_behind, flatten=wc.flatten, **extra)
         info["unfitted_planes"] = unfit
         for w in info.get("warnings", []):
             ctx.log(w)
@@ -242,7 +248,9 @@ class Repair(Stage):
             return StageResult(False, f"{src} missing (run snap first)")
         if not p.planes_json.exists():
             return StageResult(False, "walls/planes.json missing (run walls first)")
-        all_planes, fit, _ = load_planes(p)
+        all_planes, fit, raw = load_planes(p)
+        if _planes_stale(ctx, raw):
+            return StageResult(False, STALE_MSG)
         planes = fitted_planes(all_planes, fit)
         # planes snap actually used (passed the floor/ceiling density check)
         try:
@@ -342,22 +350,37 @@ class Cleanup(Stage):
             if old.exists():
                 ctx.log(f"stale {old.name} moved to {move_aside(old, 'prev').name}")
         in_plan = bool(ctx.project.has_space and model_in_plan_coords(ctx))
-        plan, planes = None, None
+        plan, planes, protect, k = None, None, None, None
+        fopts: dict = {}
         if in_plan:
             from ..colmap.scale_cue import plan_for_section
-            plan, _ = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
+            plan, k = plan_for_section(schemas.load_plan(ctx.project.plan_json), p.colmap)
             if walls_apply(ctx) and p.planes_json.exists():
-                planes, fit, _ = load_planes(p)
-                nf = len(fitted_planes(planes, fit))
+                planes, fit, raw = load_planes(p)
+                if _planes_stale(ctx, raw):
+                    return StageResult(False, STALE_MSG)
+                fitted = fitted_planes(planes, fit)
+                nf = len(fitted)
                 ctx.log(f"protected planes {len(planes)} ({nf} fitted, rest at plan position)")
+                weak = [q.id for q in planes if q not in fitted]
+                if weak:            # air protects these within the refit search distance (real wall may be that far)
+                    from ..space import plan_scale
+                    fopts = {"weak_planes": weak, "weak_band": float(raw.get("search_m") or plan_scale.SEARCH_WEAK)}
             else:
                 ctx.log("walls/planes.json missing; plane protection/air use plan planes")
+        else:
+            protect = _detected_protection(ctx)
         model, cams = None, None
         mdir = source_dir(ctx) / "sparse" / "0"
         if mdir.exists():
             model = cmodel.read_model(mdir)
             cams = np.array([im.center for im in model.images.values()]) if model.images else None
-        unit = 1.0
+        unit = float(k) if k else 1.0          # plan units per metre when the scale cue moved the plan heights
+        if k:
+            ctx.log(f"plan coords = {k:.3f} x metres: cleanup metre thresholds scaled")
+        if protect:
+            ctx.log(f"protected planes {len(protect)} (detected, fitted)")
+            fopts["protect"] = protect
         if not in_plan:
             unit, how = model_unit(ctx, model)
             if unit is None:
@@ -366,8 +389,11 @@ class Cleanup(Stage):
                 ctx.log(f"not plan coords: generic cleanup only, metre thresholds x {unit:.4g} units/m ({how})")
         steps = tuple(cc.steps)
         ctx.log(f"input {src.name}, steps {', '.join(steps)}")
+        opts = {"floaters": fopts} if fopts and "floaters" in steps else {}
         info = cleanup.cleanup_file(src, run / CLEAN_PLY, planes=planes, plan=plan, cameras=cams, model=model,
-                                    removed_ply=run / REMOVED_PLY, steps=steps, unit=unit)
+                                    removed_ply=run / REMOVED_PLY, steps=steps, unit=unit, **opts)
+        for w in (info.get("floaters") or {}).get("warnings", []):
+            ctx.log("warning: " + w)
         info.update(input=src.name, plan_coords=in_plan, n_planes=len(planes) if planes else 0,
                     model=str(mdir) if model is not None else None)
         schemas.write_json(run / CLEAN_JSON, {"version": schemas.VERSION, **_jsonable(info)})
@@ -384,9 +410,13 @@ def model_unit(ctx: StageContext, model) -> tuple[float | None, str]:
     scale of auto_place.section_frame; None if no floor was found (scale would be a frame-spacing guess)."""
     p = ctx.paths
     if p.planes_json.exists():
-        fr = (schemas.read_json(p.planes_json) or {}).get("frame") or {}
+        d = schemas.read_json(p.planes_json) or {}
+        fr = d.get("frame") or {}
         if fr.get("m_per_unit") and fr.get("unit_known", True):
-            return 1.0 / float(fr["m_per_unit"]), "walls.detect frame"
+            if _planes_stale(ctx, d):        # review 12-19: frame of an older model is not this model's unit
+                ctx.log("planes.json frame is from another model (walls out of date): not used for the unit")
+            else:
+                return 1.0 / float(fr["m_per_unit"]), "walls.detect frame"
     if model is None or not model.images:
         return None, "no model"
     from ..colmap.auto_place import section_frame
@@ -394,6 +424,31 @@ def model_unit(ctx: StageContext, model) -> tuple[float | None, str]:
     if rec.get("scale_from") != "camera height":
         return None, rec.get("scale_from", "no floor")
     return 1.0 / float(np.cbrt(np.linalg.det(M[:3, :3]))), "camera height above the floor"
+
+
+def _planes_stale(ctx: StageContext, d: dict) -> bool:
+    from .walls import planes_stale
+    return planes_stale(ctx, d)
+
+
+def _detected_protection(ctx: StageContext) -> list | None:
+    """Plan-free section with current detected planes (walls.detect): their fitted planes (model coords), used by
+    cleanup only to protect splats near them (review 12-19: plan-free sections had no protection)."""
+    from .walls import DETECTED, planes_source
+    p = ctx.paths
+    if not p.planes_json.exists():
+        return None
+    try:
+        planes, fit, d = load_planes(p)
+    except Exception as e:  # noqa: BLE001
+        ctx.log(f"warning: planes.json unreadable ({e}); no plane protection")
+        return None
+    if planes_source(d) != DETECTED:
+        return None
+    if _planes_stale(ctx, d):
+        ctx.log("detected planes are from another model (walls out of date): not used for protection")
+        return None
+    return [q for q in planes if fit.get(q.id, {}).get("source") == "fit"] or None
 
 
 def clean_summary(info: dict) -> str:

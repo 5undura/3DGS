@@ -23,6 +23,7 @@ from .base import Stage, StageContext, StageResult
 def ply_health(path: Path, chunk: int = 2_000_000) -> dict:
     """count, NaN / inf rows, opacity quantiles and translucent fraction (streamed, any float32 PLY)."""
     h = plyio.read_header(path)
+    plyio.check_required(h.dtype.names, where=str(path))   # PlyError with the missing names (no bare KeyError)
     mm = np.memmap(path, dtype=h.dtype, mode="r", offset=h.data_offset, shape=(h.count,))
     names = [n for n in h.dtype.names if h.dtype.fields[n][0].kind == "f"]
     nan = inf = 0
@@ -59,9 +60,20 @@ def door_fog(path: Path, doors: list[tuple[str, float, float]], radius: float, c
     return out
 
 
+def qa_settings(pr) -> dict:
+    """qa settings recorded in qa.json (is_done reruns qa when they change)."""
+    import dataclasses
+    return {k: v for k, v in dataclasses.asdict(pr.cfg.qa).items() if k != "enabled"}
+
+
+def qa_inputs(pr) -> list[Path]:
+    """Files besides the final PLY that evaluate reads (a newer one makes qa.json stale)."""
+    return [pr.link_json, pr.layout_json, pr.joint / "holdout.json", pr.plan_json]
+
+
 def evaluate(pr, ply: Path) -> dict:
     qc = pr.cfg.qa
-    res: dict = {"version": 1, "ply": str(ply), "gates": {}, "warnings": []}
+    res: dict = {"version": 1, "ply": str(ply), "settings": qa_settings(pr), "gates": {}, "warnings": []}
     H = ply_health(ply)
     res["health"] = H
     g = res["gates"]
@@ -155,14 +167,27 @@ class Qa(Stage):
     def is_done(self, ctx: StageContext) -> bool:
         pr = ctx.project
         ply = pr.final_ply()
-        return pr.qa_json.exists() and ply.exists() and pr.qa_json.stat().st_mtime >= ply.stat().st_mtime
+        if not (pr.qa_json.exists() and ply.exists()):
+            return False
+        t = pr.qa_json.stat().st_mtime
+        # review 12-19: link.json, layout.json, holdout.json (and the plan's doors) feed the gates too
+        if any(t < f.stat().st_mtime for f in [ply, *qa_inputs(pr)] if f.exists()):
+            return False
+        try:
+            rec = schemas.read_json(pr.qa_json)
+        except Exception:  # noqa: BLE001
+            return False
+        return isinstance(rec, dict) and rec.get("settings") == qa_settings(pr)
 
     def run(self, ctx: StageContext) -> StageResult:
         pr = ctx.project
         ply = pr.final_ply()
         if not ply.exists():
             return StageResult(False, f"no final PLY ({pr.joint_ply} / {pr.building_ply})")
-        res = evaluate(pr, ply)
+        try:
+            res = evaluate(pr, ply)
+        except plyio.PlyError as e:
+            return StageResult(False, f"final PLY is not a 3DGS splat file: {e}")
         schemas.write_json(pr.qa_json, res)
         for w in res["warnings"]:
             ctx.log("qa warning: " + w)

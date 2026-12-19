@@ -146,8 +146,9 @@ def split_layout(sigma_long, sigma_piece_max, max_pieces: int = 8, span: float =
     s = np.sqrt(np.maximum(sL ** 2 - sp ** 2, 0.0))
     k = np.ceil(2 * span * s / (spacing * np.maximum(sp, 1e-30)) - 1e-9).astype(np.int64) + 1
     k = np.where(sL > sp * (1 + 1e-9), np.maximum(k, 2), 1)
-    cap = k > max_pieces
-    k = np.minimum(k, max(1, int(max_pieces)))
+    mp = np.maximum(1, np.asarray(max_pieces, np.int64))     # scalar or per-row cap (fix_huge total cap)
+    cap = k > mp
+    k = np.minimum(k, mp)
     sp = np.where(cap, 2 * span * sL / np.sqrt(spacing ** 2 * (k - 1) ** 2 + 4 * span ** 2), sp)
     return k, sp
 
@@ -183,7 +184,7 @@ def _split_rows(d: np.ndarray, idx: np.ndarray, axis: np.ndarray, sp_max: np.nda
                 span: float, spacing: float, keep_volume: bool) -> tuple[np.ndarray, dict]:
     """Piece rows (structured array) splitting d[idx] along axis (0..2 per row). Other two axes, rotation, color, SH
     unchanged."""
-    st = {"n_split": 0, "n_pieces": 0, "n_capped": 0}
+    st = {"n_split": 0, "n_pieces": 0, "n_capped": 0, "parent": np.zeros(0, np.int64)}
     if len(idx) == 0:
         return d[:0].copy(), st
     S = _scales(d, idx)
@@ -191,7 +192,7 @@ def _split_rows(d: np.ndarray, idx: np.ndarray, axis: np.ndarray, sp_max: np.nda
     k, sp = split_layout(sL, sp_max, max_pieces, span, spacing)
     k0, _ = split_layout(sL, sp_max, 1 << 30, span, spacing)
     st["n_capped"] = int(np.sum(k0 > k))
-    outs = []
+    outs, parents = [], []
     for kk in np.unique(k):
         if kk < 2:
             continue
@@ -216,8 +217,11 @@ def _split_rows(d: np.ndarray, idx: np.ndarray, axis: np.ndarray, sp_max: np.nda
                 o = np.minimum(_sigmoid(d["opacity"][rows]), 1 - _O_EPS)
                 new["opacity"] = _logit(piece_opacity(o, f)).ravel()
             outs.append(new)
+            parents.append(np.repeat(gg, kk))           # position in idx of each piece's source row
             st["n_split"] += len(gg)
             st["n_pieces"] += len(gg) * int(kk)
+    if parents:
+        st["parent"] = np.concatenate(parents)
     return (np.concatenate(outs) if outs else d[:0].copy()), st
 
 
@@ -266,10 +270,14 @@ def split_needles(ply: GaussianPly, *, ratio: float = 10.0, max_pieces: int = 8,
 
 # ---------------- 3) huge splats ----------------
 def fix_huge(ply: GaussianPly, *, max_axis: float = HUGE_AXIS, translucent: float = 0.3, max_pieces: int = 8,
-             span: float = 1.8, spacing: float = 2.0, keep_volume: bool = True,
-             return_removed: bool = False) -> tuple[GaussianPly, dict]:
+             span: float = 1.8, spacing: float = 2.0, keep_volume: bool = True, max_total_pieces: int = 64,
+             max_growth: float | None = 0.5, return_removed: bool = False) -> tuple[GaussianPly, dict]:
     """Longest axis σ > max_axis (m): remove if transparent (sigmoid < translucent), else split each axis with σ >
-    max_axis."""
+    max_axis.
+    Caps (review 12-19: up to 8 pieces on each of the three axes = 512 pieces from one splat): one splat becomes at
+    most max_total_pieces pieces over all axes (later axes get fewer pieces, each a bit longer), and if the split would
+    add more than max_growth x the input count, the per-splat cap is halved until it fits (or reaches 2);
+    info["growth_capped"] records it. None disables the growth cap."""
     plyio.check_required(ply.names)
     d = ply.data
     N = len(d)
@@ -280,31 +288,56 @@ def fix_huge(ply: GaussianPly, *, max_axis: float = HUGE_AXIS, translucent: floa
     op = _sigmoid(d["opacity"][hi])
     rm = hi[op < translucent]
     sp_idx = hi[op >= translucent]
-    work = d[sp_idx].copy()
-    n_pieces_capped = 0
+    total_cap = max(1, int(max_total_pieces))
+    growth_capped = False
+    while True:
+        work, n_pieces_capped = _split_huge(d[sp_idx].copy(), max_axis, max_pieces, total_cap, span, spacing,
+                                            keep_volume)
+        if max_growth is None or len(work) - len(sp_idx) <= max_growth * N or total_cap <= 2:
+            break
+        total_cap = max(2, total_cap // 2)
+        growth_capped = True
+    out = _replace(ply, huge, [work])
+    info = {"n_in": N, "n_huge": int(len(hi)), "n_removed": int(len(rm)), "n_split": int(len(sp_idx)),
+            "n_pieces": int(len(work)), "n_capped": int(n_pieces_capped), "n_out": out.n,
+            "growth_capped": growth_capped,
+            "params": {"max_axis": max_axis, "translucent": translucent, "max_pieces": max_pieces,
+                       "max_total_pieces": total_cap, "max_growth": max_growth}}
+    if return_removed:
+        info["removed"] = GaussianPly(d[rm].copy(), list(ply.comments))
+    return out, info
+
+
+def _split_huge(work: np.ndarray, max_axis: float, max_pieces: int, total_cap: int, span: float, spacing: float,
+                keep_volume: bool) -> tuple[np.ndarray, int]:
+    """Split rows once per axis (longest first) with at most total_cap pieces per original row. (pieces, n capped)"""
+    mult = np.ones(len(work), np.int64)                 # pieces the original row has become so far
+    n_capped = 0
     for _ in range(3):                                   # once per axis (longest first)
         if len(work) == 0:
             break
         S = _scales(work)
         a = np.argmax(S, 1)
         big = S[np.arange(len(work)), a] > max_axis * (1 + 1e-6)
+        allow = np.minimum(max_pieces, total_cap // mult)
+        big &= allow >= 2                                # total cap reached: left as is
         if not big.any():
-            break
+            continue
         bi = np.nonzero(big)[0]
-        pieces, st = _split_rows(work, bi, a[bi], np.full(len(bi), max_axis), max_pieces=max_pieces, span=span,
+        pieces, st = _split_rows(work, bi, a[bi], np.full(len(bi), max_axis), max_pieces=allow[bi], span=span,
                                  spacing=spacing, keep_volume=keep_volume)
-        n_pieces_capped += st["n_capped"]
+        n_capped += st["n_capped"]
+        par = st["parent"]
+        kk = np.bincount(par, minlength=len(bi))
+        mult = np.concatenate([mult[~big], mult[bi][par] * kk[par]])
         work = np.concatenate([work[~big], pieces])
-    out = _replace(ply, huge, [work])
-    info = {"n_in": N, "n_huge": int(len(hi)), "n_removed": int(len(rm)), "n_split": int(len(sp_idx)),
-            "n_pieces": int(len(work)), "n_capped": int(n_pieces_capped), "n_out": out.n,
-            "params": {"max_axis": max_axis, "translucent": translucent, "max_pieces": max_pieces}}
-    if return_removed:
-        info["removed"] = GaussianPly(d[rm].copy(), list(ply.comments))
-    return out, info
+    return work, n_capped
 
 
 # ---------------- 2) floaters ----------------
+# a floater rule removing more than this fraction of all splats is not applied (review 12-19)
+MAX_RULE_FRAC = 0.2
+
 def _grid_origin(P: np.ndarray) -> np.ndarray:
     """Voxel grid origin from the bulk of the splats, not the single lowest one (review 12-17: one splat 200 km out put
     every real splat past the 21-bit key range, they were clipped into one voxel and every faint splat counted as
@@ -433,6 +466,8 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
                     iso_m: float = 0.15, big_rel: float = 4.0, big_min: float = 0.05, big_max_opacity: float = 0.5,
                     cluster_voxel: float = 0.10, cluster_min_opacity: float = 0.1, cluster_max: int | None = None,
                     cam_radius: float = 0.2, face_keep: float = 0.10, face_uv_margin: float = 0.05,
+                    protect=None, weak_planes=None, weak_band: float = 1.0,
+                    max_rule_frac: float | None = MAX_RULE_FRAC,
                     unit: float = 1.0) -> tuple[GaussianPly, dict]:
     """Remove floaters inside rooms. Reasons (counted once, first match wins, info["removed_by"]):
     If model (indoorgs.colmap.model.Model, registration in plan coords) is given, also use real-data criteria C/D from
@@ -466,12 +501,23 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
     extent (uv_margin) (near planes is snap/repair's job). With plan, anything outside all rooms (polygon +
     floor..ceiling) (behind walls is snap.remove_behind_walls's job; outside the plan past doors is kept).
     Isolation alone never removes (splat-repair: dark corners and thin objects are sparse too).
+    Review 12-19 safeguards (sections without a plan had no protection at all):
+    - protect: extra planes used only for the face_keep protection (e.g. detected planes of a plan-free section);
+      they do not enable the air criterion.
+    - weak_planes: ids of planes whose real position is unknown (planes.json fit source not "fit"/"infer"); with
+      plan-only planes (planes_from_plan) every plane is weak. The air criterion protects weak planes within
+      weak_band (the refit search distance, default walls SEARCH_WEAK 1 m) instead of air_wall.
+    - detached ignores splats whose longest σ exceeds cluster_voxel (large sparse splats on textureless walls do not
+      touch each other's voxels but are not floaters).
+    - max_rule_frac: a rule that would remove more than this fraction of all splats is not applied (counted in
+      info["skipped_rules"], message in info["warnings"]). None disables it.
     unit: model units per metre. Every length option above is in metres and is multiplied by unit (sections in
     arbitrary COLMAP units, P14-2: at 4.8 m/unit the 0.2 'm' camera sphere was 0.96 m and dug into walls)."""
     from scipy.spatial import cKDTree
 
     if unit != 1.0:
-        air_gap, air_wall, iso_voxel, iso_m, big_min = (v * unit for v in (air_gap, air_wall, iso_voxel, iso_m, big_min))
+        air_gap, air_wall, iso_voxel, iso_m, big_min, weak_band = (v * unit for v in (air_gap, air_wall, iso_voxel,
+                                                                                       iso_m, big_min, weak_band))
         cluster_voxel, cam_radius, face_keep, face_uv_margin = (v * unit for v in (cluster_voxel, cam_radius, face_keep,
                                                                                    face_uv_margin))
 
@@ -481,7 +527,7 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
     if cameras is None and model is not None and model.images:
         cameras = np.array([im.center for im in model.images.values()])
     info = {"n_in": N, "removed_by": {"camera": 0, "detached": 0, "through": 0, "air": 0, "faint": 0, "big": 0},
-            "protected_face": 0, "protected_outside": 0, "n_removed": 0}
+            "protected_face": 0, "protected_outside": 0, "n_removed": 0, "skipped_rules": {}, "warnings": []}
     if N == 0:
         info["n_out"] = 0
         return GaussianPly(d.copy(), list(ply.comments)), info
@@ -512,7 +558,7 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
         lab = _voxel_components(ku)
         n_comp = int(lab.max()) + 1
         cnt = np.bincount(lab[inv], minlength=n_comp)
-        small = cnt[lab[inv]] < cluster_max
+        small = (cnt[lab[inv]] < cluster_max) & (smax[g] <= cluster_voxel)   # big splats bridge their own voxels
         sel = g[small]
         reason[sel[reason[sel] == 0]] = 2
         del keys, ku, inv, lab
@@ -525,9 +571,11 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
         reason[rc] = 5
         info["n_through_votes"] = int(np.sum(through > 0))
         face_planes = list(planes) if planes else None
+        weak = set(weak_planes or ())
         if face_planes is None and plan is not None:
             from .planes import planes_from_plan
             face_planes = planes_from_plan(plan)
+            weak = {q.id for q in face_planes}          # plan position only: real wall up to the search distance off
         X = _model_points(model, point_max_error)
         if face_planes and len(X):
             ct = cKDTree(X)
@@ -539,7 +587,12 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
             cd = cand_d[far]
             if len(cd):
                 from .snap import assign
-                idx, _ = assign(P[cd], face_planes, air_wall, face_uv_margin)
+                strong = [q for q in face_planes if q.id not in weak]
+                loose = [q for q in face_planes if q.id in weak]
+                idx, _ = assign(P[cd], strong, air_wall, face_uv_margin)
+                if loose:
+                    idx2, _ = assign(P[cd], loose, max(weak_band, air_wall), face_uv_margin)
+                    idx = np.maximum(idx, idx2)
                 reason[cd[idx < 0]] = 6
 
     # faint / big + isolation
@@ -577,15 +630,23 @@ def remove_floaters(ply: GaussianPly, *, planes=None, plan=None, cameras=None, m
             info["protected_outside"] = int(np.sum(~ins))
             reason[hit[~ins]] = 0
             hit = hit[ins]
-    if len(hit) and planes:
+    keep_planes = list(planes or []) + list(protect or [])
+    if len(hit) and keep_planes:
         from .snap import assign
-        idx, _ = assign(P[hit], list(planes), face_keep, face_uv_margin)
+        idx, _ = assign(P[hit], keep_planes, face_keep, face_uv_margin)
         near = idx >= 0
         info["protected_face"] = int(near.sum())
         reason[hit[near]] = 0
-    rm = reason > 0
     for code, name in ((1, "camera"), (2, "detached"), (3, "faint"), (4, "big"), (5, "through"), (6, "air")):
-        info["removed_by"][name] = int(np.sum(reason == code))
+        n = int(np.sum(reason == code))
+        if max_rule_frac is not None and n > max_rule_frac * N:
+            info["skipped_rules"][name] = n
+            info["warnings"].append(f"floaters: rule '{name}' would remove {n:,} of {N:,} splats ({n / N:.0%} > "
+                                    f"{max_rule_frac:.0%}); not applied (wrong unit or settings?)")
+            reason[reason == code] = 0
+            n = 0
+        info["removed_by"][name] = n
+    rm = reason > 0
     info["n_removed"] = int(rm.sum())
     out = _replace(ply, rm, [])
     if return_removed:
