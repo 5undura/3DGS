@@ -253,3 +253,11 @@ $PY pm.py --scene $V --stages eval --runs <이름들>     # 표만 다시
 $PY route_cli.py $V route_spa12 good 12 300          # 실제 매처로 권하는 순서 끝까지
 ```
 실행 이름과 설정은 `pm.py` 의 `RUNS`. `_s<n>` 을 붙이면 mapper seed 만 바뀐다. v3 장면 폴더에도 그대로 쓸 수 있다 (`--stages map,eval`).
+
+## P24-3 XDG 짝 거르기 시험 (12-19, PC, `xdg_pairs.py`)
+- 설치: `C:\tools\xdg` 별도 venv (torch 2.11 cu128, xformers 뺌, Apache 2.0 가중치 464 MB 자동 받음, revision 0d7703d). 짝 목록 모드는 점수(`pair_probability_list.npy`)까지 나오고 DB 쓰기에서 numpy allow_pickle 오류 — 점수만 씀.
+- 데이터: 합성 v4 261장, COLMAP exhaustive. 검증 짝 18,504 중 정답 F 기준 가짜 8,384. 순번 차 > 10 인 짝 16,149 (가짜 8,373) 에서 가짜·진짜 150개씩.
+- 결과: AUC 0.759 (inlier 수만 써도 0.716). 문턱 0.8: 진짜 51/150 남고 가짜 12/150 남음.
+  - 순번 차 11–49 (진짜 105, 가짜 8): AUC 0.575.
+  - **순번 차 ≥ 50 = 진짜 루프 후보 (진짜 45, 가짜 142): AUC 0.526 = 동전 던지기. 문턱 0.8 에서 진짜 0개 남고 가짜 8개 남음.**
+- 결론: 합성 복도의 루프 후보 짝에는 못 씀 (야외 명소로 학습, 같은 무늬 복도는 분포 밖). 합성 질감이 실제와 달라 실제 복도에선 다를 수 있으나 GT 가 없어 확인 못 함 → 넣지 않음.

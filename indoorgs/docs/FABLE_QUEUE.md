@@ -283,6 +283,7 @@
 - 1) `use_degensac` 켜기, 2) `loop_detection_min_index_distance`, 3) XDG(Apache 2.0) 로 루프 후보 짝만 거르기. 한 번에 하나씩, 기준선은 two_pass 기본. 합성 v4 의 가짜 짝 수(ev.py 방식)와 실제 4차 한 구간.
 - 클라우드는 pycolmap 4.2.1 로 1)·2)를 합성 v4 에서 먼저 시험.
 - 3) XDG 는 짝 목록만 점수 매기는 모드가 있음(`remove_doppelgangers.py --pairs_txt … --input_image_path …`, 가중치 486 MB, DA3-base 560 px). PC 할 일: 합성 v4 의 db.db 먼 짝(seq_overlap 넘는 것) 중 GT 로 가짜 150·진짜 150 뽑아 점수 → AP·문턱 0.8 에서 가짜 몇 개 남나. 좋으면 실제 4차 한 구간 루프 후보 짝에. 클라우드는 패키지 설치가 막혀 못 돌림.
+  - **결과 (12-19, PC)**: 루프 후보(순번 차 ≥ 50) AUC 0.526, 문턱 0.8 에서 진짜 0/45 남고 가짜 8/142 남음 → 안 씀. 자세히 `experiments/prior_matching/RESULTS.md` P24-3.
 
 ### P23. 저장소 검토 9회차: 전체 (클라우드 Fable 서브에이전트, 12-17, 읽기 전용, 16건)
 - 고친 것 (클라우드, 12-17): self 모드 3건(설정 바뀌면 다시 돌림·안 이어진 조각 빼고 section_frame·poses.json 못 읽으면 다시), 스테이지 안 예외 → 그 구간만 실패 + 로그에 traceback, external/self 에서 카메라·렌즈 그룹 2개 이상이면 시작 전에 멈춤(anchored 는 PC 쪽에서 기본 흐름으로), 디지털 줌(35 mm 환산 초점 다름) 은 다른 카메라 그룹, PATH 탐색은 절대 경로만(현재 폴더 제외)·Windows taskkill 은 System32, trust 지문에 lichtfeld_overrides·vocab_tree, project.yaml 값 타입 검사(읽을 때 키 이름과 함께 멈춤, `1e-6` 은 숫자로, 빈 값은 기본값), 건너뛴 스테이지 경고에 register.mode·구간 영상/사진 폴더 바뀜 추가, .bat 경로 자체의 `& %` 도 검사. split_cameras 그룹 0 prior 는 PC 가 06c3802 에서.
