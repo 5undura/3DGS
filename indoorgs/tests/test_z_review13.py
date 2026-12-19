@@ -48,7 +48,7 @@ def test_cut_off_register_rerun_does_not_keep_old_training(tmp_path, monkeypatch
     assert not run_all(p, until="train", echo=None, rerun="register")
     mode["v"] = "ok"
     lines = []
-    assert run_all(p, until="train", echo=lines.append)
+    assert run_all(p, until="train", echo=lines.append), "\n".join(lines)
     log = "\n".join(lines)
     assert "diagnose: already done" not in log and "train: already done" not in log
     assert "older registration" in log
