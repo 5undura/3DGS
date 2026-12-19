@@ -7,7 +7,7 @@ Everything works by double-clicking; no terminal needed. Tested on real data: on
 
 ## 1. Install
 
-Install these yourself first (IndoorGS does not install anything system-wide):
+Needed first (IndoorGS does not install anything system-wide; COLMAP and Brush can also come from `get-tools` below):
 - Python 3.10 or newer (tick "Add python.exe to PATH" during install)
 - COLMAP 4.2.1, Windows CUDA build (`COLMAP.bat`). 4.2.1 is the only tested version (other versions may use different option names, so `indoorgs check` warns)
 - Brush 0.3.0 (`brush_app.exe`) — the default trainer
@@ -17,6 +17,10 @@ Then double-click `indoorgs\windows\install.bat`.
 - It creates `indoorgs\.venv` (a Python environment only for this tool) and installs IndoorGS and the packages it needs (GUI, DXF, scipy) only inside it. If an older install (`<repository>\.venv`) exists, it keeps using that one
 - Running it again keeps `.venv` and only updates the packages. If things break, delete the `.venv` folder and run it again
 - `.venv` is not tracked by git (it does not show up in the GitHub Desktop change list either)
+
+No COLMAP or Brush yet: run `indoorgs\.venv\Scripts\indoorgs.exe get-tools` once in a Command Prompt.
+It downloads the tested versions (COLMAP 4.2.1, Brush 0.3.0), checks their SHA256 and unpacks them into `C:\tools`
+([TOOLS_PIN.md](TOOLS_PIN.md)). Folders that are already there are left alone.
 
 ## 2. New project
 

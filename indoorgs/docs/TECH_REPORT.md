@@ -12,6 +12,8 @@
   - 파일 형식: `CONTRACT.md`
   - 사용법: `docs/USAGE.md`
 - 숫자 출처: `experiments/final_v3/NIGHT_*.md`, `3_train/README.md`, `experiments/*/RESULTS*.md`
+- 이 문서가 이름만 적은 `experiments/…/RESULTS*.md`·`docs/SUBMISSION_DRAFT.md`·`docs/REPORT.md`·`3_train/` 는 개발 저장소의
+  내부 측정 기록이라 공개 저장소에는 없음 (숫자는 이 문서에 옮겨 적음)
 
 ---
 

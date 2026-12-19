@@ -1,11 +1,12 @@
 # IndoorGS 사용법 (Windows)
 
 **요약**: `windows\install.bat` 한 번 → `windows\new_project.bat` 로 프로젝트 만들기 → `windows\IndoorGS.bat` 로 화면 열기 → 대피도 사진·영상을 화면에 끌어다 놓기 → 걸어간 길 그리기 → **만들기 ▶** → **완성본 보기**.
-터미널 없이 더블클릭만으로 됩니다. 실제 데이터 검증: 한 건물(두 번 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md), 이 문서의 영어판: [USAGE_EN.md](USAGE_EN.md).
+터미널 없이 더블클릭만으로 됩니다 (도구 받기 `get-tools` 만 명령 한 줄). 실제 데이터 검증: 한 건물(두 번 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md), 이 문서의 영어판: [USAGE_EN.md](USAGE_EN.md).
+괄호 안의 `experiments/…/RESULTS*.md`·`docs/PC_CHECKLIST.md` 는 개발 저장소의 측정 기록이라 공개 저장소에는 없습니다 (근거 표시용).
 
 ## 1. 설치
 
-먼저 있어야 하는 것 (직접 설치. IndoorGS 는 시스템에 아무것도 설치하지 않음):
+먼저 있어야 하는 것 (IndoorGS 는 시스템에 아무것도 설치하지 않음. COLMAP·Brush 는 아래 `get-tools` 로 받아도 됨):
 - Python 3.10 이상 (설치할 때 "Add python.exe to PATH" 체크)
 - COLMAP 4.2.1 Windows CUDA 빌드 (`COLMAP.bat`). 검증된 버전은 4.2.1 뿐 (다른 버전은 옵션 이름이 다를 수 있어 `indoorgs check` 가 경고)
 - Brush 0.3.0 (`brush_app.exe`) — 기본 학습기
@@ -15,6 +16,9 @@
 - `indoorgs\.venv` (이 도구 전용 Python 환경)를 만들고 IndoorGS 와 필요한 패키지(GUI, DXF, scipy)를 그 안에만 설치. 예전 설치(`저장소\.venv`)가 있으면 그것을 계속 씀
 - 다시 실행하면 `.venv` 는 그대로 두고 패키지만 갱신. 꼬이면 `.venv` 폴더를 지우고 다시 실행
 - `.venv` 는 git 에 안 올라감 (GitHub Desktop 변경 목록에도 안 보임)
+
+COLMAP·Brush 가 없으면: 명령 프롬프트에서 `indoorgs\.venv\Scripts\indoorgs.exe get-tools` 한 번.
+검증된 버전(COLMAP 4.2.1, Brush 0.3.0)을 받아 SHA256 을 확인하고 `C:\tools` 에 풂 (`docs/TOOLS_PIN.md`). 이미 있는 폴더는 건드리지 않음.
 
 ## 2. 새 프로젝트
 

@@ -6,6 +6,8 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- USAGE.md / USAGE_EN.md: the install section names `get-tools` for COLMAP and Brush; the Korean guides say that
+  the measurement notes they cite are not in the public repository.
 - Review 18: the GUI serves `.js` as JavaScript even where Windows maps it to text/plain; vendored three.js files
   are pinned by hash and kept out of line-ending conversion; NOTICE/README name LingBot-Map 2.0 (CC BY-NC 4.0) and
   the COLMAP binary's bundled libraries.
