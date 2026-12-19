@@ -28,6 +28,9 @@ python -m pytest -q
 - Windows `.bat` files must stay ASCII with CRLF line ends (a test checks this).
 - `CONTRACT_EN.md` (English) and `CONTRACT.md` (Korean) describe each stage's inputs and outputs; update both when a file name or field changes.
 - New stage behaviour that changes results should be off by default until it is measured on real data.
+- Code comments sometimes cite where a number or decision came from: `docs/RESULT_*.md`, `docs/REVIEW_*.md`,
+  `PC_CHECKLIST`, `3_train/`, `tools/fill/`, `tools/layout_v4.json`. These are measurement notes and earlier scripts in
+  the development repository and are not published; the comment itself says what was measured.
 
 ## License
 By contributing you agree that your contribution is licensed under the Apache License 2.0 (see `LICENSE`).

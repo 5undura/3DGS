@@ -52,7 +52,7 @@ def resolve_source(spec: str, project_root: Path, section: str) -> tuple[Path, P
 
 
 def _link(src: Path, dst: Path, hardlink: bool = False) -> str:
-    """Copy by default (source data is read-only, CLAUDE.md: a hard link is the same file, so in-place edits change the
+    """Copy by default (source data is treated as read-only: a hard link is the same file, so in-place edits change the
     source too). hardlink=True (register.import_hardlink): try hard link first, copy on failure."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not hardlink:

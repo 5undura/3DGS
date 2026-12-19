@@ -6,6 +6,7 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- CONTRIBUTING.md explains the internal notes that code comments cite (not published).
 - USAGE.md / USAGE_EN.md: the install section names `get-tools` for COLMAP and Brush; the Korean guides say that
   the measurement notes they cite are not in the public repository.
 - Review 18: the GUI serves `.js` as JavaScript even where Windows maps it to text/plain; vendored three.js files
