@@ -457,18 +457,23 @@ def test_diagnose_reports_register_fold_location(tmp_path):
 
 # ---------------------------------------------------------------- runner: log written line by line immediately
 def test_runner_log_written_while_running(tmp_path):
-    log = tmp_path / "t.log"
-    code = "import time; print('first', flush=True); time.sleep(3); print('second', flush=True)"
+    """The child prints one line, then waits until the test has seen it in the log (no fixed sleep: the child cannot
+    end before that, so the line was written while it ran)."""
+    log, go = tmp_path / "t.log", tmp_path / "go"
+    code = ("import os, sys, time\nprint('fi' + 'rst', flush=True)\nt0 = time.time()\n"
+            f"while not os.path.exists({str(go)!r}) and time.time() - t0 < 60:\n    time.sleep(0.02)\n"
+            "print('sec' + 'ond', flush=True)\n")
     th = threading.Thread(target=runner.run, args=([sys.executable, "-c", code],), kwargs={"log_file": log})
     th.start()
     seen = False
-    t0 = time.time()
-    while time.time() - t0 < 2.5:
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 60 and th.is_alive():
         if log.exists() and "first" in log.read_text(encoding="utf-8"):
             seen = True
             break
-        time.sleep(0.05)
-    th.join()
+        time.sleep(0.02)
+    go.write_text("1")
+    th.join(timeout=90)
     assert seen, "no log lines written while running"
     assert "second" in log.read_text(encoding="utf-8")
 

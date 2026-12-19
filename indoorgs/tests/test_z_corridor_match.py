@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 HERE = Path(__file__).resolve().parents[1] / "experiments" / "room_place"
 spec = importlib.util.spec_from_file_location("cmatch", HERE / "corridor_match.py")
@@ -23,6 +24,7 @@ def _corridor():
     return P + rng.normal(0, 0.01, P.shape)
 
 
+@pytest.mark.slow   # ~10 s (research script)
 def test_corridor_match_recovers_known_offset():
     ref = _corridor()
     room_true = np.concatenate([_line((6, 0), (13, 0)), _line((6, 2), (9, 2)), _line((10, 2), (13, 2)),
@@ -84,11 +86,10 @@ def _walls(segs, z1=2.5, floor=None):
     return np.concatenate(pts)
 
 
-import pytest
-
 pytest.importorskip("PIL", reason="experiments/room_place/corridor_match.py needs Pillow")
 
 
+@pytest.mark.slow   # ~6 s each (research script)
 @pytest.mark.parametrize("with_seam", [False, True])
 def test_corridor_match_end_to_end(tmp_path, with_seam):
     """Two sections on disk (layout identity), the room placed 1.5 m / 5 deg off: the script finds it and writes

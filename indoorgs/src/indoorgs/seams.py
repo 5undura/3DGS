@@ -282,16 +282,22 @@ def _dilated_mask(X: np.ndarray, ref: np.ndarray, reach: float, cell: float = 0.
     from scipy import ndimage
     if not len(X) or not len(ref):
         return np.zeros(len(X), bool)
-    lo = np.minimum(X.min(0), ref.min(0)) - reach - cell
-    hi = np.maximum(X.max(0), ref.max(0)) + reach + cell
+    # grid over ref's box only: X points outside it cannot be within reach (review 12-19: one stray splat km away
+    # made the grid take minutes and GBs)
+    lo = ref.min(0) - reach - cell
+    hi = ref.max(0) + reach + cell
     shape = np.ceil((hi - lo) / cell).astype(int) + 1
     g = np.zeros(shape, bool)
     k = np.floor((ref - lo) / cell).astype(int)
     g[k[:, 0], k[:, 1]] = True
     r = int(math.ceil(reach / cell))
     g = ndimage.binary_dilation(g, np.ones((2 * r + 1, 2 * r + 1), bool))
-    k = np.floor((X - lo) / cell).astype(int)
-    return g[k[:, 0], k[:, 1]]
+    out = np.zeros(len(X), bool)
+    inside = np.all((X >= lo) & (X < hi), axis=1)
+    k = np.floor((X[inside] - lo) / cell).astype(int)
+    k = np.minimum(k, np.array(shape) - 1)
+    out[inside] = g[k[:, 0], k[:, 1]]
+    return out
 
 
 def seam_shift(A: np.ndarray, B: np.ndarray, axis_deg: float, max_shift: float = 2.5, res: float = 0.02,

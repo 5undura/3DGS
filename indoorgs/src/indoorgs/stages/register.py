@@ -148,7 +148,7 @@ import numpy as np
 from .. import schemas
 from ..colmap import anchored, database, fold, model as cmodel, pair_verify, period_repair, revisit, runner, self_join, strata
 from ..colmap.runner import move_aside, overlaps
-from .base import Stage, StageContext, StageResult
+from .base import Stage, StageContext, StageResult, kept_note
 
 # ---- COLMAP command·option names (checked against 4.2.1 source) ----
 CMD_FEATURES = "feature_extractor"
@@ -237,6 +237,7 @@ SPARSE_ALIGNED = "sparse_aligned"
 SPARSE_FLOOR = "sparse_floor"
 DB_GLOBAL = "db_global.db"
 PASS1_LIST = "pass1_images.txt"
+NO_MODEL_NEXT = 'next: see docs/TROUBLESHOOTING.md, section "Before / during the run"'
 ANCH_DIR = "anchored"            # route-anchored registration intermediates (init, tri, kept, ...)
 ANCH_PAIRS = "anchored_pairs.txt"
 # opposite-direction pairs among them (excluded from graph·pass-1 finish, used for timing check·re-registration)
@@ -898,7 +899,7 @@ class Register(Stage):
                 used = self._map(ctx, exe, colmap, db, sparse)
                 if used is None:
                     old = move_aside(sparse)
-                    return fail(f"registration failed: no model (intermediates {old.name if old else '-'})")
+                    return fail(f"COLMAP could not build a model{kept_note(old)}. {NO_MODEL_NEXT}")
                 info = {"mapper": used, "pair_verify": None, "aligned": False}
             info = self._floor_scale(ctx, info)
             info = {"version": schemas.VERSION, **info, "matcher": rc.matcher, "camera_model": rc.camera_model,
@@ -947,7 +948,7 @@ class Register(Stage):
         dsp = data / "sparse"
         if not r.ok or not any((dsp / f"images.{e}").exists() for e in ("bin", "txt")):
             old = move_aside(data)
-            return fail(f"{CMD_UNDISTORT} failed (code {r.code}, intermediates {old.name if old else '-'})")
+            return fail(f"{CMD_UNDISTORT} exited with code {r.code}{kept_note(old)}")
         # image_undistorter writes the model directly under data/sparse/ -> move to data/sparse/0/ where trainers look
         tmp = data / "sparse_0_tmp"
         tmp.mkdir()
@@ -1207,15 +1208,15 @@ class Register(Stage):
                 ok = r.ok and _has_models(pass1_dir)
             if not ok:
                 old = move_aside(pass1_dir)
-                ctx.log(f"warning: pass 1 failed -> {CMD_MAPPER} on db.db, no pair verification. "
-                        f"intermediates {old.name if old else '-'}")
+                ctx.log(f"warning: pass 1 failed -> {CMD_MAPPER} on db.db, no pair verification"
+                        f"{kept_note(old)}")
                 sparse.mkdir(parents=True, exist_ok=True)
                 r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse,
                            *map(str, rc.mapper_args))
                 if not (r.ok and _has_models(sparse)):
                     old = move_aside(sparse)
-                    return StageResult(False, f"registration failed: no model "
-                                              f"(intermediates {old.name if old else '-'})")
+                    return StageResult(False, f"COLMAP could not build a model{kept_note(old)}. "
+                                              f"{NO_MODEL_NEXT}")
                 return {"mapper": CMD_MAPPER, "pair_verify": {"skipped": "pass 1 failed"}, "aligned": False,
                         **self._pass2_tags(rc)}
             mk[PASS1_DONE].write_text(_pass1_tag(p.priors, rc), encoding="utf-8")
@@ -1310,8 +1311,8 @@ class Register(Stage):
                 return CMD_GLOBAL
             old = move_aside(sparse, "global_failed")
             sparse.mkdir(parents=True, exist_ok=True)
-            ctx.log(f"warning: pass 2 {CMD_GLOBAL} failed (code {r.code}) -> retry with {self._pass2_chain(ctx)[0]}. "
-                    f"intermediates {old.name if old else '-'}")
+            ctx.log(f"warning: pass 2 {CMD_GLOBAL} failed (code {r.code}) -> retry with {self._pass2_chain(ctx)[0]}"
+                    f"{kept_note(old)}")
         chain = self._pass2_chain(ctx)
         seed_arg = [] if seed is None else [OPT_MAPPER_SEED, str(seed)]
         for k, cmd in enumerate(chain):
@@ -1324,10 +1325,10 @@ class Register(Stage):
             old = move_aside(sparse, tag) if k + 1 < len(chain) else move_aside(sparse)
             if k + 1 < len(chain):
                 sparse.mkdir(parents=True, exist_ok=True)
-                ctx.log(f"warning: pass 2 {cmd} failed (code {r.code}) -> retry with {chain[k + 1]}. "
-                        f"intermediates {old.name if old else '-'}")
+                ctx.log(f"warning: pass 2 {cmd} failed (code {r.code}) -> retry with {chain[k + 1]}"
+                        f"{kept_note(old)}")
             else:
-                return StageResult(False, f"pass 2 failed: no model (intermediates {old.name if old else '-'})")
+                return StageResult(False, f"pass 2: COLMAP could not build a model{kept_note(old)}. {NO_MODEL_NEXT}")
         return StageResult(False, "pass 2 failed")      # unreachable
 
     def _fold_reference(self, ctx, priors: dict) -> pair_verify.Reference | None:
@@ -1455,7 +1456,7 @@ class Register(Stage):
         except Exception as e:  # noqa: BLE001
             old = move_aside(col / SPARSE_ALIGNED)
             ctx.log(f"warning: fitting to priors failed: {e} -> using {best.relative_to(col)} as-is"
-                    + (f" (intermediates {old.name})" if old else ""))
+                    + kept_note(old))
         return out
 
     def _floor_scale(self, ctx, info: dict) -> dict:
@@ -1736,7 +1737,7 @@ class Register(Stage):
             old_dir = move_aside(col / RECOVER_DIR, "failed") if (col / RECOVER_DIR).exists() else None
             ctx.log(f"warning: neighbor re-registration failed ({res['failed']}) -> using pre-re-registration model "
                     f"{base}. rerun redoes re-registration only"
-                    + (f" (intermediates {old_dir.name})" if old_dir else ""))
+                    + kept_note(old_dir))
             return info
         done.write_text(json.dumps(tag), encoding="utf-8")
         return info
@@ -2444,7 +2445,7 @@ class Register(Stage):
                 ok = register_rest(cur, out0)
         if not ok:
             old = move_aside(sparse)
-            return StageResult(False, f"{label} finish ({fin}) failed (intermediates {old.name if old else '-'})")
+            return StageResult(False, f"{label} finish ({fin}) did not complete{kept_note(old)}")
         return {"weak_removed": len(weak), "thin": thin, "windows": wst, "final_register": fg, "_weak": set(weak)}
 
     @staticmethod
@@ -2784,8 +2785,8 @@ class Register(Stage):
                     return CMD_PRIOR_MAPPER
                 old = move_aside(sparse, "prior_failed")
                 sparse.mkdir(parents=True, exist_ok=True)
-                ctx.log(f"warning: {CMD_PRIOR_MAPPER} failed (code {r.code}) -> retry with mapper. "
-                        f"intermediates {old.name if old else '-'}")
+                ctx.log(f"warning: {CMD_PRIOR_MAPPER} failed (code {r.code}) -> retry with mapper"
+                        f"{kept_note(old)}")
         if rc.mapper == "global":
             if rc.mapper_args:
                 ctx.log("note: register.mapper_args are incremental-mapper options, not passed to the global mapper")
@@ -2800,8 +2801,8 @@ class Register(Stage):
                 return CMD_GLOBAL
             old = move_aside(sparse, "global_failed")
             sparse.mkdir(parents=True, exist_ok=True)
-            ctx.log(f"warning: global registration failed -> retry with incremental. "
-                    f"intermediates {old.name if old else '-'}")
+            ctx.log(f"warning: global registration failed -> retry with incremental"
+                    f"{kept_note(old)}")
 
         r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse,
                    *map(str, rc.mapper_args))

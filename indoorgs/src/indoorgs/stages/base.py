@@ -29,6 +29,20 @@ def settings_diff(old, new: dict) -> str | None:
     return ", ".join(ks) or None
 
 
+def kept_note(moved: Path | None) -> str:
+    """' (kept for inspection in <folder>)' for a failed run's work folder that was moved aside, '' when nothing was
+    kept (review: "(partial results -)")."""
+    return f" (kept for inspection in {moved.name})" if moved is not None else ""
+
+
+def failure_line(stage: str, message: str) -> str:
+    """'<stage>: failed <message>' without a doubled word ("extract: failed extraction failed: ..."). The format is
+    read by runlog.failed_stages and the GUI's notices."""
+    import re
+    msg = re.sub(r"^(?:failed\b[:,]?\s*)", "", (message or "").strip(), flags=re.I)
+    return f"{stage}: failed {msg}".rstrip()
+
+
 @dataclass
 class StageResult:
     ok: bool
@@ -332,7 +346,8 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
             res = StageResult(False, f"unexpected error {type(e).__name__}: {e} (traceback above; please report it)")
         if not res.ok:
             restore_prev(st, ctx, moved)
-        ctx.log(f"{st.name}: {'done' if res.ok else 'failed'} {res.message}")  # parsed by gui (old logs: 끝 / 실패)
+        # parsed by gui and runlog (old logs: 끝 / 실패)
+        ctx.log(f"{st.name}: done {res.message}" if res.ok else failure_line(st.name, res.message))
         check_cancel()                      # external program stopped by cancel
         return res
 

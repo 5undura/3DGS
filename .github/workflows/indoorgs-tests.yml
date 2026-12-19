@@ -1,5 +1,6 @@
 # Copy of indoorgs/.github/workflows/tests.yml for this repository (GitHub only reads workflows at the repo root;
-# the indoorgs/ copy is for the public export, where indoorgs/ is the root). Public repo: Actions minutes are free.
+# the indoorgs/ copy is for the public export, where indoorgs/ is the root), plus two jobs that only make sense here:
+# the exported public copy and the built wheel. Public repo: Actions minutes are free (GitHub-hosted runners only).
 name: indoorgs-tests
 on:
   push:
@@ -16,6 +17,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          # one entry runs everything: the slow research-script tests and the 4 tests that need pycolmap
+          - os: ubuntu-latest
+            python: "3.12"
+            full: true
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -26,6 +32,54 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[all,dev]"
-      - run: python -m pytest -q -rs --junitxml=junit.xml
+      - name: pycolmap (full entry only)
+        if: matrix.full
+        run: python -m pip install pycolmap
+      - run: python -m pytest -q -rs --junitxml=junit.xml -m "${{ matrix.full && 'slow or not slow' || 'not slow' }}"
+      # skips: pycolmap 4 (not on the full entry), tomllib 1 on 3.10, symlink/POSIX-only 2-3 on Windows.
+      # min passed: 1166 pass on the full entry, 1157 without the slow tests (Linux, 12-19); margin for merged tests
       - name: skipped tests stay under the cap
-        run: python scripts/skip_cap.py junit.xml 10 850   # skips here: pycolmap 2, tomllib on 3.10, symlink
+        run: python scripts/skip_cap.py junit.xml 10 ${{ matrix.full && 1130 || 1120 }}
+
+  public-copy:
+    # the renamed public copy (scripts/export_public.py): installs and passes its own tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: indoorgs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/export_public.py "$RUNNER_TEMP/pub" --repo-url https://github.com/5undura/FloorSplat.git
+      - run: python -m pip install "$RUNNER_TEMP/pub[all,dev]"
+      - name: tests in the exported copy
+        working-directory: ${{ runner.temp }}/pub
+        run: python -m pytest -q -rs -m "not slow" --junitxml=junit.xml
+      - name: skipped tests stay under the cap (same numbers as the public workflow)
+        working-directory: ${{ runner.temp }}/pub
+        run: python scripts/skip_cap.py junit.xml 14 1110
+
+  wheel:
+    # a wheel installed in a fresh venv (not editable): command, init, GUI page and bundled three.js from package data
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: indoorgs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build --wheel --outdir "$RUNNER_TEMP/dist" .
+      - name: install into a fresh venv
+        run: |
+          python -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/python" -m pip install "$(ls "$RUNNER_TEMP"/dist/*.whl)[gui]" httpx
+      - name: smoke test from outside the source tree
+        run: |
+          cp scripts/wheel_smoke.py "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/v/bin:$PATH" "$RUNNER_TEMP/v/bin/python" wheel_smoke.py

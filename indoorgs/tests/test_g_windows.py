@@ -61,7 +61,7 @@ def test_all_extra_has_gui_space_fill():
     assert data["project"]["scripts"]["indoorgs"] == "indoorgs.cli:main"
 
 
-def test_bat_commands_exist_in_cli():
+def test_bat_commands_exist_in_cli(monkeypatch):
     """Commands and options called by the bat files exist in the cli."""
     import argparse
     calls = []
@@ -71,13 +71,11 @@ def test_bat_commands_exist_in_cli():
         a = orig(self, args, ns)
         calls.append(a)
         raise SystemExit(0)
-    for argv in (["gui", "X", "--open"], ["init", "X", "--search", "F:/a", "D:/b"], ["check", "X", "--search", "F:/a"]):
-        argparse.ArgumentParser.parse_args = spy
-        try:
+    with monkeypatch.context() as mp:                    # restored even if the test fails
+        mp.setattr(argparse.ArgumentParser, "parse_args", spy)
+        for argv in (["gui", "X", "--open"], ["init", "X", "--search", "F:/a", "D:/b"], ["check", "X", "--search", "F:/a"]):
             with pytest.raises(SystemExit):
                 cli.main(argv)
-        finally:
-            argparse.ArgumentParser.parse_args = orig
     assert calls[0].open is True and calls[1].search == ["F:/a", "D:/b"] and calls[2].search == ["F:/a"]
     text = (WIN / "new_project.bat").read_text(encoding="ascii")
     assert re.search(r'init "%TARGET%" %SEARCHARG%', text) and "set SEARCHARG=--search %SEARCH%" in text

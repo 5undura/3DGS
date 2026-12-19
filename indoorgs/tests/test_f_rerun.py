@@ -116,7 +116,8 @@ class Toy(Stage):
     def run(self, ctx):
         self.runs += 1
         if self.sleep:
-            r = runner.run([sys.executable, "-c", f"import time; time.sleep({self.sleep})"],
+            # prints "started" (spelled split so the logged command line does not contain it) before sleeping
+            r = runner.run([sys.executable, "-c", f"import time; print('sta' + 'rted', flush=True); time.sleep({self.sleep})"],
                            log_file=self._dir(ctx).parent / "tool.log")
             if not r.ok:
                 return StageResult(False, f"code {r.code}")
@@ -150,15 +151,34 @@ def test_rerun_moves_prev(tmp_path, monkeypatch):
 
 
 # ---------------- cancel ----------------
+def _wait_started(log, limit=60.0) -> bool:
+    """Poll until the Toy's tool process has printed "started" (no fixed sleep: slow CI runners start Python late)."""
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < limit:
+        try:
+            if "started" in log.read_text(encoding="utf-8"):
+                return True
+        except OSError:
+            pass
+        time.sleep(0.02)
+    return False
+
+
 def test_cancel_kills_process(tmp_path, monkeypatch):
     st = [Toy("slow", sleep=60), Toy("after")]
     monkeypatch.setattr(base, "all_stages", lambda: st)
     p = toy_project(tmp_path)
     ev = threading.Event()
-    threading.Timer(0.5, ev.set).start()
-    t0 = time.time()
+    when = {}
+
+    def cancel_once_running():
+        when["started"] = _wait_started(p.section("s1").root / "tool.log")
+        when["t"] = time.monotonic()
+        ev.set()
+    threading.Thread(target=cancel_once_running, daemon=True).start()
     assert run_all(p, echo=None, cancel=ev) is False
-    assert time.time() - t0 < 8
+    assert when["started"], "the tool process never started"
+    assert time.monotonic() - when["t"] < 30                  # stopped by the cancel, not by the 60 s sleep ending
     assert st[1].runs == 0                                     # next stage doesn't run
     assert "cancelled" in (p.logs / "s1_slow.log").read_text(encoding="utf-8")
     assert "stopped: cancelled" in (p.section("s1").root / "tool.log").read_text(encoding="utf-8")
@@ -188,15 +208,15 @@ def test_gui_cancel(tmp_path, monkeypatch):
     c = TestClient(create_app(p.root))
     assert c.post("/api/run/cancel").status_code == 409        # not running
     assert c.post("/api/run", json={}).status_code == 200
-    time.sleep(0.5)
-    t0 = time.time()
+    assert _wait_started(p.section("s1").root / "tool.log"), "the tool process never started"
+    t0 = time.monotonic()
     assert c.post("/api/run/cancel").status_code == 200
-    for _ in range(200):
+    while time.monotonic() - t0 < 60:
         s = c.get("/api/run/state").json()
         if not s["running"]:
             break
         time.sleep(0.05)
-    assert not s["running"] and s["ok"] is False and time.time() - t0 < 8
+    assert not s["running"] and s["ok"] is False and time.monotonic() - t0 < 30   # not the 60 s sleep ending
     assert any("cancelled" in line for line in s["lines"])
 
 

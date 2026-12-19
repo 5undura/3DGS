@@ -5,6 +5,18 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Review round 2 (12-20)
+- CLI messages: unknown settings suggest the closest name; `status` shows failed stages with reason and log path;
+  `init` stops on a missing video or empty photo folder; `run` reports missing inputs with missing tools; a
+  non-video file is caught by `check`; paths in hints are quoted; one exit code whatever `--debug`; exit codes in
+  `--help`; a project.yaml path is accepted as the project.
+- Numbers: door ICP measures the move at the door, not at the plan origin (far doors were always refused); one stray
+  far splat no longer blows up seam alignment or the Manhattan angle search; prior/sim3 fits refuse cameras or priors
+  at one spot; a zero quaternion no longer turns into NaN; SH degree 4 is refused before merging; a warning for floor
+  plans in survey coordinates (float32 precision).
+- Tests and CI: the exported public copy and an installed wheel are tested in CI; tests no longer search this PC for
+  tools; slow research tests run in one matrix entry; new tests for GUI routes, bounds masks and static file refs.
+
 ## [0.2.0] - 2026-12-19
 
 ### Robustness and first-run fixes (12-19)

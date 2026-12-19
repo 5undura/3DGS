@@ -126,8 +126,9 @@ def test_unexpected_error_is_short_unless_debug(monkeypatch, capsys):
     assert cli.main(["status", "x"]) == 2
     err = capsys.readouterr().err
     assert "unexpected error: RuntimeError: disk on fire" in err and "--debug" in err and "Traceback" not in err
-    with pytest.raises(RuntimeError):
-        cli.main(["--debug", "status", "x"])
+    assert cli.main(["--debug", "status", "x"]) == 2           # same exit code, traceback printed (12-19)
+    err = capsys.readouterr().err
+    assert "Traceback" in err and "disk on fire" in err
 
 
 def test_template_has_no_fake_tool_paths():

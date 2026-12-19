@@ -35,9 +35,10 @@ def test_init_warns_about_unusable_inputs(tmp_path, capsys, monkeypatch):
     heic.mkdir()
     (heic / "IMG_1.HEIC").write_bytes(b"x")
     assert cli.main(["init", str(tmp_path / "p"), "--images", str(heic),
-                     "--video", str(tmp_path / "none.mp4")]) == 0
-    out = capsys.readouterr().out
-    assert "1 .heic photos and no JPG/PNG" in out and "none.mp4 does not exist" in out
+                     "--video", str(tmp_path / "none.mp4")]) == 2       # stops: nothing is created (12-19)
+    err = capsys.readouterr().err
+    assert "1 .heic photos and no JPG/PNG" in err and "none.mp4 does not exist" in err
+    assert not (tmp_path / "p").exists()
 
 
 def test_check_rejects_empty_or_folder_video(tmp_path, capsys, monkeypatch):
@@ -46,7 +47,12 @@ def test_check_rejects_empty_or_folder_video(tmp_path, capsys, monkeypatch):
     no_machine_tools(monkeypatch)
     ph = tmp_path / "ph"
     ph.mkdir()
-    assert cli.main(["init", str(tmp_path / "p"), "--video", str(ph)]) == 0
+    assert cli.main(["init", str(tmp_path / "p"), "--video", str(ph)]) == 2      # init refuses it now (12-19)
+    assert "is a folder: use --images" in capsys.readouterr().err
+    assert cli.main(["init", str(tmp_path / "p")]) == 0                          # the same mistake made in project.yaml
+    y = tmp_path / "p" / "project.yaml"
+    y.write_text(y.read_text(encoding="utf-8").replace("name: section1", "name: ph").replace(
+        "video: videos/1.mp4", f"video: '{ph.as_posix()}'"), encoding="utf-8")
     capsys.readouterr()
     assert cli.main(["check", str(tmp_path / "p")]) == 1
     out = capsys.readouterr().out
@@ -112,11 +118,10 @@ def test_gui_build_checks_tools_first(tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
     from indoorgs.gui.server import create_app
-    import test_d_gui as tg
     import re
     import shutil
     root = tmp_path / "demo"
-    shutil.copytree(tg.DEMO, root)
+    shutil.copytree(Path(__file__).resolve().parents[1] / "examples" / "demo", root)   # (was: import test_d_gui)
     y = root / "project.yaml"
     y.write_text(re.sub(r"(?m)^(\s*colmap:).*$", r"\1 " + (tmp_path / "no_colmap.exe").as_posix(), y.read_text(encoding="utf-8")),
                  encoding="utf-8")

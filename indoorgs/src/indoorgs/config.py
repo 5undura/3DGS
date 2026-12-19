@@ -877,6 +877,24 @@ def _type_error(f, v) -> str | None:
                        "true/false" if n == "bool" else "null" if n == "None" else n for n in names)
 
 
+TOP_LEVEL_KEYS = ("sections", "tools", "gpu_profile", "extract", "register", "diagnose", "train", "fill", "walls",
+                  "cleanup", "finetune", "merge", "scale", "link", "joint", "qa")
+
+
+def unknown_keys_message(where: str, unknown, known) -> str:
+    """'unknown setting "extrat" (did you mean "extract"?)'; where = '' for top level, else e.g. 'extract'."""
+    import difflib
+    parts = []
+    for k in sorted(map(str, unknown)):
+        name = f"{where}.{k}" if where else k
+        close = difflib.get_close_matches(k, [str(x) for x in known], n=1)
+        parts.append(f'unknown setting "{name}"' + (f' (did you mean "{where + "." if where else ""}{close[0]}"?)' if close else ""))
+    msg = "; ".join(parts)
+    if not any("did you mean" in x for x in parts):
+        msg += f" (allowed{' under ' + where if where else ''}: {', '.join(sorted(map(str, known)))})"
+    return msg
+
+
 def _build(cls, data: dict | None, where: str):
     if data is not None and not isinstance(data, dict):
         raise ConfigError(f"{where}: must be a table (key: value lines), got {type(data).__name__}")
@@ -884,7 +902,7 @@ def _build(cls, data: dict | None, where: str):
     known = {f.name for f in fields(cls)}
     unknown = set(data) - known
     if unknown:
-        raise ConfigError(f"{where}: unknown key {sorted(unknown)} (allowed: {sorted(known)})")
+        raise ConfigError(unknown_keys_message(where, unknown, known))
     for f in fields(cls):
         if f.name not in data:
             continue
@@ -924,6 +942,9 @@ WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in r
 def parse(data: dict) -> ProjectConfig:
     if not isinstance(data, dict):
         raise ConfigError("project.yaml top level must be a table (mapping)")
+    extra = set(data) - set(TOP_LEVEL_KEYS)     # before "sections is empty": `section:` is a typo, not an empty list
+    if extra:
+        raise ConfigError(unknown_keys_message("", extra, TOP_LEVEL_KEYS))
     raw_sections = data.get("sections") or []
     if not raw_sections:
         raise ConfigError("sections is empty: list at least one section")
@@ -936,7 +957,7 @@ def parse(data: dict) -> ProjectConfig:
                 or len(set(sec.rooms)) != len(sec.rooms):
             raise ConfigError(f"sections[{i}].rooms = {sec.rooms!r}: plan.json room id list (unique, empty = auto)")
         if not sec.name.replace("_", "").replace("-", "").isalnum() or not sec.name.isascii():
-            raise ConfigError(f"sections[{i}].name '{sec.name}': ASCII letters·digits·_·- only (becomes a folder name)")
+            raise ConfigError(f"sections[{i}].name '{sec.name}': ASCII letters, digits, _ and - only (becomes a folder name)")
         if sec.name.split(".")[0].upper() in WINDOWS_RESERVED:
             raise ConfigError(f"sections[{i}].name '{sec.name}': reserved device name on Windows (CON, NUL, COM1...); "
                               "pick another name (it becomes a folder name)")
@@ -978,10 +999,6 @@ def parse(data: dict) -> ProjectConfig:
         joint=_build(JointCfg, data.get("joint"), "joint"),
         qa=_build(QaCfg, data.get("qa"), "qa"),
     )
-    extra = set(data) - {"sections", "tools", "gpu_profile", "extract", "register", "diagnose", "train", "fill",
-                         "walls", "cleanup", "finetune", "merge", "scale", "link", "joint", "qa"}
-    if extra:
-        raise ConfigError(f"unknown top-level key {sorted(extra)}")
     for k in ("colmap", "brush", "lichtfeld"):   # bare name on PATH -> its absolute path (review 12-17: `colmap`
         v = getattr(cfg.tools, k)                 # on PATH counted as missing; never the current folder)
         if isinstance(v, str) and v and "/" not in v and "\\" not in v:
@@ -999,7 +1016,7 @@ def parse(data: dict) -> ProjectConfig:
                 pass
     if not isinstance(ft.iters, int) or ft.iters < 1 or not all(
             isinstance(v, (int, float)) and v > 0 for v in (ft.lr_mean, ft.lr_scale)):
-        raise ConfigError(f"finetune: iters is an integer >= 1, lr_mean·lr_scale are numbers > 0 ({ft})")
+        raise ConfigError(f"finetune: iters is an integer >= 1, lr_mean, lr_scale are numbers > 0 ({ft})")
     # walls.snap·flatten are used as written, off by default (11-29: previously auto-on with finetune (Brush)+seed, but
     # the evidence was only mini3dgs 256px 1 run +0.24 dB (noise level), so off. To enable: snap: true, flatten: true in
     # project.yaml. docs/USAGE.md ladder step 3)
@@ -1038,15 +1055,15 @@ def parse(data: dict) -> ProjectConfig:
             or isinstance(lb.depth_conf_q, bool) or not isinstance(lb.depth_conf_q, (int, float)) \
             or not 0 <= lb.depth_conf_q < 1 or isinstance(lb.depth_max_dist, bool) \
             or not isinstance(lb.depth_max_dist, (int, float)) or lb.depth_max_dist <= 0:
-        raise ConfigError("register: lingbot_depth true/false, lingbot_depth_stride·depth_px_step integers >= 1, "
+        raise ConfigError("register: lingbot_depth true/false, lingbot_depth_stride, depth_px_step integers >= 1, "
                           "depth_conf_q is >= 0 and < 1, depth_max_dist is a number > 0")
     wd = cfg.walls
     if not isinstance(wd.depth_seed, bool) or any(isinstance(v, bool) or not isinstance(v, int) or v < lo for v, lo in (
             (wd.depth_seed_min_sfm, 1), (wd.depth_seed_min_frames, 1))) or any(
             isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0
             for v in (wd.depth_seed_cell, wd.depth_seed_max_frac, wd.depth_seed_plane_tol)):
-        raise ConfigError("walls.depth_seed*: depth_seed is true/false, min_sfm·min_frames are integers >= 1, "
-                          "cell·max_frac·plane_tol are numbers > 0")
+        raise ConfigError("walls.depth_seed*: depth_seed is true/false, min_sfm, min_frames are integers >= 1, "
+                          "cell, max_frac, plane_tol are numbers > 0")
     for k, hi in (("seed_spacing", 1.0), ("seed_skip_near", 0.5)):
         v = getattr(wd, k)
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 <= v <= hi) or (k == "seed_spacing" and v == 0):
@@ -1102,7 +1119,7 @@ def parse(data: dict) -> ProjectConfig:
             or dg.revisit_warn_px <= 0 or isinstance(dg.revisit_warn_m, bool) \
             or not isinstance(dg.revisit_warn_m, (int, float)) or dg.revisit_warn_m <= 0:
         raise ConfigError(f"diagnose: revisit_check is true/false, revisit_min_gap is an integer >= 1, "
-                          f"revisit_warn_px·revisit_warn_m are numbers > 0 ({dg})")
+                          f"revisit_warn_px, revisit_warn_m are numbers > 0 ({dg})")
     if not (isinstance(dg.exclude_by_position, bool) or dg.exclude_by_position == "auto"):
         raise ConfigError(f"diagnose.exclude_by_position = {dg.exclude_by_position!r}: auto | true | false")
     rg = cfg.register
@@ -1111,9 +1128,9 @@ def parse(data: dict) -> ProjectConfig:
                 (rg.recover_max_gap, 2), (rg.recover_extrap, 0), (rg.recover_window, 1), (rg.recover_rounds, 1))) \
             or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in (
                 rg.recover_pos_tol_m, rg.recover_rot_tol_deg, rg.recover_near_m)):
-        raise ConfigError("register.recover_*: recover_neighbors true/false, integers recover_max_gap >= 2·"
-                          "recover_extrap >= 0·recover_window·recover_rounds >= 1, "
-                          "recover_pos_tol_m·recover_rot_tol_deg·recover_near_m numbers > 0")
+        raise ConfigError("register.recover_*: recover_neighbors true/false, integers recover_max_gap >= 2, "
+                          "recover_extrap >= 0, recover_window, recover_rounds >= 1, "
+                          "recover_pos_tol_m, recover_rot_tol_deg, recover_near_m numbers > 0")
     if not isinstance(rg.period_repair, bool):
         raise ConfigError(f"register.period_repair = {rg.period_repair!r}: true | false")
     if rg.verify_unknown not in ("drop", "loose", "keep"):
@@ -1128,7 +1145,7 @@ def parse(data: dict) -> ProjectConfig:
             or rg.verify_unknown_max_m < 0:
         raise ConfigError("register: verify_loose_gap is an integer >= 2, verify_unknown_max_m is a number >= 0, "
                           "refine_schedule is a list of numbers > 0, "
-                          "refine_max_offset_m·refine_epi_keep_px·fold_far_sigma are numbers > 0 "
+                          "refine_max_offset_m, refine_epi_keep_px, fold_far_sigma are numbers > 0 "
                           f"({rg.verify_loose_gap!r}, {sch!r}, {rg.refine_max_offset_m!r}, {rg.refine_epi_keep_px!r}, "
                           f"{rg.fold_far_sigma!r})")
     es, ef = rg.external_scale, rg.external_min_frac
@@ -1141,8 +1158,8 @@ def parse(data: dict) -> ProjectConfig:
                 for v in (rg.external_guard_pos_m, rg.external_guard_rot_deg)):
         raise ConfigError(f"register: external_scale is a number > 0 or null, external_min_frac is 0~1, "
                           f"external_poses is a path string, "
-                          f"external_clean·external_clean_db·external_guard·finish_guard are true/false, "
-                          f"external_guard_pos_m·external_guard_rot_deg are numbers > 0 "
+                          f"external_clean, external_clean_db, external_guard, finish_guard are true/false, "
+                          f"external_guard_pos_m, external_guard_rot_deg are numbers > 0 "
                           f"({es!r}, {ef!r}, {rg.external_poses!r}, {rg.external_clean!r}, {rg.external_clean_db!r}, "
                           f"{rg.external_guard!r}, {rg.external_guard_pos_m!r}, {rg.external_guard_rot_deg!r})")
     ev = cfg.register.strata_every
@@ -1161,14 +1178,14 @@ def parse(data: dict) -> ProjectConfig:
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
                        for v in (mg.crop_margin, mg.crop_door, mg.split_band, mg.seam_max_yaw, mg.seam_max_shift,
                                  mg.plan_align_max_scale)):
-        raise ConfigError(f"merge: crop_to_scope·level_floor·seam_align·door_icp true/false, "
-                          f"distances·angles numbers >= 0 ({mg})")
+        raise ConfigError(f"merge: crop_to_scope, level_floor, seam_align, door_icp true/false, "
+                          f"distances, angles numbers >= 0 ({mg})")
     if not isinstance(mg.seam_image_align, bool) or not all(
             isinstance(v, int) and not isinstance(v, bool) and v >= 2 for v in (mg.seam_image_max, mg.seam_image_min)) \
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
                        for v in (mg.seam_image_dist, mg.seam_image_max_resid, mg.seam_image_max_change)):
-        raise ConfigError("merge: seam_image_align is true/false, seam_image_max·seam_image_min are integers >= 2, "
-                          "seam_image_dist·max_resid·max_change are numbers > 0")
+        raise ConfigError("merge: seam_image_align is true/false, seam_image_max, seam_image_min are integers >= 2, "
+                          "seam_image_dist, max_resid, max_change are numbers > 0")
     if mg.split not in MERGE_SPLITS:
         raise ConfigError(f"merge.split = {mg.split!r}: one of {list(MERGE_SPLITS)}")
     if mg.room_hint_cam_height is not None and (isinstance(mg.room_hint_cam_height, bool) or not isinstance(

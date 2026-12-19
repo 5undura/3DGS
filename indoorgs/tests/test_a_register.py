@@ -100,7 +100,7 @@ def test_register_failure_moves_aside_and_resumes(tmp_path, monkeypatch):
     fake = FakeRunner(h)
     monkeypatch.setattr(runner, "run", fake)
     res = Register().run(ctx)
-    assert not res.ok and "registration failed" in res.message
+    assert not res.ok and "could not build a model" in res.message and "TROUBLESHOOTING.md" in res.message
     assert any(p.name.startswith("sparse_failed_") for p in ctx.paths.colmap.iterdir())
     assert (ctx.paths.colmap / "matching.done").exists()
     # rerun skips matching

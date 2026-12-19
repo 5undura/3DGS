@@ -283,6 +283,9 @@ def common_dtype(name_lists: list[list[str]]) -> np.dtype:
     deg = max(sh_degree(nl) for nl in name_lists)
     K = 3 * ((deg + 1) ** 2 - 1)
     first = name_lists[0]
+    for nl in name_lists:
+        if _rest_count(nl) > 45:              # SH degree 4+: transform() cannot rotate it, so stop before merging
+            raise PlyError(f"a PLY has SH degree 4 or more ({_rest_count(nl)} f_rest values); 0-3 are supported")
     sets = [set(nl) for nl in name_lists]
     out, rest_done = [], False
     rest_names = [f"f_rest_{i}" for i in range(K)]
@@ -327,7 +330,8 @@ def concat(plys: list[GaussianPly]) -> GaussianPly:
 # ---------------- transforms ----------------
 def quat_to_mat(q: np.ndarray) -> np.ndarray:
     """(N,4) w,x,y,z -> (N,3,3). Normalized first."""
-    q = q / np.linalg.norm(q, axis=1, keepdims=True)
+    n = np.linalg.norm(q, axis=1, keepdims=True)
+    q = np.where(n > 1e-12, q, np.array([1.0, 0, 0, 0])) / np.where(n > 1e-12, n, 1.0)  # zero quat -> identity
     w, x, y, z = q.T
     return np.stack([np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], -1),
                      np.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], -1),

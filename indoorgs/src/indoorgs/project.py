@@ -156,7 +156,24 @@ class Project:
         if not str(self.root).isascii():
             out.append(f"project path has non-ASCII characters: {self.root} (COLMAP/OpenCV may fail)")
         out += self.scope_warnings()
+        out += self.plan_warnings()
         return out
+
+    # splats are stored as float32: ~1e4 m from the origin a position step is ~1 mm, 4e6 m (UTM) ~0.5 m
+    FAR_PLAN_M = 1e4
+
+    def plan_warnings(self) -> list[str]:
+        """Floor plans in survey coordinates (review 12-19: float32 splats lose cm-level precision far away)."""
+        from . import schemas
+        try:
+            plan = schemas.load_plan(self.plan_json) if self.has_space else None
+        except Exception:  # noqa: BLE001  (floor plan errors are reported elsewhere)
+            return []
+        far = max((max(abs(x), abs(y)) for r in (plan.rooms if plan else []) for x, y in r.floor), default=0.0)
+        if far > self.FAR_PLAN_M:
+            return [f"plan.json coordinates reach {far:,.0f} m from the origin: splats are stored as 32-bit floats, "
+                    f"so positions there lose precision. Move the plan near (0, 0) (re-import with recenter)"]
+        return []
 
     def scope_warnings(self) -> list[str]:
         """Check section capture scope (project.yaml rooms, scope.json): rooms not in the floor plan, conflicting entries."""

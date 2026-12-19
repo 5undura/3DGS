@@ -1828,8 +1828,8 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
         action = getattr(mc, "far_action", "drop")
         if action == "keep":
             layout[n]["far_crop"] = {"applied": False, "action": "keep", "basis": how, "far": nfar}
-            msg = (f"{n}: kept {nfar:,} far splats outside captured area (merge.far_action keep: backdrop shell, "
-                   f"12-06 J2) ({how})")
+            msg = (f"{n}: kept {nfar:,} far splats outside captured area (merge.far_action keep: backdrop shell) "
+                   f"({how})")
         elif action == "pull" and nfar:
             rec = pull_far(n, plys, layout, far, sub if use_plan is not None else None, allcams, mc, out_dir)
             layout[n]["far_crop"] = {"applied": True, "action": "pull", "basis": how, **rec}

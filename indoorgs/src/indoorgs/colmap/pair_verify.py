@@ -137,6 +137,11 @@ def fit_to_priors(C: np.ndarray, P: np.ndarray, iters: int = 5, scale_m: float =
     ok = ~np.isnan(P[:, 0])
     if ok.sum() < 3:
         return None
+    # priors all at one spot (a piece after the last checkpoint) or cameras all at one spot (turning in place) fix
+    # no scale: s came out 0 or ~1e-17 and every camera collapsed onto the prior (review 12-19)
+    spread = lambda X: float(np.linalg.norm(X[:, :2] - X[:, :2].mean(0), axis=1).max())  # noqa: E731
+    if spread(P[ok]) < 0.05 * scale_m or spread(C[ok]) < 1e-9:
+        return None
     w = ok.astype(float)
     Pn = np.nan_to_num(P)
     for _ in range(iters):

@@ -426,6 +426,19 @@ def test_split_cameras_moves_frames_to_new_rigs(tmp_path):
     assert prior == {1: 1, new: 0}         # the other lens's copied focal is a guess, not a known EXIF value
 
 
+def _map_best(pycolmap, db, img, tmp_path, tries=5):
+    """(registered images, cameras) of the best model. COLMAP's mapping is not deterministic (RANSAC, threads; fixed
+    seeds did not make it so): on these tiny synthetic sets about 1 run in 3 registered one image less, so a few tries
+    are allowed; a split that breaks the cameras fails every try."""
+    best = (0, 0)
+    for k in range(tries):
+        recs = pycolmap.incremental_mapping(db, img, tmp_path / f"sparse{k}")
+        best = max([best, *((r.num_reg_images(), r.num_cameras()) for r in recs.values())])
+        if best[0] == len(list(img.iterdir())):
+            break
+    return best
+
+
 def test_split_cameras_real_colmap(tmp_path):
     """With pycolmap 4.2.1 installed: extract (single camera) -> split -> match -> incremental mapping registers every
     image with two cameras. Skipped where pycolmap is not installed (CI)."""
@@ -446,8 +459,7 @@ def test_split_cameras_real_colmap(tmp_path):
                               device=pycolmap.Device.cpu)
     split_cameras(db, {n: (0 if i < 2 else 1) for i, n in enumerate(names)}, [26.0, 13.0])
     pycolmap.match_exhaustive(db, device=pycolmap.Device.cpu)
-    recs = pycolmap.incremental_mapping(db, img, tmp_path / "sparse")
-    assert max((r.num_reg_images(), r.num_cameras()) for r in recs.values()) == (4, 2)
+    assert _map_best(pycolmap, db, img, tmp_path) == (4, 2)
 
 
 def test_extract_stale_when_section_input_changes(tmp_path):
@@ -500,5 +512,4 @@ def test_split_cameras_real_colmap_portrait_and_landscape(tmp_path):
         assert sorted(c.execute("SELECT width, height FROM cameras")) == [(600, 800), (800, 600)]
         assert c.execute("SELECT COUNT(*) FROM rigs").fetchone()[0] == 2
     pycolmap.match_exhaustive(db, device=pycolmap.Device.cpu)
-    recs = pycolmap.incremental_mapping(db, img, tmp_path / "sparse")
-    assert max((r.num_reg_images(), r.num_cameras()) for r in recs.values()) == (6, 2)
+    assert _map_best(pycolmap, db, img, tmp_path) == (6, 2)

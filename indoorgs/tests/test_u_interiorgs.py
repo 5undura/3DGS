@@ -3,19 +3,22 @@ from __future__ import annotations
 
 import itertools
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments" / "interiorgs"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments" / "seethrough"))   # splat_render
-sgply = pytest.importorskip("sgply")
-walk = pytest.importorskip("walk")
+from a_fixtures import import_experiment
 
 from indoorgs import plyio
 from indoorgs.colmap import model as cm
+
+_IG = Path(__file__).resolve().parents[1] / "experiments" / "interiorgs"
+_ST = Path(__file__).resolve().parents[1] / "experiments" / "seethrough"   # splat_render
+try:
+    sgply = import_experiment(_IG, "sgply")
+    walk = import_experiment(_IG, "walk", also=["splat_render"], path=[_ST])
+except ImportError as e:
+    pytest.skip(f"experiments/interiorgs not importable: {e}", allow_module_level=True)
 
 
 def two_rooms(dens=40, seed=0) -> plyio.GaussianPly:

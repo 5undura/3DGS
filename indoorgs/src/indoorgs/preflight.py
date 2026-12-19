@@ -67,10 +67,12 @@ def frame_megapixels(sec, paths, root: Path = Path(".")) -> float | None:
     if v:
         v = Path(v) if Path(v).is_absolute() else Path(root) / v
         if v.is_file():
+            from .videoprobe import quiet_opencv
+            quiet_opencv()
             cap = cv2.VideoCapture(str(v))
             w, h = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
             cap.release()
-            if w and h:
+            if w > 0 and h > 0:                  # -1 for a file that is not a video
                 return w * h / 1e6
     return None
 
@@ -94,14 +96,9 @@ def video_frames(video: str, root: Path) -> int | None:
         v = Path(root) / v
     if not v.is_file():
         return None
-    try:
-        import cv2
-        cap = cv2.VideoCapture(str(v))
-        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        cap.release()
-        return n or None
-    except Exception:  # noqa: BLE001
-        return None
+    from .videoprobe import frame_count
+    n = frame_count(v)                     # 0 for a file that is not a video (OpenCV reports -1 frames)
+    return n if n > 0 else None
 
 
 def section_images(sec, paths, max_frames: int, root: Path = Path("."), max_photos: int = 0) -> int:
@@ -179,8 +176,8 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
             h *= gf
         if key in DISK_BY_PIXELS:
             g *= pix_all if sec == "*" else pix.get(sec, 1.0)
-        acc[0] += h * n / 1000
-        acc[1] += g * n / 1000
+        acc[0] += max(0.0, h * n / 1000)      # never a negative estimate ("~-0.0 h")
+        acc[1] += max(0.0, g * n / 1000)
     for st, (h, g) in per.items():
         e.hours += h
         e.gb += g

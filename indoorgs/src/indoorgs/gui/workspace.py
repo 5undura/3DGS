@@ -393,27 +393,14 @@ STAGE_KO = {"extract": "Extract Frames", "prior": "Route Prior", "poses": "Fast 
             "joint": "Joint Training", "qa": "Quality Check", "report": "Report"}
 
 
-def _last_line(f: Path) -> str:
-    with f.open("rb") as fh:
-        fh.seek(0, 2)
-        fh.seek(max(0, fh.tell() - 4096))
-        lines = fh.read().decode("utf-8", errors="replace").splitlines()
-    return lines[-1] if lines else ""
-
-
 def notices(project) -> list[dict]:
     """Plain-language notice list: {level: info|warn|error, text, section?}."""
     out = [{"level": "warn", "text": w} for w in project.warnings()]
-    names = {s.name for s in project.cfg.sections}
-    if project.logs.is_dir():                    # failed stages (last line of the log)
-        for f in sorted(project.logs.glob("*.log"), key=lambda x: x.stat().st_mtime, reverse=True):
-            sec, _, stage = f.stem.rpartition("_")
-            if stage not in STAGE_KO or (sec != "project" and sec not in names):
-                continue                          # logs of a removed or renamed section (review 12-19)
-            m = re.search(rf"{stage}: (?:failed|실패)\s*(.*)$", _last_line(f))  # stage failure line (실패 = old logs)
-            if m:
-                who = "All" if sec == "project" else sec
-                out.append({"level": "error", "section": sec, "text": f"{who}: {STAGE_KO[stage]} failed: {m.group(1).strip() or 'see log'}"})
+    from ..runlog import failed_stages            # same rule as `indoorgs status`
+    for f in failed_stages(project, list(STAGE_KO)):
+        who = "All" if f.section == "*" else f.section
+        sec = "project" if f.section == "*" else f.section
+        out.append({"level": "error", "section": sec, "text": f"{who}: {STAGE_KO[f.stage]} failed: {f.reason or 'see log'}"})
     for s, sp in project.sections():
         if is_placeholder(s):
             continue

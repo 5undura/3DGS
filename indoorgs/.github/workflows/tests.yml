@@ -7,6 +7,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          # one entry runs everything: the slow research-script tests and the 4 tests that need pycolmap
+          - os: ubuntu-latest
+            python: "3.12"
+            full: true
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -14,7 +19,11 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[all,dev]"
-      - run: python -m pytest -q -rs --junitxml=junit.xml
-      # public export: 19 tests need the research repo's tools/ folder, 2 need pycolmap -> cap 28, at least 820 must pass
+      - name: pycolmap (full entry only)
+        if: matrix.full
+        run: python -m pip install pycolmap
+      - run: python -m pytest -q -rs --junitxml=junit.xml -m "${{ matrix.full && 'slow or not slow' || 'not slow' }}"
+      # public export: 4 tests need the research repo's tools/ folder, 4 need pycolmap (not on the full entry),
+      # 1 tomllib on 3.10, 2-3 symlink/POSIX-only on Windows -> cap 14. 1150 pass without the slow tests (Linux, 12-19)
       - name: skipped tests stay under the cap
-        run: python scripts/skip_cap.py junit.xml 28 820
+        run: python scripts/skip_cap.py junit.xml 14 1110

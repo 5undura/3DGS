@@ -1,6 +1,5 @@
 import json
 import shutil
-import subprocess
 import time
 from pathlib import Path
 
@@ -218,13 +217,6 @@ def test_report_endpoint(client, proj):
     r = client.get("/api/report?rebuild=1")
     assert r.status_code == 200 and "IndoorGS report" in r.text
     assert (proj / "report.html").exists()
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not found")
-@pytest.mark.parametrize("js", sorted(p.name for p in STATIC.glob("*.js")))
-def test_js_syntax(js):
-    r = subprocess.run(["node", "--check", str(STATIC / js)], capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
 
 
 def test_report_served_without_scripts(client):

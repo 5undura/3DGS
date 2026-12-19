@@ -1,15 +1,37 @@
 """Shared A test helpers: synthetic COLMAP model, fake runner, small project."""
 from __future__ import annotations
 
-from contextlib import closing
-
+import importlib
+import importlib.util
 import struct
+import sys
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
 
 from indoorgs.colmap import model as cm
 from indoorgs.colmap.runner import ToolResult
+
+
+def import_experiment(folder: Path, name: str, also=(), path=(), as_name: str | None = None):
+    """Import experiments/<folder>/<name>.py with folder (and path) on sys.path only while importing, then restore
+    sys.path (the research scripts insert their own folders too). also: modules the script imports lazily later, loaded
+    now while the folders are on the path. as_name: load the file under this module name instead (by file path)."""
+    saved = list(sys.path)
+    try:
+        sys.path[:0] = [str(folder), *map(str, path)]
+        if as_name:
+            spec = importlib.util.spec_from_file_location(as_name, Path(folder) / f"{name}.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        else:
+            mod = importlib.import_module(name)
+        for a in also:
+            importlib.import_module(a)
+        return mod
+    finally:
+        sys.path[:] = saved
 
 
 def make_model(n=30, teleport_at=None, start=(0.0, 0.0, 1.4), step=0.1, frame_step=10) -> cm.Model:

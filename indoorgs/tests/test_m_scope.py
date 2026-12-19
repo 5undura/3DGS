@@ -29,7 +29,7 @@ def test_config_section_rooms_and_merge():
             config.parse({"sections": [{"name": "a", "video": "a", **bad}]})
     with pytest.raises(config.ConfigError, match="merge"):
         config.parse({"sections": [{"name": "a", "video": "a"}], "merge": {"crop_margin": -1}})
-    with pytest.raises(config.ConfigError, match="unknown key"):
+    with pytest.raises(config.ConfigError, match="unknown setting \"merge.crop\""):
         config.parse({"sections": [{"name": "a", "video": "a"}], "merge": {"crop": True}})
 
 

@@ -68,12 +68,16 @@ def icp(src, dst, max_rot_deg: float = 3.0, max_trans: float = 0.3, max_corr: fl
     d1 = tree.query(apply(T, src), distance_upper_bound=max_corr)[0]
     fin1 = np.isfinite(d1)
     med1 = float(np.median(d1[fin1])) if fin1.any() else np.inf
+    # how far the points move, measured at their centre: T[:3, 3] alone is the move of the origin, and a 1 deg turn
+    # of a door 40 m from the plan origin reads as ~0.7 m there (review 12-19)
+    c = src.mean(0)
+    moved = float(np.linalg.norm(apply(T, c[None])[0] - c))
     info.update(median_before=round(med0, 4), median_after=round(med1, 4), inlier=round(float(fin1.mean()), 3),
-                rot_deg=round(rot_deg(T), 3), trans=round(float(np.linalg.norm(T[:3, 3])), 4))
+                rot_deg=round(rot_deg(T), 3), trans=round(moved, 4))
     if rot_deg(T) > max_rot_deg:
         info["reason"] = f"rotation {rot_deg(T):.2f} deg > {max_rot_deg}"
-    elif np.linalg.norm(T[:3, 3]) > max_trans:
-        info["reason"] = f"translation {np.linalg.norm(T[:3, 3]):.3f} > {max_trans}"
+    elif moved > max_trans:
+        info["reason"] = f"translation {moved:.3f} > {max_trans}"
     elif fin1.mean() < min_inlier:
         info["reason"] = f"overlapping point ratio after alignment {fin1.mean():.2f} < {min_inlier}"
     elif not med1 < (1 - min_gain) * med0:

@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import math
+
 import numpy as np
 
 from .. import plyio
@@ -141,6 +143,10 @@ def fit_sim3(Rs_src, C_src, Rs_dst, C_dst, rot_tol: float = 3.0, pos_tol: float 
         if new.sum() < 6:
             break
         keep = new
+    spread = float(np.linalg.norm(C_src[keep] - C_src[keep].mean(0), axis=1).max())
+    if not (s > 0 and math.isfinite(s)) or spread < 1e-6:
+        # cameras at one spot (turning in place) fix no scale (review 12-19: s blew up or came out negative)
+        raise ValueError(f"fit_sim3: no usable scale (scale {s:.3g}, camera spread {spread:.2g})")
     M = np.eye(4)
     M[:3, :3], M[:3, 3] = s * R, t
     return M, {"n": int(n), "inliers": int(keep.sum()), "rot_med_deg": round(float(np.median(rerr[keep])), 3),

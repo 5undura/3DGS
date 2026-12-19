@@ -29,7 +29,7 @@ from typing import Callable
 
 from .. import schemas
 from ..colmap.runner import move_aside
-from .base import Stage, StageContext, StageResult
+from .base import Stage, StageContext, StageResult, kept_note
 
 
 @dataclass
@@ -667,10 +667,10 @@ class Extract(Stage):
             done = pick_frames(video, frames, args, ctx.log)
         except Exception as ex:  # noqa: BLE001
             old = move_aside(frames)
-            return StageResult(False, f"extraction failed: {ex} (partial results {old.name if old else '-'})")
+            return StageResult(False, f"could not read frames from the video: {ex}{kept_note(old)}")
         if done["count"] == 0:
             old = move_aside(frames)
-            return StageResult(False, f"0 frames kept (partial results {old.name if old else '-'})")
+            return StageResult(False, f"0 frames kept{kept_note(old)}")
         try:                           # same file renamed / moved later is still the same input (stale_settings)
             st = Path(video).stat()
             done["video_size"], done["video_mtime"] = st.st_size, int(st.st_mtime)
@@ -703,6 +703,6 @@ class Extract(Stage):
                                mixed_cameras=ctx.project.cfg.extract.mixed_cameras, other_sections=others)
         except Exception as ex:  # noqa: BLE001
             old = move_aside(frames) if frames.exists() else None
-            return StageResult(False, f"photo import failed: {ex} (partial results {old.name if old else '-'})")
+            return StageResult(False, f"could not import the photos: {ex}{kept_note(old)}")
         schemas.write_json(ctx.paths.frames_done, done)
         return StageResult(True, f"{done['count']} photos kept / {done['total_frames']}", [ctx.paths.frames_done])

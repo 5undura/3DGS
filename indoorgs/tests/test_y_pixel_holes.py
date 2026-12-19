@@ -1,12 +1,12 @@
 """experiments/seethrough/pixel_holes.py: pixel pink % (PLAN_FIX_ALL C2)."""
-import sys
 from pathlib import Path
 
 import numpy as np
+from a_fixtures import import_experiment
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments" / "seethrough"))
-import pixel_holes as ph  # noqa: E402
-from indoorgs import plyio  # noqa: E402
+from indoorgs import plyio
+
+ph = import_experiment(Path(__file__).resolve().parents[1] / "experiments" / "seethrough", "pixel_holes")
 
 
 def _room(floor=True, step=0.12):

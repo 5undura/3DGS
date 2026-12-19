@@ -31,6 +31,10 @@ def test_vendor_files_are_the_npm_originals():
 
 def test_served_by_the_gui(tmp_path):
     import shutil
+
+    import pytest
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
     from indoorgs.gui.server import create_app
     root = tmp_path / "demo"

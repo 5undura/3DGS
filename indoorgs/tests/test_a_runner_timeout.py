@@ -3,8 +3,6 @@ import os
 import sys
 import time
 
-import pytest
-
 from indoorgs.colmap import runner
 
 CHATTY = "import time,sys\nwhile True:\n    print('x', flush=True)\n    time.sleep(0.05)\n"
@@ -42,19 +40,33 @@ def test_timeout_kills_grandchild(tmp_path):
     assert time.monotonic() - t0 < 15
     assert r.code == -9
     gpid = int(pidf.read_text())
-    time.sleep(0.3)
+    # the kill is asynchronous: poll (generous limit for slow runners) instead of one fixed sleep
     if os.name == "nt":                        # runner uses taskkill /T: the grandchild must be gone too
         import subprocess
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {gpid}", "/NH", "/FO", "CSV"], capture_output=True).stdout
-        assert f'"{gpid}"'.encode() not in out, out     # bytes: the "no tasks" line is in the console code page
-        return
-    st = f"/proc/{gpid}/status"
-    if os.path.exists(st):                     # orphan zombie (Z) stays until init reaps it = finished
-        state = [ln for ln in open(st).read().splitlines() if ln.startswith("State:")][0]
-        assert "Z" in state, state
+
+        def alive():
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {gpid}", "/NH", "/FO", "CSV"], capture_output=True).stdout
+            return f'"{gpid}"'.encode() in out            # bytes: the "no tasks" line is in the console code page
     else:
-        with pytest.raises(ProcessLookupError):
-            os.kill(gpid, 0)
+        def alive():
+            st = f"/proc/{gpid}/status"
+            if os.path.exists(st):             # orphan zombie (Z) stays until init reaps it = finished
+                try:
+                    state = [ln for ln in open(st).read().splitlines() if ln.startswith("State:")]
+                except OSError:
+                    return False
+                return bool(state) and "Z" not in state[0]
+            try:
+                os.kill(gpid, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            return True
+    t1 = time.monotonic()
+    while alive() and time.monotonic() - t1 < 20:
+        time.sleep(0.05)
+    assert not alive(), f"grandchild {gpid} still running"
 
 
 def test_no_timeout_normal_exit():

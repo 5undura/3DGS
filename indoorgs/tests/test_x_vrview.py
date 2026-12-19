@@ -138,8 +138,15 @@ def test_band_mask():
     ply = splats(pl, offset={"wall": 0.3})
     m = vrview.band_mask(ply, pl, 0.05)
     P = ply.xyz
-    assert m.sum() > 0 and not m[np.abs(pl[0].signed_dist(P)) > 0.2].any() or True
-    assert m.mean() < 0.6                                        # wall layer (30 cm behind) excluded
+    # wall splats sit 30 cm behind their wall: out of every plane's band (or outside the other planes' extent);
+    # floor and ceiling splats are on their planes: all kept. (Was `... or True`, which could never fail.)
+    behind = np.zeros(len(P), bool)
+    for p in pl:
+        if p.kind == "wall":
+            behind |= np.abs(p.signed_dist(P) + 0.3) < 0.02
+    assert behind.sum() > 0 and (~behind).sum() > 0
+    assert not m[behind].any()
+    assert m[~behind].all()
 
 
 def test_report_vr_cell():

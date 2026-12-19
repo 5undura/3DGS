@@ -48,5 +48,13 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+markers = [
+  "slow: takes several seconds (synthetic experiment runs); CI runs them on one matrix entry, skip with -m 'not slow'",
+  "machine_tools: let the tool search see this PC's PATH, ~/tools, C:/tools (tests/conftest.py hides them otherwise)",
+]
+
 [tool.setuptools.package-data]
 indoorgs = ["gui/static/**/*", "_vendor/flashinfer_shim/flashinfer/*.py"]   # GUI files, LingBot Windows shim

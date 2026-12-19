@@ -251,6 +251,12 @@ def manhattan_angle(xy: np.ndarray, cell: float = 0.05) -> float:
     xy = np.asarray(xy, float)
     if len(xy) < 10:
         return 0.0
+    # a few stray far points would make the histograms as long as their distance (review 12-19: one point 1e7 away
+    # took 140 s and 4 GB): keep the central 98 %
+    lo, hi = np.percentile(xy, [1, 99], axis=0)
+    xy = xy[np.all((xy >= lo) & (xy <= hi), axis=1)]
+    if len(xy) < 10:
+        return 0.0
     xy = xy - xy.mean(0)
     best, ba = -1.0, 0.0
     for a in np.arange(0.0, 90.0, 1.0):

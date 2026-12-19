@@ -1,19 +1,15 @@
-import importlib.util
 import json
 import math
-import sys
 from pathlib import Path
 
 import numpy as np
+from a_fixtures import import_experiment
 
 from indoorgs import plyio
 from indoorgs.colmap import model as cm
 
 HERE = Path(__file__).resolve().parents[1] / "experiments" / "infill"
-sys.path.insert(0, str(HERE))
-spec = importlib.util.spec_from_file_location("mrim", HERE / "make_room_infill_mesh.py")
-mrim = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mrim)
+mrim = import_experiment(HERE, "make_room_infill_mesh", as_name="mrim")
 
 
 def _room(tmp_path, k=0.37, see_through=False):

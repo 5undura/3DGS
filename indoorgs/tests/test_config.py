@@ -18,8 +18,8 @@ def test_demo_loads():
     ({"sections": [{"name": "복도", "video": "a"}]}, "ASCII"),
     ({"sections": [{"name": "a", "video": "x"}, {"name": "a", "video": "y"}]}, "duplicate"),
     ({"sections": [{"name": "a", "video": "x"}], "train": {"trainer": "postshot"}}, "train.trainer"),
-    ({"sections": [{"name": "a", "video": "x"}], "trian": {}}, "unknown top-level"),
-    ({"sections": [{"name": "a", "video": "x"}], "extract": {"min_dif": 3}}, "unknown key"),
+    ({"sections": [{"name": "a", "video": "x"}], "trian": {}}, "unknown setting \"trian\" \\(did you mean \"train\""),
+    ({"sections": [{"name": "a", "video": "x"}], "extract": {"min_dif": 3}}, "unknown setting \"extract.min_dif\""),
 ])
 def test_bad_configs(bad, msg):
     with pytest.raises(config.ConfigError, match=msg):

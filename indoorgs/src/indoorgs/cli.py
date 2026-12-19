@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import time
+import traceback
 from pathlib import Path
 
 from . import __version__
@@ -19,6 +20,40 @@ from .trainers import REGISTRY
 COLMAP_WANT = "4.2.1"   # version verified for the pose_priors schema and pose_prior_mapper options
 BRUSH_WANT = "0.3.0"    # version whose --help option names are used (trainers/brush.py)
 MIN_PHOTOS = 30         # check: fewer photos in a photo folder -> warning (P17-7)
+
+
+def shell_path(p) -> str:
+    """A path as it can be pasted into a command line: in double quotes when it has spaces or shell characters."""
+    s = str(p)
+    return f'"{s}"' if any(c in s for c in " &()';") else s
+
+
+STAGE_HELP = {      # one line per stage for `run --help` (order = run order)
+    "extract": "pick sharp frames from the video (or import the photo folder)",
+    "prior": "camera position hints from the floor plan + route (only with floorplan/plan.json)",
+    "poses": "fast camera poses with LingBot (register.mode: external only)",
+    "register": "COLMAP: find where every frame was taken",
+    "diagnose": "drop frames with bad camera poses",
+    "walls": "fit wall / floor / ceiling planes",
+    "train": "train the splats (Brush or LichtFeld)",
+    "snap": "pull splats onto the fitted walls (walls.snap)",
+    "cleanup": "remove floaters after training",
+    "repair": "fill holes on the fitted planes",
+    "fill": "fill gaps behind walls with a backdrop layer",
+    "finetune": "short retraining after the post-processing steps",
+    "merge": "place all sections into merged/building.ply",
+    "link": "align sections on shared COLMAP points (2+ sections)",
+    "joint": "train the whole building at once (2+ sections)",
+    "qa": "quality checks on the final PLY -> qa.json",
+    "report": "report.html",
+}
+
+EXIT_CODES = """exit codes:
+  0    ok
+  1    a stage failed, or `check` found problems
+  2    usage or settings error (bad option, project.yaml error, missing input or tool: nothing was run)
+  3    not enough free disk (run --no-disk-check to try anyway)
+  130  stopped with Ctrl+C"""
 
 
 def missing_tool_hint(name: str, platform: str = sys.platform, machine: str | None = None) -> str:
@@ -71,6 +106,8 @@ def photo_matcher_note(inputs: list[tuple[str, Path]]) -> tuple[str, str] | None
         n = max(len(list_photos(src)) for _, src in inputs)
     except (OSError, ValueError):
         return None
+    if n == 0:                                   # nothing to match: init stops on an empty folder anyway
+        return None
     if n <= EXHAUSTIVE_MAX:
         return "exhaustive", (f"register.matcher: exhaustive (photo folder, {n} photos: every pair is matched, "
                               "so file order does not matter)")
@@ -78,30 +115,40 @@ def photo_matcher_note(inputs: list[tuple[str, Path]]) -> tuple[str, str] | None
                           "If the photos are not named in walking order, set register: {matcher: exhaustive}")
 
 
-def input_warnings(kind: str, src: Path, others=()) -> list[str]:
-    """What is wrong with a section input, in words a first-time user can act on (review 12-17: init accepted a
-    missing path or an iPhone folder of .HEIC files silently)."""
+def input_problems(kind: str, src: Path, others=()) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for a section input, in words a first-time user can act on (review 12-17: init accepted a
+    missing path or an iPhone folder of .HEIC files silently). Errors make the input unusable (init stops)."""
     if not src.exists():
-        return [f"{src} does not exist"]
+        return [f"{src} does not exist"], []
     if kind == "video":
-        return [f"{src} is a folder: use --images for a photo folder"] if src.is_dir() else []
+        if src.is_dir():
+            return [f"{src} is a folder: use --images for a photo folder"], []
+        from .videoprobe import NOT_A_VIDEO, frame_count
+        return [], ([] if frame_count(src) else [f"{src}: {NOT_A_VIDEO}"])
     if not src.is_dir():
-        return [f"{src} is a file: use --video for a video, --images for a folder of photos"]
+        return [f"{src} is a file: use --video for a video, --images for a folder of photos"], []
     from .stages.extract import list_photos, unused_photos
     try:
         if list_photos(src):
-            return unused_photos(src, exclude=others)
+            return [], unused_photos(src, exclude=others)
     except (OSError, ValueError):
         pass
     heic = [f for f in src.iterdir() if f.suffix.lower() in (".heic", ".heif") and not f.name.startswith(".")]
     if heic:
-        return [f"{src}: {len(heic)} .heic photos and no JPG/PNG; convert them to JPG first"]
+        return [f"{src}: {len(heic)} .heic photos and no JPG/PNG; convert them to JPG first"], []
     other = unused_photos(src, exclude=others)
     if other and not other[0].startswith("photos in sub-folders"):
-        return [f"{src}: no JPG/PNG photos; " + other[0]]
+        return [f"{src}: no JPG/PNG photos; " + other[0]], []
     if any(d.is_dir() for d in src.iterdir()):
-        return [f"{src}: no photos directly in the folder (they are in sub-folders?); point --images at that folder"]
-    return [f"{src}: no JPG/PNG photos"]
+        return [f"{src}: no photos directly in the folder (they are in sub-folders?); point --images at that "
+                "folder"], []
+    return [f"{src}: no JPG/PNG photos"], []
+
+
+def input_warnings(kind: str, src: Path, others=()) -> list[str]:
+    """Errors and warnings of input_problems in one list."""
+    err, warn = input_problems(kind, src, others)
+    return err + warn
 
 
 TOOL_LINE = re.compile(r"^([ \t]+)(colmap|brush|lichtfeld):[ \t]*(?:null|~|''|\"\")?([ \t]*#[^\r\n]*)?(\r?\n)?$")
@@ -149,15 +196,25 @@ def cmd_init(a) -> int:
             print(f"{name:9}: found {found[name]} (was empty, now set)")
         if getattr(a, "images", None) or getattr(a, "video", None):
             print("note: --images / --video are ignored for an existing project; edit sections: in project.yaml")
-        print(f"updated: {cfg}  -> run `indoorgs check {root}`")
+        print(f"updated: {cfg}  -> run `indoorgs check {shell_path(root)}`")
         return 0
+    inputs = [("images", Path(x)) for x in (getattr(a, "images", None) or [])] + \
+              [("video", Path(x)) for x in (getattr(a, "video", None) or [])]
+    errors, warnings = [], {}
+    for kind, src in inputs:              # unusable inputs stop init before anything is created
+        err, warnings[(kind, src)] = input_problems(kind, src, [x for k2, x in inputs if k2 == "images" and x != src])
+        errors += err
+    if errors:
+        for e in errors:
+            print("error:", e, file=sys.stderr)
+        print(f"nothing was created. Fix the path{'s' if len(errors) > 1 else ''} above and run init again.",
+              file=sys.stderr)
+        return 2
     for d in ("floorplan", "sections", "merged", "logs"):
         (root / d).mkdir(parents=True, exist_ok=True)
     from . import tools_detect as td   # tool auto-detection (PATH, C:/tools, --search folders)
     found = td.best(td.find_tools(getattr(a, "search", None) or []))
     text = TEMPLATE
-    inputs = [("images", Path(x)) for x in (getattr(a, "images", None) or [])] + \
-             [("video", Path(x)) for x in (getattr(a, "video", None) or [])]
     if inputs:
         names: set[str] = set()
         lines = []
@@ -172,7 +229,7 @@ def cmd_init(a) -> int:
             names.add(name.casefold())
             if name != raw:
                 print(f"section {name}: {src}")
-            for w in input_warnings(kind, src, [x for k2, x in inputs if k2 == "images" and x != src]):
+            for w in warnings[(kind, src)]:
                 print("warning:", w)
             lines.append(f"  - name: {name}\n    {kind}: {td.yaml_path(src.resolve().as_posix())}\n")
         text = re.sub(r"(?ms)^sections:\n.*?(?=^\S)", "sections:\n" + "".join(lines), text)
@@ -197,7 +254,7 @@ def cmd_init(a) -> int:
     from . import trust               # made here by this user: the GUI need not ask about these tool paths (P18-2)
     trust.mark_quiet(root)
     print(f"created: {cfg}  -> " + ("check tool paths" if inputs else "edit tool paths and sections (or use "
-                                     "--images / --video)") + f", then run `indoorgs check {root}`")
+                                     "--images / --video)") + f", then run `indoorgs check {shell_path(root)}`")
     return 0
 
 
@@ -259,9 +316,13 @@ def cmd_check(a) -> int:
                       "(docs/CAPTURE.md)")
             continue
         ok = bool(sec.video) and Path(sec.video).is_file()
+        why = "a folder (photo folders go under images:)" if sec.video and Path(sec.video).is_dir() else "missing"
+        if ok:
+            from .videoprobe import NOT_A_VIDEO, frame_count
+            if not frame_count(sec.video):           # opened once here; e.g. a renamed non-video .mp4
+                ok, why = False, NOT_A_VIDEO
         if not ok:
             problems.append(f"video of {sec.name}")
-        why = "a folder (photo folders go under images:)" if sec.video and Path(sec.video).is_dir() else "missing"
         print(f"video {sec.name:12}: {'ok' if ok else why}  {sec.video}")
     print(f"space (plan.json): {'ok' if p.has_space else 'missing (space features off)'}")
     from . import gpu
@@ -332,7 +393,11 @@ def cmd_status(a) -> int:
     stale = stale_results(p, rows)
     for k in stale:
         table[k] = "stale"
-    mark = {"done": "done", "todo": "todo", "stale": "done*"}
+    from .runlog import failed_stages
+    fails = [f for f in failed_stages(p, names) if table.get((f.section, f.stage)) == "todo"]
+    for f in fails:
+        table[(f.section, f.stage)] = "failed"
+    mark = {"done": "done", "todo": "todo", "stale": "done*", "failed": "FAILED"}
     # stages that apply somewhere (all-skipped columns hidden: off in project.yaml or not applicable to this data)
     sec_rows = [x for x in secs if x != "*"]
     cols = [n for n in names if any(table.get((x, n)) in mark for x in sec_rows)]
@@ -347,8 +412,16 @@ def cmd_status(a) -> int:
             print("building".ljust(w) + ", ".join(parts))
     skipped = [n for n in names if n not in cols and not table.get(("*", n)) in mark]
     print("(todo = will run, - = not for this section" + ("; done* = settings changed since" if stale else "")
+          + ("; FAILED = failed on its last run" if fails else "")
           + (f"; off or not needed here: {', '.join(skipped)}" if skipped else "") + ")")
-    folder = f'"{a.folder}"' if any(c in str(a.folder) for c in ' &()') else str(a.folder)
+    folder = shell_path(a.folder)
+    for f in fails:
+        where = "building" if f.section == "*" else f.section
+        print(f"failed {f.stage} ({where}): {f.reason or 'no reason given'}")
+        print(f"  log: {f.log}")
+    if fails:
+        print(f"next: read the log above and fix the cause (docs/TROUBLESHOOTING.md), then `indoorgs run {folder}` "
+              "continues from the failed stage")
     for (sec, st), why in stale.items():
         print(f"done* {st}{'' if sec == '*' else ' ' + sec}: {why}")
     first: dict[str, str] = {}                         # --rerun redoes the later stages too: the earliest is enough
@@ -376,11 +449,14 @@ def progress_echo(total: int, out=print):
     n = [0]
     pat = re.compile(r"\] (\w+): (?:start|시작)$")  # stage start line from stages/base.py (시작 = old logs)
 
+    clock = re.compile(r"^\[\d\d:\d\d:\d\d\] ")   # file_logger's time of day: the log file keeps it
+
     def echo(line: str):
         if pat.search(line):
             n[0] += 1
         el = int(time.time() - t0)
-        out(f"[{min(n[0], total) if total else n[0]}/{total} +{el // 3600:02d}:{el % 3600 // 60:02d}:{el % 60:02d}] {line}")
+        out(f"[{min(n[0], total) if total else n[0]}/{total} +{el // 3600:02d}:{el % 3600 // 60:02d}:{el % 60:02d}] "
+            f"{clock.sub('', line)}")
     return echo
 
 
@@ -388,8 +464,9 @@ def _check_run_args(p: Project, a) -> None:
     """Typos in --until / --section fail early with the valid names (12-17 review: '--until trian' gave
     "'trian' is not in list", an unknown --section ran nothing and said ok)."""
     names = [s.name for s in all_stages()]
-    if a.until and a.until not in names:
-        raise ValueError(f"--until {a.until}: unknown stage (available: {', '.join(names)})")
+    for opt, v in (("--until", a.until), ("--rerun", getattr(a, "rerun", None))):
+        if v and v not in names:
+            raise ValueError(f"{opt} {v}: unknown stage (available: {', '.join(names)})")
     if a.section:
         secs = [sec.name for sec, _ in p.sections()]
         if a.section not in secs:
@@ -427,16 +504,28 @@ def cmd_run(a) -> int:
         # a rerun redoes that stage and everything after it: check their tools before anything is moved aside, and
         # count them for the [k/n] progress (review 12-19: "[1/0 ...]", and results moved aside before a missing
         # COLMAP was noticed)
-        from .stages.base import all_stages, status
         names = [st.name for st in all_stages()]
         later = names[names.index(rerun): (names.index(a.until) + 1) if a.until else None]
         todo = [(sec, st) for sec, st, state in status(p) if st in later and state in ("todo", "done")
                 and (not a.section or sec == a.section)]
+    if a.until:                       # --until a stage that is off: say so instead of silently doing less
+        states = [state for sec, st, state in status(p) if st == a.until and (not a.section or sec in (a.section, "*"))]
+        if states and all(x == "skip" for x in states):
+            print(f"note: {a.until} is off for this project (or not needed for its data); "
+                  f"the stages before it run, {a.until} itself does not")
     print(f"stages to run ({len(todo)}): " + (", ".join(f"{s}/{st}" for s, st in todo) or "none"))
-    miss = missing_tools(p, {st for _, st in todo} | ({rerun} if rerun else set()))
-    if miss:
-        print("cannot run: " + "; ".join(miss) + f"\n  -> install it (docs/QUICKSTART.md), set the path under tools: in "
-              f"project.yaml, then `indoorgs check {a.folder}`")
+    stages = {st for _, st in todo} | ({rerun} if rerun else set())
+    miss = missing_tools(p, stages)
+    bad_in = missing_inputs(p, todo)
+    if not miss:                      # a found trainer of another version (what `check` calls missing options)
+        miss = trainer_problems(p, stages)
+    if miss or bad_in:
+        print("cannot run: " + "; ".join(bad_in + miss))
+        if bad_in:
+            print("  -> fix the video / photo folder path under sections: in project.yaml")
+        if miss:
+            print("  -> install it (docs/QUICKSTART.md) and set the path under tools: in project.yaml")
+        print(f"  then `indoorgs check {shell_path(a.folder)}`")
         return 2
     if getattr(a, "rerun", None) is None:
         from . import preflight
@@ -448,11 +537,63 @@ def cmd_run(a) -> int:
     ok = run_all(p, only_section=a.section, until=a.until, echo=progress_echo(len(todo)), rerun=getattr(a, "rerun", None))
     print()
     cmd_status(a)
-    print("result:", ("ok" if ok else "FAILED (see logs/)") + _qa_note(p, since=t_run))
+    print("result:", ("ok" if ok else failed_summary(p, since=t_run - 1)) + _qa_note(p, since=t_run))
     final = p.final_ply()        # one section: merged/building.ply (link/joint run only with 2+ sections)
     if final.exists():
         print("final PLY:", final)
     return 0 if ok else 1
+
+
+def failed_summary(p: Project, since: float) -> str:
+    """'FAILED at register (s1); log: <path>' for the stages this run failed ('FAILED (see logs/)' if none found)."""
+    from .runlog import failed_stages
+    fails = []
+    for f in failed_stages(p, [st.name for st in all_stages()]):
+        try:
+            if f.log.stat().st_mtime >= since:
+                fails.append(f)
+        except OSError:
+            pass
+    if not fails:
+        return f"FAILED (see {p.logs})"
+    fails.reverse()                   # oldest first: the first failure is usually the cause
+    where = ", ".join(f"{f.stage} ({'building' if f.section == '*' else f.section})" for f in fails)
+    return f"FAILED at {where}; log: {fails[0].log}"
+
+
+def missing_inputs(p: Project, todo: list[tuple[str, str]]) -> list[str]:
+    """Videos / photo folders missing for sections whose extract is about to run (checked before any work starts)."""
+    out = []
+    secs = {sec.name: sec for sec, _ in p.sections()}
+    for name, st in todo:
+        sec = secs.get(name)
+        if st != "extract" or sec is None or getattr(sec, "import_model", None):
+            continue
+        if getattr(sec, "images", None):
+            if not Path(sec.images).is_dir():
+                out.append(f"photo folder of {name} not found ({sec.images})")
+        elif not (sec.video and Path(sec.video).is_file()):
+            out.append(f"video of {name} not found ({sec.video or 'video: not set'})")
+    return out
+
+
+def trainer_problems(p: Project, stages: set[str]) -> list[str]:
+    """The trainer is there but would refuse to train (other version: options missing from --help; unknown preset).
+    Same test as `check` and the train stage; asks the program only when train / finetune is about to run."""
+    if not stages & {"train", "finetune"}:
+        return []
+    tr = p.cfg.train.trainer
+    exe = getattr(p.cfg.tools, tr, None)
+    if not (exe and Path(exe).exists()):
+        return []                      # reported by missing_tools
+    info = REGISTRY[tr].detect(exe)
+    if not info.found:
+        return [info.message]
+    if info.missing_options:
+        return [f"{tr} at {exe} lacks options {', '.join(info.missing_options)} (another version? `check` shows it)"]
+    if p.cfg.train.preset not in REGISTRY[tr].presets():
+        return [f"unknown train.preset {p.cfg.train.preset} (available: {', '.join(REGISTRY[tr].presets())})"]
+    return []
 
 
 COLMAP_STAGES = {"register", "link"}
@@ -488,7 +629,7 @@ def cmd_get_tools(a) -> int:
     for t, exe in got.items():
         print(f"{t:9}: {exe}")
     print("next: indoorgs init <project> (finds these by itself"
-          + (f"; add --search {a.dest}" if a.dest else "") + ")")
+          + (f"; add --search {shell_path(a.dest)}" if a.dest else "") + ")")
     return 0
 
 
@@ -501,28 +642,62 @@ def cmd_gui(a) -> int:
     return serve(a.folder, port=a.port, open_browser=a.open) or 0
 
 
+def port_number(text: str) -> int:
+    """argparse type for --port: 1-65535 (review: 99999 ended in an OverflowError)."""
+    try:
+        n = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not 1 <= n <= 65535:
+        raise argparse.ArgumentTypeError(f"{n} is out of range (1-65535)")
+    return n
+
+
+def project_folder(folder: str) -> str:
+    """The project folder for a command: a path to project.yaml itself means its folder. Raises ValueError for
+    another file."""
+    f = Path(folder)
+    if f.is_file():
+        if f.name.lower() == "project.yaml":
+            return str(f.parent)
+        raise ValueError(f"{folder} is a file; give the project folder (the one that holds project.yaml)")
+    return folder
+
+
 def main(argv=None) -> int:
     for stream in (sys.stdout, sys.stderr):        # `indoorgs run ... > run.log`: write lines as they come
         try:
             stream.reconfigure(line_buffering=True)
         except (AttributeError, ValueError):
             pass
-    ap = argparse.ArgumentParser(prog="indoorgs", description="One-click 3DGS for indoor spaces")
-    ap.add_argument("--debug", action="store_true", help="show the full Python traceback on errors")
+    from .videoprobe import quiet_opencv
+    quiet_opencv()                                 # no FFmpeg "moov atom not found" lines from probing a bad video
+    stage_list = "\n".join(f"  {st.name:9} {STAGE_HELP.get(st.name, '')}" for st in all_stages())
+    raw = argparse.RawDescriptionHelpFormatter
+    ap = argparse.ArgumentParser(prog="indoorgs", description="One-click 3DGS for indoor spaces", epilog=EXIT_CODES,
+                                 formatter_class=raw)
+    ap.add_argument("--debug", action="store_true", help="also print the full Python traceback on errors")
     ap.add_argument("--version", action="version", version=f"indoorgs {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("init", help="create a project folder and project.yaml"); s.add_argument("folder"); s.set_defaults(f=cmd_init)
+    pf = "project folder (holds project.yaml)"
+    s = sub.add_parser("init", help="create a project folder and project.yaml", epilog=EXIT_CODES, formatter_class=raw)
+    s.add_argument("folder", help="project folder to create (or an existing project: fills empty tool paths)")
+    s.set_defaults(f=cmd_init)
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for tools (e.g. D:/tools), depth 4")
     s.add_argument("--images", action="append", metavar="FOLDER", help="photo folder = one section (repeatable)")
     s.add_argument("--video", action="append", metavar="FILE", help="video file = one section (repeatable)")
-    s = sub.add_parser("check", help="check tools, videos and settings"); s.add_argument("folder")
+    s = sub.add_parser("check", help="check tools, videos and settings", epilog=EXIT_CODES, formatter_class=raw)
+    s.add_argument("folder", help=pf)
     s.add_argument("--verify", action="store_true", help="also compare COLMAP / Brush SHA256 with docs/TOOLS_PIN.md")
     s.set_defaults(f=cmd_check)
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for other candidates")
-    s = sub.add_parser("status", help="section x stage progress"); s.add_argument("folder"); s.set_defaults(f=cmd_status)
-    s = sub.add_parser("run", help="run unfinished stages in order")
-    s.add_argument("folder"); s.add_argument("--section", help="only this section (name in project.yaml)")
-    s.add_argument("--until", help="stop after this stage: " + ", ".join(st.name for st in all_stages()))
+    s = sub.add_parser("status", help="section x stage progress (and failed stages with their log)")
+    s.add_argument("folder", help=pf)
+    s.set_defaults(f=cmd_status)
+    s = sub.add_parser("run", help="run unfinished stages in order", epilog="stages, in run order:\n" + stage_list
+                       + "\n\n" + EXIT_CODES, formatter_class=raw)
+    s.add_argument("folder", help=pf); s.add_argument("--section", help="only this section (name in project.yaml)")
+    s.add_argument("--until", metavar="STAGE", help="stop after this stage (list below)")
     s.add_argument("--rerun", metavar="STAGE", help="rerun from this stage, including finished ones "
                    "(previous results kept: train -> new _2 folder, others -> _prev_<time>)")
     s.add_argument("--no-disk-check", action="store_true", help="run even if free disk looks too small")
@@ -532,27 +707,43 @@ def main(argv=None) -> int:
                    "searched by init)")
     s.add_argument("--only", choices=["colmap", "brush"], help="just this tool")
     s.set_defaults(f=cmd_get_tools)
-    s = sub.add_parser("gui", help="local web UI (127.0.0.1)"); s.add_argument("folder"); s.add_argument("--port", type=int, default=8765); s.add_argument("--open", action="store_true", help="open browser"); s.set_defaults(f=cmd_gui)
+    s = sub.add_parser("gui", help="local web UI (127.0.0.1)")
+    s.add_argument("folder", help=pf)
+    s.add_argument("--port", type=port_number, default=8765, help="port, 1-65535 (default 8765)")
+    s.add_argument("--open", action="store_true", help="open browser")
+    s.set_defaults(f=cmd_gui)
     a = ap.parse_args(argv)
     try:
+        if getattr(a, "folder", None):
+            a.folder = project_folder(a.folder)
         return a.f(a)
     except (config_mod.ConfigError, FileNotFoundError, KeyError, ValueError) as e:
         if a.debug:
-            raise
-        print("error:", e, file=sys.stderr)
-        if isinstance(e, FileNotFoundError) and str(getattr(e, "filename", "") or "").endswith("project.yaml"):
-            print(f"  -> no project here yet: `indoorgs init {getattr(a, 'folder', '<folder>')} --images <photo folder>` "
+            traceback.print_exc()
+        folder = getattr(a, "folder", None) or "<folder>"
+        fn = str(getattr(e, "filename", "") or "")
+        if isinstance(e, FileNotFoundError) and fn.endswith("project.yaml"):
+            print(f"error: no project.yaml in {Path(fn).parent}", file=sys.stderr)
+            print(f"  -> no project here yet: `indoorgs init {shell_path(folder)} --images <photo folder>` "
                   "(or --video <file>) creates one", file=sys.stderr)
+            return 2
+        msg = str(e)
+        if isinstance(e, config_mod.ConfigError) and getattr(a, "folder", None):
+            yml = Path(folder) / "project.yaml"
+            if "project.yaml" not in msg:
+                msg = f"{yml}: {msg}"
+        print("error:", msg, file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("stopped (Ctrl+C). Finished stages are kept; run the same command again to continue.", file=sys.stderr)
         return 130
     except Exception as e:  # noqa: BLE001  (unexpected: short message, details with --debug)
         if a.debug:
-            raise
+            traceback.print_exc()
         print(f"unexpected error: {type(e).__name__}: {e}", file=sys.stderr)
-        print("  stage logs: <project>/logs/. Run again with --debug for the full traceback, and include it when "
-              "reporting an issue.", file=sys.stderr)
+        if not a.debug:
+            print("  stage logs: <project>/logs/. Run again with --debug for the full traceback, and include it when "
+                  "reporting an issue.", file=sys.stderr)
         return 2
 
 
