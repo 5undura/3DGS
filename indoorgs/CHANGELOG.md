@@ -6,6 +6,11 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- Review 18: the GUI serves `.js` as JavaScript even where Windows maps it to text/plain; vendored three.js files
+  are pinned by hash and kept out of line-ending conversion; NOTICE/README name LingBot-Map 2.0 (CC BY-NC 4.0) and
+  the COLMAP binary's bundled libraries.
+- The public export adds `experiments/README.md`: the copied research scripts are for the tests, unsupported, and
+  some need folders that are not exported.
 - The LingBot Windows shim's messages, pyproject comments and the demo project/plan are in English.
 - NOTICE lists the optional tools that are installed separately and their licenses (COLMAP, Brush, LichtFeld
   Studio, LingBot-Map, RoMa for the learned-relocalization experiment).

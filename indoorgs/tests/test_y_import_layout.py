@@ -131,6 +131,8 @@ def test_import_missing_images_and_distorted(tmp_path):
 def test_layout_v4_convention_and_axes():
     v4 = synth.synthetic_v4()                        # layout_v4 format, made-up placements
     assert placement.up_axis(v4) == "-y"
+    assert placement.up_axis({"_convention": "Brush y-down, floor y=0"}) == "-y"   # each wording alone
+    assert placement.up_axis({"_convention": "up = -y"}) == "-y"
     AX = placement.AX_Y_DOWN
     assert np.linalg.det(AX[:3, :3]) == pytest.approx(1.0)
     # 1.4 m above floor in y-down (Y = -1.4) -> z = 1.4, horizontal X, Z -> x, y

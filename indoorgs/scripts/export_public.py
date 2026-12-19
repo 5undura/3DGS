@@ -19,7 +19,7 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parents[1]
 
 INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENSE", "NOTICE", "README.md",
-           "CONTRACT.md", "CONTRACT_EN.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".github"]
+           "CONTRACT.md", "CONTRACT_EN.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".gitattributes", ".github"]
 DOCS = ["QUICKSTART.md", "SETTINGS.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "USAGE.md", "USAGE_EN.md", "TECH_REPORT.md", "TECH_REPORT_EN.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
 # never published (12-17 Fable): this script lists the private patterns below. docs/img/gui_2_plan_route.png was the
@@ -59,6 +59,20 @@ def experiment_refs(test: Path) -> set[Path]:
         parts = re.findall(r'"([^"]+)"', m.group(1)) if m.group(1) else m.group(2).split("/")
         out.add(Path("experiments", *parts))
     return out
+
+
+EXPERIMENTS_README = """# experiments/ (research scripts, not supported)
+
+These scripts are copied only because tests in `tests/` load them (synthetic data generators and helpers).
+They are research tools from IndoorGS development, not part of the program: no stable options, no support.
+
+- Many have Korean docstrings and `--help` text.
+- Some need data or helper folders that are not in this repository (for example `seethrough/run.py` needs the
+  `wall_ab` and `mini3dgs` research folders) and stop with an import or file error.
+- `room_place/learned_reloc.py` needs RoMa (`romatch`, MIT) installed separately.
+
+Use `indoorgs` (see README.md and QUICKSTART.md) for real work.
+"""
 
 
 def copy_experiment_scripts(refs: set[Path], dst: Path) -> list[str]:
@@ -178,6 +192,8 @@ def main(argv=None) -> int:
             " ·\n개발 과정 [docs/RND_HISTORY.md](docs/RND_HISTORY.md)", ""), encoding="utf-8")
     rewrite_clone(dst, a.repo_url)
     scripts = copy_experiment_scripts(refs, dst)
+    if scripts:
+        (dst / "experiments" / "README.md").write_text(EXPERIMENTS_README, encoding="utf-8")
     n = sum(1 for f in dst.rglob("*") if f.is_file())
     print(f"copied {n} files to {dst} (incl. {len(scripts)} experiment scripts the tests load)")
     hits = scan(dst)

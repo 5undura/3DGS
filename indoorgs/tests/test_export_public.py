@@ -17,6 +17,11 @@ def test_export_only_flags_pending_credits(tmp_path):
     assert m.main([str(tmp_path / "pub")]) == 0
     assert not (tmp_path / "pub" / "scripts" / "export_public.py").exists()
     assert not (tmp_path / "pub" / "tests" / "test_export_public.py").exists()
+    readme = (tmp_path / "pub" / "experiments" / "README.md").read_text(encoding="utf-8")
+    assert "not supported" in readme                  # P35 d: copied research scripts are marked as such
+    for name in ("seethrough/run.py", "room_place/learned_reloc.py"):
+        if name in readme:
+            assert (tmp_path / "pub" / "experiments" / name).is_file(), name   # README names only copied files
     hits = m.scan(tmp_path / "pub")
     assert all("teammate" in line for _, _, line in hits), [h for h in hits if "teammate" not in h[2]]
 

@@ -188,6 +188,8 @@ class Runner:
 
 
 def create_app(project_root: str | Path, token: str | None = None, trust_store: Path | None = None) -> FastAPI:
+    # some Windows PCs map .js to text/plain in the registry; browsers then refuse the GUI's module scripts
+    mimetypes.add_type("text/javascript", ".js")
     """token: required on /api/ (SameSite=Strict cookie set by opening /?token=..., or X-IndoorGS-Token header).
     None (tests, embedding) = no token check; `indoorgs gui` always passes one.
     trust_store: ~/.indoorgs/trusted.json (trust.py). Set = runs and the LingBot probe wait until the user confirms the

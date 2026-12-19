@@ -21,6 +21,14 @@ def test_import_map_is_local_and_files_exist():
     assert (STATIC / "vendor" / "three" / "LICENSE").read_text(encoding="utf-8").startswith("The MIT License")
 
 
+def test_vendor_files_are_the_npm_originals():
+    """NOTICE says unmodified: pin the bytes (a CRLF checkout or an edit would change them; see .gitattributes)."""
+    want = {"build/three.module.js": "76dea8151bc9352aef3528b4262e249b2604f62543828328db978d060d61a495",
+            "examples/jsm/controls/OrbitControls.js": "5a44a9e86a2a0fb11933eed69bc2cd33c76a496854c1aed6ed776efa87d7b064"}
+    for rel, h in want.items():
+        assert hashlib.sha256((STATIC / "vendor" / "three" / rel).read_bytes()).hexdigest() == h, rel
+
+
 def test_served_by_the_gui(tmp_path):
     import shutil
     from fastapi.testclient import TestClient

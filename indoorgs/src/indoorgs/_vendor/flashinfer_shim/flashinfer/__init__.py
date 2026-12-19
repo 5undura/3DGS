@@ -4,7 +4,7 @@ LingBot-Map 2.0 uses only plan(...) / run(q, paged_kv_cache) of
 `BatchPrefillWithPagedKVCacheWrapper(workspace, kv_layout="NHD", backend="fa2")` in
 `lingbot_map2/layers/flashinfer_cache.py` (one query batch, causal=False, no RoPE).
 flashinfer is Linux-only; on Windows, put this folder first on PYTHONPATH and the same computation runs as
-gather-the-pages + F.scaled_dot_product_attention (slower, same result).
+gather-the-pages + F.scaled_dot_product_attention (slower; the result should be the same).
 """
 import math
 

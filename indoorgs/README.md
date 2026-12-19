@@ -57,7 +57,7 @@ Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TE
 - Time, a whole floor (RTX 5090, 5 sections / 7,200 images): registration 3–4 h per section, section training ~20 min each,
   link ~8 h (COLMAP's bundle adjustment runs on the CPU), joint ~30 min.
 
-Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map (CC BY-NC — non-commercial only,
+Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map 2.0 (CC BY-NC 4.0 — non-commercial only,
 3.5–4.7× faster registration).
 
 ## Quick start

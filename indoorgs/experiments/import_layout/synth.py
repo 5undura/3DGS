@@ -240,8 +240,9 @@ V4_CONVENTION = "Brush/3DGS y-down: floor y=0, up=-y, 1 unit=1 m."
 
 
 def synthetic_v4(seed: int = 0) -> dict:
-    """A layout_v4-format file with made-up placements (keys "3".."6"): y-down similarity matrices
-    (scale s, yaw about -y, shift in x/z) and their "scale" field, like the old Unity layout files."""
+    """A layout_v4-format file with made-up placements (keys "3".."6"): y-down similarity matrices (scale s, yaw
+    about +y, a small tilt about x, shift in x/y/z) and their "scale" field, rounded like the old Unity layout
+    files (matrix 6 digits, scale 5), so the matrices are similarities only up to rounding."""
     rng = np.random.default_rng(seed)
     out = {"_convention": V4_CONVENTION}
     for k in ("3", "4", "5", "6"):
@@ -249,10 +250,13 @@ def synthetic_v4(seed: int = 0) -> dict:
         yaw = float(rng.uniform(-180, 180))
         c, d = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
         M = np.eye(4)
-        M[:3, :3] = s * np.array([[c, 0, d], [0, 1, 0], [-d, 0, c]])
-        M[:3, 3] = [rng.uniform(-20, 20), 0.0, rng.uniform(-20, 20)]
-        out[k] = {"name": f"room{k}", "scale": s, "yaw_deg": yaw, "pos_xz": [M[0, 3], M[2, 3]],
-                  "matrix_4x4": M.tolist()}
+        t = np.radians(rng.uniform(0.5, 2.0))
+        tilt = np.array([[1, 0, 0], [0, np.cos(t), -np.sin(t)], [0, np.sin(t), np.cos(t)]])
+        M[:3, :3] = s * np.array([[c, 0, d], [0, 1, 0], [-d, 0, c]]) @ tilt
+        M[:3, 3] = [rng.uniform(-20, 20), rng.uniform(-0.3, 0.3), rng.uniform(-20, 20)]
+        M = np.round(M, 6)
+        out[k] = {"name": f"room{k}", "scale": round(s, 5), "yaw_deg": round(yaw, 3),
+                  "pos_xz": [float(M[0, 3]), float(M[2, 3])], "matrix_4x4": M.tolist()}
     return out
 
 
