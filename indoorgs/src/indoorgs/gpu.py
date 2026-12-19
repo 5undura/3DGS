@@ -27,7 +27,8 @@ _cache: dict[str, int | None] = {}
 def detect_vram_gb(run=subprocess.run) -> int | None:
     """Total memory of the largest NVIDIA GPU in GB (nvidia-smi), None if unknown. Cached per process.
     INDOORGS_VRAM_GB=<n> overrides it (to try a smaller GPU's budgets on a big one)."""
-    env = os.environ.get("INDOORGS_VRAM_GB", "").strip()
+    from . import legacy
+    env = legacy.env("VRAM_GB")
     if env:
         try:
             return int(float(env))
@@ -68,7 +69,8 @@ def profile_for(gb: int | None) -> str | None:
 def resolve(profile: str, vram_gb: int | None = None, detect=detect_vram_gb) -> str:
     """Configured profile; "auto" -> from the detected GPU (8gb if none is found). INDOORGS_VRAM_GB wins over a
     configured profile too (it is set on purpose to try a smaller GPU)."""
-    if os.environ.get("INDOORGS_VRAM_GB", "").strip() and profile_for(detect()) is not None:
+    from . import legacy
+    if legacy.env("VRAM_GB") and profile_for(detect()) is not None:
         return profile_for(detect())
     if profile != "auto":
         return profile if profile in PROFILES else FALLBACK

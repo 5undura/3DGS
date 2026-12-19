@@ -82,7 +82,8 @@ def gui_token(path: Path | None = None) -> str:
     this file, so it cannot drive /api/. Kept in ~/.indoorgs/gui_token (owner-only) so a bookmarked page keeps working
     after a restart."""
     import secrets
-    path = path or Path.home() / ".indoorgs" / "gui_token"
+    from .. import legacy
+    path = path or legacy.home_dir() / "gui_token"
     try:
         tok = path.read_text(encoding="utf-8").strip()
         if re.fullmatch(r"[A-Za-z0-9_\-]{32,}", tok):

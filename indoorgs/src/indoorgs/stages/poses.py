@@ -102,7 +102,8 @@ class Poses(Stage):
                 and not import_spec(ctx))                  # imported-registration sections already have poses
 
     def outputs(self, ctx: StageContext) -> list[Path]:
-        return [out_dir(ctx.paths) / DONE]
+        from .. import legacy
+        return [legacy.existing(out_dir(ctx.paths), DONE)]
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         return [out_dir(ctx.paths)]
@@ -139,7 +140,7 @@ class Poses(Stage):
                                + ". Check with `indoorgs check`. To use a manual run, set register.external_poses")
         out = out_dir(p)
         st = settings(ctx, r)
-        if out.exists() and not (out / DONE).exists():
+        if out.exists() and not self.outputs(ctx)[0].exists():
             # leftover folder: accept a completed manual run, else (interrupted / failed run) move aside
             try:
                 ep = xp.read_lingbot(out, frames_dir=p.frames)

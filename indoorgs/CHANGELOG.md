@@ -9,6 +9,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `link.ba_backend: caspar` (off by default): the whole-building bundle adjustment can use COLMAP's GPU backend
   Caspar (COLMAP 4.1+ builds made with Caspar; the official Windows zip is not). A COLMAP without it falls back to
   Ceres. Not yet measured on real data.
+- Ready for the public rename: files and settings named after the product (LingBot done marker and depth file,
+  `~/.indoorgs`, `INDOORGS_VRAM_GB`, `INDOORGS_HOME`) are still read under the old name after the rename (`legacy.py`).
 - Review 20: a rejected Caspar result is never left as the step's output (Caspar writes to `<step>_caspar`, only a
   checked result is moved in), so a later failed or cancelled Ceres run cannot be resumed from it. A result is accepted only
   when both reprojection errors can be read and some pose moved; after a resume Ceres stays in use once it was needed.

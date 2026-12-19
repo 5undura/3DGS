@@ -398,7 +398,8 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
     spacing divides stride, use it. Otherwise open each npz and read depth, depth_conf (all as float32 would be 1.3 GB
     for 1,100 images, so only selected images)."""
     d = Path(out_dir)
-    store = d / DEPTH_STORE
+    from .. import legacy
+    store = legacy.existing(d, DEPTH_STORE)
     if use_store and store.is_file():
         ds = read_depth_store(store)
         s0 = int(ds.info.get("stride", 1))

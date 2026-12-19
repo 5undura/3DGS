@@ -26,8 +26,8 @@ ARG_FIELDS = (("register", "extract_args"), ("register", "match_args"), ("regist
 
 
 def store_path() -> Path:
-    base = os.environ.get("INDOORGS_HOME")
-    return (Path(base) if base else Path.home() / ".indoorgs") / "trusted.json"
+    from . import legacy
+    return legacy.home_dir() / "trusted.json"
 
 
 def _where(v: str) -> str:

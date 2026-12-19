@@ -227,7 +227,8 @@ def cmd_check(a) -> int:
     vram = gpu.detect_vram_gb()
     used = gpu.resolve(p.cfg.gpu_profile, vram_gb=vram)
     jb, jused = gpu.joint_budget(p.cfg.gpu_profile)
-    src = "INDOORGS_VRAM_GB" if os.environ.get("INDOORGS_VRAM_GB", "").strip() else "nvidia-smi"
+    from . import legacy
+    src = legacy.env_var("VRAM_GB") or "nvidia-smi"
     print(f"GPU      : {f'{vram} GB ({src})' if vram else 'not detected (nvidia-smi missing)'}, "
           f"gpu_profile {p.cfg.gpu_profile}: section cap {gpu.PROFILES[used]['section']:,} ({used}), "
           f"joint budget {jb:,} splats ({jused}" + (", detected GPU wins" if jused != used else "") + ")")
