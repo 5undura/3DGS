@@ -181,6 +181,7 @@
 
 ### P32. `indoorgs get-tools` 실제 다운로드 확인 (클라우드, 12-18, ROADMAP R4)
 - 상태: **PC 확인 부탁** (작음, GPU 불필요, 인터넷 약 575 MB).
+- **클라우드 확인 (12-20)**: 실제 내려받기. Windows zip 두 개: 크기·SHA256 이 TOOLS_PIN 과 그대로 같음(COLMAP 414,666,626 B `e9c5cbd8…`, 압축 뿌리에 `COLMAP.bat`; Brush 158,791,348 B `b68e3e9c…`, `brush_app.exe`). Linux 에서 `get-tools` 끝까지: Brush tar.xz SHA256 ok → 풂 → `brush_app --version` = brush-cli 0.3.0 → `init --search` 가 찾고 `check` 가 version ok, 두 번째 실행은 'already exists (kept)'. 고친 것: Linux 에서 COLMAP 못 찾으면 init 이 get-tools 를 권하던 것 → 직접 빌드 안내로. **PC 에 남은 것**: Windows 에서 풀린 경로로 `check` 의 COLMAP 버전 ok 만.
 - 965ba73: TOOLS_PIN 의 COLMAP 4.2.1·Brush 0.3.0 zip 을 받아 SHA256 확인 뒤 풂. 클라우드는 가짜 다운로드로만 시험함.
 - 할 일: 새 빈 폴더로 `indoorgs get-tools --dest D:\tmp\tools_test` (C:\tools 는 건드리지 않게). 확인할 것: (1) 두 zip 의 SHA256 ok 줄, (2) 출력 경로가 `colmap-4.2.1\...\COLMAP.bat`·`brush-0.3.0\...\brush_app.exe`, (3) 그 경로로 `indoorgs check` 가 버전 ok, (4) 한 번 더 실행하면 "already exists (kept)" 만 나오고 다시 받지 않음. 끝나면 D:\tmp\tools_test 는 지워도 됨(이 확인용으로 새로 만든 것).
 

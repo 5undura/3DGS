@@ -272,3 +272,11 @@ def test_cli_get_tools(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(gt, "get_tools", fail)
     assert cli.main(["get-tools", "--only", "brush"]) == 1
     assert "error: nope" in capsys.readouterr().err
+
+
+def test_init_hint_names_get_tools_only_where_it_helps():
+    from indoorgs.cli import missing_tool_hint
+    assert "get-tools" in missing_tool_hint("colmap", "win32")
+    assert "get-tools" in missing_tool_hint("brush", "linux")
+    linux = missing_tool_hint("colmap", "linux")
+    assert "get-tools" not in linux and "build it from source" in linux

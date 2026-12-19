@@ -21,6 +21,15 @@ BRUSH_WANT = "0.3.0"    # version whose --help option names are used (trainers/b
 MIN_PHOTOS = 30         # check: fewer photos in a photo folder -> warning (P17-7)
 
 
+def missing_tool_hint(name: str, platform: str = sys.platform) -> str:
+    """What init says for a required tool it did not find: get-tools only where a pinned release exists."""
+    from . import get_tools
+    if any(r.tool == name for r in get_tools.releases_for(platform)):
+        return f"required: run `indoorgs get-tools`, then init again; or install it yourself and set tools: {name}"
+    note = get_tools.NOTES.get("win32" if platform == "win32" else "linux" if platform.startswith("linux") else platform, "")
+    return (f"required: install it yourself and set tools: {name}" + (f"; {note}" if note else ""))
+
+
 def colmap_version(exe: str) -> tuple[str, bool]:
     """(version, has pose_prior_mapper). First line of `colmap help`: 'COLMAP 4.2.1 (Commit ...)'.
     Verified on PC (11-29): Windows COLMAP.bat help shows "4.2.1" and pose_prior_mapper"""
@@ -132,7 +141,7 @@ def cmd_init(a) -> int:
     for name in ("colmap", "brush", "lichtfeld"):
         if found[name]:
             text = td.set_tool_line(text, name, found[name])
-        why = "optional" if name == "lichtfeld" else "required: run `indoorgs get-tools`, then init again; or install it yourself and set tools: " + name
+        why = "optional" if name == "lichtfeld" else missing_tool_hint(name)
         print(f"{name:9}: {'found ' + found[name] if found[name] else f'not found ({why})'}")
     from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial): C:/3DGS/lingbot etc. + --search
     lbf = lb.discover(getattr(a, "search", None) or [])
