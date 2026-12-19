@@ -15,8 +15,8 @@ IndoorGS includes code adapted from splat-repair:
   Licensed under the Apache License, Version 2.0 (its LICENSE file and README "Licence" section,
   checked 2026-12-19). Code taken from commit cef0d2c7ed9c44402bb59ec22b980117fa4c4162 (2026-11-26).
   Its NOTICE reads: "Splat Repair / Copyright 2026 Nicolas Drum / This product is licensed under the
-  Apache License, Version 2.0 (see LICENSE)." (the rest of that NOTICE is about its fonts and the
-  software it installs, none of which IndoorGS uses).
+  Apache License, Version 2.0 (see LICENSE)." (the rest of that NOTICE is about its fonts, the
+  software it installs and a trademark note, none of which apply to IndoorGS).
 
 Adapted and modified in src/indoorgs/walls/repair.py (rim-donor "Fast Fill" from
 core/splatcore/repair.py: _donors_from_rim, the per-cell density of the rim,
@@ -53,7 +53,8 @@ Python packages installed by pip (not included)
 -----------------------------------------------
 
   numpy (BSD-3-Clause and others), PyYAML (MIT), scipy (BSD-3-Clause),
-  opencv-python (Apache-2.0; its wheels bundle FFmpeg under LGPL-2.1, and the Linux GUI wheels Qt under LGPL-3.0),
+  opencv-python (OpenCV Apache-2.0, packaging MIT; its wheels bundle FFmpeg under LGPL-2.1 and the Linux GUI wheels
+  Qt under LGPL-3.0, see the wheel's LICENSE-3RD-PARTY.txt),
   GUI extra: fastapi (MIT), starlette (BSD-3-Clause), uvicorn (BSD-3-Clause), python-multipart (Apache-2.0),
   pydantic (MIT); DXF extra: ezdxf (MIT).
 

@@ -9,6 +9,9 @@ versions may change the project.yaml format (the changes are listed here).
 - `link.ba_backend: caspar` (off by default): the whole-building bundle adjustment can use COLMAP's GPU backend
   Caspar (COLMAP 4.1+ builds made with Caspar; the official Windows zip is not). A COLMAP without it falls back to
   Ceres. Not yet measured on real data.
+- Review 19: Caspar is asked for only when every camera is PINHOLE or SIMPLE_RADIAL (it silently skips other models),
+  and a Caspar result with a worse reprojection error is redone on Ceres; the backend used is kept when link resumes;
+  cancelling a COLMAP step is reported as a cancel, not a failure.
 
 ### Easier install (12-18)
 - NOTICE: the splat-repair commit the adapted code comes from and its NOTICE text; licenses of the pip packages

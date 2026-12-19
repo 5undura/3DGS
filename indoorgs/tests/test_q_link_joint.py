@@ -591,7 +591,7 @@ def test_link_caspar_backend_and_fallback(tmp_path, monkeypatch):
     """link.ba_backend caspar: bundle_adjuster gets --BundleAdjustment.backend CASPAR; a COLMAP built without Caspar
     fails that call -> the same step on Ceres, and Caspar is not tried again. Not part of the result."""
     from indoorgs.stages.link import Link, LINK_SKIP
-    for fails in (False, True):
+    for fails in (False, True, "worse"):
         pr = make_two_sections(tmp_path / f"p{fails}")
         y = pr.root / "project.yaml"
         y.write_text(y.read_text(encoding="utf-8").replace("link:\n  min_reg: 5", "link:\n  min_reg: 5\n  ba_backend: caspar"),
@@ -604,8 +604,11 @@ def test_link_caspar_backend_and_fallback(tmp_path, monkeypatch):
             cmd = [str(c) for c in cmd]
             if cmd[1] == "bundle_adjuster":
                 ba_cmds.append(cmd)
-                if fails and "CASPAR" in cmd:
+                if fails is True and "CASPAR" in cmd:
                     return ToolResult(1, ["unknown backend CASPAR"])
+            if fails == "worse" and cmd[1] == "model_analyzer" and ba_cmds and "CASPAR" in ba_cmds[-1] \
+                    and cmd[cmd.index("--path") + 1] == ba_cmds[-1][ba_cmds[-1].index("--output_path") + 1]:
+                return ToolResult(0, ["Mean reprojection error: 9.5px"])   # Caspar diverged (exit 0)
             return inner(cmd, log_file=log_file, **kw)
         monkeypatch.setattr("indoorgs.colmap.runner.run", run)
         res = Link().run(StageContext(pr, None, None, lambda m: None))
@@ -615,6 +618,10 @@ def test_link_caspar_backend_and_fallback(tmp_path, monkeypatch):
         with_caspar = ["--BundleAdjustment.backend" in c and "CASPAR" in c for c in ba_cmds]
         if fails:
             assert with_caspar == [True, False, False] and rep["ba_backend"] == ["ceres", "ceres"]
+            # resumed after the BA (e.g. a crash in the report): the record of what ran is kept
+            pr.link_json.unlink()
+            assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
+            assert json.loads(pr.link_json.read_text())["ba_backend"] == ["ceres", "ceres"]
         else:
             assert with_caspar == [True, True] and rep["ba_backend"] == ["caspar", "caspar"]
     assert "ba_backend" in LINK_SKIP
@@ -624,3 +631,41 @@ def test_link_ba_backend_validated(tmp_path):
     (tmp_path / "project.yaml").write_text("sections:\n  - {name: a, video: a.mp4}\nlink: {ba_backend: cuda}\n", encoding="utf-8")
     with pytest.raises(Exception, match="ba_backend"):
         Project(tmp_path)
+
+
+def test_link_caspar_skipped_for_unsupported_cameras(tmp_path, monkeypatch):
+    """Caspar skips SIMPLE_PINHOLE etc. silently with exit 0 -> never asked for such a model."""
+    from indoorgs.stages.link import Link
+    pr = make_two_sections(tmp_path / "p")
+    for name in ("corr", "room"):
+        d = pr.section(name).data_clean / "sparse" / "0"
+        m = cm.read_model(d)
+        for c in m.cameras.values():
+            c.model, c.params = 0, np.array([50.0, 32.0, 24.0])           # SIMPLE_PINHOLE
+        cm.write_model(m, d)
+    y = pr.root / "project.yaml"
+    y.write_text(y.read_text(encoding="utf-8").replace("link:\n  min_reg: 5", "link:\n  min_reg: 5\n  ba_backend: caspar"),
+                 encoding="utf-8")
+    pr = Project(pr.root)
+    calls, ba_cmds, msgs = [], [], []
+    inner = fake_colmap(pr, calls)
+
+    def run(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        if cmd[1] == "bundle_adjuster":
+            ba_cmds.append(cmd)
+        return inner(cmd, log_file=log_file, **kw)
+    monkeypatch.setattr("indoorgs.colmap.runner.run", run)
+    assert Link().run(StageContext(pr, None, None, msgs.append)).ok
+    assert ba_cmds and not any("CASPAR" in c for c in ba_cmds)
+    assert any("SIMPLE_PINHOLE" in m for m in msgs)
+
+
+def test_link_colmap_cancel_is_not_a_failure(monkeypatch):
+    calls = []
+    monkeypatch.setattr("indoorgs.colmap.runner.run",
+                        lambda cmd, log_file=None, **kw: calls.append(cmd) or ToolResult(-15, [], cancelled=True))
+    col = sfm_link.Colmap("colmap", Path("x.log"), lambda m: None)
+    from indoorgs.colmap.runner import Cancelled
+    with pytest.raises(Cancelled):
+        col("bundle_adjuster")

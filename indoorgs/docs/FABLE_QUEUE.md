@@ -184,6 +184,11 @@
 - 965ba73: TOOLS_PIN 의 COLMAP 4.2.1·Brush 0.3.0 zip 을 받아 SHA256 확인 뒤 풂. 클라우드는 가짜 다운로드로만 시험함.
 - 할 일: 새 빈 폴더로 `indoorgs get-tools --dest D:\tmp\tools_test` (C:\tools 는 건드리지 않게). 확인할 것: (1) 두 zip 의 SHA256 ok 줄, (2) 출력 경로가 `colmap-4.2.1\...\COLMAP.bat`·`brush-0.3.0\...\brush_app.exe`, (3) 그 경로로 `indoorgs check` 가 버전 ok, (4) 한 번 더 실행하면 "already exists (kept)" 만 나오고 다시 받지 않음. 끝나면 D:\tmp\tools_test 는 지워도 됨(이 확인용으로 새로 만든 것).
 
+### P38. 저장소 검토 19회차: Caspar·NOTICE (365f74f, 7cea795 등) (클라우드 Fable 서브에이전트, 12-19, 읽기 전용, COLMAP 4.2.1 소스로 확인, mid 1·low 6)
+- 확인된 것: `--BundleAdjustment.backend CASPAR` 이름·값(대문자) 맞음, Caspar 없는 빌드는 옵션을 받고 LOG(FATAL_THROW) → 0 아닌 종료 → 폴백 걸림(출력 폴더는 비어 있어 재시도 문제 없음), 내부값 고정 조합 허용, NOTICE 사실 모두 원본과 일치.
+- 고침 (클라우드, 12-19, 7건 모두): (mid) Caspar 는 PINHOLE·SIMPLE_RADIAL 만 최적화하고 나머지(가져온 SIMPLE_PINHOLE 구간 등)는 **exit 0 으로 조용히 건너뜀** → 카메라 모델을 먼저 보고 아니면 Ceres; Caspar 가 exit 0 으로 끝나도 재투영 오차가 5% 넘게 나빠지면 Ceres 로 다시; 재개해도 `ba_backend` 기록 유지(full/ba_backend.json); 취소는 실패가 아니라 취소로(잘못된 "Ceres 로 다시" 로그 없앰); `create_app` docstring 살림; 설정 설명에 "바꿔도 다시 안 돎, `--rerun link`"; NOTICE 문구(상표 문장, opencv 패키징 MIT·LICENSE-3RD-PARTY).
+- PC 확인 (P37 에 더함): Windows 에서 Caspar 없는 빌드가 abort 할 때 종료 코드와 오류 창(WER)이 뜨는지.
+
 ### P37. link 를 GPU BA(Caspar)로 — PC 확인 요청 (클라우드, 12-19, 코드 들어감, 기본 끔)
 - 배경: link 8시간의 대부분이 CPU bundle_adjuster. COLMAP 4.1+ 에 GPU BA 백엔드 **Caspar** (`--BundleAdjustment.backend CASPAR`)가 들어왔고 공식 문서는 Ceres CUDA 보다 10~100배 빠르다고 함. 제한(PINHOLE·SIMPLE_RADIAL 만, 위치 제약 없음, refine_focal = refine_extra)이 link 의 BA(왜곡 편 PINHOLE, 내부값 고정)와 정확히 맞음.
 - 문제: **공식 4.2.1 Windows zip 은 CASPAR_ENABLED 꺼진 빌드**(build-windows.yml 에 옵션 없음, CMake 기본 OFF). 받을 수 있는 곳: 제3자 빌드 lyehe/build_gpu_colmap (Windows CUDA+Caspar zip, SHA256SUMS 있음) 또는 vcpkg `colmap[cuda,caspar]` 직접 빌드. 둘 다 **사용자 허락 필요**(시스템 소프트웨어·비공식 바이너리).

@@ -737,7 +737,8 @@ class LinkCfg:
     ba_gpu: bool = False              # COLMAP 4.2.1 Windows build: Ceres without CUDA, no effect
     # ceres | caspar. caspar: GPU bundle adjustment in COLMAP 4.1+ builds made with CASPAR_ENABLED (not the official
     # Windows zip). The docs report 10-100x faster than Ceres CUDA on large problems; not yet measured here. A COLMAP
-    # without it falls back to Ceres for that step. Not part of the result (switching does not redo a finished link)
+    # without it, non-PINHOLE cameras or a worse reprojection error fall back to Ceres for that step. Not part of the
+    # result: switching does not redo a finished link (`indoorgs run <project> --rerun link` does)
     ba_backend: str = "ceres"
     # warn (report, qa) when a section moved more than this from the start placement
     warn_shift_m: float = 1.0

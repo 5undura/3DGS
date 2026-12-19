@@ -360,6 +360,8 @@ class Colmap:
         cmd = [self.exe, *[str(a) for a in args]]
         self.log(f"colmap {args[0]}")
         r = runner.run(cmd, log_file=self.log_file)
+        if getattr(r, "cancelled", False):
+            raise runner.Cancelled(f"colmap {args[0]} cancelled")
         if not r.ok:
             raise RuntimeError(f"colmap {args[0]} failed (code {r.code}): {' / '.join(r.tail[-3:])}")
 
@@ -380,8 +382,10 @@ def _link(src: Path, dst: Path) -> None:
 
 
 # COLMAP 4.1+ (colmap.github.io/faq.html "Use the Caspar GPU bundle adjustment backend"): CERES (default) | CASPAR.
-# TODO(PC): confirm with `colmap bundle_adjuster -h` on a Caspar build
+# 4.2.1 option_manager.cc AddBundleAdjustmentOptions: enum CERES, CASPAR (upper case). A build without Caspar
+# accepts the option and then aborts (LOG(FATAL_THROW)) -> non-zero exit -> Ceres fallback. TODO(PC): exit code on Windows
 OPT_BA_BACKEND = "--BundleAdjustment.backend"
+CASPAR_CAMERAS = {"PINHOLE", "SIMPLE_RADIAL"}    # caspar_model_adapter.h (4.2.1); others are skipped silently
 TRI_ARGS = ["--refine_intrinsics", "0", "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0",
             "--Mapper.ba_refine_principal_point", "0"]
 
@@ -520,18 +524,32 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         ["--BundleAdjustmentCeres.use_gpu", "1"] if opts.ba_gpu else [])
     used: list[str] = []
 
+    def caspar_skip_reason(src: Path) -> str | None:
+        """Caspar (COLMAP 4.2.1) optimizes only PINHOLE / SIMPLE_RADIAL cameras and silently skips the others with exit
+        0 (an imported SIMPLE_PINHOLE section would just keep its start poses), so check before asking for it."""
+        models = {cm.CAM_NAMES.get(c.model, str(c.model)) for c in cm.read_model(src).cameras.values()}
+        bad = sorted(models - CASPAR_CAMERAS)
+        return f"camera model {', '.join(bad)} (Caspar takes {', '.join(sorted(CASPAR_CAMERAS))} only)" if bad else None
+
     def bundle_adjust(src: Path, dst: Path) -> None:
         """Caspar (COLMAP 4.1+, GPU, only in builds made with CASPAR_ENABLED; the official 4.2.1 Windows zip has
-        it off) fits this step: PINHOLE cameras, intrinsics fixed (refine_focal = refine_extra, as Caspar needs),
-        no pose priors. A COLMAP without it fails -> the same step again on Ceres."""
-        if opts.ba_backend == "caspar" and "ceres" not in used:      # failed once -> Ceres for the rest
-            try:
-                col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args,
-                    OPT_BA_BACKEND, "CASPAR")
-                used.append("caspar")
-                return
-            except RuntimeError as e:
-                log(f"link: Caspar bundle adjustment failed ({e}); running it on Ceres instead")
+        it off) fits this step when the cameras are PINHOLE (the undistorted section models): intrinsics fixed
+        (refine_focal = refine_extra, as Caspar needs), no pose priors. A COLMAP without it fails, or Caspar makes
+        the reprojection error worse -> the same step again on Ceres, and Ceres for the rest."""
+        if opts.ba_backend == "caspar" and "ceres" not in used:
+            why = caspar_skip_reason(src)
+            if why is None:
+                try:
+                    col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args,
+                        OPT_BA_BACKEND, "CASPAR")
+                    before, after = col.analyzer_reproj(src), col.analyzer_reproj(dst)
+                    if after is not None and np.isfinite(after) and (before is None or after <= before * 1.05):
+                        used.append("caspar")
+                        return
+                    why = f"reprojection error {before} -> {after} px"
+                except RuntimeError as e:
+                    why = str(e)
+            log(f"link: Caspar bundle adjustment not used ({why}); running it on Ceres")
         col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args)
         used.append("ceres")
 
@@ -546,6 +564,7 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "ba1",
             "--output_path", F / "tri2", "--clear_points", "0", *TRI_ARGS)
         bundle_adjust(F / "tri2", F / "ba2")
+        (F / "ba_backend.json").write_text(json.dumps(used), encoding="utf-8")
         if not opts.keep_work:
             for d in ("init", "tri1", "ba1", "tri2"):
                 shutil.rmtree(F / d, ignore_errors=True)
@@ -553,7 +572,9 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     # 6 gauge + report
     J = cm.read_model(F / "ba2")
     rep = gauge_and_report(J, S, start, ref, IA, C)
-    if used:                              # empty when the BA result was reused from an earlier run
+    if not used and (F / "ba_backend.json").exists():   # BA result reused from an earlier run
+        used = json.loads((F / "ba_backend.json").read_text(encoding="utf-8"))
+    if used:
         rep["ba_backend"] = used
     out_model = work / "building" / "sparse" / "0"
     if out_model.exists():

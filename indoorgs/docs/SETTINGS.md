@@ -344,7 +344,7 @@ SfM-level link + whole-building bundle adjustment (stages/link.py, colmap/sfm_li
 | `broad_fallback` | `true` |  | too few images attach near the contacts -> retry with all-image sample pairs |
 | `plan_doors` | `true` |  | plan.json doors as contacts, only between sections whose cameras are in the door's two rooms (12-13: before this check, final_v3's plan rooms were not where the sections were -> every pair got the 4 corridor doors, room3 -46 deg). false: camera contacts only |
 | `ba_gpu` | `false` |  | COLMAP 4.2.1 Windows build: Ceres without CUDA, no effect |
-| `ba_backend` | `ceres` | caspar / ceres | ceres \| caspar. caspar: GPU bundle adjustment in COLMAP 4.1+ builds made with CASPAR_ENABLED (not the official Windows zip). The docs report 10-100x faster than Ceres CUDA on large problems; not yet measured here. A COLMAP without it falls back to Ceres for that step. Not part of the result (switching does not redo a finished link) |
+| `ba_backend` | `ceres` | caspar / ceres | ceres \| caspar. caspar: GPU bundle adjustment in COLMAP 4.1+ builds made with CASPAR_ENABLED (not the official Windows zip). The docs report 10-100x faster than Ceres CUDA on large problems; not yet measured here. A COLMAP without it, non-PINHOLE cameras or a worse reprojection error fall back to Ceres for that step. Not part of the result: switching does not redo a finished link (`indoorgs run <project> --rerun link` does) |
 | `warn_shift_m` | `1.0` |  | warn (report, qa) when a section moved more than this from the start placement |
 | `warn_yaw_deg` | `5.0` |  | see `warn_shift_m` |
 | `warn_scale` | `0.05` |  | see `warn_shift_m` |
