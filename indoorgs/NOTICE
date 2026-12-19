@@ -37,6 +37,13 @@ sha512-DLU8lc0zNIPkM7rH5/e1Ks1Z8tWCGRq6g8mPowdDJpw1CFBJMU7UoJjC6PefXW7z//SSl0b2+
   https://github.com/mrdoob/three.js
   Licensed under the MIT License (licenses/three.js-MIT.txt, also next to the files).
 
+src/indoorgs/_vendor/flashinfer_shim is a small stand-in written for IndoorGS (Apache-2.0, like the rest of
+IndoorGS), not a copy of FlashInfer. It contains no FlashInfer code: it only reuses the module name `flashinfer`
+and the name and call signature of BatchPrefillWithPagedKVCacheWrapper (plan / run), the one call LingBot-Map 2.0
+makes, and computes the same attention with plain PyTorch (scaled_dot_product_attention). It is put on LingBot's
+PYTHONPATH only when the optional LingBot-Map registration runs, and only on Windows (FlashInfer,
+https://github.com/flashinfer-ai/flashinfer, is Linux-only) or where the real FlashInfer does not import.
+
 Optional tools, not included
 ----------------------------
 

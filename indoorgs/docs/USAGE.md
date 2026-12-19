@@ -1,7 +1,7 @@
 # IndoorGS 사용법 (Windows)
 
 **요약**: `windows\install.bat` 한 번 → `windows\new_project.bat` 로 프로젝트 만들기 → `windows\IndoorGS.bat` 로 화면 열기 → 대피도 사진·영상을 화면에 끌어다 놓기 → 걸어간 길 그리기 → **만들기 ▶** → **완성본 보기**.
-터미널 없이 더블클릭만으로 됩니다 (도구 받기 `get-tools` 만 명령 한 줄). 실제 데이터 검증: 한 건물(두 번 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md), 이 문서의 영어판: [USAGE_EN.md](USAGE_EN.md).
+터미널 없이 더블클릭만으로 됩니다 (COLMAP·Brush 받기도 `windows\get_tools.bat`). 실제 데이터 검증: 한 건물(두 번 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md), 이 문서의 영어판: [USAGE_EN.md](USAGE_EN.md).
 괄호 안의 `experiments/…/RESULTS*.md`·`docs/PC_CHECKLIST.md` 는 개발 저장소의 측정 기록이라 공개 저장소에는 없습니다 (근거 표시용).
 
 ## 1. 설치
@@ -12,12 +12,12 @@
 - Brush 0.3.0 (`brush_app.exe`) — 기본 학습기
 - (선택) LichtFeld Studio v0.5.4.3 — 고화질, GPL, 별도 프로그램. 빌드 방법: https://github.com/MrNeRF/LichtFeld-Studio
 
-그다음 `indoorgs\windows\install.bat` 더블클릭.
-- `indoorgs\.venv` (이 도구 전용 Python 환경)를 만들고 IndoorGS 와 필요한 패키지(GUI, DXF, scipy)를 그 안에만 설치. 예전 설치(`저장소\.venv`)가 있으면 그것을 계속 씀
+그다음 패키지 폴더(`pyproject.toml` 이 있는 폴더)의 `windows\install.bat` 더블클릭.
+- 그 폴더에 `.venv` (이 도구 전용 Python 환경)를 만들고 IndoorGS 와 필요한 패키지(GUI, DXF, scipy)를 그 안에만 설치. 예전 설치(`저장소\.venv`)가 있으면 그것을 계속 씀
 - 다시 실행하면 `.venv` 는 그대로 두고 패키지만 갱신. 꼬이면 `.venv` 폴더를 지우고 다시 실행
 - `.venv` 는 git 에 안 올라감 (GitHub Desktop 변경 목록에도 안 보임)
 
-COLMAP·Brush 가 없으면: 명령 프롬프트에서 `indoorgs\.venv\Scripts\indoorgs.exe get-tools` 한 번.
+COLMAP·Brush 가 없으면: `windows\get_tools.bat` 더블클릭 한 번 (`.venv\Scripts\indoorgs.exe get-tools` 를 실행).
 검증된 버전(COLMAP 4.2.1, Brush 0.3.0)을 받아 SHA256 을 확인하고 `C:\tools` 에 풂 (`docs/TOOLS_PIN.md`). 이미 있는 폴더는 건드리지 않음.
 
 ## 2. 새 프로젝트

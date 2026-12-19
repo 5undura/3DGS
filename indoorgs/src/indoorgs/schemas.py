@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any
@@ -205,7 +206,19 @@ def write_json(path: str | Path, data: dict) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    tmp.replace(path)
+    for i in range(REPLACE_TRIES):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            # Windows: a reader (GUI poll, editor, virus scanner) holding the file open blocks the replace briefly
+            if i == REPLACE_TRIES - 1:
+                raise
+            time.sleep(REPLACE_WAIT_S * (i + 1))
+
+
+REPLACE_TRIES = 6
+REPLACE_WAIT_S = 0.05
 
 
 def load_plan(path) -> Plan:

@@ -17,6 +17,7 @@ import yaml
 
 from .. import config as config_mod
 from .. import schemas
+from .yamlio import locked, write_atomic
 
 # same file names as stages/snap.py (written out here since importing would load all the heavy stage modules)
 SNAP_JSON, CLEAN_JSON, REPAIR_JSON = "walls.json", "clean.json", "repair.json"
@@ -33,7 +34,11 @@ CLEANUP_EDIT = {"enabled": "auto_bool", "steps": list}     # enabled: "auto" | t
 EXTRACT_EDIT = {"max_frames": ("int", 0, 100000), "min_diff": (0.5, 40.0), "sharp_ratio": (0.1, 1.5)}
 # registration mode (fast registration = external: LingBot-Map 2.0, non-commercial). Off = default two_pass
 REGISTER_EDIT = {"mode": ("choice", "two_pass", "anchored", "external", "self")}
-EDIT = {"walls": WALLS_EDIT, "cleanup": CLEANUP_EDIT, "extract": EXTRACT_EDIT, "register": REGISTER_EDIT}
+# program paths (tools:). "" clears the line's value; a path must exist. The server keeps an earlier trust only for
+# paths typed in this GUI (newcomer test 12-19: the "not found" message pointed at Settings, which had no fields)
+TOOLS_EDIT = {"colmap": "path", "brush": "path", "lichtfeld": "path"}
+EDIT = {"walls": WALLS_EDIT, "cleanup": CLEANUP_EDIT, "extract": EXTRACT_EDIT, "register": REGISTER_EDIT,
+        "tools": TOOLS_EDIT}
 
 
 class SettingsError(ValueError):
@@ -152,7 +157,8 @@ def post_settings(cfg) -> dict:
                         "trainer": cfg.train.trainer, "auto_trainers": list(config_mod.CLEANUP_AUTO_TRAINERS)},
             "cleanup_steps": list(config_mod.CLEANUP_STEPS),
             "extract": {k: getattr(cfg.extract, k) for k in EXTRACT_EDIT},
-            "register": {k: getattr(cfg.register, k) for k in REGISTER_EDIT}}
+            "register": {k: getattr(cfg.register, k) for k in REGISTER_EDIT},
+            "tools": {k: getattr(cfg.tools, k, None) for k in TOOLS_EDIT}}
 
 
 def lingbot_settings(cfg, chk: dict | None) -> dict:
@@ -193,7 +199,13 @@ def _check(body: dict) -> dict:
         got = {}
         for k, v in vals.items():
             t = spec[k]
-            if t == "auto_bool":
+            if t == "path":
+                if v is not None and not isinstance(v, str):
+                    raise SettingsError(f"{sec}.{k}: must be a file path")
+                v = (v or "").strip().strip('"').strip() or None
+                if v is not None and not (Path(v).is_absolute() and Path(v).is_file()):
+                    raise SettingsError(f"{sec}.{k}: no program file at {v} (give the full path to the file)")
+            elif t == "auto_bool":
                 if not (isinstance(v, bool) or v == "auto"):
                     raise SettingsError(f"{sec}.{k}: must be auto or on/off (true/false)")
             elif t is bool:
@@ -278,6 +290,7 @@ def _edit_text(text: str, key: str, updates: dict, merged: dict) -> str:
     return "\n".join(out) + ("\n" if text.endswith("\n") or not text else "")
 
 
+@locked
 def save_post_settings(path: Path, body: dict) -> dict:
     """Save walls/cleanup/extract/register.mode items in project.yaml. SettingsError if checks fail (file unchanged). Returns post_settings."""
     updates = _check(body)
@@ -318,7 +331,5 @@ def save_post_settings(path: Path, body: dict) -> dict:
         if yaml.safe_load(new) != want:
             raise SettingsError("could not safely edit project.yaml (please edit it by hand)")
     config_mod.parse(yaml.safe_load(new))
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(new, encoding="utf-8")
-    tmp.replace(path)
+    write_atomic(path, new)
     return post_settings(cfg)

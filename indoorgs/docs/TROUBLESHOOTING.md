@@ -11,7 +11,8 @@ same command with `--debug` to get the full traceback, and include it when you o
 | `check` says COLMAP version is not 4.2.1 | Other versions may name options differently. Use 4.2.1 if a stage fails with an unknown-option error. |
 | `check` says Brush version is not 0.3.0 / `missing options` | Brush renamed options after 0.3.0 (e.g. `--total-steps`). Use the 0.3.0 release. |
 | `python` opens the Microsoft Store (Windows) | Settings → Apps → App execution aliases → turn off python. Or install from python.org with "Add to PATH". |
-| `pip install -e .` fails offline (cannot fetch setuptools) | Install the build tools first while online: `pip install "setuptools>=77" wheel`, then `pip install --no-build-isolation -e .` (in the `indoorgs` folder). |
+| `pip install -e .` fails offline (cannot fetch setuptools) | Install the build tools first while online: `pip install "setuptools>=77" wheel`, then `pip install --no-build-isolation -e .` (in the package folder, the one with `pyproject.toml`). |
+| `ImportError: libGL.so.1: cannot open shared object file` (Linux, often a headless server) | opencv-python needs the system OpenGL library: `sudo apt install libgl1`. Without admin rights, replace it with the headless build in the same environment: `pip uninstall opencv-python` then `pip install opencv-python-headless`. |
 | Paths with non-English characters fail | Use an English-only project path (COLMAP and some tools still mishandle them on Windows). |
 
 ## Before / during the run
@@ -43,7 +44,7 @@ same command with `--debug` to get the full traceback, and include it when you o
 | Brush crashes at the start of joint (`dispatch group size ... 65535`) | The initial splat count exceeded what Brush can handle, or `--max-splats` was below it. IndoorGS caps both; if you set `joint.max_splats` by hand, keep it ≥ the init count and ≤ 16,000,000. |
 | Out of GPU memory in joint | Lower `joint.max_splats` (e.g. 3,000,000 for 8 GB, 5,000,000 for 12 GB) or set `gpu_profile` to your GPU size. Budgets below 32 GB are estimates; please report what works. To try a smaller GPU's budget on a big card, set `INDOORGS_VRAM_GB=8` (or 12, 16, 24) before `indoorgs run`. |
 | `qa.json` `ok: false` | See `gates`. `budget`: too many splats for VR; lower `joint.max_splats`. `translucent`: expected to be high with Brush (~85%); the gate warns above 92%. `health`: NaN rows; rerun joint. |
-| Fog / curtains in doorways | Known limit. Pruning splats with opacity < 0.1 cuts door fog ~40% at a small sharpness cost. |
+| Fog / curtains in doorways | Known limit (there is no setting for it yet). Keep `link` and `joint` on: training the whole building at once removes most of the door curtains that merging separately trained sections leaves. |
 | Want a quality number | `joint: {holdout_frac: 0.1}` trains once more without 10% of the frames and scores them (`joint/holdout.json`). |
 
 ## Optional tools

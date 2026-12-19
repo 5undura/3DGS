@@ -51,7 +51,7 @@ sections:
   - name: section1           # letters, digits, _ and - (folder name)
     video: videos/1.mp4      # replace: a video, or `images: <photo folder>` instead (docs/QUICKSTART.md)
 extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # video frame picking; max_frames: limit (0 = none). Photo folders: extract.max_photos (0 = all)
-register: {matcher: sequential, mapper: incremental, use_floorplan_prior: true}
+register: {matcher: sequential, mapper: incremental}   # a floor plan + route, if you add one, also guides registration
 train: {trainer: brush, preset: default}
 fill: {holes_only: true}
 """
@@ -104,12 +104,53 @@ def input_warnings(kind: str, src: Path, others=()) -> list[str]:
     return [f"{src}: no JPG/PNG photos"]
 
 
+TOOL_LINE = re.compile(r"^([ \t]+)(colmap|brush|lichtfeld):[ \t]*(?:null|~|''|\"\")?([ \t]*#[^\r\n]*)?(\r?\n)?$")
+
+
+def fill_empty_tools(text: str, found: dict) -> tuple[str, list[str]]:
+    """Existing project.yaml: set only the empty (null) colmap / brush / lichtfeld lines under the top-level tools:
+    block to the found paths. Every other line, and any tool path already set, is kept byte for byte."""
+    from .tools_detect import yaml_path
+    lines = text.splitlines(keepends=True)
+    in_tools, filled = False, []
+    for i, ln in enumerate(lines):
+        body = ln.rstrip("\r\n")
+        if re.fullmatch(r"tools:[ \t]*(#.*)?", body):
+            in_tools = True
+            continue
+        if not in_tools or not body.strip() or body.lstrip().startswith("#"):
+            continue
+        if body[0] not in " \t":            # next top-level key: the tools block ended
+            in_tools = False
+            continue
+        m = TOOL_LINE.match(ln)
+        if m and found.get(m.group(2)) and m.group(2) not in filled:
+            lines[i] = (f"{m.group(1)}{m.group(2)}: {yaml_path(found[m.group(2)])}"
+                        + (f"  {m.group(3).strip()}" if m.group(3) else "") + (m.group(4) or ""))
+            filled.append(m.group(2))
+    return "".join(lines), filled
+
+
 def cmd_init(a) -> int:
     root = Path(a.folder)
     cfg = root / "project.yaml"
-    if cfg.exists():
-        print(f"already exists: {cfg}")
-        return 1
+    if cfg.exists():                  # run again after get-tools: fill only the tool paths that are still empty
+        from . import tools_detect as td
+        found = td.best(td.find_tools(getattr(a, "search", None) or []))
+        with open(cfg, encoding="utf-8", newline="") as f:
+            old = f.read()
+        text, filled = fill_empty_tools(old, found)
+        if not filled:
+            print(f"already exists: {cfg} (no empty tool path could be filled; nothing changed)")
+            return 1
+        with open(cfg, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        for name in filled:
+            print(f"{name:9}: found {found[name]} (was empty, now set)")
+        if getattr(a, "images", None) or getattr(a, "video", None):
+            print("note: --images / --video are ignored for an existing project; edit sections: in project.yaml")
+        print(f"updated: {cfg}  -> run `indoorgs check {root}`")
+        return 0
     for d in ("floorplan", "sections", "merged", "logs"):
         (root / d).mkdir(parents=True, exist_ok=True)
     from . import tools_detect as td   # tool auto-detection (PATH, C:/tools, --search folders)
@@ -126,9 +167,9 @@ def cmd_init(a) -> int:
             if not base or not raw.isascii():     # 거실 / 방 1 -> photos1 (review 12-17: became "section", "1")
                 base = f"{'photos' if kind == 'images' else 'video'}{k}"
             name, i = base, 2
-            while name in names:
+            while name.casefold() in names:     # sections/A and sections/a are one folder on Windows
                 name, i = f"{base}_{i}", i + 1
-            names.add(name)
+            names.add(name.casefold())
             if name != raw:
                 print(f"section {name}: {src}")
             for w in input_warnings(kind, src, [x for k2, x in inputs if k2 == "images" and x != src]):
@@ -381,8 +422,18 @@ def cmd_run(a) -> int:
     for w in p.warnings():
         print("warning:", w)
     todo = _todo(p, a.section, a.until)
+    rerun = getattr(a, "rerun", None)
+    if rerun:
+        # a rerun redoes that stage and everything after it: check their tools before anything is moved aside, and
+        # count them for the [k/n] progress (review 12-19: "[1/0 ...]", and results moved aside before a missing
+        # COLMAP was noticed)
+        from .stages.base import all_stages, status
+        names = [st.name for st in all_stages()]
+        later = names[names.index(rerun): (names.index(a.until) + 1) if a.until else None]
+        todo = [(sec, st) for sec, st, state in status(p) if st in later and state in ("todo", "done")
+                and (not a.section or sec == a.section)]
     print(f"stages to run ({len(todo)}): " + (", ".join(f"{s}/{st}" for s, st in todo) or "none"))
-    miss = missing_tools(p, {st for _, st in todo} | ({a.rerun} if getattr(a, "rerun", None) else set()))
+    miss = missing_tools(p, {st for _, st in todo} | ({rerun} if rerun else set()))
     if miss:
         print("cannot run: " + "; ".join(miss) + f"\n  -> install it (docs/QUICKSTART.md), set the path under tools: in "
               f"project.yaml, then `indoorgs check {a.folder}`")

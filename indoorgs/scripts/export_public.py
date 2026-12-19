@@ -3,9 +3,9 @@ licenses. Experiment logs and internal notes are left out; the few experiment sc
 (experiments/<dir>/*.py only, no data or logs). Personal strings
 (local paths, names) are listed, not changed: decide what to keep before pushing.
 
-    python scripts/export_public.py <empty target folder> [--with-history-docs]
+    python scripts/export_public.py <empty target folder> [--with-history-docs] [--repo-url URL]
 
-Then, in the target folder: git init, run the tests (PYTHONPATH=src python -m pytest -q), review the listed hits,
+Then, in the target folder: git init, run the tests (python -m pytest -q), review the listed hits,
 commit and push to the new repository.
 """
 from __future__ import annotations
@@ -45,6 +45,10 @@ CLONE = [("git clone -b indoorgs https://github.com/5undura/3DGS.git && cd 3DGS/
          ("Get the code (the package is on the `indoorgs` branch, in the\n`indoorgs/` folder):", "Get the code:"),
          ("- Code covered: `indoorgs` branch (after 06e417b)", "- Code covered: release 0.1.0"),
          ("- 대상 코드: `indoorgs` 브랜치 (06e417b 이후)", "- 대상 코드: 0.1.0")]
+PUBLIC_URL = "https://github.com/5undura/FloorSplat.git"
+# pyproject [project.urls] point at the research repo; in the copy they point at the public one (package at the root)
+URLS = [("https://github.com/5undura/3DGS/blob/indoorgs/indoorgs/", "{base}/blob/HEAD/"),
+        ("https://github.com/5undura/3DGS", "{base}")]
 LINK = re.compile(r"\]\((?!https?:|mailto:|#)([^)\s]+?)(?:#[^)]*)?\)")
 
 
@@ -124,15 +128,28 @@ def scan(dst: Path) -> list[tuple[str, int, str]]:
     return hits
 
 
+def grep(dst: Path, s: str) -> list[tuple[str, int, str]]:
+    out = []
+    for f in sorted(dst.rglob("*")):
+        if f.is_file() and b"\0" not in f.read_bytes()[:8192]:
+            for i, line in enumerate(f.read_bytes().decode("utf-8", "replace").splitlines(), 1):
+                if s in line:
+                    out.append((str(f.relative_to(dst)), i, line.strip()[:120]))
+    return out
+
+
 def rewrite_clone(dst: Path, url: str) -> None:
     name = url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
-    for f in [dst / "README.md", *sorted((dst / "docs").glob("*.md"))]:
+    base = url.rstrip("/").removesuffix(".git")
+    for f in [dst / "README.md", dst / "pyproject.toml", *sorted((dst / "docs").glob("*.md"))]:
         if not f.is_file():
             continue
         t = f.read_text(encoding="utf-8")
         new = t
         for old, rep in CLONE:
             new = new.replace(old, rep.format(url=url, name=name))
+        for old, rep in URLS:
+            new = new.replace(old, rep.format(base=base))
         if new != t:
             f.write_text(new, encoding="utf-8")
 
@@ -216,9 +233,9 @@ def main(argv=None) -> int:
     ap.add_argument("--with-history-docs", action="store_true", help="also copy docs/RND_HISTORY.md")
     ap.add_argument("--name", default="floorsplat",
                     help="public package / command name (indoorgs -> this; 'indoorgs' keeps the research name)")
-    ap.add_argument("--repo-url", default=None,
-                    help="public repository URL written into the install lines of README and docs "
-                         "(default https://github.com/<owner>/<name>.git)")
+    ap.add_argument("--repo-url", default=PUBLIC_URL,
+                    help=f"public repository URL written into the install lines of README and docs (default {PUBLIC_URL}); "
+                         "the clone folder (`cd`) is its last part, case kept")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):     # Korean Windows console (cp949) cannot print every hit line
         sys.stdout.reconfigure(errors="replace")
@@ -257,7 +274,10 @@ def main(argv=None) -> int:
         r = dst / "README.md"
         r.write_text(r.read_text(encoding="utf-8").replace(
             " ·\n개발 과정 [docs/RND_HISTORY.md](docs/RND_HISTORY.md)", ""), encoding="utf-8")
-    rewrite_clone(dst, a.repo_url or f"https://github.com/<owner>/{a.name}.git")
+    if "<" in a.repo_url or ">" in a.repo_url:
+        print(f"--repo-url still has a placeholder: {a.repo_url}", file=sys.stderr)
+        return 1
+    rewrite_clone(dst, a.repo_url)
     scripts = copy_experiment_scripts(refs, dst)
     if scripts:
         (dst / "experiments" / "README.md").write_text(EXPERIMENTS_README, encoding="utf-8")
@@ -272,6 +292,12 @@ def main(argv=None) -> int:
     print(f"{len(hits)} lines with personal or site-specific strings (review before pushing):")
     for f, i, line in hits:
         print(f"  {f}:{i}: {line}")
+    owner = [(f, i, line) for f, i, line in grep(dst, "<owner>")]
+    if owner:                             # a placeholder clone URL would reach users (review 12-19)
+        print(f"{len(owner)} lines still have a <owner> placeholder (fix before pushing):", file=sys.stderr)
+        for f, i, line in owner:
+            print(f"  {f}:{i}: {line}", file=sys.stderr)
+        return 1
     dead = dead_links(dst)
     print(f"{len(dead)} relative links to files that were not exported:")
     for f, target in dead:

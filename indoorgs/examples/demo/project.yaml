@@ -1,4 +1,6 @@
-# Format example (no videos): a corridor and one room drawn roughly as boxes. Sizes are examples.
+# Format example with a floor plan (no videos): a corridor and one room drawn roughly as boxes. Sizes are examples.
+# Not the defaults: walls (snap, band, remove_behind) and cleanup (enabled, steps) below are changed from the
+# defaults (docs/SETTINGS.md). For a default-settings project see examples/first_run/project.yaml.
 tools:
   colmap: null
   brush: null

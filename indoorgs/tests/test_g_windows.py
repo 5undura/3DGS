@@ -11,7 +11,7 @@ import pytest
 from indoorgs import cli
 
 WIN = Path(__file__).resolve().parents[1] / "windows"
-BATS = ["install.bat", "IndoorGS.bat", "new_project.bat"]
+BATS = ["install.bat", "IndoorGS.bat", "new_project.bat", "get_tools.bat"]
 
 
 @pytest.mark.parametrize("name", BATS)
@@ -45,7 +45,7 @@ def test_paths_match_repo():
     assert _resolve("%~dp0..") == pkg and (pkg / "pyproject.toml").exists()
     assert '"%PKG%[all]"' in inst and 'VENV=%PKG%\\.venv' in inst     # new installs: indoorgs\.venv
     assert 'VENV=%REPO%\\.venv' in inst                                  # an older <parent>\.venv is reused
-    for n in ("IndoorGS.bat", "new_project.bat"):
+    for n in ("IndoorGS.bat", "new_project.bat", "get_tools.bat"):
         t = (WIN / n).read_text(encoding="ascii")
         m = re.search(r'for %%I in \("(%~dp0[^"]*)"\) do set "REPO=', t)
         assert m and _resolve(m.group(1)) == repo, n
@@ -83,6 +83,7 @@ def test_bat_commands_exist_in_cli():
     assert re.search(r'init "%TARGET%" %SEARCHARG%', text) and "set SEARCHARG=--search %SEARCH%" in text
     assert "F:" + "\\Sample" not in text                                    # no personal folder in the shipped script
     assert re.search(r'gui "%PROJ%" --open', (WIN / "IndoorGS.bat").read_text(encoding="ascii"))
+    assert re.search(r'^"%IG%" get-tools\r?$', (WIN / "get_tools.bat").read_text(encoding="ascii"), re.M)
 
 
 def test_version_single_value():

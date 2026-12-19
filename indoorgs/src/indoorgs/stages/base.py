@@ -83,13 +83,31 @@ class Stage:
 from ..colmap.runner import Cancelled  # noqa: E402,F401  (user cancelled the run; also raised by runner.check_cancel)
 
 
-def move_prev(st: Stage, ctx: StageContext) -> None:
-    """Move previous results to <name>_prev_<time> before rerunning (never deletes)."""
+def move_prev(st: Stage, ctx: StageContext) -> list[tuple[Path, Path]]:
+    """Move previous results to <name>_prev_<time> before rerunning (never deletes). Returns [(old path, moved to)]."""
     from ..colmap.runner import move_aside
+    moved = []
     for p in st.prev_targets(ctx):
         new = move_aside(p, "prev")
         if new is not None:
             ctx.log(f"{st.name}: previous result {p.name} -> {new.name}")
+            moved.append((Path(p), new))
+    return moved
+
+
+def restore_prev(st: Stage, ctx: StageContext, moved: list[tuple[Path, Path]]) -> None:
+    """A --rerun that failed (not cancelled) before writing anything new: put the moved results back (e.g. extract with the video
+    gone must not leave the section without frames/). Nothing is restored once the failed run wrote any of them (a
+    stage may have moved an old result aside on purpose, e.g. diagnose on a flipped model)."""
+    if any(old.exists() for old, _ in moved):
+        return
+    for old, new in moved:
+        if new.exists():
+            try:
+                new.rename(old)
+                ctx.log(f"{st.name}: rerun failed; previous result {new.name} -> {old.name} restored")
+            except OSError:
+                pass
 
 
 def file_logger(path: Path, echo: Callable[[str], None] | None = print) -> Callable[[str], None]:
@@ -185,14 +203,44 @@ def lock_holder(project: Project) -> str:
     return ""
 
 
+_HELD_LOCKS: set[str] = set()        # run.lock files this process holds (same-program double run)
+_HELD_GUARD = threading.Lock()
+
+
 @contextmanager
 def run_lock(project: Project):
     """Exclusive logs/run.lock while stages run (review 12-17: `indoorgs run` in a terminal and Build in the GUI wrote
     the same frames/, db.db and train folders at once). A lock left by a process that is gone is taken over."""
-    import json
     import os
     lock = project.logs / "run.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
+    key = os.path.normcase(str(lock.resolve()))
+    with _HELD_GUARD:
+        if key in _HELD_LOCKS:
+            raise AlreadyRunning("this project is already running in this program")
+        _HELD_LOCKS.add(key)
+    try:
+        _take_lock(lock)
+    except BaseException:
+        with _HELD_GUARD:
+            _HELD_LOCKS.discard(key)
+        raise
+    try:
+        yield
+    finally:
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+        with _HELD_GUARD:
+            _HELD_LOCKS.discard(key)
+
+
+def _take_lock(lock: Path) -> None:
+    """Create lock with this process's pid. A lock with our own pid that this process does not hold (_HELD_LOCKS)
+    is stale: PID reuse after a hard kill (e.g. pid 1 in a container)."""
+    import json
+    import os
     me = {"pid": os.getpid(), "started": dt.datetime.now().isoformat(timespec="seconds")}
     for _ in range(2):
         try:
@@ -206,8 +254,6 @@ def run_lock(project: Project):
             if pid and pid != os.getpid() and _pid_alive(pid):
                 raise AlreadyRunning(f"this project is already running (pid {pid}, since {old.get('started', '?')}). "
                                      f"Wait for it or stop it; if no IndoorGS is running, delete {lock}")
-            if pid == os.getpid() and old.get("started"):
-                raise AlreadyRunning("this project is already running in this program")
             try:
                 lock.unlink()                            # stale: its process is gone
             except FileNotFoundError:
@@ -215,16 +261,8 @@ def run_lock(project: Project):
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(me, f)
-        break
-    else:
-        raise AlreadyRunning(f"could not take {lock}")
-    try:
-        yield
-    finally:
-        try:
-            lock.unlink()
-        except OSError:
-            pass
+        return
+    raise AlreadyRunning(f"could not take {lock}")
 
 
 def run_all(project: Project, only_section: str | None = None, until: str | None = None,
@@ -274,23 +312,26 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
                 ctx.log(f"warning: {st.name} settings changed since it ran ({why}); the old result is used. "
                         f"To apply them: indoorgs run --rerun {st.name}")
             return None
+        moved: list[tuple[Path, Path]] = []
         if ctx.rerun:
             ctx.log(f"{st.name}: rerun (--rerun)")
             if st.is_done(ctx):
-                move_prev(st, ctx)
+                moved = move_prev(st, ctx)
         if st.scope == "section":
             ctx.log(f"{st.name}: start")      # parsed by cli.progress_echo, gui/server.py, gui/workspace.py, app.js
         try:
             res = st.run(ctx)
         except NotImplementedError:
             res = StageResult(False, f"{st.name}: not implemented yet")
-        except Cancelled:
+        except Cancelled:          # not restored: the next plain run redoes the stage the user asked to rerun
             raise
         except Exception as e:  # noqa: BLE001 - a bug in one stage must not stop the other sections (docstring)
             import traceback
             for line in traceback.format_exc().rstrip().splitlines():
                 ctx.log(f"  {line}")
             res = StageResult(False, f"unexpected error {type(e).__name__}: {e} (traceback above; please report it)")
+        if not res.ok:
+            restore_prev(st, ctx, moved)
         ctx.log(f"{st.name}: {'done' if res.ok else 'failed'} {res.message}")  # parsed by gui (old logs: 끝 / 실패)
         check_cancel()                      # external program stopped by cancel
         return res

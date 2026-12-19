@@ -216,14 +216,18 @@ class Train(Stage):
         return not self.stale_input(ctx)
 
     def _target(self, ctx: StageContext) -> Path:
-        """Folder to train into now. New number if the latest is finished and this is a rerun; else the latest
-        (an unfinished one is moved aside in run)."""
+        """Folder to train into now. New number if the latest is finished and this is a rerun (or the number of an
+        unfinished higher-numbered folder); else the latest (an unfinished one is moved aside in run)."""
         run = self._run_dir(ctx)
         stale = all(p.exists() for p in self._files(run)) and not ctx.rerun and self.stale_input(ctx)
         if stale:
             ctx.log(f"{run.name} was trained on an older registration -> training again in a new folder")
         if all(p.exists() for p in self._files(run)) and (ctx.rerun or stale):
             t = ctx.project.cfg.train
+            runs = ctx.paths.train_runs(t.trainer, t.preset)
+            if runs and runs[-1][1] != run and not all(p.exists() for p in self._files(runs[-1][1])):
+                # an interrupted earlier rerun (e.g. _2 without splat.ply): reuse its number, run moves it aside
+                return runs[-1][1]
             return ctx.paths.new_train_run(t.trainer, t.preset)
         return run
 

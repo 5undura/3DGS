@@ -71,7 +71,7 @@ export function createEditor(app) {
   function pathChanged() { if (E.sec) { if (P()?.stroke) autoAnchors(P()); E.dirtyPath.add(E.sec); } schedSave(); afterChange(); }
   function schedSave() { app.saveState('Saving…'); clearTimeout(tSave); tSave = setTimeout(saveAll, 800); }
   async function saveAll() {
-    if (E.overlay) { app.saveState('Reviewing draft (not saved)'); return; }
+    if (E.overlay) { app.saveState('Reviewing draft (not saved)'); return ['the draft on the plan is not accepted yet']; }
     const msgs = [];
     if (E.dirtyPlan) {
       if (!E.model.rooms.length) msgs.push('Plan not saved: no rooms');
@@ -100,8 +100,9 @@ export function createEditor(app) {
     }
     app.saveState(msgs.length ? 'Not saved: ' + msgs.join(' · ') : 'Saved', !!msgs.length);
     app.refreshGuide();
+    return msgs;               // [] = everything saved (review 12-19: callers went on after a failed save)
   }
-  E.saveNow = async () => { clearTimeout(tSave); E.dirtyPlan = E.dirtyPlan || !E.planExists && E.model.rooms.length > 0; await saveAll(); };
+  E.saveNow = async () => { clearTimeout(tSave); E.dirtyPlan = E.dirtyPlan || !E.planExists && E.model.rooms.length > 0; return saveAll(); };
   E.hasUnsaved = () => E.dirtyPlan || E.dirtyPath.size > 0;
 
   // ---------- anchors (markers) ----------
@@ -898,6 +899,12 @@ export function createEditor(app) {
     E.sel = null; planChanged(); E.fit();
   };
   // a section renamed from its row menu: move what the editor keeps under the old name
+  // a section left the project: forget its route and state, so a new section with the same name starts clean
+  E.removed = name => {
+    for (const m of [E.paths, E.pathExists, E.autoA, E.scopes, E.cams, E.vis.secs]) delete m[name];
+    E.dirtyPath.delete(name);
+    if (E.sec === name) E.sec = null;
+  };
   E.renamed = (a, b) => {
     for (const m of [E.paths, E.pathExists, E.autoA, E.scopes, E.cams, E.vis.secs]) if (a in m) { m[b] = m[a]; delete m[a]; }
     if (E.dirtyPath.delete(a)) E.dirtyPath.add(b);

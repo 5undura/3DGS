@@ -172,7 +172,9 @@ def test_settings_roundtrip(client, proj):
     ({"walls": {"search": 0.5}}, "cannot edit"),
     ({"cleanup": {"steps": ["zzz"]}}, "cleanup.steps"),
     ({"cleanup": {"steps": ["sh", "sh"]}}, "cleanup.steps"),
-    ({"tools": {}}, "unknown"),
+    ({"lingbot": {}}, "unknown"),
+    ({"tools": {"colmap": "/no/such/colmap"}}, "no program file"),
+    ({"tools": {"python": "x"}}, "cannot edit"),
     ({"extract": {"max_frames": 10}}, "max_frames"),       # 0 or 50+ (config check)
     ({"extract": {"max_frames": 1100.5}}, "integer"),
     ({"extract": {"sharp_ratio": 5}}, "sharp_ratio"),
@@ -229,3 +231,30 @@ def test_settings_missing_block_appended(tmp_path):
     yml.write_text("sections:\n  - {name: a, video: a.mp4}\n", encoding="utf-8")
     post.save_post_settings(yml, {"walls": {"snap": False}})
     assert config.load(yml).walls.snap is False
+
+
+def test_settings_tool_paths_saved(client, proj, tmp_path):
+    """Program paths typed in Build settings > Programs land in project.yaml tools: (newcomer test 12-19)."""
+    exe = tmp_path / "colmap.bat"
+    exe.write_text("@echo off\n")
+    r = client.put("/api/settings/post", json={"tools": {"colmap": f'"{exe}"', "brush": ""}})
+    assert r.status_code == 200, r.text
+    assert r.json()["tools"]["colmap"] == str(exe) and r.json()["tools"]["brush"] is None
+    import yaml
+    assert yaml.safe_load((proj / "project.yaml").read_text(encoding="utf-8"))["tools"]["colmap"] == str(exe)
+    assert "run_block" in client.get("/api/project").json()
+
+
+def test_form_posts_refused(client):
+    """A plain HTML form (e.g. in a crafted report.html) cannot drive the API (review 12-19)."""
+    r = client.post("/api/run/cancel", content=b"a=1", headers={"content-type": "application/x-www-form-urlencoded"})
+    assert r.status_code == 415
+
+
+def test_stale_tab_write_refused(client, proj):
+    r = client.put("/api/settings/post", json={"walls": {"band": 0.05}}, headers={"x-indoorgs-root": "/some/other"})
+    assert r.status_code == 409 and "reload" in r.json()["detail"]
+    from urllib.parse import quote
+    r = client.put("/api/settings/post", json={"walls": {"band": 0.05}},
+                   headers={"x-indoorgs-root": quote(str(proj.resolve()))})
+    assert r.status_code == 200, r.text

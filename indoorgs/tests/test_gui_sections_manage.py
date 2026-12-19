@@ -78,3 +78,28 @@ def test_list_folders(tmp_path):
     out = workspace.list_folders(str(tmp_path))
     assert [d["name"] for d in out["dirs"]] == ["a", "b"] and out["dirs"][1]["project"]
     assert out["parent"] == str(tmp_path.parent)
+
+
+def test_remove_moves_logs_and_rename_renames_them(tmp_path):
+    """A removed section's failed log does not stay as a notice; a renamed section keeps its logs (review 12-19)."""
+    from indoorgs.gui import workspace as ws
+    cfg = tmp_path / "project.yaml"
+    cfg.write_text("sections:\n  - name: a\n    video: a.mp4\n  - name: ab\n    video: b.mp4\n", encoding="utf-8")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "a_register.log").write_text("register: failed boom\n", encoding="utf-8")
+    (logs / "ab_register.log").write_text("ok\n", encoding="utf-8")
+    ws.rename_section(cfg, tmp_path, "a", "c")
+    assert (logs / "c_register.log").exists() and (logs / "ab_register.log").exists()
+    ws.remove_section(cfg, tmp_path, "c")
+    assert not (logs / "c_register.log").exists() and (logs / "c_skip" / "c_register.log").exists()
+    assert (logs / "ab_register.log").exists()
+
+
+def test_rename_refuses_case_only_clash(tmp_path):
+    from indoorgs.gui import workspace as ws
+    import pytest
+    cfg = tmp_path / "project.yaml"
+    cfg.write_text("sections:\n  - name: hall\n    video: a.mp4\n  - name: room\n    video: b.mp4\n", encoding="utf-8")
+    with pytest.raises(ws.WorkspaceError):
+        ws.rename_section(cfg, tmp_path, "room", "Hall")

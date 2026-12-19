@@ -1930,15 +1930,15 @@ class Merge(Stage):
     def run(self, ctx: StageContext) -> StageResult:
         pr = ctx.project
         secs = pr.sections()
+        names = [s.name for s, _ in secs]
+        plys = {s.name: section_ply(pr, s, p) for s, p in secs}
+        missing = [f"{n} ({p})" for n, p in plys.items() if not p.exists()]
+        if missing:                                       # checked before moving the old result aside: keep it
+            return StageResult(False, "missing section PLY: " + ", ".join(missing))
         if pr.building_ply.exists():                      # re-run after changing manual position (no overwrite)
             from ..colmap.runner import move_aside
             old = move_aside(pr.building_ply, "prev")
             ctx.log(f"previous result {pr.building_ply.name} -> {old.name}")
-        names = [s.name for s, _ in secs]
-        plys = {s.name: section_ply(pr, s, p) for s, p in secs}
-        missing = [f"{n} ({p})" for n, p in plys.items() if not p.exists()]
-        if missing:
-            return StageResult(False, "missing section PLY: " + ", ".join(missing))
         source_plys = dict(plys)                          # what each section gave (plys[n] may be rewritten below)
         for n in names:                                   # NaN/inf splats (diverged training) -> finite copy
             plys[n] = finite_copy(plys[n], pr.merged / "finite", n, ctx.log)

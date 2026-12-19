@@ -4,8 +4,12 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 // server messages start in lower case ("video not found: ..."): shown as sentences
 export const sentence = s => { s = String(s ?? '').trim(); return s ? s[0].toUpperCase() + s.slice(1) : s; };
 
+// the project this tab shows: writes carry it, so a tab left open after another tab switched projects is refused
+let curRoot = '';
+export function setRoot(r) { curRoot = r || ''; }
+export function rootHeader() { return curRoot ? { 'X-IndoorGS-Root': encodeURIComponent(curRoot) } : {}; }
 export async function api(url, opt = {}) {
-  const init = { method: opt.method || 'GET', headers: {} };
+  const init = { method: opt.method || 'GET', headers: opt.method && opt.method !== 'GET' ? rootHeader() : {} };
   if (opt.body !== undefined) { init.body = JSON.stringify(opt.body); init.headers['Content-Type'] = 'application/json'; }
   let res;
   try { res = await fetch(url, init); }

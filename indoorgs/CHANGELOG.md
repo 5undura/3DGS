@@ -5,6 +5,28 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+### Robustness and first-run fixes (12-19)
+- GUI: missing COLMAP/Brush is shown from page load (Build disabled, Next step says why); program paths can be set in
+  Build settings > Programs; the time estimate scales whole-building stages with the frame count; skipping the plan
+  sticks once work moved on; the Route tool is picked after adding a video only when there is a plan.
+- GUI safety: a tab left on another project cannot write into the open one; edits are refused while a terminal run
+  holds the project; plain HTML form posts are refused; project.yaml writes are serialized and atomic; a removed
+  section's logs move aside with it; stale upload leftovers no longer block an upload.
+- Pipeline: `--rerun` checks the tools of every stage it redoes first and puts results back if the stage fails;
+  imported registrations are written last (a failed copy no longer looks done); image links are relative and
+  relinked after a project moves; section names that differ only by case, or Windows reserved names, are refused;
+  changed `extract.min_diff`/`sharp_ratio` mark extract stale; a truncated video is reported; a stale own-PID
+  `run.lock` no longer blocks; `python -m indoorgs` works.
+
+### Install and packaging (12-19)
+- `indoorgs init` on an existing project fills only the empty `tools:` paths (e.g. after `get-tools`); every other
+  line is kept.
+- `windows\get_tools.bat`: double-click download of COLMAP and Brush (no Command Prompt needed).
+- Package metadata: license `Apache-2.0 AND MIT` (three.js ships in the wheel), authors and project URLs; NOTICE
+  describes the LingBot flashinfer stand-in.
+
 ### GUI redesign (12-19)
 - New look: one accent colour (route cyan), quiet graphite panels, SVG icons, sentence-case labels, visible focus.
 - Next-step guide in the right panel (plan and route marked optional, with Skip); Build says why it is disabled and
@@ -12,7 +34,6 @@ versions may change the project.yaml format (the changes are listed here).
 - Sections can be renamed and removed from the row menu (the folder moves to `<name>_skip`, nothing is deleted).
 - Folder picker with recent projects instead of a bare path box; in-app confirm sheets replace browser `confirm()`.
 - Result bar shows the full PLY path with Copy path and Open folder; help sheet (`?`) with steps and shortcuts.
-- Review and practicality notes: `docs/GUI_REVIEW.md`.
 
 ### Faster link (12-19)
 - `link.ba_backend: caspar` (off by default): the whole-building bundle adjustment can use COLMAP's GPU backend
@@ -27,12 +48,12 @@ versions may change the project.yaml format (the changes are listed here).
   names, byte for byte so the Windows scripts keep CRLF; the cited IndoorGS (CVPR 2025) paper is left as is.
 - Ready for the public rename: files and settings named after the product (LingBot done marker and depth file,
   `~/.indoorgs`, `INDOORGS_VRAM_GB`, `INDOORGS_HOME`) are still read under the old name after the rename (`legacy.py`).
-- Review 20: a rejected Caspar result is never left as the step's output (Caspar writes to `<step>_caspar`, only a
+- A rejected Caspar result is never left as the step's output (Caspar writes to `<step>_caspar`, only a
   checked result is moved in), so a later failed or cancelled Ceres run cannot be resumed from it. A result is accepted only
   when both reprojection errors can be read and some pose moved; after a resume Ceres stays in use once it was needed.
 - `get-tools` checked with real downloads: both Windows zips match the pinned size and SHA256, and the Linux Brush build
   downloads, unpacks and passes `check`. On Linux, `init` no longer points to `get-tools` for COLMAP (there is no Linux release).
-- Review 19: Caspar is asked for only when every camera is PINHOLE or SIMPLE_RADIAL (it silently skips other models),
+- Caspar is asked for only when every camera is PINHOLE or SIMPLE_RADIAL (it silently skips other models),
   and a Caspar result with a worse reprojection error is redone on Ceres; the backend used is kept when link resumes;
   cancelling a COLMAP step is reported as a cancel, not a failure.
 
@@ -42,7 +63,7 @@ versions may change the project.yaml format (the changes are listed here).
 - CONTRIBUTING.md explains the internal notes that code comments cite (not published).
 - USAGE.md / USAGE_EN.md: the install section names `get-tools` for COLMAP and Brush; the Korean guides say that
   the measurement notes they cite are not in the public repository.
-- Review 18: the GUI serves `.js` as JavaScript even where Windows maps it to text/plain; vendored three.js files
+- The GUI serves `.js` as JavaScript even where Windows maps it to text/plain; vendored three.js files
   are pinned by hash and kept out of line-ending conversion; NOTICE/README name LingBot-Map 2.0 (CC BY-NC 4.0) and
   the COLMAP binary's bundled libraries.
 - The public export adds `experiments/README.md`: the copied research scripts are for the tests, unsupported, and
@@ -54,7 +75,7 @@ versions may change the project.yaml format (the changes are listed here).
   original building's layout file (they were skipped in a fresh checkout).
 - The GUI's 3D view no longer loads three.js from a CDN: three.js 0.160.0 (MIT, unmodified npm files, hash in
   NOTICE) ships in `gui/static/vendor/three`, so the whole GUI works offline.
-- Release check (review 17): QUICKSTART order fixed (install IndoorGS, then `get-tools`) and a broken code fence
+- Release check: QUICKSTART order fixed (install IndoorGS, then `get-tools`) and a broken code fence
   that swallowed the rest of the page; `get-tools` named in README, install.bat and init; Linux marked
   experimental; install.bat reuses a parent `.venv` only if IndoorGS is already in it.
 - `CONTRACT_EN.md`: English stage/file/coordinate contract, exported; CONTRACT.md defaults corrected
@@ -62,7 +83,7 @@ versions may change the project.yaml format (the changes are listed here).
   `walls.detect` auto).
 - `docs/TECH_REPORT_EN.md`: English technical report (current defaults noted where they changed since the
   measurements), linked from README, QUICKSTART and USAGE_EN.
-- Review 16 fixes: `status` prints one `--rerun` hint per section (the earliest changed stage; it redoes the
+- `status` prints one `--rerun` hint per section (the earliest changed stage; it redoes the
   later ones), quotes folders with spaces, and says to run the whole project afterwards; the GUI stage grid marks
   them `Done*`. A renamed or moved video (same size and time) is no longer reported as changed. Photo-folder notes
   skip RAW files that have a JPG of the same name, macOS `._` files, and sub-folders that are their own section.
@@ -114,7 +135,7 @@ versions may change the project.yaml format (the changes are listed here).
   empty database beside the project.
 - `docs/SETTINGS.md`: every project.yaml key with its default, allowed values and notes, generated from
   `config.py` by `scripts/settings_reference.py` (a test fails when it is out of date). Linked from README and QUICKSTART.
-- Review 13 fixes (stages after registration):
+- Fixes (stages after registration):
   - A cut-off `--rerun register` no longer leaves diagnose and train "done" on the old registration (input model
     recorded; train goes to a new folder).
   - Fill follows tall ceilings (halls, stairwells) instead of putting an opaque slab at 4x camera height.
@@ -128,7 +149,7 @@ versions may change the project.yaml format (the changes are listed here).
   - plyio reads straight into the array (about 1x file size), tolerates non-ASCII header comments and removes its
     temp file on failure; bounds finetune moves earlier results aside instead of deleting them.
 - Merge auto placement ("ends" attach): when section B's size is only a guess, B's residual tolerance and spread are now measured in A's metres after the first fit (`b_scale_vs_guess` in layout.json).
-- Review 12 fixes (first-time-user path):
+- Fixes (first-time-user path):
   - `init` quotes section paths (`#`, `: ` in folder names broke project.yaml) and names sections from non-ASCII
     folders `photos1`, `video2` (printing which folder each is). It warns about missing inputs, a folder given as a
     video, and folders with only .HEIC photos or photos in sub-folders.
@@ -147,7 +168,7 @@ versions may change the project.yaml format (the changes are listed here).
   - Without nvidia-smi, `check` says the GPU memory is unknown, not that an NVIDIA GPU is required.
   - `scripts/export_public.py` rewrites the install lines for the public repository (`--repo-url`), flags more
     site-specific words, and lists relative links to files that were not exported.
-- Review 11 fixes (stages after registration, plan-free data):
+- Fixes (stages after registration, plan-free data):
   - walls.detect without a found floor records its unit as a guess (`unit_known: false`, `m_per_unit_guess`).
     Cleanup and merge no longer take it as metres (cleanup had removed every splat).
   - Merge reruns when a section is added or removed, when a section now gives another PLY, or when a PLY is newer

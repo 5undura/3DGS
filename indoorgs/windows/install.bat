@@ -1,7 +1,7 @@
 @echo off
 rem IndoorGS install (double-click).
-rem Makes a private Python environment indoorgs\.venv and installs IndoorGS into it:
-rem pip install -e indoorgs[all]  (all = gui, space, fill). An older IndoorGS install at <parent>\.venv is reused.
+rem Makes a private Python environment .venv in the package folder (the folder above this windows folder) and
+rem installs IndoorGS into it: pip install -e <package folder>[all]  (all = gui, space, fill). An older IndoorGS install at <parent>\.venv is reused.
 rem Nothing is installed system-wide. Python itself must be installed by you.
 setlocal
 for %%I in ("%~dp0..") do set "PKG=%%~fI"
@@ -40,7 +40,7 @@ echo [2/2] Installing IndoorGS into the venv. First time takes a few minutes...
 if errorlevel 1 goto :fail
 echo.
 echo Done. Next:
-echo   0. "%VENV%\Scripts\indoorgs.exe" get-tools  - download COLMAP and Brush into C:\tools (skip if you have them)
+echo   0. get_tools.bat    - download COLMAP and Brush into C:\tools (skip if you have them)
 echo   1. new_project.bat  - make a project folder
 echo   2. IndoorGS.bat     - open the screen; or drag a project folder onto it
 echo Guide: docs\QUICKSTART.md (English), docs\USAGE_EN.md (English), docs\USAGE.md (Korean)
@@ -49,7 +49,7 @@ exit /b 0
 
 :no_pkg
 echo [!] pyproject.toml not found in %PKG%
-echo     Keep this file in the indoorgs\windows folder of the repository.
+echo     Keep this file in the windows folder next to pyproject.toml.
 pause
 exit /b 1
 

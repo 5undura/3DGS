@@ -10,7 +10,7 @@ const WALL_FLAGS = [
 ];
 const STEP_TXT = { floaters: 'Remove floaters', huge: 'Remove huge splats', needles: 'Split thin splats', sh: 'Reduce colour shimmer' };
 
-export function initSettings() {
+export function initSettings(app = {}) {
   const box = $('#post-settings');
   let cur = null;
 
@@ -37,7 +37,7 @@ export function initSettings() {
         </div>
         <p class="help">More frames make registration much longer (1100 frames take 2–7 h). If registration breaks apart, lower Skip similar frames.</p></div>`;
     box.innerHTML += `
-      <div class="card"><h4>Walls</h4><p class="help">For sections placed on a floor plan.</p>
+      <div class="card"><h4>Walls</h4><p class="help">With a floor plan the plan walls are refit; without one, walls are found in the scan itself.</p>
         ${WALL_FLAGS.map(([k, t, tip]) => `<label class="chk" title="${esc(tip)}"><input type="checkbox" data-w="${k}" ${w[k] ? 'checked' : ''}> ${t}</label>`).join('')}
         <div class="form" style="margin-top:8px">
           <label for="ps-band" title="Only splats this close to a wall are snapped (walls.band)">Snap distance (m)</label>
@@ -55,12 +55,22 @@ export function initSettings() {
         <p class="help">With ${esc(c.trainer)} cleanup is ${c.effective ? 'on' : 'off'}. Auto leaves LichtFeld results alone (cleanup smears their walls).</p>
         <div style="margin-top:6px">${order.map(s => `<label class="chk"><input type="checkbox" data-step="${s}" ${c.steps.includes(s) ? 'checked' : ''}> ${STEP_TXT[s] || s}</label>`).join('')}</div>
         <p class="help">Split thin splats adds splats.</p></div>`;
+    const t = cur.tools || {};
+    box.insertAdjacentHTML('afterbegin', `
+      <div class="card" id="pt-card"><h4>Programs</h4><p class="help">Full path to each program file. Run <code>indoorgs get-tools</code> to download them, or see docs/TOOLS_PIN.md.</p>
+        <div class="form">
+          ${[['colmap', 'COLMAP', 'COLMAP 4.x: COLMAP.bat on Windows, the colmap binary on Linux (tools.colmap)'],
+             ['brush', 'Brush', 'brush_app.exe or brush (tools.brush). The default trainer'],
+             ['lichtfeld', 'LichtFeld', 'LichtFeld-Studio (tools.lichtfeld). Only if you train with LichtFeld']].map(([k, n, tip]) =>
+            `<label for="pt-${k}" title="${esc(tip)}">${n}</label><input type="text" id="pt-${k}" data-tool="${k}" spellcheck="false" placeholder="Not set" value="${esc(t[k] || '')}">`).join('')}
+        </div></div>`);
     box.insertAdjacentHTML('afterbegin', `
       <div class="card" id="lb-card"><h4>Fast registration <span class="tag">experimental</span></h4><p class="help">LingBot-Map 2.0 guesses the camera path first, then COLMAP refines it. Non-commercial licence (CC BY-NC 4.0).</p>
         <label class="chk" title="register.mode: external"><input type="checkbox" id="lb-on" ${lb && lb.enabled ? 'checked' : ''}> Use fast registration</label>
         <p class="small muted" id="lb-state">${lbText()}</p>
         <button id="lb-probe" title="Runs LingBot's Python once to check torch, CUDA and flashinfer">Check that it runs</button>
         <p class="help">Cuts registration from hours to under an hour. Results made with it are for non-commercial use only. Applies from the next registration.</p></div>`);
+    box.prepend($('#pt-card'));     // programs first: without them nothing builds
     $('#lb-on').onchange = e => toggleLingbot(e.target);
     $('#lb-probe').onclick = probeLingbot;
     $('#px-cap').onchange = e => { $('#px-max').disabled = !e.target.checked; };
@@ -107,8 +117,13 @@ export function initSettings() {
       min_diff: parseFloat($('#px-diff').value), sharp_ratio: parseFloat($('#px-sharp').value) };
     if (!Object.values(extract).every(isFinite) || (extract.max_frames > 0 && extract.max_frames < 50)) { toast('Check the frame values: Most frames must be 50 or more', true); return; }
     try {
-      cur = await api('/api/settings/post', { method: 'PUT', body: { walls, extract, cleanup: { enabled: { auto: 'auto', true: true, false: false }[$('#ps-clean').value], steps } } });
+      const tools = {};
+      // only the paths the user changed (a bare name found on PATH stays as written in project.yaml)
+      box.querySelectorAll('[data-tool]').forEach(i => { const v = i.value.trim() || null; if (v !== ((cur.tools || {})[i.dataset.tool] || null)) tools[i.dataset.tool] = v; });
+      const before = JSON.stringify(cur.tools || {});
+      cur = await api('/api/settings/post', { method: 'PUT', body: { walls, extract, ...(Object.keys(tools).length ? { tools } : {}), cleanup: { enabled: { auto: 'auto', true: true, false: false }[$('#ps-clean').value], steps } } });
       render(); toast('Settings saved. They apply from the next build.', 'ok');
+      if (JSON.stringify(cur.tools || {}) !== before) app.projectChanged?.();
     } catch (e) { toast(e.message, true); }
   }
 

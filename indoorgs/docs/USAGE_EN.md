@@ -2,8 +2,10 @@
 
 English version of [USAGE.md](USAGE.md) (Korean).
 
-**Summary**: run `windows\install.bat` once → make a project with `windows\new_project.bat` → open the app with `windows\IndoorGS.bat` → drag the evacuation-plan photo and the videos onto the window → draw the route you walked → **Build ▶** → **View Result**.
-Everything works by double-clicking; no terminal needed. Tested on real data: one building (captured twice), Windows + RTX 5090/5070 ([TECH_REPORT_EN.md](TECH_REPORT_EN.md)). Short English guide: [QUICKSTART.md](QUICKSTART.md).
+**Summary**: run `windows\install.bat` once → make a project with `windows\new_project.bat` → open the app with `windows\IndoorGS.bat` → drag the videos onto the window → **Build ▶** → **View result**. That is all you need.
+
+**Optional, with a floor plan**: drag a floor-plan photo (e.g. the evacuation plan) onto the window too and draw the route you walked on it. The plan places every section in one building frame; the route and its checkpoints guide registration. Without a plan, sections are placed from the scans themselves and route and checkpoints are not used.
+Everything works by double-clicking; no terminal needed (COLMAP and Brush too: `windows\get_tools.bat`). Tested on real data: one building (captured twice), Windows + RTX 5090/5070 ([TECH_REPORT_EN.md](TECH_REPORT_EN.md)). Short English guide: [QUICKSTART.md](QUICKSTART.md).
 
 ## 1. Install
 
@@ -13,12 +15,12 @@ Needed first (IndoorGS does not install anything system-wide; COLMAP and Brush c
 - Brush 0.3.0 (`brush_app.exe`) — the default trainer
 - (Optional) LichtFeld Studio v0.5.4.3 — higher quality, GPL, separate program. Build instructions: https://github.com/MrNeRF/LichtFeld-Studio
 
-Then double-click `indoorgs\windows\install.bat`.
-- It creates `indoorgs\.venv` (a Python environment only for this tool) and installs IndoorGS and the packages it needs (GUI, DXF, scipy) only inside it. If an older install (`<repository>\.venv`) exists, it keeps using that one
+Then, in the package folder (the one with `pyproject.toml`), double-click `windows\install.bat`.
+- It creates `.venv` in that folder (a Python environment only for this tool) and installs IndoorGS and the packages it needs (GUI, DXF, scipy) only inside it. If an older install (`<repository>\.venv`) exists, it keeps using that one
 - Running it again keeps `.venv` and only updates the packages. If things break, delete the `.venv` folder and run it again
 - `.venv` is not tracked by git (it does not show up in the GitHub Desktop change list either)
 
-No COLMAP or Brush yet: run `indoorgs\.venv\Scripts\indoorgs.exe get-tools` once in a Command Prompt.
+No COLMAP or Brush yet: double-click `windows\get_tools.bat` once (it runs `.venv\Scripts\indoorgs.exe get-tools`).
 It downloads the tested versions (COLMAP 4.2.1, Brush 0.3.0), checks their SHA256 and unpacks them into `C:\tools`
 ([TOOLS_PIN.md](TOOLS_PIN.md)). Folders that are already there are left alone.
 
@@ -85,7 +87,7 @@ There are no tabs; everything is on one screen. The next-step guide at the top l
 | Top right | **Notices**: missing videos, failed stages (e.g. "room_r101: frame extraction failed — no video"), plan checks, diagnosis summary |
 
 - **Drag and drop**: a floor-plan photo (.jpg .png, or .dxf .svg) → automatic plan draft (finds the plan border in the photo, straightens it, sets the size) → click **Accept** in the bar at the top. A video → a new section (name made from the file name in English letters, e.g. `1.MP4` → `video1`)
-- When you draw the **Route**, "auto" checkpoints are added at the start (0 s) and end (end of the video) (`auto: true`; the end is set to the real video length at build time). Every **turn of more than 45°** gets a red "Time needed" mark, and you must place a checkpoint near it (within 1 m) before you can build. You can add more, e.g. in front of doors
+- (With a floor plan only; without one, skip route and checkpoints.) When you draw the **Route**, "auto" checkpoints are added at the start (0 s) and end (end of the video) (`auto: true`; the end is set to the real video length at build time). Every **turn of more than 45°** gets a red "Time needed" mark, and you must place a checkpoint near it (within 1 m) before you can build. You can add more, e.g. in front of doors
 - Changes are **saved automatically** after a moment ("Saved" at the top). `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Delete` delete, `Ctrl+0` fit all, short `Space` = play/pause video, `←/→` 0.5 s
 - Captured rooms (what each video covers) are automatic by default, so you can leave them. The size is automatic too, and settings start at the defaults (Brush baseline)
 - Advanced (☰ Menu > Advanced): **Stages & Logs…** (run by stage, stop after a stage, one section only), **Post-Processing Settings…**, **Results & Report…** (report, walls, face textures), **Add Video or Photo Folder by Path…**

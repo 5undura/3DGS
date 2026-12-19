@@ -38,7 +38,7 @@ from ..colmap import model as cmodel
 from ..colmap.runner import move_aside
 from ..walls import planes as wp
 from .base import Stage, StageContext, StageResult
-from .diagnose import link_images, model_in_plan_coords
+from .diagnose import check_image_link, link_images, model_in_plan_coords
 
 
 def source_dir(ctx: StageContext) -> Path:
@@ -279,6 +279,10 @@ class Walls(Stage):
     def is_done(self, ctx: StageContext) -> bool:
         """Outputs exist and planes.json came from the current mode (plan vs detected)."""
         if not super().is_done(ctx):
+            return False
+        p = ctx.paths
+        if (p.data_seed / "sparse" / "0").exists() and not check_image_link(p.data_seed / "images",
+                                                                            source_dir(ctx) / "images", ctx.log):
             return False
         try:
             d = schemas.read_json(ctx.paths.planes_json)

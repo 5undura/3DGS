@@ -1,6 +1,6 @@
 // Single-screen shell: top bar (menu, build, result), left tools, centre canvas, right panel (next step, layers,
 // properties), bottom video timeline. Drag and drop, notices, build progress. Advanced views live in dialogs.
-import { api, toast, ask, askText, icon, $, esc, sentence, fmtBytes, fmtMinutes } from './util.js';
+import { api, toast, ask, askText, icon, $, esc, sentence, fmtBytes, fmtMinutes, setRoot, rootHeader } from './util.js';
 import { createEditor } from './editor.js';
 import { createTimeline } from './timeline.js';
 import { createImporter, planKind } from './importer.js';
@@ -38,7 +38,7 @@ app.saveState = (msg, bad) => { const el = $('#save-state'); el.textContent = ms
 app.busy = msg => { $('#busy').classList.toggle('hidden', !msg); if (msg) $('#busy-msg').textContent = msg; };
 
 async function main() {
-  try { app.project = await api('/api/project'); }
+  try { app.project = await api('/api/project'); setRoot(app.project.root); }
   catch (e) { document.body.innerHTML = `<p class="warn" style="padding:24px">Could not load the project: ${esc(e.message)}</p>`; return; }
   try { Object.assign(app.bgCfg, JSON.parse(localStorage.getItem('indoorgs.bg.' + app.project.root) || '{}')); } catch { /* none */ }
   $('#proj-name').textContent = app.project.name;
@@ -48,7 +48,7 @@ async function main() {
   app.timeline = createTimeline(app);
   app.editor = createEditor(app);
   app.importer = createImporter(app);
-  initSettings();
+  initSettings(app);
   app.results = initResults(app);
   renderSummary(); renderTrustBar();   // first load too, not only after a project switch (P18-2)
   await app.editor.loadPlan();
@@ -79,7 +79,7 @@ app.selectSection = async name => {
   app.renderLayers();
 };
 async function reloadProject(selectName) {
-  app.project = await api('/api/project');
+  app.project = await api('/api/project'); setRoot(app.project.root);
   renderSummary(); renderTrustBar();
   await app.editor.loadAllPaths();
   if (selectName !== undefined) await app.selectSection(selectName);
@@ -115,7 +115,7 @@ function secBadge(name) {
   if (rows.some(r => r.state === 'fail')) return '<span class="badge fail">Failed</span>';
   const act = rows.filter(r => r.state !== 'skip'), done = act.filter(r => r.state === 'done').length;
   if (act.length && done === act.length) return '<span class="badge done">Built</span>';
-  if (done) return `<span class="badge todo" title="${done} of ${act.length} stages done">${done}/${act.length}</span>`;
+  if (done) return `<span class="badge todo" title="${done} of ${act.length} stages done">${done} of ${act.length} stages</span>`;
   if (plyOf(name)) return '<span class="badge done" title="A result exists for this section">Built</span>';
   return '';
 }
@@ -211,6 +211,7 @@ async function removeSection(name) {
       <p class="small muted">The merged result is rebuilt on the next build.</p>` });
   if (!ok) return;
   try { await app.editor.saveNow(); await api(`/api/sections/${encodeURIComponent(name)}/remove`, { method: 'POST' });
+    app.editor.removed?.(name);
     toast(`${name} removed`, 'ok'); const next = app.sectionNames().find(n => n !== name) ?? null; await reloadProject(next); }
   catch (e) { toast(e.message, true); }
 }
@@ -220,7 +221,11 @@ const skipKey = () => LS.skipPlan + app.project.root;
 app.refreshGuide = () => {
   const E = app.editor, el = $('#guide'); if (!E) return;
   const secs = realSections();
-  const hasPlan = E.model.rooms.length > 0, skipPlan = !hasPlan && !!lsGet(skipKey(), false);
+  const hasPlan = E.model.rooms.length > 0;
+  const routesAny = secs.some(s => E.paths[s.name]?.stroke) || (app.status?.rows || []).some(r => r.state === 'done');
+  // a plan is optional: once the work has moved on without one (a route drawn, a stage built) it counts as skipped,
+  // also in another browser (newcomer test 12-19: Skip came back after a reload)
+  const skipPlan = !hasPlan && (!!lsGet(skipKey(), false) || routesAny);
   const missing = secs.filter(s => !inputOk(s));
   const hasVideo = secs.length > 0 && !missing.length;
   // route-free sections (imported registration, LingBot without walking route) pick a captured room instead of drawing a route (merge places them there)
@@ -236,14 +241,15 @@ app.refreshGuide = () => {
     { done: hasVideo, t: 'Add videos',
       sub: missing.length ? `${missing.map(s => s.name).join(', ')}: the ${missing.length > 1 ? 'files are' : 'file is'} missing. Re-add, or remove the section from its row menu.` : 'One video per walk. Each becomes a section.',
       acts: [['Add video…', () => $('#file-video').click(), true], ['Use in place…', () => act('add-video-path')]] },
-    { done: hasVideo && routes === secs.length && !needBends, opt: true,
+    { done: hasVideo && (skipPlan || (routes === secs.length && !needBends)), opt: true,
       t: secs.length && secs.every(free) ? 'Captured room per section' : 'Route and checkpoints',
       sub: !secs.length ? '' : routes < secs.length ? `${routes} of ${secs.length} sections have a route. Drag along the path you walked.`
         : `${needBends} sharp ${needBends === 1 ? 'turn needs' : 'turns need'} a time: pick the frame, then click the dashed ring.`,
       acts: !secs.length ? [] : routes < secs.length ? [['Draw route', () => E.setTool('path'), true]] : [['Place checkpoint', () => E.setTool('mark'), true]] },
     { done: made, t: 'Build',
       sub: running ? 'Building. You can close this tab; keep the terminal open.' : buildBlock() || 'About 30–60 min per section. Finished stages are skipped.',
-      acts: !running && !buildBlock() ? [['Build', () => startMake(), true]] : [] },
+      acts: running ? [] : !buildBlock() ? [['Build', () => startMake(), true]]
+        : /not found/.test(app.project.run_block || '') ? [['Set program paths…', () => openPrograms(), true]] : [] },
   ];
   const now = steps.findIndex(s => !s.done);
   const hidden = !!lsGet(LS.guide, false);
@@ -259,7 +265,7 @@ app.refreshGuide = () => {
       ${i === now && s.acts?.length ? `<span class="acts">${s.acts.map(([t, , p], k) => `<button data-g="${i}:${k}" class="${p ? 'primary' : ''}">${t}</button>`).join('')}</span>` : ''}
       ${s.skipped ? '<span class="acts"><button data-unskip>Add a plan after all</button></span>' : ''}</span></li>`).join('')}</ol>`;
   el.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { const [i, k] = b.dataset.g.split(':').map(Number); steps[i].acts[k][1](); });
-  el.querySelector('[data-unskip]')?.addEventListener('click', () => { lsSet(skipKey(), false); app.refreshGuide(); });
+  el.querySelector('[data-unskip]')?.addEventListener('click', () => { lsSet(skipKey(), false); $('#file-plan').click(); });
   el.querySelector('[data-res]')?.addEventListener('click', () => setView('result'));
   const hasRes = !!(app.project.has_building || app.plys?.length);
   $('#btn-result').classList.toggle('hidden', !hasRes);
@@ -271,6 +277,10 @@ function isMade() {
   const st = app.status?.rows || [];
   return !!(app.project.has_building || (st.length && st.filter(r => r.section !== '*').every(r => r.state === 'done' || r.state === 'skip')));
 }
+// after adding a video: the Route tool only when there is a plan to draw on (newcomer test 12-19)
+function routeToolIfPlan() { if (app.editor.model.rooms.length) app.editor.setTool('path'); }
+function openPrograms() { $('#dlg-settings').showModal(); setTimeout(() => $('#pt-colmap')?.focus(), 50); }
+app.projectChanged = () => reloadProject();
 // why Build cannot start now ('' = it can)
 function buildBlock() {
   const secs = realSections();
@@ -278,6 +288,7 @@ function buildBlock() {
   const miss = secs.filter(s => !inputOk(s));
   if (miss.length) return `Missing input for ${miss.map(s => s.name).join(', ')}.`;
   if (app.project.trusted === false) return 'Confirm the program paths in the bar on the plan first.';
+  if (app.project.run_block) return sentence(app.project.run_block) + '.';
   return '';
 }
 function renderBuildButtons(made, hasRes) {
@@ -298,6 +309,8 @@ app.renderNotices = () => {
   const E = app.editor;
   const list = [...app.notices];
   for (const x of E?.issues || []) list.push({ level: x.level === 'error' ? 'error' : 'warn', text: `Floor plan: ${x.message}` });
+  const rb = app.project?.run_block;
+  if (rb && !list.some(x => x.text === rb)) list.unshift({ level: 'warn', text: rb });
   const rs = app.runState;
   if (rs && rs.finished && rs.ok === false && !app.notices.some(x => x.text.includes(' failed: '))) list.unshift({ level: 'error', text: `Build stopped${rs.error ? ': ' + rs.error : ''}.` });
   const n = list.filter(x => x.level !== 'info').length;
@@ -465,6 +478,7 @@ function uploadVideo(file) {
   return new Promise((ok, bad) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/videos/upload?filename=${encodeURIComponent(file.name)}`);
+    for (const [k, v] of Object.entries(rootHeader())) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = e => { if (e.lengthComputable) app.busy(`Copying ${file.name} into the project… ${Math.round(e.loaded / e.total * 100)}%`); };
     xhr.onload = () => { let j = {}; try { j = JSON.parse(xhr.responseText); } catch { /* none */ } xhr.status < 300 ? ok(j) : bad(new Error(j.detail || xhr.status)); };
     // the server may refuse a big upload early (507 low disk / 413) and the browser then sees only a reset connection
@@ -480,7 +494,7 @@ async function addVideos(files) {
     catch (e) { toast(`${f.name}: ${e.message}`, true); }
   }
   app.busy(null);
-  if (last) { await reloadProject(last); app.editor.setTool('path'); }
+  if (last) { await reloadProject(last); routeToolIfPlan(); }
 }
 async function handleFiles(files) {
   const vids = [], plans = [];
@@ -497,7 +511,10 @@ async function handleFiles(files) {
 async function startMake(section = null, until = null) {
   const E = app.editor;
   const why = buildBlock(); if (why) { toast(why, true); return; }
-  if (E.hasUnsaved()) await E.saveNow();
+  if (E.hasUnsaved()) {
+    const m = await E.saveNow();
+    if (m?.length) { toast(`Not saved: ${m.join(' · ')}. The build would use the last saved version; fix this first.`, true); return; }
+  }
   const scope = realSections().filter(s => !section || s.name === section);
   const noRoute = scope.filter(s => !E.paths[s.name]?.stroke && !s.route_free).map(s => s.name);
   const needT = scope.map(s => [s.name, E.missingBends(s.name).length]).filter(x => x[1] > 0);
@@ -697,7 +714,7 @@ function act(a) {
     'import-plan': () => $('#file-plan').click(),
     'add-video': () => $('#file-video').click(),
     'add-video-path': () => { $('#vpath-err').textContent = ''; $('#dlg-vpath').showModal(); },
-    save: async () => { await E.saveNow(); toast('Saved', 'ok'); },
+    save: async () => { const m = await E.saveNow(); m?.length ? toast(`Not saved: ${m.join(' · ')}`, true) : toast('Saved', 'ok'); },
     settings: () => $('#dlg-settings').showModal(),
     'run-detail': () => { $('#dlg-run').showModal(); refreshRunDialog(app.status, app.runState); },
     results: () => { $('#dlg-results').showModal(); app.results.show(); },
@@ -747,7 +764,7 @@ function bindUi() {
     $('#vpath-err').textContent = '';
     try {
       const j = await api('/api/sections/add', { method: 'POST', body: { video: $('#vpath').value, name: $('#vpath-name').value.trim() || null } });
-      $('#dlg-vpath').close(); toast(`Section ${j.name} added` + (j.note ? `. ${j.note}` : ''), 'ok'); await reloadProject(j.name); E.setTool('path');
+      $('#dlg-vpath').close(); toast(`Section ${j.name} added` + (j.note ? `. ${j.note}` : ''), 'ok'); await reloadProject(j.name); routeToolIfPlan();
     } catch (e) { $('#vpath-err').textContent = e.message; }
   };
   bindTips();

@@ -302,8 +302,10 @@ class Finetune(Stage):
         ctx.log(f"input {_rel(src, p.root)} -> iter {s0} -> {s0 + fc.iters} (data {data_src.name}, "
                 f"position lr {fc.lr_mean:g}, scale {fc.lr_scale:g} fixed, no growth"
                 f"{'' if fc.refine else ', no prune/resample'})")
-        r = runner.run(cmd, log_file=d / "train_log.txt")
-        remove_data_view(view)
+        try:
+            r = runner.run(cmd, log_file=d / "train_log.txt")
+        finally:                      # also on cancel / Ctrl+C: the view holds links into the training data
+            remove_data_view(view)
         result = ad.find_result(d)
         if not r.ok or result is None:
             tail = " / ".join(r.tail[-3:])

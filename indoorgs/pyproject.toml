@@ -1,11 +1,12 @@
 [project]
 name = "indoorgs"
-version = "0.1.0"
+version = "0.2.0"
 description = "Indoor walkthrough videos -> one building-wide 3D Gaussian Splatting PLY (COLMAP + Brush, section link + joint training)"
 readme = "README.md"
-license = "Apache-2.0"
+license = "Apache-2.0 AND MIT"          # MIT: three.js shipped in gui/static/vendor (NOTICE)
 license-files = ["LICENSE", "NOTICE", "licenses/*"]
 requires-python = ">=3.10"
+authors = [{name = "5undura"}]
 keywords = ["3d gaussian splatting", "3dgs", "colmap", "indoor", "photogrammetry", "vr"]
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -31,6 +32,11 @@ space = ["ezdxf>=1.1"]          # DXF floor plan import (space/dxf_import.py)
 fill = []                       # scipy is now a core dependency (kept for old install commands)
 all = ["indoorgs[gui,space,fill]"]
 dev = ["pytest>=8", "httpx>=0.27", "pillow>=10"]   # httpx: FastAPI TestClient (GUI tests), pillow: corridor_match tests
+
+[project.urls]
+Homepage = "https://github.com/5undura/3DGS"
+Issues = "https://github.com/5undura/3DGS/issues"
+Changelog = "https://github.com/5undura/3DGS/blob/indoorgs/indoorgs/CHANGELOG.md"
 
 [project.scripts]
 indoorgs = "indoorgs.cli:main"

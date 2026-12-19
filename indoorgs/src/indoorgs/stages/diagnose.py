@@ -411,8 +411,38 @@ def link_images(src: Path, dst: Path) -> str:
             shutil.rmtree(dst, ignore_errors=True)
             shutil.copytree(src, dst)
             return "copy"
-    os.symlink(src, dst, target_is_directory=True)
+    # relative, so the link still works after the project folder is moved or copied
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(os.path.relpath(src, dst.parent.resolve()), dst, target_is_directory=True)
     return "symlink"
+
+
+def _is_link(p: Path) -> bool:
+    isj = getattr(os.path, "isjunction", None)       # Python 3.12+
+    return p.is_symlink() or bool(isj and isj(p))
+
+
+def check_image_link(dst: Path, src: Path, log=lambda m: None) -> bool:
+    """dst (data_clean/images, data_seed/images) made by link_images must point at this project's src image folder.
+    A project moved or copied elsewhere keeps an absolute link (Windows junction, older versions) to the old place:
+    relink it. Copied/hard-linked folders are left alone. False if the link is wrong and cannot be fixed."""
+    dst, src = Path(dst), Path(src)
+    if not _is_link(dst):
+        return True
+    try:
+        if src.is_dir() and dst.resolve() == src.resolve():
+            return True
+        if not src.is_dir():
+            return False
+        try:
+            os.unlink(dst)                    # removes the link only, never the images it points to
+        except OSError:
+            os.rmdir(dst)                     # Windows junction / directory symlink
+        how = link_images(src, dst)
+        log(f"{dst.parent.name}/images pointed elsewhere (project moved/copied) -> relinked to {src} via {how}")
+        return True
+    except OSError:
+        return False
 
 
 def paths_in_plan_coords(paths) -> bool:
@@ -556,6 +586,8 @@ class Diagnose(Stage):
         """Also not done when data/sparse/0 changed since data_clean was built (a cut-off --rerun register).
         diagnose.json without the record (older versions) counts as current."""
         if not super().is_done(ctx):
+            return False
+        if not check_image_link(ctx.paths.data_clean / "images", ctx.paths.data / "images", ctx.log):
             return False
         try:
             old = schemas.read_json(ctx.paths.diagnose).get("input_model")

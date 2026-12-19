@@ -17,6 +17,7 @@ import yaml
 
 from .. import config as config_mod
 from .. import schemas
+from .yamlio import locked, write_atomic
 
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".mts", ".m2ts", ".webm"}
 PLACEHOLDER = "video1"
@@ -85,6 +86,7 @@ def _yaml_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)        # JSON string = YAML quoted string
 
 
+@locked
 def add_section(config_path: Path, video: str, name: str | None = None, root: Path | None = None,
                 images: bool = False) -> dict:
     """Add {name, video} ({name, images} for a photo folder) to project.yaml sections (replaces the placeholder
@@ -130,9 +132,7 @@ def add_section(config_path: Path, video: str, name: str | None = None, root: Pa
             new = new.replace(seq, f"register: {{matcher: {got[0]},", 1)
         note = got[1] if got else None
     config_mod.parse(yaml.safe_load(new))
-    tmp = config_path.with_suffix(config_path.suffix + ".tmp")
-    tmp.write_text(new, encoding="utf-8")
-    tmp.replace(config_path)
+    write_atomic(config_path, new)
     out = {"name": nm, "video": video, "replaced": ph is not None}
     if note:
         out["note"] = note
@@ -217,9 +217,7 @@ def _write_sections(config_path: Path, text: str, raw: dict, secs: list) -> None
     new = _rewrite_sections(text, secs)
     if yaml.safe_load(new) != want:
         raise WorkspaceError("could not safely edit project.yaml (please edit sections by hand)")
-    tmp = config_path.with_suffix(config_path.suffix + ".tmp")
-    tmp.write_text(new, encoding="utf-8")
-    tmp.replace(config_path)
+    write_atomic(config_path, new)
 
 
 def _read_sections(config_path: Path, name: str) -> tuple[str, dict, list, int]:
@@ -242,6 +240,34 @@ def _skip_folder(d: Path) -> Path:
     return out
 
 
+def _section_logs(root: Path, name: str) -> list[Path]:
+    """logs/<name>_<stage>.log of one section (by stage name, so section "a" does not catch "a_b"'s logs)."""
+    from ..stages.base import all_stages
+    return [f for f in (root / "logs" / f"{name}_{st.name}.log" for st in all_stages()) if f.is_file()]
+
+
+def _move_logs(root: Path, name: str, to_dir: Path | None = None, new: str | None = None) -> None:
+    """Old logs follow the section (review 12-19: a removed section's "failed" notice stayed, and a new section of
+    that name started as failed). Best effort: a log that cannot move stays."""
+    for f in _section_logs(root, name):
+        try:
+            if to_dir is not None:
+                to_dir.mkdir(parents=True, exist_ok=True)
+                f.rename(to_dir / f.name)
+            elif new:
+                dst = f.with_name(new + f.name[len(name):])
+                if not dst.exists():
+                    f.rename(dst)
+        except OSError:
+            pass
+
+
+def _busy_folder(e: OSError, d: Path) -> WorkspaceError:
+    return WorkspaceError(f"could not move {d.name}: {e.strerror or e}. Close programs that use files in it "
+                          "(Explorer, a viewer) and try again")
+
+
+@locked
 def remove_section(config_path: Path, root: Path, name: str) -> dict:
     """Take a section out of project.yaml. Nothing is deleted: its video stays where it is and sections/<name> moves
     to sections/<name>_skip (the project's rule for data you take out). The last section becomes the empty
@@ -258,16 +284,21 @@ def remove_section(config_path: Path, root: Path, name: str) -> dict:
     moved = None
     if d.exists():
         moved = _skip_folder(d)
-        d.rename(moved)
+        try:
+            d.rename(moved)
+        except OSError as e:
+            raise _busy_folder(e, d) from e
     try:
         _write_sections(config_path, text, raw, secs)
     except Exception:
         if moved:
             moved.rename(d)                       # put the folder back: project.yaml was not changed
         raise
+    _move_logs(root, name, to_dir=root / "logs" / (moved.name if moved else f"{name}_skip"))
     return {"name": name, "moved_to": moved.relative_to(root).as_posix() if moved else None}
 
 
+@locked
 def rename_section(config_path: Path, root: Path, name: str, new: str) -> dict:
     """Rename a section in project.yaml and its sections/<name> folder (merge notices the change and runs again)."""
     new = str(new or "").strip()
@@ -276,7 +307,7 @@ def rename_section(config_path: Path, root: Path, name: str, new: str) -> dict:
     text, raw, secs, i = _read_sections(config_path, name)
     if new == name:
         return {"name": name}
-    if any(str(s.get("name")) == new for s in secs):
+    if any(str(s.get("name")).casefold() == new.casefold() for j, s in enumerate(secs) if j != i):
         raise WorkspaceError(f"a section named {new} already exists")
     rest = {k: v for k, v in raw.items() if k != "sections"}
     if _mentions(rest, name):
@@ -288,13 +319,17 @@ def rename_section(config_path: Path, root: Path, name: str, new: str) -> dict:
     secs[i]["name"] = new
     moved = src.exists()
     if moved:
-        src.rename(dst)
+        try:
+            src.rename(dst)
+        except OSError as e:
+            raise _busy_folder(e, src) from e
     try:
         _write_sections(config_path, text, raw, secs)
     except Exception:
         if moved:
             dst.rename(src)                       # put the folder back: project.yaml was not changed
         raise
+    _move_logs(root, name, new=new)
     return {"name": new, "old": name}
 
 
@@ -369,11 +404,12 @@ def _last_line(f: Path) -> str:
 def notices(project) -> list[dict]:
     """Plain-language notice list: {level: info|warn|error, text, section?}."""
     out = [{"level": "warn", "text": w} for w in project.warnings()]
+    names = {s.name for s in project.cfg.sections}
     if project.logs.is_dir():                    # failed stages (last line of the log)
         for f in sorted(project.logs.glob("*.log"), key=lambda x: x.stat().st_mtime, reverse=True):
             sec, _, stage = f.stem.rpartition("_")
-            if stage not in STAGE_KO:
-                continue
+            if stage not in STAGE_KO or (sec != "project" and sec not in names):
+                continue                          # logs of a removed or renamed section (review 12-19)
             m = re.search(rf"{stage}: (?:failed|실패)\s*(.*)$", _last_line(f))  # stage failure line (실패 = old logs)
             if m:
                 who = "All" if sec == "project" else sec
@@ -505,7 +541,10 @@ def fix_items(project) -> list[dict]:
         except Exception:  # noqa: BLE001
             lay = {}
         t_lay = project.layout_json.stat().st_mtime
+        names = {s.name for s in project.cfg.sections}
         for n, e in lay.items():
+            if n not in names:
+                continue                          # a section removed or renamed since the last merge
             sh = ((e or {}).get("seam") or {}).get("shift") or {}
             mo = project.root / "sections" / n / OFFSET_FILE
             if mo.exists() and mo.stat().st_mtime > t_lay:      # manual position saved -> no notice until merge runs again
@@ -649,6 +688,11 @@ def stage_minutes(project, stage: str, images: int | None = None) -> tuple[float
     if images and stage in ("extract", "register", "diagnose"):
         f = min(3.0, max(0.01, images / REF_IMAGES))
         lo, hi = lo * f, hi * f
+    elif images and stage in ("link", "joint"):
+        # whole-building stages: images = all sections' frames; measured on ~2 sections of REF_IMAGES (newcomer
+        # test 12-19: two clips of 8 s and 6 s were quoted 2.7 h~14 h)
+        f = min(3.0, max(0.02, images / (2 * REF_IMAGES)))
+        lo, hi = lo * f, hi * f
     return lo, hi
 
 
@@ -691,12 +735,17 @@ def run_plan(project, section: str | None = None, until: str | None = None) -> d
         log = project.logs / f"{'project' if sec == '*' else sec}_{stage}.log"
         again = log.is_file() and log.stat().st_size > 0
         if sec not in imgs:
-            imgs[sec] = None if sec == "*" else _section_images(project, sec)
+            if sec == "*":
+                ns = [_section_images(project, s.name) for s, _ in project.sections()]
+                imgs[sec] = sum(ns) if ns and all(ns) else None
+            else:
+                imgs[sec] = _section_images(project, sec)
         lo, hi = stage_minutes(project, stage, imgs[sec])
         by.setdefault(sec, []).append({"stage": stage, "label": STAGE_KO.get(stage, stage), "again": again,
                                        "minutes": [lo, hi]})
     out, tlo, thi, long_ = [], 0, 0, False
-    for sec, rows in by.items():
+    order = {s.name: i for i, (s, _) in enumerate(project.sections())}      # walking order, as in the layers panel
+    for sec, rows in sorted(by.items(), key=lambda kv: order.get(kv[0], len(order))):
         lo, hi = sum(r["minutes"][0] for r in rows), sum(r["minutes"][1] for r in rows)
         tlo, thi = tlo + lo, thi + hi
         parts = []

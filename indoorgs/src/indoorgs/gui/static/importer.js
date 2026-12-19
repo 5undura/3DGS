@@ -1,6 +1,6 @@
 // Floor plan import: evacuation map photo / DXF / SVG -> auto draft -> on-screen review bar -> accept.
 // Scale is automatic; photo corners are optional (for accuracy). Backend /api/plan/import, /api/plan/wand
-import { toast, $, esc, T } from './util.js';
+import { toast, $, esc, T, rootHeader } from './util.js';
 import { fromJson, roomPoly, snap, r3, pointInPoly } from './model.js';
 
 const LOW = 0.6;
@@ -16,7 +16,7 @@ export function createImporter(app) {
     const fd = new FormData();
     fd.append('file', cur.file, cur.file.name);
     fd.append('options', JSON.stringify(opt));
-    const res = await fetch('/api/plan/import', { method: 'POST', body: fd });
+    const res = await fetch('/api/plan/import', { method: 'POST', headers: rootHeader(), body: fd });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof j.detail === 'string' ? j.detail : `${res.status}`);
     return j;
@@ -98,7 +98,7 @@ export function createImporter(app) {
     app.busy('Detecting room…');
     try {
       const s = P.j.plan.source;
-      const res = await fetch('/api/plan/wand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      const res = await fetch('/api/plan/wand', { method: 'POST', headers: { 'Content-Type': 'application/json', ...rootHeader() }, body: JSON.stringify({
         source_file: P.j.source_file, corners: cur.opt.corners, size_m: s.size_m, px_per_m: s.px_per_m,
         point: [w[0] - P.off[0], w[1] - P.off[1]], tol: 18 }) });
       const j = await res.json(); if (!res.ok) throw new Error(j.detail || res.status);

@@ -197,6 +197,16 @@ def _floor(video: str, pct: float, sharp_res: int) -> float:
     return float(np.percentile(np.array(vals), pct))
 
 
+def truncated_note(total: int, header: int) -> str | None:
+    """Frames read well below the video header's count: the file is likely cut short (copy stopped, broken
+    recording) and only its start was extracted."""
+    if header > 0 and total < 0.95 * header:
+        return (f"warning: read only {total} of {header} frames in the video header ({total / header:.0%}); the file "
+                "may be truncated or damaged, so only part of the walk was extracted. Check the video, then "
+                "--rerun extract")
+    return None
+
+
 def min_diff_note(a) -> str:
     """Under 800 frames: suggest a lower extract.min_diff than the one in use (review 12-17: always said 'e.g. 4',
     which is the default)."""
@@ -262,6 +272,9 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
     cap.release()
     if idx == 0:
         raise RuntimeError(f"no frames read: {video}")
+    note = truncated_note(idx, header)
+    if note:
+        log(note)
     return {"fps": fps, "total": idx, "header": header, "kept": kept, "forced": forced,
             "motion": motion, "seconds": time.time() - t0}
 
@@ -328,7 +341,7 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
             log("warning: over 3000 frames -> slow registration. Set extract.max_frames (e.g. 1100)")
         elif r["kept"] < 800:
             log(min_diff_note(a))
-        return {"version": schemas.VERSION, "video": str(video), "fps": r["fps"], "total_frames": r["total"],
+        return {"version": schemas.VERSION, "video": str(video), "fps": r["fps"], "total_frames": r["total"], "header_frames": r["header"],
                 "count": r["kept"], "forced": r["forced"], "args": asdict(a)}
 
     cands: list[tuple[int, float, bool]] = []
@@ -337,7 +350,7 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
     log(f"{video}: {fps:.3f} fps, {r['total']} frames. {len(cands)} candidates (forced {r['forced']}), "
         f"pass 1 {r['seconds']:.0f}s")
     if not cands:
-        return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"],
+        return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"], "header_frames": r["header"],
                 "count": 0, "forced": 0, "args": asdict(a)}
     cum = np.concatenate([[0.0], np.cumsum(r["motion"][1:])]) if r["motion"] else None
     keep, info = thin_candidates([c[0] for c in cands], [c[1] for c in cands], [c[2] for c in cands], fps,
@@ -362,7 +375,7 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
         log(min_diff_note(a))
     thin = dict(info)
     thin["read_seconds"] = round(r["seconds"], 1)
-    return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"],
+    return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"], "header_frames": r["header"],
             "count": n, "forced": forced_kept, "candidates": len(cands), "forced_candidates": r["forced"],
             "thin": thin, "args": asdict(a)}
 
@@ -577,11 +590,29 @@ class Extract(Stage):
         return [ctx.paths.frames]
 
     def stale_settings(self, ctx: StageContext) -> str | None:
-        """The section's video / photo folder is not the one the frames came from (review 12-17)."""
+        """The section's video / photo folder is not the one the frames came from (review 12-17), or the frame pick
+        settings (extract.min_diff, sharp_ratio) changed since (min_diff_note tells the user to change min_diff)."""
         try:
             d = schemas.read_json(ctx.paths.frames_done) or {}
         except Exception:  # noqa: BLE001
             return None
+        src = self._stale_source(ctx, d)
+        if src or getattr(ctx.section, "images", None):
+            return src
+        a = d.get("args")
+        if not isinstance(a, dict):
+            return None
+        e = ctx.project.cfg.extract
+        diff = []
+        for k in ("min_diff", "sharp_ratio"):
+            try:
+                if k in a and abs(float(a[k]) - float(getattr(e, k))) > 1e-9:
+                    diff.append(f"extract.{k}")
+            except (TypeError, ValueError):
+                pass
+        return ", ".join(diff) or None
+
+    def _stale_source(self, ctx: StageContext, d: dict) -> str | None:
         photos = getattr(ctx.section, "images", None)
         key, now = ("folder", photos) if photos else ("video", ctx.section.video)
         had = d.get(key)
@@ -645,9 +676,12 @@ class Extract(Stage):
             done["video_size"], done["video_mtime"] = st.st_size, int(st.st_mtime)
         except OSError:
             pass
+        note = truncated_note(int(done.get("total_frames") or 0), int(done.get("header_frames") or 0))
+        if note:
+            done["truncated"] = note
         schemas.write_json(ctx.paths.frames_done, done)
-        return StageResult(True, f"{done['count']} kept / {done['total_frames']} frames ({done['fps']:.3f} fps)",
-                           [ctx.paths.frames_done])
+        return StageResult(True, f"{done['count']} kept / {done['total_frames']} frames ({done['fps']:.3f} fps)"
+                                 + (f". {note}" if note else ""), [ctx.paths.frames_done])
 
     def _run_photos(self, ctx: StageContext, folder: Path) -> StageResult:
         if not folder.is_dir():

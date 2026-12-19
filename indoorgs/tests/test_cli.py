@@ -33,6 +33,25 @@ def test_init_marks_trusted(tmp_path, monkeypatch):
     assert not trust.is_trusted(other, Project(other).cfg)
 
 
+def test_init_again_fills_only_empty_tool_paths(tmp_path, capsys, monkeypatch):
+    """init on an existing project (after get-tools): only null tool lines change; set paths and other lines stay."""
+    from indoorgs import tools_detect as td
+    monkeypatch.setenv("INDOORGS_HOME", str(tmp_path / "home"))
+    root = tmp_path / "p"
+    root.mkdir()
+    old = ("# mine\r\ntools:\r\n  colmap: null               # path to COLMAP\r\n  brush: D:/my/brush_app.exe\r\n"
+           "  lichtfeld: null\r\nsections:\r\n  - name: a\r\n    video: a.mp4\r\nnote: {colmap: null}\r\n")
+    (root / "project.yaml").write_bytes(old.encode())
+    monkeypatch.setattr(td, "find_tools", lambda search: {})
+    monkeypatch.setattr(td, "best", lambda found: {"colmap": "C:/tools/colmap/COLMAP.bat",
+                                                   "brush": "C:/tools/brush/brush_app.exe", "lichtfeld": None})
+    assert cli.main(["init", str(root)]) == 0
+    new = (root / "project.yaml").read_bytes().decode()
+    assert new == old.replace("colmap: null               #", "colmap: 'C:/tools/colmap/COLMAP.bat'  #", 1)
+    assert cli.main(["init", str(root)]) == 1                # nothing empty left that was found
+    assert "nothing changed" in capsys.readouterr().out
+
+
 def test_init_with_inputs_and_run_needs_tools(tmp_path, capsys, monkeypatch):
     from test_g_tools_detect import no_machine_tools
     no_machine_tools(monkeypatch)                            # a PC with COLMAP/Brush installed would find them
@@ -132,3 +151,34 @@ def test_trust_shows_what_a_tool_entry_runs(tmp_path, monkeypatch):
     assert out["colmap"] == "colmap (= /usr/bin/colmap)" and "not found on PATH" in out["brush"]
     assert str(tmp_path / "tpl/training_config.json") in out["train.lichtfeld_template"]
     assert "python" not in out
+
+
+def test_rerun_checks_later_tools_first(tmp_path, capsys, monkeypatch):
+    """--rerun extract also redoes registration: a missing COLMAP stops it before frames/ is moved aside
+    (review 12-19)."""
+    from test_g_tools_detect import no_machine_tools
+    no_machine_tools(monkeypatch)
+    (tmp_path / "hall.MP4").write_bytes(b"")
+    root = tmp_path / "p"
+    assert cli.main(["init", str(root), "--video", str(tmp_path / "hall.MP4")]) == 0
+    frames = root / "sections" / "hall" / "frames"
+    frames.mkdir(parents=True)
+    (frames / "f_000001.jpg").write_bytes(b"x")
+    capsys.readouterr()
+    assert cli.main(["run", str(root), "--rerun", "extract"]) == 2
+    assert "COLMAP not found" in capsys.readouterr().out
+    assert (frames / "f_000001.jpg").exists()
+
+
+def test_init_names_differ_beyond_case(tmp_path, monkeypatch):
+    from test_g_tools_detect import no_machine_tools
+    no_machine_tools(monkeypatch)
+    for n in ("Hall.mp4", "hall.MP4"):
+        (tmp_path / n.split(".")[0]).mkdir(exist_ok=True)
+    (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
+    (tmp_path / "a" / "Hall.mp4").write_bytes(b""); (tmp_path / "b" / "hall.mp4").write_bytes(b"")
+    root = tmp_path / "p"
+    assert cli.main(["init", str(root), "--video", str(tmp_path / "a" / "Hall.mp4"),
+                     "--video", str(tmp_path / "b" / "hall.mp4")]) == 0
+    names = [s.name for s in Project(root).cfg.sections]
+    assert len({n.casefold() for n in names}) == 2

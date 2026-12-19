@@ -916,6 +916,11 @@ def _build(cls, data: dict | None, where: str):
     return cls(**data)
 
 
+# device names Windows refuses as file/folder names (any case, also with an extension)
+WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                              *(f"LPT{i}" for i in range(1, 10))})
+
+
 def parse(data: dict) -> ProjectConfig:
     if not isinstance(data, dict):
         raise ConfigError("project.yaml top level must be a table (mapping)")
@@ -932,8 +937,12 @@ def parse(data: dict) -> ProjectConfig:
             raise ConfigError(f"sections[{i}].rooms = {sec.rooms!r}: plan.json room id list (unique, empty = auto)")
         if not sec.name.replace("_", "").replace("-", "").isalnum() or not sec.name.isascii():
             raise ConfigError(f"sections[{i}].name '{sec.name}': ASCII letters·digits·_·- only (becomes a folder name)")
-        if sec.name in names:
-            raise ConfigError(f"duplicate section name: {sec.name}")
+        if sec.name.split(".")[0].upper() in WINDOWS_RESERVED:
+            raise ConfigError(f"sections[{i}].name '{sec.name}': reserved device name on Windows (CON, NUL, COM1...); "
+                              "pick another name (it becomes a folder name)")
+        if sec.name.lower() in names:
+            raise ConfigError(f"duplicate section name: {sec.name} (names that differ only in upper/lower case are "
+                              "the same folder on Windows and macOS)")
         if sec.video is None:
             sec.video = ""
         if not isinstance(sec.video, str):
@@ -944,7 +953,7 @@ def parse(data: dict) -> ProjectConfig:
             raise ConfigError(f"sections[{i}]: set video or images, not both (one section = one capture)")
         if sec.import_model is not None and (not isinstance(sec.import_model, str) or not sec.import_model.strip()):
             raise ConfigError(f"sections[{i}].import_model: registration folder path (string)")
-        names.add(sec.name)
+        names.add(sec.name.lower())
         sections.append(sec)
     if len(sections) > 1:   # link/joint image names are <section>__<image>, split at the first '__' (review 13)
         for i, sec in enumerate(sections):

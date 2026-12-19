@@ -1,6 +1,6 @@
 @echo off
 rem IndoorGS screen (double-click, or drag a project folder onto this file).
-rem Runs: indoorgs\.venv\Scripts\indoorgs.exe gui <project> --open
+rem Runs: .venv\Scripts\indoorgs.exe gui <project> --open  (the .venv folder next to this windows folder)
 rem The screen is a local web page (127.0.0.1). Close this window to stop it.
 setlocal
 for %%I in ("%~dp0..") do set "PKG=%%~fI"

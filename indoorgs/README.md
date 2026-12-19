@@ -24,7 +24,7 @@ the whole floor**. No floor plan, special camera or capture rig is required, and
 It is built for the scenes that usually break photogrammetry: white walls, dark rooms and corridors that all look alike.
 The output is meant for VR (Unity) and web viewers.
 
-> **Status: alpha (0.1.0).** Validated end to end on one building (two separate captures, 5–6 sections,
+> **Status: alpha (0.2.0).** Validated end to end on one building (two separate captures, 5–6 sections,
 > ~7,200 images) on Windows with an RTX 5090 / 5070. Linux runs the test suite (fake tools) but has not done a
 > full real run. Phone video, photo folders and projects without a floor plan are supported but so far tested only
 > on synthetic data. Expect rough edges and please report them.
@@ -76,11 +76,12 @@ Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TE
   (`gpu_profile: auto`, 32 GB → 15M splats measured; smaller budgets are estimates).
 - [COLMAP](https://github.com/colmap/colmap) **4.2.1** (BSD) — the verified version
 - [Brush](https://github.com/ArthurBrussee/brush) **0.3.0** (Apache 2.0) — the default trainer
-- Disk: roughly 5–7 GB per 1,000 images (`indoorgs run` prints an estimate and checks free space first)
+- Disk, per 1,000 4K images: about 9 GB for the per-section stages plus about 6 GB for link and joint (about 14 GB
+  in all; 1080p frames need less). `indoorgs run` prints its estimate and checks free space first
 - Time, one room from a photo folder (RTX 5090, 199 photos in shuffled order, all defaults): about 12 min end to end
   (registration 4.5 min, training 6.5 min, the rest ~1 min).
-- Time, a whole floor (RTX 5090, 5 sections / 7,200 images): registration 3–4 h per section, section training ~20 min each,
-  link ~8 h (COLMAP's bundle adjustment runs on the CPU), joint ~30 min.
+- Time, a whole floor (RTX 5090, 5 sections / 7,200 images): registration 3–4 h per 1,000 images, section training
+  ~20 min each, link ~8 h in all (~1.1 h per 1,000 images; COLMAP's bundle adjustment runs on the CPU), joint ~30 min.
 
 Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map 2.0 (CC BY-NC 4.0 — non-commercial only,
 3.5–4.7× faster registration).
@@ -98,6 +99,9 @@ indoorgs check D:/scan/my_building         # tools, videos, GPU
 indoorgs run D:/scan/my_building           # result: joint/building.ply (one section: merged/building.ply), qa.json, report.html
 indoorgs gui D:/scan/my_building --open    # or use the local web UI
 ```
+
+Example project files: [examples/first_run](examples/first_run/project.yaml) (a typical project.yaml, commented) and
+[examples/demo](examples/demo) (a drawn floor plan; `indoorgs gui examples/demo` shows the editor without any video or GPU).
 
 How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)**.
 
@@ -127,7 +131,7 @@ IndoorGS is made by [@5undura](https://github.com/5undura),
 
 ```
 pip install -e ".[all,dev]"
-PYTHONPATH=src python -m pytest -q          # ~1,000 tests with fake COLMAP / Brush, a few minutes
+python -m pytest -q                         # ~1,000 tests with fake COLMAP / Brush, a few minutes
 ```
 File formats and stage contracts: [CONTRACT_EN.md](CONTRACT_EN.md) (한국어 [CONTRACT.md](CONTRACT.md)). How to report problems and send changes:
 [CONTRIBUTING.md](CONTRIBUTING.md). Release notes: [CHANGELOG.md](CHANGELOG.md).

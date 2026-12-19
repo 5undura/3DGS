@@ -91,18 +91,37 @@ def import_model(spec: str, project_root: Path, section: str, data_dir: Path, ex
     if missing:
         m, _ = cmodel.remove_images(m, missing)
         log(f"warning: dropped {len(missing)} images with no file from the model (e.g. {sorted(missing)[0]})")
+    try:
+        _build(m, mdir, idir, data_dir, kinds, missing, exe, log, tool_log, hardlink, rec)
+    except BaseException:
+        # a half-built data/ (failed copy, Ctrl+C) must not look finished: move it aside, never delete
+        if data_dir.exists():
+            old = runner.move_aside(data_dir)
+            log(f"import interrupted: partial data -> {old.name if old else '-'}")
+        raise
+    rec["registered"] = len(m.images)
+    _plan_coords(rec, idir, mdir)
+    rec["seconds"] = round(time.time() - t0, 2)
+    return rec
+
+
+def _build(m, mdir: Path, idir: Path, data_dir: Path, kinds: list, missing: set, exe, log, tool_log, hardlink: bool,
+           rec: dict) -> None:
     if set(kinds) <= UNDISTORTED:
-        out = data_dir / "sparse" / "0"
-        if missing or not mdir.joinpath("images.bin").is_file():
-            cmodel.write_model(m, out)
-        else:
-            out.mkdir(parents=True)
-            for f in ("cameras.bin", "images.bin", "points3D.bin", "frames.bin", "rigs.bin"):
-                if (mdir / f).is_file():
-                    shutil.copy2(mdir / f, out / f)
+        # images first, sparse/0 last (via a tmp folder): data/sparse/0 is register's done marker
         cnt = {"linked": 0, "copied": 0}
         for im in m.images.values():
             cnt[_link(idir / im.name, data_dir / "images" / im.name, hardlink)] += 1
+        tmp = data_dir / "sparse_0_tmp"
+        if missing or not mdir.joinpath("images.bin").is_file():
+            cmodel.write_model(m, tmp)
+        else:
+            tmp.mkdir(parents=True)
+            for f in ("cameras.bin", "images.bin", "points3D.bin", "frames.bin", "rigs.bin"):
+                if (mdir / f).is_file():
+                    shutil.copy2(mdir / f, tmp / f)
+        (data_dir / "sparse").mkdir(parents=True, exist_ok=True)
+        tmp.rename(data_dir / "sparse" / "0")
         rec.update(undistorted=False, **cnt)
         log(f"imported: {len(m.images)} images (hardlinked {cnt['linked']}, copied {cnt['copied']}), "
             f"{m.num_points:,} points, "
@@ -130,7 +149,9 @@ def import_model(spec: str, project_root: Path, section: str, data_dir: Path, ex
         tmp.rename(dsp / "0")
         rec.update(undistorted=True)
         log(f"imported (undistorted): {len(m.images)} images, camera {kinds} <- {mdir}")
-    rec["registered"] = len(m.images)
+
+
+def _plan_coords(rec: dict, idir: Path, mdir: Path) -> None:
     # build_joint bundles (colmap/joint.py) are already in floor-plan (building) coords -> register.json aligned (walls,
     # fill, merge use floor-plan reference)
     for j in (Path(spec_dir) / "joint.json" for spec_dir in {idir.parent, mdir.parent.parent}):
@@ -141,5 +162,3 @@ def import_model(spec: str, project_root: Path, section: str, data_dir: Path, ex
             except (OSError, ValueError):
                 pass
             break
-    rec["seconds"] = round(time.time() - t0, 2)
-    return rec

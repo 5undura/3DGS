@@ -87,6 +87,11 @@ def gui_token(path: Path | None = None) -> str:
     try:
         tok = path.read_text(encoding="utf-8").strip()
         if re.fullmatch(r"[A-Za-z0-9_\-]{32,}", tok):
+            if os.name != "nt":
+                try:
+                    os.chmod(path, 0o600)         # an older file may have been made readable by others
+                except OSError:
+                    pass
             return tok
     except OSError:
         pass
@@ -131,8 +136,10 @@ class Runner:
     def busy(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
 
-    def start(self, section: str | None, until: str | None) -> dict:
-        project = Project(self.root)            # re-read settings
+    def start(self, section: str | None, until: str | None, project: Project | None = None) -> dict:
+        # the Project the caller checked (trust, blockers): re-reading here could pick up another project or
+        # changed program paths in between (review 12-19)
+        project = project or Project(self.root)
         if section:
             project.section(section)            # KeyError if missing
         names = [s.name for s in all_stages()]
@@ -226,6 +233,19 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                     return JSONResponse({"detail": "send the body with a Content-Length"}, status_code=411)
                 if n is not None and (not n.isdigit() or int(n) > cap):
                     return JSONResponse({"detail": f"request too large (limit {cap >> 20} MB)"}, status_code=413)
+        if request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+            # a plain HTML form (e.g. in a crafted report.html) can only send these; the GUI's own uploads send
+            # the file's type, multipart only to plan/import (review 12-19)
+            if ctype in ("application/x-www-form-urlencoded", "text/plain") or \
+                    (ctype == "multipart/form-data" and request.url.path != "/api/plan/import"):
+                return JSONResponse({"detail": "form posts are refused"}, status_code=415)
+            # a tab still showing the project that another tab switched away from must not write into the new one
+            from urllib.parse import unquote
+            want = request.headers.get("x-indoorgs-root")
+            if want and request.url.path != "/api/project/switch" and unquote(want) != str(holder["root"]):
+                return JSONResponse({"detail": "another tab opened a different project: reload this page"},
+                                    status_code=409)
         if token is not None and request.url.path.startswith("/api/"):
             import hmac
             got = request.cookies.get(TOKEN_COOKIE) or request.headers.get("x-indoorgs-token") or ""
@@ -236,6 +256,17 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     runner = Runner(holder["root"])
     app.state.runner = runner
+
+    def busy() -> bool:
+        """A build runs: in this GUI, or `indoorgs run` in a terminal on the same project (logs/run.lock)
+        (review 12-19: rename/remove moved section folders under a terminal run)."""
+        if runner.busy():
+            return True
+        from ..stages.base import lock_holder
+        try:
+            return bool(lock_holder(Project(holder["root"])))
+        except Exception:  # noqa: BLE001  (unreadable project.yaml: the endpoint itself reports it)
+            return False
 
     def proj() -> Project:
         try:
@@ -250,7 +281,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
             raise HTTPException(404, f"no such section: {name}")
 
     def put_json(path: Path, data, parse, name: str):
-        if runner.busy():
+        if busy():
             raise HTTPException(409, f"cannot change {name} while running")
         if not isinstance(data, dict):
             raise HTTPException(400, f"{name}: must be a JSON object")
@@ -321,11 +352,12 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 "has_report": p.report.exists(), "has_building": p.building_ply.exists(),
                 "trusted": trusted(p), "programs": trust.program_paths(c, p.root),
                 "trust_fp": trust.fingerprint(p.root, c),
+                "run_block": run_blockers(p, None, None),
                 "scale": vars(c.scale) if hasattr(c, "scale") else {}}
 
     @app.post("/api/project/switch")
     def switch_project(body: dict = Body(...)):
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot open another project while running")
         raw = str(body.get("path") or "").strip().strip('"')
         if not raw:
@@ -364,7 +396,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
     @app.post("/api/sections/add")
     def add_section(body: dict = Body(...)):
         """Write the video path (or photo folder: sections[].images) into project.yaml (no copy, left as is)."""
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot add a section while running")
         video = str(body.get("video") or "").strip().strip('"')
         if video and Path(video).is_dir():
@@ -387,7 +419,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
     @app.post("/api/sections/{name}/remove")
     def remove_section(name: str):
         """Take a section out of the project. Its video is untouched; sections/<name> moves to sections/<name>_skip."""
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot remove a section while a build is running")
         p = proj()
         try:
@@ -397,7 +429,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.post("/api/sections/{name}/rename")
     def rename_section(name: str, body: dict = Body(...)):
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot rename a section while a build is running")
         p = proj()
         try:
@@ -438,10 +470,12 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
             raise HTTPException(500, f"could not open the file manager: {e}. The folder is {f}")
         return {"ok": True, "path": str(f)}
 
+    uploading: set[str] = set()                    # .part files this server is writing now
+
     @app.post("/api/videos/upload")
     async def upload_video(request: Request, filename: str):
         """Body = the raw video file. Copied fresh to videos/<ASCII name> (existing files untouched), then a section is added."""
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot add a section while running")
         if Path(filename).suffix.lower() not in workspace.VIDEO_EXT:
             raise HTTPException(400, "video files only (.mp4 .mov etc.)")
@@ -456,10 +490,16 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         n = request.headers.get("content-length")
         if n and n.isdigit() and int(n) > room:
             raise HTTPException(507, f"not enough disk space for {int(n) >> 20} MB (keeps {DISK_SPARE >> 30} GB free)")
+        if part.exists() and str(part) not in uploading:
+            try:
+                part.unlink()                     # left by a server that stopped mid-copy (review 12-19), not user data
+            except OSError:
+                pass
         try:
             f = part.open("xb")                   # another upload of the same name -> refused, never shared
         except FileExistsError:
             raise HTTPException(409, f"{dst.name} is being uploaded already") from None
+        uploading.add(str(part))
         try:
             with f:
                 async for chunk in request.stream():
@@ -470,6 +510,8 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         except Exception:
             part.unlink(missing_ok=True)
             raise
+        finally:
+            uploading.discard(str(part))
         if size == 0:
             part.unlink(missing_ok=True)
             raise HTTPException(400, "empty file")
@@ -527,7 +569,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.put("/api/sections/{name}/offset")
     def put_offset(name: str, data: dict = Body(...)):
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot change position while running")
         sp = section_paths(proj(), name)
         try:
@@ -569,6 +611,8 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 raise ValueError
         except ValueError:
             raise HTTPException(400, "options must be a JSON object")
+        if busy():
+            raise HTTPException(409, "cannot replace the floor plan while running")
         data = await file.read()
         try:
             return plan_import.run_import(proj().plan_json.parent, file.filename or "plan", data, opt)
@@ -651,6 +695,8 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
     @app.put("/api/sections/{name}/scope")
     def put_scope(name: str, data: dict = Body(...)):
         from .. import scope
+        if busy():
+            raise HTTPException(409, "cannot change the captured rooms while running")
         p = proj()
         sp = section_paths(p, name)
         sec = next(s for s in p.cfg.sections if s.name == name)
@@ -729,7 +775,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         if why:
             raise HTTPException(400, why)
         try:
-            return runner.start(section, until)
+            return runner.start(section, until, p)
         except KeyError as e:
             raise HTTPException(404, str(e).strip("'\""))
 
@@ -780,7 +826,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
             write_report(p)
         # no script in the report: a tampered diagnose/register json must not run code on this origin (12-17 review)
         return HTMLResponse(p.report.read_text(encoding="utf-8"),
-                            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
+                            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox"})
 
     @app.get("/api/walls/{name}")
     def get_walls(name: str, run: str | None = None):
@@ -810,10 +856,16 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.put("/api/settings/post")
     def put_post_settings(data: dict = Body(...)):
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot change settings while running")
+        p = proj()
+        was = trusted(p)
         try:
-            return post.save_post_settings(proj().config_path, data)
+            out = post.save_post_settings(p.config_path, data)
+            if isinstance(data, dict) and data.get("tools") and was and trust_store is not None:
+                p2 = proj()
+                trust.mark(p2.root, p2.cfg, trust_store)    # paths typed here, in a project already trusted
+            return out
         except post.SettingsError as e:
             raise HTTPException(400, str(e))
 
@@ -841,7 +893,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.post("/api/settings/lingbot/probe")
     def probe_lingbot():
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot run the check while running")
         p = proj()
         need_trust(p)
@@ -849,7 +901,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.put("/api/settings/lingbot")
     def put_lingbot(data: dict = Body(...)):
-        if runner.busy():
+        if busy():
             raise HTTPException(409, "cannot change settings while running")
         try:
             post.save_lingbot(proj().config_path, (data or {}).get("enabled"))
@@ -934,7 +986,7 @@ def run_blockers(p, section: str | None, until: str | None, no_disk_check: bool 
         return ""
     miss = cli.missing_tools(p, {st for _, st in todo})
     if miss:
-        return "cannot run: " + "; ".join(miss) + ". Set the program paths in Settings (project.yaml tools:)"
+        return "cannot run: " + "; ".join(miss) + ". Set the program paths in Menu > Build settings > Programs (project.yaml tools:)"
     try:
         est = preflight.estimate(p, todo)
     except Exception:  # noqa: BLE001  (estimate is advice only)
