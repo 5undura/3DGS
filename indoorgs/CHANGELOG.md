@@ -9,6 +9,8 @@ versions may change the project.yaml format (the changes are listed here).
 - `link.ba_backend: caspar` (off by default): the whole-building bundle adjustment can use COLMAP's GPU backend
   Caspar (COLMAP 4.1+ builds made with Caspar; the official Windows zip is not). A COLMAP without it falls back to
   Ceres. Not yet measured on real data.
+- GUI screenshots retaken in English with the public name, from a synthetic project (`scripts/gui_screenshots.py`,
+  so they can be redone after UI changes).
 - New README front page (banner, badges, overview, flow chart, team credits by GitHub ID). The rename pass also fixes
   articles and Korean particles, leaves the cited paper alone and checks `--name`; `INDOORGS_TOOLS` is read by `init`
   on every OS, not only by the Windows script.
