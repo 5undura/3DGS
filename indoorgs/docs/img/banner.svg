@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="IndoorGS: indoor walkthrough videos to one building-wide 3D Gaussian Splatting model">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#7cc4ff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#7cc4ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="300" rx="20" fill="#10141b"/>
+  <!-- floor plan: a corridor with rooms, sections joined at doorways -->
+  <g fill="none" stroke="#3a4656" stroke-width="2">
+    <rect x="700" y="130" width="440" height="44"/>
+    <rect x="700" y="60" width="100" height="70"/>
+    <rect x="800" y="60" width="110" height="70"/>
+    <rect x="910" y="60" width="120" height="70"/>
+    <rect x="740" y="174" width="130" height="80"/>
+    <rect x="870" y="174" width="150" height="80"/>
+    <rect x="1030" y="60" width="110" height="70"/>
+  </g>
+  <g fill="#10141b">
+    <rect x="740" y="128" width="22" height="4"/>
+    <rect x="850" y="128" width="22" height="4"/>
+    <rect x="960" y="128" width="22" height="4"/>
+    <rect x="1075" y="128" width="22" height="4"/>
+    <rect x="790" y="172" width="22" height="4"/>
+    <rect x="930" y="172" width="22" height="4"/>
+  </g>
+  <!-- walked route -->
+  <path d="M712 152 H1128 M751 152 V95 M861 152 V95 M971 152 V95 M1086 152 V95 M801 152 V214 M941 152 V214"
+        fill="none" stroke="#7cc4ff" stroke-width="2" stroke-dasharray="4 6" stroke-linecap="round" opacity="0.8"/>
+  <!-- splats -->
+  <g>
+    <circle cx="751" cy="95" r="14" fill="url(#g)"/>
+    <circle cx="861" cy="95" r="12" fill="url(#g)"/>
+    <circle cx="971" cy="95" r="16" fill="url(#g)"/>
+    <circle cx="1086" cy="95" r="12" fill="url(#g)"/>
+    <circle cx="801" cy="214" r="15" fill="url(#g)"/>
+    <circle cx="941" cy="214" r="13" fill="url(#g)"/>
+    <circle cx="712" cy="152" r="10" fill="url(#g)"/>
+    <circle cx="1128" cy="152" r="10" fill="url(#g)"/>
+  </g>
+  <text x="64" y="138" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" fill="#f2f5f8">IndoorGS</text>
+  <text x="66" y="186" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#a9b4c2">Indoor walkthrough videos → one building-wide</text>
+  <text x="66" y="218" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#a9b4c2">3D Gaussian Splatting model</text>
+</svg>

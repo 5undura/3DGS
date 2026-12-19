@@ -185,6 +185,12 @@
 - 965ba73: TOOLS_PIN 의 COLMAP 4.2.1·Brush 0.3.0 zip 을 받아 SHA256 확인 뒤 풂. 클라우드는 가짜 다운로드로만 시험함.
 - 할 일: 새 빈 폴더로 `indoorgs get-tools --dest D:\tmp\tools_test` (C:\tools 는 건드리지 않게). 확인할 것: (1) 두 zip 의 SHA256 ok 줄, (2) 출력 경로가 `colmap-4.2.1\...\COLMAP.bat`·`brush-0.3.0\...\brush_app.exe`, (3) 그 경로로 `indoorgs check` 가 버전 ok, (4) 한 번 더 실행하면 "already exists (kept)" 만 나오고 다시 받지 않음. 끝나면 D:\tmp\tools_test 는 지워도 됨(이 확인용으로 새로 만든 것).
 
+### P40. 저장소 검토 21회차: 이름 바꾼 공개본을 처음 쓰는 사람처럼 (클라우드 Fable 서브에이전트, 12-20, 읽기 전용, mid 4·low 6)
+- 잘 된 것: 공개본 pytest 1040 통과, CLI·init·check·GUI 가 floorsplat 이름, 옛 이름 파일·환경 변수 대체 동작.
+- 고침 (클라우드, 12-20): QUICKSTART·TECH_REPORT 의 "indoorgs 브랜치" 문장, "IndoorGS (CVPR" 인용도 그대로 둠, "an FloorSplat" → "a", 한국어 조사(는→은·로→으로 등, 뒤에 글자가 붙으면 안 바꿈), `--name` 검사, 심볼릭 링크 건너뜀·이름 덮어쓰기 거부, `INDOORGS_TOOLS` 를 Windows bat 만이 아니라 init 이 어디서나 읽음(옛 이름 대체 포함), legacy.py 의 내부 문서 언급 뺌. 팀원 표기: 코드 주석은 "team member", README 에 Team(@5undura·@sungjae127·@wwoo7). README 첫 화면 새로(배너·배지·소개·표·mermaid 흐름도).
+- **PC 할 일**: GUI 스크린샷 3장(`docs/img/gui_*.png`)에 옛 이름 "IndoorGS" 가 찍혀 있음 → 공개본(FloorSplat)으로 다시 찍기(합성 도면 "hall", 영어 UI 가 있으면 영어로).
+- 안 고침: localStorage 배경 설정 키 바뀜(사용자 한 명 설정 초기화뿐), UTF-16 문서(없음), "Indoorgs" 같은 다른 대소문자(없음, 남으면 보고됨).
+
 ### P39. 저장소 검토 20회차: Caspar 재개·이름 바꾸기 목록 (709bafe, 3a8eeeb) (클라우드 Fable 서브에이전트, 12-20, 읽기 전용, high 1·mid 2·low 3, high 는 fake_colmap 으로 3가지 재현)
 - 고침 (클라우드, 12-20): (high) 거절된 Caspar 결과가 `full/ba2` 에 남고, 그 뒤 Ceres 가 실패·취소되면 다음 실행이 BA 없이 그것을 씀 → Caspar 는 `<단계>_caspar` 에 쓰고 검사 통과한 것만 ba2 로 옮김; (mid) 재투영 오차가 그대로인 결과(조용히 건너뜀)도 받던 것 → 자세가 하나도 안 바뀌면 거절; (mid) 입력 오차를 못 읽으면 아무 결과나 받던 것 → 둘 다 읽혀야 받음, 아니면 Ceres. `analyzer_reproj` 는 실패·취소·nan·inf 를 None/취소로, `1e-05` 도 읽음; (low) 재개하면 "이후 Ceres" 를 잊던 것 → `full/ba_progress.json`; (low) ARM 기계에서 init 이 get-tools 를 권하던 것 → x86-64 일 때만. 회귀 테스트 6개(옛 코드에서 5개 실패 확인).
 - **이름 바꾸기 목록 (FloorSplat, R1)**: 내보낸 파일 안에 `indoorgs` 1,039·`IndoorGS` 114·`INDOORGS` 33 곳. 권고: 이 저장소는 `indoorgs` 로 두고 **export_public.py 안에서 기계적으로 바꿈**(검토자 시험: 169 파일, 공개본 pytest 1026 통과·3 실패 = .bat 의 CRLF 를 텍스트 쓰기로 잃은 시험 코드 탓 → 바이트로 바꿔야). 바꾸면 안 되는 것: "IndoorGS, CVPR 2025" 인용(trainers/prep.py, CHANGELOG). 공개 전 이 저장소에 넣을 호환: 옛 `indoorgs_poses.json`·`indoorgs_depth.npz` 를 읽기(LingBot 몇 시간 재실행 방지), `~/.indoorgs` 대체 경로, `INDOORGS_VRAM_GB`·`INDOORGS_TOOLS`·`INDOORGS_HOME` 대체 이름. 쿠키·헤더·localStorage·import 이름은 호환 필요 없음(공개한 적 없음). 이 옛 이름 글자는 기계 치환에 안 걸리게 써야 함.

@@ -1,46 +1,71 @@
-# IndoorGS
+<p align="center">
+  <img src="docs/img/banner.svg" alt="IndoorGS: indoor walkthrough videos to one building-wide 3D Gaussian Splatting model" width="100%">
+</p>
 
-Turn indoor walkthrough videos or photo sets — one capture per corridor or room — into **one building-wide 3D
-Gaussian Splatting PLY**, with the sections placed and joined automatically. No floor plan, special camera or
-capture rig is required. Built for hard indoor scenes: white walls, dark rooms,
-look-alike corridors. Output is meant for VR (Unity) and web viewers.
+<p align="center">
+  <a href="https://github.com/5undura/FloorSplat/actions/workflows/tests.yml"><img src="https://github.com/5undura/FloorSplat/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776ab" alt="Python 3.10-3.13">
+  <img src="https://img.shields.io/badge/status-alpha-orange" alt="alpha">
+</p>
+
+<p align="center">
+  <a href="docs/QUICKSTART.md">Quick start</a> ·
+  <a href="docs/USAGE_EN.md">GUI guide</a> ·
+  <a href="docs/CAPTURE.md">How to film</a> ·
+  <a href="docs/SETTINGS.md">Settings</a> ·
+  <a href="docs/TECH_REPORT_EN.md">Technical report</a> ·
+  <a href="docs/USAGE.md">한국어</a>
+</p>
+
+Walk through a building with a phone or a gimbal camera, one clip per corridor or room. IndoorGS registers each clip,
+places the pieces in one coordinate frame, joins them at the doorways and trains **one 3D Gaussian Splatting PLY of
+the whole floor**. No floor plan, special camera or capture rig is required, and nothing has to be placed by hand.
+It is built for the scenes that usually break photogrammetry: white walls, dark rooms and corridors that all look alike.
+The output is meant for VR (Unity) and web viewers.
 
 > **Status: alpha (0.1.0).** Validated end to end on one building (two separate captures, 5–6 sections,
 > ~7,200 images) on Windows with an RTX 5090 / 5070. Linux runs the test suite (fake tools) but has not done a
 > full real run. Phone video, photo folders and projects without a floor plan are supported but so far tested only
 > on synthetic data. Expect rough edges and please report them.
 
-Windows GUI guide: [docs/USAGE_EN.md](docs/USAGE_EN.md) · 한국어: [docs/USAGE.md](docs/USAGE.md) · Technical report: [docs/TECH_REPORT_EN.md](docs/TECH_REPORT_EN.md) (한국어 [docs/TECH_REPORT.md](docs/TECH_REPORT.md)) ·
-개발 과정 [docs/RND_HISTORY.md](docs/RND_HISTORY.md)
+<p align="center">
+  <img src="docs/img/gui_3_result.png" alt="Local web UI showing the merged building" width="80%">
+  <br><sub>The local web UI: import a plan (optional), add clips, run, and inspect the merged building.</sub>
+</p>
 
-## What it does
+## Why IndoorGS
 
+| | |
+|---|---|
+| **No floor plan needed** | Each section is levelled, put on the floor and scaled from camera height. A plan or walking route, if you have one, is used only as a weak hint. |
+| **Automatic assembly** | Sections are matched where they meet (doorways), aligned with a checked similarity transform and refined in one bundle adjustment over all images. |
+| **Whole-building training** | Every image is trained in building coordinates at once, which removes the door "curtains" and see-through walls that appear when separately trained pieces are merged. |
+| **Robust on white walls** | Two-pass COLMAP with pair verification, fold detection, revisit refinement and recovery of dropped frames. |
+| **Checked and resumable** | A quality report (`qa.json`, `report.html`) flags NaNs, translucency and door fog; finished stages are skipped and `--rerun` keeps old results. |
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[videos / photos] --> B[extract]
+  B --> C["register<br/>(COLMAP)"]
+  C --> D[diagnose]
+  D --> E["train per section<br/>(Brush)"]
+  E --> F[merge]
+  F --> G["link<br/>joint SfM + bundle adjustment"]
+  G --> H["joint<br/>train the whole building"]
+  H --> I[qa + report]
 ```
-videos / photos ─► extract ─► register (COLMAP) ─► diagnose ─► train per section (Brush)
-       ─► merge ─► link (joint SfM + bundle adjustment) ─► joint (train the whole building) ─► qa ─► report
-```
 
-- **Robust registration for white walls**: with a floor plan and rough walking route (weak priors), two-pass COLMAP
-  with pair verification, fold detection, revisit refinement and recovery of dropped frames. Without them, one plain
-  COLMAP pass; if only part of a section registers, the log, report and qa say so.
-- **No floor plan needed**: each section is levelled, put on the floor (z = 0) and scaled from camera height; the
-  next section is attached to an earlier one by matching photos where the captures overlap.
-- **Automatic building assembly (link)**: matches images where sections meet (doorways), aligns each section with a
-  checked similarity transform (retries when a fit looks wrong), and runs one bundle adjustment over all images.
-  No manual placement.
-- **Whole-building training (joint)**: trains every image in building coordinates at once, starting from the
-  per-section results. This removes the door "curtains" and see-through walls that appear when separately trained
-  sections are merged.
-- **Quality check (qa)**: NaN/inf, splat budget, translucency, door fog, link warnings → `qa.json`.
-- **Resumable and safe**: finished stages are skipped; `--rerun <stage>` keeps previous results.
-- Local web UI (floor plan import from DXF/SVG/photo, route drawing, run, results), Windows double-click scripts.
+## Results
 
 Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TECH_REPORT_EN.md)):
 
 | | held-out PSNR | note |
 |---|---|---|
 | per-section training + merge (best tuned) | 27.99 | manual placement |
-| IndoorGS pipeline (link + joint, automatic) | 29.23 | same quality as the best hand-built result (29.19) |
+| IndoorGS (link + joint, automatic) | 29.23 | same quality as the best hand-built result (29.19) |
 | second capture, no manual placement | +0.69 dB vs hand layout | +2.43 dB near doors |
 
 ## Requirements
@@ -92,6 +117,11 @@ labels and floor plans. It ships scenes, not a tool for capturing your own build
 `experiments/interiorgs/walk.py` renders overlapping walkthroughs from one of its scenes and scores IndoorGS's
 plan-free placement against the true camera route. The dataset is for non-commercial research only and may not be
 redistributed; download it yourself from Hugging Face after accepting its terms, and cite it if you publish results.
+
+## Team
+
+IndoorGS is made by [@5undura](https://github.com/5undura),
+[@sungjae127](https://github.com/sungjae127) and [@wwoo7](https://github.com/wwoo7).
 
 ## Development
 

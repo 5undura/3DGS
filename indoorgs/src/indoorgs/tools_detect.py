@@ -124,6 +124,10 @@ def find_tools(search_roots=(), env: dict | None = None, use_path: bool = True,
     roots: list[tuple[Path, bool, str]] = []
     if use_common:
         roots += [(r, kw, "common") for r, kw in common_roots(env)]
+    from . import legacy                     # <PREFIX>_TOOLS: extra search folders (os.pathsep separated), any OS
+    extra = next((env[n] for n in (legacy.ENV_PREFIX + "TOOLS", legacy.OLD_ENV_PREFIX + "TOOLS")
+                  if str(env.get(n, "")).strip()), "")
+    search_roots = [*search_roots, *(d.strip().strip('"') for d in extra.split(os.pathsep) if d.strip())]
     roots += [(Path(r).resolve(), False, "search") for r in search_roots if r]   # absolute (written to project.yaml)
     for root, keyword_only, source in roots:
         if not root.is_dir():

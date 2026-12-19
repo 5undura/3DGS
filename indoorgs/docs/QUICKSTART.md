@@ -39,7 +39,7 @@ folder that is already there. (Windows without a terminal: `indoorgs\.venv\Scrip
 | Brush | 0.3.0 | github.com/ArthurBrussee/brush releases (`brush_app.exe` / `brush_app`) |
 
 Or put them anywhere yourself. `C:\tools\...`, `~/tools`, `/opt`, `~/.local/bin` or a folder on PATH is found
-automatically. Other folders: pass `--search <folder>`, or on Windows set the environment variable `INDOORGS_TOOLS`
+automatically. Other folders: pass `--search <folder>`, or set the environment variable `INDOORGS_TOOLS`
 to that folder.
 
 Linux is **experimental**: the test suite runs there, but a full real run has not been done yet, and COLMAP with CUDA

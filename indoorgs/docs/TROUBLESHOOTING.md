@@ -7,7 +7,7 @@ same command with `--debug` to get the full traceback, and include it when you o
 
 | Symptom | Fix |
 |---|---|
-| `colmap: not found` / `brush: not found` after `init` | Put the path in `project.yaml` under `tools:`, or run `indoorgs init <folder> --search <tools folder>` / set `INDOORGS_TOOLS` (Windows). Linux names searched: `colmap`, `brush_app`. |
+| `colmap: not found` / `brush: not found` after `init` | Put the path in `project.yaml` under `tools:`, or run `indoorgs init <folder> --search <tools folder>` / set `INDOORGS_TOOLS` (folders separated by `;` on Windows, `:` elsewhere). Linux names searched: `colmap`, `brush_app`. |
 | `check` says COLMAP version is not 4.2.1 | Other versions may name options differently. Use 4.2.1 if a stage fails with an unknown-option error. |
 | `check` says Brush version is not 0.3.0 / `missing options` | Brush renamed options after 0.3.0 (e.g. `--total-steps`). Use the 0.3.0 release. |
 | `python` opens the Microsoft Store (Windows) | Settings → Apps → App execution aliases → turn off python. Or install from python.org with "Add to PATH". |

@@ -66,3 +66,14 @@ def test_lingbot_depth_store_old_name_is_read(monkeypatch, tmp_path):
     monkeypatch.setattr(xp, "DEPTH_STORE", "newname_depth.npz")
     got = xp.read_lingbot_depth(tmp_path)
     assert got.names == ["a.jpg"]
+
+
+def test_tools_env_adds_search_folders(tmp_path):
+    from indoorgs import legacy, tools_detect as td
+    d = tmp_path / "t" / "brush"
+    d.mkdir(parents=True)
+    exe = d / ("brush_app.exe" if td.os.name == "nt" else "brush_app")
+    exe.write_text("")
+    exe.chmod(0o755)
+    found = td.find_tools(env={legacy.ENV_PREFIX + "TOOLS": str(tmp_path / "t"), "PATH": ""}, use_common=False)
+    assert any(c.path == str(exe.resolve()) for c in found["brush"])

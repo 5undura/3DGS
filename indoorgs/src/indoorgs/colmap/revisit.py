@@ -3,7 +3,7 @@ only.
 
 Corridor 1 real video (docs/RESULT_5070_CORRIDOR12.md 3-4): pair verification deleted all distant pairs of images
 without a pass-1 reference pose (20,491 of 43,859 "no reference"), so the two visits were placed 15~20 cm apart
-= doubled fire hydrant / evacuation map. PSNR and diagnose passed. Ported from the teammate script
+= doubled fire hydrant / evacuation map. PSNR and diagnose passed. Ported from a team member's script
 experiments/real_corridor12/1_refine_poses.py:
 
   select   re-check distant pairs in db.db (more than seq_keep apart in name order) with the pass-2 model. If at least

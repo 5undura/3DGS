@@ -199,7 +199,7 @@ OPT_MAPPER_GPU = "--Mapper.ba_use_gpu"                         # option_manager.
 OPT_MAPPER_SEED = "--Mapper.random_seed"
 OPT_GLOBAL_SEED = "--GlobalMapper.random_seed"   # checked with -h on PC (COLMAP 4.2.1, 11-29)
 OPT_MAPPER_IMAGE_LIST = "--Mapper.image_list_path"   # checked with -h on PC (COLMAP 4.2.1, 11-29)
-# Revisit refinement (point_triangulator·bundle_adjuster). Exactly the options a teammate actually ran with COLMAP 4.2.1
+# Revisit refinement (point_triangulator·bundle_adjuster). Exactly the options a team member actually ran with COLMAP 4.2.1
 # on the RTX 5070 PC (experiments/real_corridor12/1_refine_poses.py iterate,
 # 12-01, corridor 1 6 iterations about 25 min). No other names used
 OPT_TRI_CLEAR = "--clear_points"
@@ -1604,7 +1604,7 @@ class Register(Stage):
             tri, ba = work / f"it{k}_tri", work / f"it{k}_ba"
             tri.mkdir()
             ba.mkdir()
-            # triangulation angle error (deg): as in teammate's script
+            # triangulation angle error (deg): as in a team member's script
             ang = 4 if e >= 60 else 3 if e >= 30 else 2
             ev = f"{e:g}"
             r = colmap(CMD_TRIANGULATOR, "--database_path", dbr, "--image_path", p.frames, "--input_path", cur,

@@ -1,6 +1,6 @@
 """Names that carry the product name, and how the pre-rename spellings are still read.
 
-The public release is renamed mechanically when it is exported (ROADMAP R1, FABLE_QUEUE P39). The OLD_* spellings
+The public release was renamed from IndoorGS mechanically. The OLD_* spellings
 below are split so that pass leaves them as they are: a project made before the rename keeps its LingBot poses and
 depth (hours of work), and a PC keeps its trust list, GUI token and environment variables. Files are always written
 under the current name; only reading falls back. Before the rename both spellings are the same and nothing changes.

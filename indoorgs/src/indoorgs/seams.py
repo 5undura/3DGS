@@ -1,6 +1,6 @@
 """Merge seams: floor leveling, yaw, seam shift, section split (used by stages/merge.py).
 
-Generalizes, independent of location, the manual corrections a teammate made on the 12-01 real-video
+Generalizes, independent of location, the manual corrections a team member made on the 12-01 real-video
 corridors 1 and 2 (docs/RESULT_5070_CORRIDOR12.md 3-5, 3-6; experiments/real_corridor12/4_align_corridor1.py,
 5_partition_merge.py). What happened then: even after the floor plan wall transform + door ICP, corridor 1 was
 rotated 4.9 deg, the seam was off by over 1 m, and the floor tilted 12 cm / 0.4 deg.
@@ -12,25 +12,25 @@ All coordinates are floor plan (building) coordinates, z up, meters. Points are 
 
 1) Floor leveling level_floor: per 0.5 m cell, the height peak within 'that cell's plan room floor_z ± 0.45 m'
    (>= 40% of the cell's points within ±3 cm) is taken as floor, and a plane is robustly fitted to per-cell
-   (height - floor_z) (same as the teammate's floor_plane; only cell size and thresholds generalized).
+   (height - floor_z) (same as a team member's floor_plane; only cell size and thresholds generalized).
    If the cells form a single line (corridor width < 0.5 m spread), only the lengthwise tilt.
    Corrected only when tilt <= max_tilt and height <= max_dz.
 2) Yaw yaw_to_plan: wall-height points (floor + 0.4..1.9 m) are split into 0.5 m cells, 2D PCA per cell ->
    peak of the direction histogram of elongated cells (wall pieces) = the section's dominant wall direction.
    Rotate by the difference to the nearest floor plan room polygon edge direction (length-weighted peaks)
    (<= max_yaw). If two sections both match the floor plan, they match each other. Pivot = center of the
-   overlap with already placed sections (seam) (so the seam moves less, same idea as the teammate's PIVOT),
+   overlap with already placed sections (seam) (so the seam moves less, same idea as a team member's PIVOT),
    otherwise the section center.
 3) Seam shift seam_shift: the horizontal slice of the wall-height points above becomes a 2 cm occupancy image,
    and the parts within max_shift + 0.5 m of already placed sections are 2D cross-correlated (FFT).
    Each dominant wall axis (u, v) is shifted only when its peak is distinct (if only a long corridor overlaps,
-   the lengthwise axis is undetermined -> 0). Generalizes the teammate's two hand-picked wall lines
+   the lengthwise axis is undetermined -> 0). Generalizes a team member's two hand-picked wall lines
    (south wall y, end wall x) to the whole image. Height (z) is set only by 1) (ICP height is not used).
 4) Split split_owner: each splat is kept only by 'the section whose camera centers (registered capture positions)
-   are horizontally closer' (teammate's method; the teammate drew the walked space as boxes by hand -> here
+   are horizontally closer' (a team member's method; a team member drew the walked space as boxes by hand -> here
    camera centers). Where the distance difference to the nearest section is within band (seam), the section with
    more viewpoints 'looking at' the spot (within horizontal VIEW_RADIUS, horizontal FOV ±VIEW_HALF_DEG, thinned
-   to one per 25 cm x 45 deg cell) takes it (assumption: more views train better; automates the teammate giving
+   to one per 25 cm x 45 deg cell) takes it (assumption: more views train better; automates a team member giving
    the rectangular seam area to corridor 1, which rendered sharper). On a tie, the closer one.
    bias[section] (m) is added to that section's distance (negative = that section takes more; manual correction).
 """
@@ -43,7 +43,7 @@ import numpy as np
 
 from .fillcore import align
 
-OPAQUE = 0.7             # minimum splat opacity used for fitting (same as teammate's 4_align)
+OPAQUE = 0.7             # minimum splat opacity used for fitting (same as a team member's 4_align)
 MAX_POINTS = 1_500_000   # max points used for fitting (above this, sampled with a fixed seed)
 WALL_Z = (0.4, 1.9)      # wall slice height (above floor, m): excludes floor, ceiling, below furniture
 VIEW_RADIUS = 4.0        # split: only cameras within this horizontal distance count as 'viewing cameras' (m)

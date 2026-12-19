@@ -124,7 +124,7 @@ class RegisterCfg:
     # heading) and keep folded 84~87 -> off by default. Double images from deleted pairs are fixed by revisit refinement
     # (seed 1 old method 20 cm -> 0.2 cm)
     verify_unknown_max_m: float = 0.0
-    # Revisit refinement (pair_verify flow, after pass 2. colmap/revisit.py, teammate's
+    # Revisit refinement (pair_verify flow, after pass 2. colmap/revisit.py, a team member's
     # experiments/real_corridor12/1_refine_poses.py). Re-select far pairs of db.db with the pass-2 model (same-feature
     # 3D offset < refine_max_offset_m means same place; above it, a similar-looking other place, dropped) ->
     # db_refine.db -> repeat point_triangulator + bundle_adjuster at tolerances refine_schedule px (intrinsics fixed) ->

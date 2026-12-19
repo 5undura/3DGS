@@ -41,7 +41,10 @@ CLONE = [("git clone -b indoorgs https://github.com/5undura/3DGS.git && cd 3DGS/
          ("Get the code first (the package is on the `indoorgs` branch, in the `indoorgs/` folder):",
           "Get the code first:"),
          ("git clone -b indoorgs https://github.com/5undura/3DGS.git", "git clone {url}"),
-         ("cd 3DGS/indoorgs", "cd {name}")]
+         ("cd 3DGS/indoorgs", "cd {name}"),
+         ("Get the code (the package is on the `indoorgs` branch, in the\n`indoorgs/` folder):", "Get the code:"),
+         ("- Code covered: `indoorgs` branch (after 06e417b)", "- Code covered: release 0.1.0"),
+         ("- 대상 코드: `indoorgs` 브랜치 (06e417b 이후)", "- 대상 코드: 0.1.0")]
 LINK = re.compile(r"\]\((?!https?:|mailto:|#)([^)\s]+?)(?:#[^)]*)?\)")
 
 
@@ -137,7 +140,12 @@ def rewrite_clone(dst: Path, url: str) -> None:
 # public name (ROADMAP R1, FABLE_QUEUE P39): the research repo keeps `indoorgs`; the copy is renamed here, byte for byte
 # (keeps the CRLF of the .bat files). The other "IndoorGS" (CVPR 2025 paper) is cited, not renamed. legacy.py spells
 # the old names split ("indoor" + "gs") so this pass leaves them and old projects stay readable.
-RENAME = [(rb"IndoorGS(?!,? CVPR)", "{Title}"), (rb"INDOORGS", "{UPPER}"), (rb"indoorgs", "{lower}")]
+CITED = rb"IndoorGS(?=,? \(?CVPR)"
+RENAME = [(rb"\b([Aa])n IndoorGS(?!,? \(?CVPR)", rb"\1 {Title}"),        # "an IndoorGS" -> "a FloorSplat"
+          (rb"IndoorGS(?!,? \(?CVPR)", rb"{Title}"), (rb"INDOORGS", rb"{UPPER}"), (rb"indoorgs", rb"{lower}")]
+# Korean particles after a name ending in a consonant (FloorSplat): 는->은, 가->이, 를->을, 와->과, 로->으로
+PARTICLES = {"는": "은", "가": "이", "를": "을", "와": "과", "로": "으로"}
+NAME_RX = re.compile(r"[a-z][a-z0-9_]*")
 TITLES = {"floorsplat": "FloorSplat"}
 
 
@@ -145,10 +153,21 @@ def rename_product(dst: Path, new: str) -> tuple[int, list[str]]:
     """indoorgs/IndoorGS/INDOORGS -> new in every file's text and in file and folder names. Returns (files changed,
     lines that still name the old product other than the cited paper)."""
     title = TITLES.get(new, new[:1].upper() + new[1:])
-    subs = [(re.compile(pat), rep.format(Title=title, UPPER=new.upper(), lower=new).encode()) for pat, rep in RENAME]
+    if not NAME_RX.fullmatch(new):
+        raise ValueError(f"--name must be a Python package name (lower case, digits, _): {new!r}")
+    fill = {b"{Title}": title.encode(), b"{UPPER}": new.upper().encode(), b"{lower}": new.encode()}
+    subs = []
+    for pat, rep in RENAME:
+        for k, v in fill.items():
+            rep = rep.replace(k, v)
+        subs.append((re.compile(pat), rep))
+    if title[-1:].lower() not in "aeiouy":       # Korean particle right after the new name; not when a syllable follows
+        for a, b in PARTICLES.items():
+            subs.append((re.compile(re.escape(title.encode()) + rb"( ?)" + a.encode() + rb"(?![\xea-\xed])"),
+                         title.encode() + rb"\1" + b.encode()))
     changed = 0
     for f in sorted(dst.rglob("*")):
-        if not f.is_file():
+        if not f.is_file() or f.is_symlink():
             continue
         b = f.read_bytes()
         if b"\0" in b[:8192]:                    # binary (images, npz)
@@ -164,12 +183,14 @@ def rename_product(dst: Path, new: str) -> tuple[int, list[str]]:
         for old, rep in (("IndoorGS", title), ("INDOORGS", new.upper()), ("indoorgs", new)):
             name = name.replace(old, rep)
         if name != p.name:
+            if p.with_name(name).exists():
+                raise FileExistsError(f"rename would overwrite {p.with_name(name)}")
             p.rename(p.with_name(name))
     left = []
     for f in sorted(dst.rglob("*")):
         if f.is_file() and b"\0" not in f.read_bytes()[:8192]:
             for i, line in enumerate(f.read_bytes().decode("utf-8", "replace").splitlines(), 1):
-                if re.search(r"indoorgs", line, re.I) and not re.search(r"IndoorGS,? CVPR", line):
+                if re.search(r"indoorgs", re.sub(CITED.decode(), "", line), re.I):
                     left.append(f"{f.relative_to(dst)}:{i}: {line.strip()[:120]}")
     return changed, left
 
@@ -201,6 +222,9 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):     # Korean Windows console (cp949) cannot print every hit line
         sys.stdout.reconfigure(errors="replace")
+    if not NAME_RX.fullmatch(a.name):
+        print(f"--name must be a Python package name (lower case, digits, _): {a.name}", file=sys.stderr)
+        return 1
     dst = Path(a.target).resolve()
     if dst.exists() and any(dst.iterdir()):
         print(f"target is not empty: {dst}", file=sys.stderr)
