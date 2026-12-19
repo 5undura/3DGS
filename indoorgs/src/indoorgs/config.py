@@ -735,6 +735,10 @@ class LinkCfg:
     # room3 -46 deg). false: camera contacts only
     plan_doors: bool = True
     ba_gpu: bool = False              # COLMAP 4.2.1 Windows build: Ceres without CUDA, no effect
+    # ceres | caspar. caspar: GPU bundle adjustment in COLMAP 4.1+ builds made with CASPAR_ENABLED (not the official
+    # Windows zip). The docs report 10-100x faster than Ceres CUDA on large problems; not yet measured here. A COLMAP
+    # without it falls back to Ceres for that step. Not part of the result (switching does not redo a finished link)
+    ba_backend: str = "ceres"
     # warn (report, qa) when a section moved more than this from the start placement
     warn_shift_m: float = 1.0
     warn_yaw_deg: float = 5.0
@@ -843,6 +847,7 @@ _ENUMS = {
     ("fill", "walls"): {None, *FILL_WALLS},
     ("fill", "wall_judge"): {"novel", "train"},
     ("joint", "layout"): {"link", "merge"},
+    ("link", "ba_backend"): {"ceres", "caspar"},
     ("joint", "init"): {"parts", "points"},
 }
 

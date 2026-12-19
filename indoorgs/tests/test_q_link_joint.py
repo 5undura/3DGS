@@ -585,3 +585,42 @@ def test_qa_partly_registered_section(tmp_path):
         json.dumps({"registered": {"images": 90, "frames": 100, "frac": 0.9, "pieces": [90], "split": False}}))
     Qa().run(StageContext(pr, None, None, lambda m: None))
     assert "registration" not in json.loads(pr.qa_json.read_text())["gates"]
+
+
+def test_link_caspar_backend_and_fallback(tmp_path, monkeypatch):
+    """link.ba_backend caspar: bundle_adjuster gets --BundleAdjustment.backend CASPAR; a COLMAP built without Caspar
+    fails that call -> the same step on Ceres, and Caspar is not tried again. Not part of the result."""
+    from indoorgs.stages.link import Link, LINK_SKIP
+    for fails in (False, True):
+        pr = make_two_sections(tmp_path / f"p{fails}")
+        y = pr.root / "project.yaml"
+        y.write_text(y.read_text(encoding="utf-8").replace("link:\n  min_reg: 5", "link:\n  min_reg: 5\n  ba_backend: caspar"),
+                     encoding="utf-8")
+        pr = Project(pr.root)
+        calls, ba_cmds = [], []
+        inner = fake_colmap(pr, calls)
+
+        def run(cmd, log_file=None, **kw):
+            cmd = [str(c) for c in cmd]
+            if cmd[1] == "bundle_adjuster":
+                ba_cmds.append(cmd)
+                if fails and "CASPAR" in cmd:
+                    return ToolResult(1, ["unknown backend CASPAR"])
+            return inner(cmd, log_file=log_file, **kw)
+        monkeypatch.setattr("indoorgs.colmap.runner.run", run)
+        res = Link().run(StageContext(pr, None, None, lambda m: None))
+        assert res.ok, res.message
+        rep = json.loads(pr.link_json.read_text())
+        assert np.allclose(np.array(rep["sections"]["room"]["matrix_4x4"]), TRUE_ROOM, atol=1e-5)
+        with_caspar = ["--BundleAdjustment.backend" in c and "CASPAR" in c for c in ba_cmds]
+        if fails:
+            assert with_caspar == [True, False, False] and rep["ba_backend"] == ["ceres", "ceres"]
+        else:
+            assert with_caspar == [True, True] and rep["ba_backend"] == ["caspar", "caspar"]
+    assert "ba_backend" in LINK_SKIP
+
+
+def test_link_ba_backend_validated(tmp_path):
+    (tmp_path / "project.yaml").write_text("sections:\n  - {name: a, video: a.mp4}\nlink: {ba_backend: cuda}\n", encoding="utf-8")
+    with pytest.raises(Exception, match="ba_backend"):
+        Project(tmp_path)

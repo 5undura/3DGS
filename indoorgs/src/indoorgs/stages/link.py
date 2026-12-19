@@ -84,7 +84,8 @@ def opts_from(cfg) -> sfm_link.LinkOpts:
     return sfm_link.LinkOpts(ref=lc.ref, contact_m=lc.contact_m, door_radius=lc.door_radius, room_radius=lc.room_radius,
                              max_cross_a=lc.max_cross_a, max_cross_b=lc.max_cross_b, covis_k=lc.covis_k,
                              fixed_radius=lc.fixed_radius, max_image_size=lc.max_image_size, min_reg=lc.min_reg,
-                             broad_fallback=lc.broad_fallback, ba_gpu=lc.ba_gpu, keep_work=lc.keep_work)
+                             broad_fallback=lc.broad_fallback, ba_gpu=lc.ba_gpu, ba_backend=lc.ba_backend,
+                             keep_work=lc.keep_work)
 
 
 def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
@@ -113,7 +114,7 @@ def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
     return out, notes
 
 
-LINK_SKIP = ("enabled", "keep_work", "warn_shift_m", "warn_yaw_deg", "warn_scale")   # not part of the result
+LINK_SKIP = ("enabled", "keep_work", "warn_shift_m", "warn_yaw_deg", "warn_scale", "ba_backend")   # not part of the result
 
 
 class Link(Stage):

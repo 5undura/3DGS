@@ -5,6 +5,11 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Faster link (12-19)
+- `link.ba_backend: caspar` (off by default): the whole-building bundle adjustment can use COLMAP's GPU backend
+  Caspar (COLMAP 4.1+ builds made with Caspar; the official Windows zip is not). A COLMAP without it falls back to
+  Ceres. Not yet measured on real data.
+
 ### Easier install (12-18)
 - NOTICE: the splat-repair commit the adapted code comes from and its NOTICE text; licenses of the pip packages
   (opencv-python wheels bundle FFmpeg under LGPL-2.1).

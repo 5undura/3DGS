@@ -184,6 +184,12 @@
 - 965ba73: TOOLS_PIN 의 COLMAP 4.2.1·Brush 0.3.0 zip 을 받아 SHA256 확인 뒤 풂. 클라우드는 가짜 다운로드로만 시험함.
 - 할 일: 새 빈 폴더로 `indoorgs get-tools --dest D:\tmp\tools_test` (C:\tools 는 건드리지 않게). 확인할 것: (1) 두 zip 의 SHA256 ok 줄, (2) 출력 경로가 `colmap-4.2.1\...\COLMAP.bat`·`brush-0.3.0\...\brush_app.exe`, (3) 그 경로로 `indoorgs check` 가 버전 ok, (4) 한 번 더 실행하면 "already exists (kept)" 만 나오고 다시 받지 않음. 끝나면 D:\tmp\tools_test 는 지워도 됨(이 확인용으로 새로 만든 것).
 
+### P37. link 를 GPU BA(Caspar)로 — PC 확인 요청 (클라우드, 12-19, 코드 들어감, 기본 끔)
+- 배경: link 8시간의 대부분이 CPU bundle_adjuster. COLMAP 4.1+ 에 GPU BA 백엔드 **Caspar** (`--BundleAdjustment.backend CASPAR`)가 들어왔고 공식 문서는 Ceres CUDA 보다 10~100배 빠르다고 함. 제한(PINHOLE·SIMPLE_RADIAL 만, 위치 제약 없음, refine_focal = refine_extra)이 link 의 BA(왜곡 편 PINHOLE, 내부값 고정)와 정확히 맞음.
+- 문제: **공식 4.2.1 Windows zip 은 CASPAR_ENABLED 꺼진 빌드**(build-windows.yml 에 옵션 없음, CMake 기본 OFF). 받을 수 있는 곳: 제3자 빌드 lyehe/build_gpu_colmap (Windows CUDA+Caspar zip, SHA256SUMS 있음) 또는 vcpkg `colmap[cuda,caspar]` 직접 빌드. 둘 다 **사용자 허락 필요**(시스템 소프트웨어·비공식 바이너리).
+- 코드: `link.ba_backend: caspar` (기본 ceres). CASPAR 로 실패하면 그 단계를 Ceres 로 다시, 이후 Ceres 만. link.json `ba_backend` 에 실제 쓴 것. 결과 설정이 아니라서 바꿔도 끝난 link 를 다시 돌리지 않음.
+- PC 할 일 (허락 받은 뒤): (1) Caspar 빌드에서 `colmap bundle_adjuster -h` 에 `--BundleAdjustment.backend` 있는지, (2) 5차 link 의 full BA 만 같은 입력으로 Ceres vs Caspar: 시간, model_analyzer 재투영 오차, 구간 배치 차이(m·도), f32 정밀도라 차이가 cm 이하인지.
+
 ### P36. 저장소 검토 18회차: three.js·합성 layout·NOTICE·번역 (2c0bbf6, a8331d3, 1f885db, d88621b) (클라우드 Fable 서브에이전트, 12-19, 읽기 전용, low 8건)
 - 판정: high/mid 없음. three.js 는 npm 원본과 바이트 동일, import map·export·wheel 정상.
 - 고침 (클라우드, 12-19, 8건 모두): `synthetic_v4` 가 너무 쉬움(기울기·y 이동·반올림 없음) → 작은 x 기울기, y 이동, 행렬 6자리·scale 5자리 반올림; `up_axis` 두 문구를 따로 검사; docstring "+y"; NOTICE·README 에 LingBot-Map **2.0** CC BY-NC 4.0, LichtFeld GPL-3.0, COLMAP 바이너리의 묶음 라이브러리 구절; shim "결과는 같아야 함" 뜻 살림; `.gitattributes` 로 vendor 파일 CRLF 변환 막고 테스트에 sha256 고정; GUI 가 `.js` 를 text/javascript 로 등록(일부 Windows 레지스트리가 text/plain → 모듈 스크립트 거부, 재현은 못 함).

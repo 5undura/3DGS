@@ -28,7 +28,7 @@
 | Q1 | 노출 보정(luma) 확인 후 joint 에 적용 | LighthouseGS, RESULT_PREP | 큐 8 → 2 |
 | Q2 | flat_seed 기본값 여부 | RESULT_PREP (비침 19.4 → 3.1%) | 큐 5·6 뒤 결정 |
 | Q3 | 도면 없는 방에도 벽 씨앗 | flat_seed 가 방에서는 꺼짐 | 구현됨 (walls.detect, 기본 끔), PC 검증 큐 10 |
-| Q4 | 정합 속도 (구간당 3~4 시간, link 8 시간). 다른 앱과 가장 큰 차이. LingBot 경로를 더 쉽게 켜고 검증 범위를 넓힌다 | TECH_REPORT | 조사 |
+| Q4 | 정합 속도 (구간당 3~4 시간, link 8 시간). 다른 앱과 가장 큰 차이. LingBot 경로를 더 쉽게 켜고 검증 범위를 넓힌다 | TECH_REPORT | 조사. link: `link.ba_backend: caspar` (COLMAP 4.1+ GPU BA, 기본 끔, 12-19) → PC 측정 대기 (FABLE_QUEUE P37) |
 | Q5 | 기하 정확도 지표 (Chamfer/F1)를 공개 데이터에서 | IndoorGS 논문 지표 | InteriorGS 토큰 대기 |
 
 ## 공개 데이터 후보 (라이선스 먼저 확인, 데이터는 커밋하지 않음)

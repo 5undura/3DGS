@@ -67,6 +67,7 @@ class LinkOpts:
     min_reg: int = 10
     broad_fallback: bool = True
     ba_gpu: bool = False              # BundleAdjustmentCeres.use_gpu (no effect without a CUDA Ceres)
+    ba_backend: str = "ceres"         # "caspar": --BundleAdjustment.backend CASPAR (GPU), Ceres again if it fails
     feature_gpu: bool = True
     # initial alignment sanity (final_v3 run 1: room3 fitted on 24 images spread 0.14 m -> -46 deg, x0.61, passed)
     min_spread_m: float = 0.5         # registered images must spread at least this (largest std of centres)
@@ -378,6 +379,9 @@ def _link(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+# COLMAP 4.1+ (colmap.github.io/faq.html "Use the Caspar GPU bundle adjustment backend"): CERES (default) | CASPAR.
+# TODO(PC): confirm with `colmap bundle_adjuster -h` on a Caspar build
+OPT_BA_BACKEND = "--BundleAdjustment.backend"
 TRI_ARGS = ["--refine_intrinsics", "0", "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0",
             "--Mapper.ba_refine_principal_point", "0"]
 
@@ -514,6 +518,23 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     ba_args = ["--BundleAdjustment.refine_focal_length", "0", "--BundleAdjustment.refine_principal_point", "0",
                "--BundleAdjustment.refine_extra_params", "0"] + (
         ["--BundleAdjustmentCeres.use_gpu", "1"] if opts.ba_gpu else [])
+    used: list[str] = []
+
+    def bundle_adjust(src: Path, dst: Path) -> None:
+        """Caspar (COLMAP 4.1+, GPU, only in builds made with CASPAR_ENABLED; the official 4.2.1 Windows zip has
+        it off) fits this step: PINHOLE cameras, intrinsics fixed (refine_focal = refine_extra, as Caspar needs),
+        no pose priors. A COLMAP without it fails -> the same step again on Ceres."""
+        if opts.ba_backend == "caspar" and "ceres" not in used:      # failed once -> Ceres for the rest
+            try:
+                col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args,
+                    OPT_BA_BACKEND, "CASPAR")
+                used.append("caspar")
+                return
+            except RuntimeError as e:
+                log(f"link: Caspar bundle adjustment failed ({e}); running it on Ceres instead")
+        col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args)
+        used.append("ceres")
+
     F = work / "full"
     if not (F / "ba2" / "images.bin").exists():
         write_init(F / "init", cur, lambda s, nm: True)
@@ -521,10 +542,10 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
             (F / d).mkdir(parents=True, exist_ok=True)
         col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "init",
             "--output_path", F / "tri1", "--clear_points", "1", *TRI_ARGS)
-        col("bundle_adjuster", "--input_path", F / "tri1", "--output_path", F / "ba1", *ba_args)
+        bundle_adjust(F / "tri1", F / "ba1")
         col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "ba1",
             "--output_path", F / "tri2", "--clear_points", "0", *TRI_ARGS)
-        col("bundle_adjuster", "--input_path", F / "tri2", "--output_path", F / "ba2", *ba_args)
+        bundle_adjust(F / "tri2", F / "ba2")
         if not opts.keep_work:
             for d in ("init", "tri1", "ba1", "tri2"):
                 shutil.rmtree(F / d, ignore_errors=True)
@@ -532,6 +553,8 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     # 6 gauge + report
     J = cm.read_model(F / "ba2")
     rep = gauge_and_report(J, S, start, ref, IA, C)
+    if used:                              # empty when the BA result was reused from an earlier run
+        rep["ba_backend"] = used
     out_model = work / "building" / "sparse" / "0"
     if out_model.exists():
         shutil.rmtree(out_model)
