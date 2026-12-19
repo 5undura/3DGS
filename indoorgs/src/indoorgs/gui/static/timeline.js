@@ -15,6 +15,8 @@ export function createTimeline(app) {
     rg.classList.toggle('hidden', !range);
     if (range) { rg.style.left = `${Math.min(100, range[0] / L * 100)}%`; rg.style.width = `${Math.max(0.6, Math.min(100, (range[1] - range[0]) / L * 100))}%`; }
     $('#tl-time').textContent = `${fmt(t)} / ${dur > 0 ? fmt(dur) : '?'}`;
+    track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', String(Math.round(L * 10) / 10));
+    track.setAttribute('aria-valuenow', String(Math.round(t * 10) / 10)); track.setAttribute('aria-valuetext', `${fmt(t)} of ${dur > 0 ? fmt(dur) : 'unknown length'}`);
     const pb = $('#tl-play'), paused = video.paused, want = paused ? 'play' : 'pause';
     if (pb.dataset.i !== want) { pb.innerHTML = icon(want); pb.dataset.i = want; pb.setAttribute('aria-label', paused ? 'Play' : 'Pause'); }
   }
@@ -42,8 +44,8 @@ export function createTimeline(app) {
     track.setPointerCapture(e.pointerId);
     const at = ev => { const r = track.getBoundingClientRect(); seek(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * len()); };
     at(e);
-    const mv = ev => at(ev), up = () => { track.removeEventListener('pointermove', mv); track.removeEventListener('pointerup', up); };
-    track.addEventListener('pointermove', mv); track.addEventListener('pointerup', up);
+    const mv = ev => at(ev), up = () => { track.removeEventListener('pointermove', mv); track.removeEventListener('pointerup', up); track.removeEventListener('pointercancel', up); };
+    track.addEventListener('pointermove', mv); track.addEventListener('pointerup', up); track.addEventListener('pointercancel', up);
   });
   $('#tl-play').onclick = () => togglePlay();
   $('#tl-mark').onclick = () => app.editor.setTool(app.editor.tool === 'mark' ? 'select' : 'mark');

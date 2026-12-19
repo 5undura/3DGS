@@ -1,6 +1,6 @@
 // Floor plan import: evacuation map photo / DXF / SVG -> auto draft -> on-screen review bar -> accept.
 // Scale is automatic; photo corners are optional (for accuracy). Backend /api/plan/import, /api/plan/wand
-import { toast, $, esc, T, rootHeader } from './util.js';
+import { api, apiFetch, toast, $, esc, T, rootHeader } from './util.js';
 import { fromJson, roomPoly, snap, r3, pointInPoly } from './model.js';
 
 const LOW = 0.6;
@@ -16,10 +16,8 @@ export function createImporter(app) {
     const fd = new FormData();
     fd.append('file', cur.file, cur.file.name);
     fd.append('options', JSON.stringify(opt));
-    const res = await fetch('/api/plan/import', { method: 'POST', headers: rootHeader(), body: fd });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(typeof j.detail === 'string' ? j.detail : `${res.status}`);
-    return j;
+    const res = await apiFetch('/api/plan/import', { method: 'POST', headers: rootHeader(), body: fd });
+    return res.json();
   }
 
   async function importFile(file) {
@@ -98,10 +96,9 @@ export function createImporter(app) {
     app.busy('Detecting room…');
     try {
       const s = P.j.plan.source;
-      const res = await fetch('/api/plan/wand', { method: 'POST', headers: { 'Content-Type': 'application/json', ...rootHeader() }, body: JSON.stringify({
+      const j = await api('/api/plan/wand', { method: 'POST', body: {
         source_file: P.j.source_file, corners: cur.opt.corners, size_m: s.size_m, px_per_m: s.px_per_m,
-        point: [w[0] - P.off[0], w[1] - P.off[1]], tol: 18 }) });
-      const j = await res.json(); if (!res.ok) throw new Error(j.detail || res.status);
+        point: [w[0] - P.off[0], w[1] - P.off[1]], tol: 18 } });
       const made = E.wandRooms(j, P.rooms, P.doors, P.off);
       for (const r of made) P.items[r.id] = { kind: j.kind, conf: j.conf };
       P.sel = made[0]?.id; view.redraw(); renderBar();
@@ -113,7 +110,7 @@ export function createImporter(app) {
   function renderBar() {
     const low = P.rooms.filter(r => P.items[r.id]?.conf < LOW).length, r = P.rooms.find(x => x.id === P.sel);
     const has = E.model.rooms.length > 0, it = r && P.items[r.id];
-    const sc = P.j.plan.source.scale;
+    const sc = P.j.plan.source.scale, sig = Number.isFinite(sc?.rel_sigma) && sc.rel_sigma > 0 ? sc.rel_sigma : 0.2;
     const none = !P.rooms.length;
     bar.innerHTML = `<div class="row1"><b>Floor plan draft</b><span class="small">${none ? '<span class="warn">No rooms found.</span>' : `${P.rooms.length} rooms · ${P.doors.length} doors`}
         ${P.j.auto_corners ? '<span class="muted">(perspective corrected)</span>' : ''}</span>
@@ -129,7 +126,7 @@ export function createImporter(app) {
       <div class="btnrow">${low ? `<button id="ib-low">Delete unsure rooms (${low})</button>` : ''}
         ${cur.kind === 'image' ? '<button id="ib-corners" title="Pick the four plan corners to straighten a photo taken at an angle">Pick corners</button>' : ''}</div>
       <details class="adv"><summary>Known size</summary>
-        <p class="small muted">Scale: ${sc && sc.source !== 'measured' ? `estimated (±${Math.round((sc.rel_sigma || .2) * 100)}%), refined from video` : 'measured'}</p>
+        <p class="small muted">Scale: ${sc && sc.source !== 'measured' ? `estimated (±${Math.round(sig * 100)}%), refined from video` : 'measured'}</p>
         <div class="form">${cur.kind === 'image' ? `<label>Plan width (m)</label><input type="number" step="0.1" id="ib-w" placeholder="optional">
           <label>Plan height (m)</label><input type="number" step="0.1" id="ib-h" placeholder="needs corners">
           <label>Pixels per metre</label><input type="number" step="1" id="ib-ppm" placeholder="auto">
@@ -195,9 +192,10 @@ export function createImporter(app) {
       pts.push([(e.clientX - r.left) * img.naturalWidth / r.width, (e.clientY - r.top) * img.naturalHeight / r.height]); paint();
     };
     $('#cp-reset').onclick = () => { pts.length = 0; paint(); };
-    $('#cp-cancel').onclick = () => box.classList.add('hidden');
+    $('#cp-cancel').onclick = closeCorners;
     $('#cp-go').onclick = () => {
-      box.classList.add('hidden');
+      if (!cur || !P || pts.length !== 4) { closeCorners(); return; }
+      closeCorners();
       cur.opt.corners = pts.map(p => p.map(Math.round)); delete cur.opt.size_m;
       endPreview(); make('Correcting perspective…');
     };
@@ -235,12 +233,16 @@ export function createImporter(app) {
       : 'Plan image set as background. Draw rooms with the Room tool (R) or the room wand (W).', 'ok');
     app.refreshGuide();
   }
+  // the corner picker belongs to the draft: it closes with it (review 12-19: Escape left it open, Apply then threw)
+  function closeCorners() { $('#corner-pick').classList.add('hidden'); const img = $('#cp-img'); img.onclick = null; }
+  const cornersOpen = () => !$('#corner-pick').classList.contains('hidden');
   function endPreview() { P = null; view.bg = null; E.setOverlay(null); app.applyBg(); }
   function cancel() {
+    closeCorners();
     endPreview(); bar.classList.add('hidden'); bar.innerHTML = '';
     if (cur?.url) URL.revokeObjectURL(cur.url);
     cur = null; app.refreshGuide();
   }
   const _render = renderBar;
-  return { importFile, cancel, active: () => !!P, show: () => bar.classList.remove('hidden'), _render };
+  return { importFile, cancel, active: () => !!P, cornersOpen, closeCorners, show: () => bar.classList.remove('hidden'), _render };
 }

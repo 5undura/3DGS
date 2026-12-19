@@ -1,6 +1,6 @@
 // Single-canvas editor: floor plan (rooms, doors) + per-section walking route and checkpoints + captured rooms (scope).
 // Formats in CONTRACT.md section 4 (plan.json, path.json, scope.json). Changes auto-save shortly after; Ctrl+Z undoes.
-import { api, toast, ask, icon, $, esc, T } from './util.js';
+import { api, apiFetch, toast, ask, icon, $, esc, T } from './util.js';
 import { fromJson, toJson, roomPoly, boxFloor, snap, r3, pointInPoly, nearestWall, Polyline } from './model.js';
 import { PlanView } from './view.js';
 
@@ -59,26 +59,38 @@ export function createEditor(app) {
   function restore(s) {
     const o = JSON.parse(s);
     E.model = fromJson(o.m);
-    if (o.sec && o.p) { E.paths[o.sec] = o.p; E.autoA[o.sec] = new Set(o.a.map(i => o.p.anchors[i]).filter(Boolean)); if (o.sec !== E.sec) app.selectSection(o.sec); E.dirtyPath.add(o.sec); }
-    E.sel = null; E.dirtyPlan = true; schedSave(); afterChange();
+    if (o.sec && o.p && app.sectionNames().includes(o.sec)) { E.paths[o.sec] = o.p; E.autoA[o.sec] = new Set(o.a.map(i => o.p.anchors[i]).filter(Boolean)); if (o.sec !== E.sec) app.selectSection(o.sec); markPath(o.sec); }
+    E.sel = null; markPlan(); schedSave(); afterChange();
   }
   E.undoAct = () => { if (!E.undo.length) { toast('Nothing to undo'); return; } E.redo.push(snapshot()); restore(E.undo.pop()); toast('Undo'); };
   E.redoAct = () => { if (!E.redo.length) return; E.undo.push(snapshot()); restore(E.redo.pop()); toast('Redo'); };
 
   // ---------- auto-save ----------
-  let tSave = 0;
-  function planChanged() { E.dirtyPlan = true; schedSave(); afterChange(); sched3d(); schedCheck(); }
-  function pathChanged() { if (E.sec) { if (P()?.stroke) autoAnchors(P()); E.dirtyPath.add(E.sec); } schedSave(); afterChange(); }
+  // Every edit bumps a revision; a save clears "dirty" only when no edit came in while its PUT was in flight
+  // (review 12-19: an edit made during a slow PUT was lost and showed "Saved"). Saves run one at a time.
+  let tSave = 0, planRev = 0;
+  const pathRev = {};
+  function markPlan() { E.dirtyPlan = true; planRev++; }
+  function markPath(name) { E.dirtyPath.add(name); pathRev[name] = (pathRev[name] || 0) + 1; }
+  function planChanged() { markPlan(); schedSave(); afterChange(); sched3d(); schedCheck(); }
+  function pathChanged() { if (E.sec) { if (P()?.stroke) autoAnchors(P()); markPath(E.sec); } schedSave(); afterChange(); }
   function schedSave() { app.saveState('Saving…'); clearTimeout(tSave); tSave = setTimeout(saveAll, 800); }
-  async function saveAll() {
+  let saving = null, queued = null;
+  function saveAll() {
+    if (!saving) { saving = saveOnce().catch(e => [e.message]).finally(() => { saving = null; }); return saving; }
+    if (!queued) queued = saving.then(() => { queued = null; return saveAll(); });   // one follow-up for every call made meanwhile
+    return queued;
+  }
+  async function saveOnce() {
     if (E.overlay) { app.saveState('Reviewing draft (not saved)'); return ['the draft on the plan is not accepted yet']; }
     const msgs = [];
     if (E.dirtyPlan) {
       if (!E.model.rooms.length) msgs.push('Plan not saved: no rooms');
       else {
         try {
+          const rev = planRev;
           const res = await api('/api/plan', { method: 'PUT', body: toJson(E.model) });
-          E.planExists = true; E.dirtyPlan = false; showIssues(res.issues || []);
+          E.planExists = true; if (rev === planRev) E.dirtyPlan = false; showIssues(res.issues || []);
           app.project.has_space = true;
         } catch (e) { msgs.push(e.message); }
       }
@@ -92,13 +104,15 @@ export function createEditor(app) {
         anchors: [...d.anchors].sort((a, b) => a.t - b.t).map(a => ({ ...(a.point ? { t: a.t, point: a.point } : { t: a.t, s: a.s }),
           ...(E.autoA[name]?.has(a) ? { auto: true } : {}) })) };
       try {
+        const rev = pathRev[name];
         await api(`/api/sections/${encodeURIComponent(name)}/path`, { method: 'PUT', body: out });
-        E.dirtyPath.delete(name); E.pathExists[name] = true;
+        if (rev === pathRev[name]) E.dirtyPath.delete(name);
+        E.pathExists[name] = true;
         const s = app.project.sections.find(x => x.name === name); if (s) s.has_path = true;
         app.pathSaved?.(name);
       } catch (e) { msgs.push(`${name}: ${e.message}`); }
     }
-    app.saveState(msgs.length ? 'Not saved: ' + msgs.join(' · ') : 'Saved', !!msgs.length);
+    app.saveState(msgs.length ? 'Not saved: ' + msgs.join(' · ') : E.hasUnsaved() ? 'Saving…' : 'Saved', !!msgs.length);
     app.refreshGuide();
     return msgs;               // [] = everything saved (review 12-19: callers went on after a failed save)
   }
@@ -645,8 +659,9 @@ export function createEditor(app) {
   E.setTool = setTool;
 
   // ---------- properties panel ----------
-  const num = (label, key, obj, step = 0.1, extra = '') => `<label>${label}</label><input type="number" step="${step}" data-k="${key}" value="${esc(obj[key] == null ? '' : r3(obj[key]))}" ${extra}>`;
-  const txt = (label, key, obj) => `<label>${label}</label><input type="text" data-k="${key}" value="${esc(obj[key] ?? '')}">`;
+  let fid = 0;                   // ids that tie each label to its input (screen readers)
+  const num = (label, key, obj, step = 0.1, extra = '') => { const id = `pf-${++fid}`; return `<label for="${id}">${label}</label><input type="number" id="${id}" step="${step}" data-k="${key}" value="${esc(obj[key] == null ? '' : r3(obj[key]))}" ${extra}>`; };
+  const txt = (label, key, obj) => { const id = `pf-${++fid}`; return `<label for="${id}">${label}</label><input type="text" id="${id}" data-k="${key}" value="${esc(obj[key] ?? '')}">`; };
   function props() {
     const el = $('#props'), s = E.sel;
     if (document.activeElement && el.contains(document.activeElement) && E.editing === (s?.obj ?? s?.i ?? 'none') && document.activeElement.tagName === 'INPUT') {
@@ -670,7 +685,7 @@ export function createEditor(app) {
     el.innerHTML = `<h4>Room</h4><div class="form">
       ${txt('Name', 'name', o)}
       ${box ? num('Width (m)', 'w', o) + num('Depth (m)', 'd', o) : '<label>Shape</label><span class="small muted">Polygon (move only)</span>'}
-      <label>Ceiling height (m)</label><input type="number" step="0.1" data-k="_h" value="${h}">
+      <label for="pf-h">Ceiling height (m)</label><input type="number" step="0.1" id="pf-h" data-k="_h" value="${esc(h)}">
       </div>
       <button class="big" id="p-del">Delete room</button>
       <details class="adv"><summary>Advanced</summary><div class="form">
@@ -685,7 +700,7 @@ export function createEditor(app) {
       <p class="small muted">Drag along the wall to move.</p>
       <button class="big" id="p-del">Delete door</button>
       <details class="adv"><summary>Advanced</summary><div class="form">${txt('id', 'id', o)}
-        <label>Joins rooms</label><input type="text" data-k="rooms" value="${esc(o.rooms.join(', '))}">
+        <label for="pf-rooms">Joins rooms</label><input type="text" id="pf-rooms" data-k="rooms" value="${esc(o.rooms.join(', '))}">
         ${num('Height (m)', 'height', o)}
         <label>Position</label><span class="small">${r3(o.center[0])}, ${r3(o.center[1])}</span></div></details>`;
     bindInputs(el, o, 'door');
@@ -697,7 +712,7 @@ export function createEditor(app) {
     const k = sortedIdx(d).indexOf(i) + 1, auto = E.autoA[E.sec]?.has(a);
     el.innerHTML = `<h4>Checkpoint ${k}</h4>
       <p class="help">${auto ? 'Placed automatically at the start or end of the route. Edit it to set it yourself.' : 'Where you stood at this video time.'}</p>
-      <div class="form"><label>Video time (s)</label><input type="number" step="0.1" min="0" id="m-t" value="${a.t}"></div>
+      <div class="form"><label for="m-t">Video time (s)</label><input type="number" step="0.1" min="0" id="m-t" value="${esc(a.t)}"></div>
       <div class="btnrow"><button id="m-now" title="Use the current video time">Use current time</button><button id="m-seek">Go to this frame</button></div>
       <button class="big" id="p-del">Delete checkpoint</button>`;
     const keep = () => { E.sel = { type: 'mark', i: d.anchors.indexOf(a) }; };
@@ -708,11 +723,12 @@ export function createEditor(app) {
   }
   function planProps(el) {
     const s = E.model.source || {}, sc = s.scale;
-    const scaleTxt = !sc || sc.source === 'measured' ? 'measured' : `estimated (±${Math.round((sc.rel_sigma || 0.2) * 100)}%, refined from the videos)`;
+    const sig = Number.isFinite(sc?.rel_sigma) && sc.rel_sigma > 0 ? sc.rel_sigma : 0.2;      // plan.json is a file anyone can edit
+    const scaleTxt = !sc || sc.source === 'measured' ? 'measured' : `estimated (±${Math.round(sig * 100)}%, refined from the videos)`;
     el.innerHTML = `<h4>Floor Plan</h4>
       <p class="small">${E.model.rooms.length} rooms · ${E.model.doors.length} doors</p>
-      ${app.project.has_plan_image ? `<div class="form"><label>Image opacity</label><input type="range" min="0" max="1" step="0.05" id="bg-op" value="${app.bgCfg.opacity}"></div>` : '<p class="small muted">No plan image.</p>'}
-      <div class="form"><label>Ceiling, all rooms (m)</label><input type="number" step="0.1" id="all-ceil" placeholder="e.g. 2.6"></div>
+      ${app.project.has_plan_image ? `<div class="form"><label for="bg-op">Image opacity</label><input type="range" min="0" max="1" step="0.05" id="bg-op" value="${esc(app.bgCfg.opacity)}"></div>` : '<p class="small muted">No plan image.</p>'}
+      <div class="form"><label for="all-ceil">Ceiling, all rooms (m)</label><input type="number" step="0.1" id="all-ceil" placeholder="e.g. 2.6"></div>
       <p class="small muted">Scale ${esc(scaleTxt)}</p>
       <h4 style="margin-top:12px">Checks</h4><div id="issues">${issuesHtml()}</div>
       <details class="adv"><summary>Advanced</summary>
@@ -840,7 +856,7 @@ export function createEditor(app) {
     const name = E.sec, d0 = name && E.paths[name], dur = app.timeline.duration();
     if (!d0?.stroke || !(dur > 0)) return;
     const before = JSON.stringify(d0.anchors); autoAnchors(d0);
-    if (JSON.stringify(d0.anchors) !== before) { E.dirtyPath.add(name); schedSave(); afterChange(); }
+    if (JSON.stringify(d0.anchors) !== before) { markPath(name); schedSave(); afterChange(); }
   };
   // auto: true in path.json -> auto checkpoint set (once)
   function takeAuto(name) {
@@ -859,7 +875,7 @@ export function createEditor(app) {
     takeAuto(name);
     E.onDuration();
     loadScope(name);
-    if (!E.cams[name] && app.project.has_space) api(`/api/sections/${encodeURIComponent(name)}/cameras`).then(j => { E.cams[name] = j.xy; view.redraw(); }).catch(() => {});
+    if (!E.cams[name] && app.project.has_space) api(`/api/sections/${encodeURIComponent(name)}/cameras`).then(j => { if (Array.isArray(j.xy) && j.xy.length) { E.cams[name] = j.xy; view.redraw(); } }).catch(() => {});
     if (E.sel?.type === 'mark') E.sel = null;
     props(); afterChange();
   };
@@ -900,16 +916,26 @@ export function createEditor(app) {
   };
   // a section renamed from its row menu: move what the editor keeps under the old name
   // a section left the project: forget its route and state, so a new section with the same name starts clean
+  // undo/redo snapshots name the section their route belongs to: follow a rename, forget the route of a removed one
+  // (the plan part stays undoable). Review 12-19: undo after a rename PUT to the old name and 404ed forever
+  function retagSnapshots(a, b) {
+    const fix = s => { const o = JSON.parse(s); if (o.sec !== a) return s; if (b) o.sec = b; else { o.sec = null; o.p = null; o.a = []; } return JSON.stringify(o); };
+    E.undo = E.undo.map(fix); E.redo = E.redo.map(fix);
+  }
   E.removed = name => {
-    for (const m of [E.paths, E.pathExists, E.autoA, E.scopes, E.cams, E.vis.secs]) delete m[name];
+    for (const m of [E.paths, E.pathExists, E.autoA, E.scopes, E.cams, E.vis.secs, pathRev]) delete m[name];
     E.dirtyPath.delete(name);
     if (E.sec === name) E.sec = null;
+    retagSnapshots(name, null);
   };
   E.renamed = (a, b) => {
-    for (const m of [E.paths, E.pathExists, E.autoA, E.scopes, E.cams, E.vis.secs]) if (a in m) { m[b] = m[a]; delete m[a]; }
+    for (const m of [E.paths, E.pathExists, E.autoA, E.scopes, E.cams, E.vis.secs, pathRev]) if (a in m) { m[b] = m[a]; delete m[a]; }
     if (E.dirtyPath.delete(a)) E.dirtyPath.add(b);
     if (E.sec === a) E.sec = b;
+    retagSnapshots(a, b);
   };
+  // a build finished: registered camera positions may have changed
+  E.resetCams = () => { E.cams = {}; view.redraw(); };
   E.setOverlay = o => { E.overlay = o; if (!o) schedSave(); view.redraw(); };
   E.SKIP = SKIP;
 
@@ -960,7 +986,7 @@ export function createEditor(app) {
     try {
       const ply = (await api('/api/results/plys')).plys.find(p => p.id.startsWith(o.section + ':'));
       if (!ply) { o.msg = 'No built result yet: showing the camera path only.'; return; }
-      const buf = await (await fetch(`/api/results/points?path=${encodeURIComponent(ply.path)}&n=60000`)).arrayBuffer();
+      const buf = await (await apiFetch(`/api/results/points?path=${encodeURIComponent(ply.path)}&n=60000`)).arrayBuffer();
       const n = new DataView(buf).getUint32(0, true), xyz = new Float32Array(buf, 4, n * 3), out = [];
       for (let i = 0; i < n; i++) { const z = xyz[3 * i + 2]; if (z > 0.3 && z < 2.0) out.push([xyz[3 * i], xyz[3 * i + 1]]); }
       const step = Math.max(1, Math.floor(out.length / 15000));
@@ -975,8 +1001,12 @@ export function createEditor(app) {
     if (name !== E.sec) await app.selectSection(name);
     let off = { dx: 0, dy: 0, yaw_deg: 0, pivot: [0, 0], exists: false };
     try { off = await api(`/api/sections/${encodeURIComponent(name)}/offset`); } catch (e) { toast(e.message, true); return; }
-    if (!E.cams[name]) { try { E.cams[name] = (await api(`/api/sections/${encodeURIComponent(name)}/cameras`)).xy; } catch { E.cams[name] = []; } }
-    const cams = E.cams[name] || [];
+    let cams = E.cams[name];
+    if (!cams) {       // a failure or an empty answer is not cached: the next build makes them
+      try { cams = (await api(`/api/sections/${encodeURIComponent(name)}/cameras`)).xy; } catch { cams = null; }
+      cams = Array.isArray(cams) ? cams : [];
+      if (cams.length) E.cams[name] = cams;
+    }
     const o = { kind: 'nudge', section: name, dx: off.dx, dy: off.dy, yaw: off.yaw_deg, pivot: off.pivot, cams, pts: [], saved: true, msg: '' };
     if (!off.exists) {
       const src = cams.length ? cams : (E.paths[name]?.stroke || []);
@@ -1039,9 +1069,9 @@ export function createEditor(app) {
     const o = E.overlay;
     el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(o.section)}"></span> ${esc(o.section)}: adjust position</h4>
       <p class="help">Drag to move, drag the round handle to turn. Rough is enough: the seams are fitted automatically.</p>
-      <div class="form"><label>X (m)</label><input type="number" step="0.1" id="nd-dx" value="${o.dx.toFixed(1)}">
-        <label>Y (m)</label><input type="number" step="0.1" id="nd-dy" value="${o.dy.toFixed(1)}">
-        <label>Rotation (°)</label><input type="number" step="1" id="nd-yaw" value="${o.yaw.toFixed(0)}"></div>
+      <div class="form"><label for="nd-dx">X (m)</label><input type="number" step="0.1" id="nd-dx" value="${o.dx.toFixed(1)}">
+        <label for="nd-dy">Y (m)</label><input type="number" step="0.1" id="nd-dy" value="${o.dy.toFixed(1)}">
+        <label for="nd-yaw">Rotation (°)</label><input type="number" step="1" id="nd-yaw" value="${o.yaw.toFixed(0)}"></div>
       ${o.msg ? `<p class="small muted">${esc(o.msg)}</p>` : ''}
       <p class="small ${o.saved ? 'muted' : 'warn'}">${o.saved ? 'Saved' : 'Unsaved'}</p>
       <div class="btnrow"><button id="nd-save" class="primary">Save position</button><button id="nd-zero">Reset</button><button id="nd-stop">Close</button></div>`;

@@ -8,17 +8,23 @@ export const sentence = s => { s = String(s ?? '').trim(); return s ? s[0].toUpp
 let curRoot = '';
 export function setRoot(r) { curRoot = r || ''; }
 export function rootHeader() { return curRoot ? { 'X-IndoorGS-Root': encodeURIComponent(curRoot) } : {}; }
-export async function api(url, opt = {}) {
-  const init = { method: opt.method || 'GET', headers: opt.method && opt.method !== 'GET' ? rootHeader() : {} };
-  if (opt.body !== undefined) { init.body = JSON.stringify(opt.body); init.headers['Content-Type'] = 'application/json'; }
+// fetch() with the GUI's error texts: a network failure says the server is gone, an HTTP error carries the
+// server's detail as a sentence (e.status set). Returns the Response when ok. Used by api() and by raw uploads.
+export async function apiFetch(url, init = {}) {
   let res;
   try { res = await fetch(url, init); }
   catch { const e = new Error('The GUI server is not answering. Is the terminal window still open?'); e.status = 0; throw e; }
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
-    try { const j = await res.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch { /* no body */ }
+    try { const j = await res.json(); if (j?.detail != null) msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch { /* no body */ }
     const e = new Error(sentence(msg)); e.status = res.status; throw e;
   }
+  return res;
+}
+export async function api(url, opt = {}) {
+  const init = { method: opt.method || 'GET', headers: opt.method && opt.method !== 'GET' ? rootHeader() : {} };
+  if (opt.body !== undefined) { init.body = JSON.stringify(opt.body); init.headers['Content-Type'] = 'application/json'; }
+  const res = await apiFetch(url, init);
   return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
 }
 
@@ -49,7 +55,7 @@ export function ask({ title, html = '', ok = 'OK', cancel = 'Cancel', danger = f
     okB.onclick = () => { answer = true; d.close(); };
     noB.onclick = () => d.close();
     d.onclose = () => done(answer);
-    d.showModal(); okB.focus();
+    d.showModal(); (danger ? noB : okB).focus();      // a destructive OK is never one Enter press away
   });
 }
 

@@ -138,8 +138,8 @@
   <div class="btnrow"><span class="grow"></span><button data-cancel>Cancel</button><button data-ok class="primary">OK</button></div>
 </dialog>
 
-<dialog id="dlg-open" class="dlg">
-  <h2>Open or new project</h2>
+<dialog id="dlg-open" class="dlg" aria-labelledby="open-title">
+  <h2 id="open-title">Open or new project</h2>
   <p class="small muted">Current project: <span id="open-cur"></span></p>
   <div class="fp-path"><button id="fp-up" title="Parent folder" aria-label="Parent folder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     <input type="text" id="open-path" aria-label="Folder" placeholder="Folder path, e.g. D:\scan\my_building"><button id="fp-go">Go</button></div>
@@ -150,8 +150,8 @@
   <div class="btnrow"><span class="grow"></span><button data-close>Cancel</button><button id="open-new">New project here</button><button id="open-go" class="primary">Open project</button></div>
 </dialog>
 
-<dialog id="dlg-vpath" class="dlg">
-  <h2>Use a video or photo folder in place</h2>
+<dialog id="dlg-vpath" class="dlg" aria-labelledby="vpath-title">
+  <h2 id="vpath-title">Use a video or photo folder in place</h2>
   <p class="small muted">Nothing is copied, so this is the better choice for large 4K videos. A photo folder adds its .jpg and .png photos (not subfolders) as one section.</p>
   <div class="form wide"><label for="vpath">Video or folder</label><input type="text" id="vpath" placeholder="e.g. D:\videos\hall.MP4 or D:\photos\lobby">
     <label for="vpath-name">Section name</label><input type="text" id="vpath-name" placeholder="From the file name"></div>
@@ -200,8 +200,8 @@
   <div class="btnrow"><span class="grow"></span><button data-close class="primary">Close</button></div>
 </dialog>
 
-<dialog id="dlg-settings" class="dlg big">
-  <h2>Build settings <span class="muted small" title="Saved in project.yaml">Apply from the next build</span></h2>
+<dialog id="dlg-settings" class="dlg big" aria-labelledby="settings-title">
+  <h2 id="settings-title">Build settings <span class="muted small" title="Saved in project.yaml">Apply from the next build</span></h2>
   <div id="post-settings" class="post-set"></div>
   <div class="btnrow"><button id="ps-save" class="primary">Save</button><button id="ps-reset">Revert</button>
     <span id="ps-dirty" class="muted small"></span><span class="grow"></span><button data-close>Close</button></div>
@@ -209,8 +209,8 @@
   <dl id="proj-summary" class="kv"></dl>
 </dialog>
 
-<dialog id="dlg-run" class="dlg big">
-  <h2>Stages and logs</h2>
+<dialog id="dlg-run" class="dlg big" aria-labelledby="run-title">
+  <h2 id="run-title">Stages and logs</h2>
   <div class="toolbar flat">
     <button id="run-all" class="primary">Build all</button>
     <label class="small muted">Stop after <select id="run-until"><option value="">The end</option></select></label>
@@ -223,7 +223,8 @@
   <pre id="run-log-text" class="log"></pre>
 </dialog>
 
-<dialog id="dlg-results" class="dlg big col">
+<dialog id="dlg-results" class="dlg big col" aria-labelledby="results-title">
+  <h2 id="results-title" class="sr-only">Results</h2>
   <div class="toolbar">
     <div class="seg" id="result-views">
       <button data-view="report" class="on">Report</button>

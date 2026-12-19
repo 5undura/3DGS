@@ -27,9 +27,16 @@ export function initResults(state) {
     d.head.appendChild(st);
   });
   $('#report-rebuild').onclick = () => { $('#report-frame').src = '/api/report?rebuild=1&_=' + Date.now(); };
-  const secs = state.project.sections.map(s => s.name);
-  $('#walls-section').innerHTML = secs.map(s => `<option>${esc(s)}</option>`).join('');
-  R.sec = secs[0] || null;
+  // the section list follows the project (sections added, renamed, removed since the page loaded); placeholders have no results
+  function syncSections() {
+    const secs = state.sectionNames ? state.sectionNames() : state.project.sections.filter(s => !s.placeholder).map(s => s.name);
+    if (!secs.includes(R.sec)) { R.sec = secs[0] || null; R.run = null; R.tex = null; }
+    const html = secs.map(s => `<option ${s === R.sec ? 'selected' : ''}>${esc(s)}</option>`).join('');
+    const sel = $('#walls-section');
+    if (sel.dataset.h !== html) { sel.innerHTML = html; sel.dataset.h = html; }
+    if (R.sec) sel.value = R.sec;
+  }
+  syncSections();
   $('#walls-section').onchange = e => { R.sec = e.target.value; R.run = null; R.tex = null; load(); };
   $('#walls-run').onchange = e => { R.run = e.target.value; load(); };
   $('#walls-reload').onclick = () => load();
@@ -248,5 +255,5 @@ export function initResults(state) {
     $('#tex-info').textContent = `${t.name} · ${img.naturalWidth}×${img.naturalHeight}px${t.res ? ` · ${(t.res * 100).toFixed(1)} cm/px` : ''}${size}`;
   }
 
-  return { show: sub => setView(['report', 'walls', 'tex'].includes(sub) ? sub : R.view) };
+  return { show: sub => { syncSections(); setView(['report', 'walls', 'tex'].includes(sub) ? sub : R.view); } };
 }

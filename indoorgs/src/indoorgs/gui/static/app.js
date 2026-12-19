@@ -1,6 +1,6 @@
 // Single-screen shell: top bar (menu, build, result), left tools, centre canvas, right panel (next step, layers,
 // properties), bottom video timeline. Drag and drop, notices, build progress. Advanced views live in dialogs.
-import { api, toast, ask, askText, icon, $, esc, sentence, fmtBytes, fmtMinutes, setRoot, rootHeader } from './util.js';
+import { api, apiFetch, toast, ask, askText, icon, $, esc, sentence, fmtBytes, fmtMinutes, setRoot, rootHeader } from './util.js';
 import { createEditor } from './editor.js';
 import { createTimeline } from './timeline.js';
 import { createImporter, planKind } from './importer.js';
@@ -34,7 +34,21 @@ window.indoorgs = app;          // for tests/debugging
 app.sectionNames = () => (app.project?.sections || []).filter(s => !s.placeholder).map(s => s.name);
 const realSections = () => (app.project?.sections || []).filter(s => !s.placeholder);
 const inputOk = s => !!(s.images || s.import_model || s.video_exists);
-app.saveState = (msg, bad) => { const el = $('#save-state'); el.textContent = msg; el.style.color = bad ? 'var(--warn)' : ''; };
+// narrow windows hide #save-state: a failed save is then also a toast (once per distinct message)
+let lastSaveErr = '';
+app.saveState = (msg, bad) => {
+  const el = $('#save-state'); el.textContent = msg; el.style.color = bad ? 'var(--warn)' : '';
+  if (!bad) { lastSaveErr = ''; return; }
+  if (msg !== lastSaveErr && !el.offsetParent) toast(msg, true);
+  lastSaveErr = msg;
+};
+// save before an action that reads the saved files; false (and a toast) when that failed
+async function savedFirst(why) {
+  if (!app.editor.hasUnsaved()) return true;
+  const m = await app.editor.saveNow();
+  if (m?.length) { toast(`Not saved: ${m.join(' · ')}. ${why}`, true); return false; }
+  return true;
+}
 app.busy = msg => { $('#busy').classList.toggle('hidden', !msg); if (msg) $('#busy-msg').textContent = msg; };
 
 async function main() {
@@ -108,6 +122,7 @@ function renderTrustBar() {
 }
 
 // ---------- layers ----------
+let focusRow = null;            // section whose menu button gets focus at the next rebuild of the list
 const plyOf = name => (app.plys || []).find(p => p.id.startsWith(name + ':'));
 function secBadge(name) {
   const rows = (app.status?.rows || []).filter(r => r.section === name);
@@ -124,7 +139,7 @@ app.renderLayers = () => {
   const secs = realSections();
   const selPlan = E.sel?.type === 'plan';
   const planOn = E.vis.photo && E.vis.rooms;
-  let h = `<div class="layer ${selPlan ? 'sel' : ''}" data-layer="plan">
+  let h = `<div class="layer ${selPlan ? 'sel' : ''}" data-layer="plan" role="button" tabindex="0" aria-pressed="${selPlan}" aria-label="Floor plan">
       <button class="eye ${planOn ? '' : 'off'}" data-eye="plan" title="${planOn ? 'Hide' : 'Show'} the floor plan" aria-label="${planOn ? 'Hide' : 'Show'} the floor plan">${planOn ? EYE : EYE_OFF}</button>
       <span class="sw" style="background:var(--cv-room)"></span>
       <span class="nm">Floor plan<small>${E.model.rooms.length ? `${E.model.rooms.length} rooms · ${E.model.doors.length} doors` : 'None yet (optional)'}${app.project.has_plan_image ? ' · image' : ''}</small></span>
@@ -133,7 +148,7 @@ app.renderLayers = () => {
     const vis = E.vis.secs[s.name] !== false, sel = E.sec === s.name && !selPlan, d = E.paths[s.name];
     const sub = !inputOk(s) ? `<small class="miss">${s.images ? 'Photo folder missing' : 'Video missing'}</small>`
       : `<small>${s.images ? 'Photo folder' : s.import_model ? 'Imported registration' : d?.stroke ? 'Route drawn' : s.route_free ? 'No route needed' : 'No route yet'}</small>`;
-    return `<div class="layer ${sel ? 'sel' : ''}" data-layer="${esc(s.name)}">
+    return `<div class="layer ${sel ? 'sel' : ''}" data-layer="${esc(s.name)}" role="button" tabindex="0" aria-pressed="${sel}" aria-label="Section ${esc(s.name)}">
       <button class="eye ${vis ? '' : 'off'}" data-eye="${esc(s.name)}" title="${vis ? 'Hide' : 'Show'} this route" aria-label="${vis ? 'Hide' : 'Show'} route of ${esc(s.name)}">${vis ? EYE : EYE_OFF}</button>
       <span class="sw" style="background:${E.secColor(s.name)}"></span>
       <span class="nm">${esc(s.name)}${sub}</span>${secBadge(s.name)}
@@ -141,12 +156,22 @@ app.renderLayers = () => {
     </div>`;
   }).join('');
   if (!secs.length) h += '<p class="small muted" style="padding:8px 12px">No videos yet. Drop a video on the window, or use the buttons below.</p>';
-  $('#layers').innerHTML = h;
-  $('#layers').querySelectorAll('.layer').forEach(el => el.onclick = e => {
-    if (e.target.closest('.eye, .rowmenu')) return;
-    const n = el.dataset.layer;
-    if (n === 'plan') { E.select('plan', null); }
-    else { E.sel = null; app.selectSection(n); }
+  // the list is rebuilt often (polls, saves): keep keyboard focus on the same row control, or on a row asked for (rename)
+  const fa = document.activeElement, box = $('#layers');
+  let want = null;
+  if (focusRow != null) { want = ['row', focusRow]; focusRow = null; }
+  else if (box.contains(fa)) want = ['row', 'eye', 'layer'].map(k => [k, fa.dataset[k]]).find(([, v]) => v != null) || null;
+  box.innerHTML = h;
+  if (want) [...box.querySelectorAll(`[data-${want[0]}]`)].find(x => x.dataset[want[0]] === want[1])?.focus();
+  const pick = n => { if (n === 'plan') E.select('plan', null); else { E.sel = null; app.selectSection(n); } };
+  $('#layers').querySelectorAll('.layer').forEach(el => {
+    el.onclick = e => { if (!e.target.closest('.eye, .rowmenu')) pick(el.dataset.layer); };
+    el.onkeydown = e => {
+      if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault(); e.stopPropagation();
+      const n = el.dataset.layer; pick(n);
+      requestAnimationFrame(() => [...$('#layers').querySelectorAll('.layer')].find(x => x.dataset.layer === n)?.focus());
+    };
   });
   $('#layers').querySelectorAll('[data-eye]').forEach(b => b.onclick = () => {
     const n = b.dataset.eye;
@@ -198,8 +223,10 @@ async function renameSection(name) {
     help: 'English letters, digits, _ and - only. The section folder is renamed too; the merge runs again on the next build.',
     check: x => !x ? 'Enter a name' : !/^[A-Za-z0-9_-]+$/.test(x) ? 'Use English letters, digits, _ and - only' : x !== name && taken.has(x) ? 'That name is taken' : '' });
   if (!v || v === name) return;
-  try { await app.editor.saveNow(); const j = await api(`/api/sections/${encodeURIComponent(name)}/rename`, { method: 'POST', body: { name: v } });
-    app.editor.renamed?.(name, j.name); toast(`Renamed to ${j.name}`, 'ok'); await reloadProject(j.name); }
+  if (!await savedFirst('Rename after fixing this.')) return;
+  try { const j = await api(`/api/sections/${encodeURIComponent(name)}/rename`, { method: 'POST', body: { name: v } });
+    app.editor.renamed?.(name, j.name); toast(`Renamed to ${j.name}`, 'ok');
+    focusRow = j.name; await reloadProject(j.name); }      // focus goes back to the renamed row's menu button
   catch (e) { toast(e.message, true); }
 }
 async function removeSection(name) {
@@ -210,7 +237,8 @@ async function removeSection(name) {
       <li>its work folder moves to <code>sections/${esc(name)}_skip</code>, so you can bring it back by hand.</li></ul>
       <p class="small muted">The merged result is rebuilt on the next build.</p>` });
   if (!ok) return;
-  try { await app.editor.saveNow(); await api(`/api/sections/${encodeURIComponent(name)}/remove`, { method: 'POST' });
+  if (!await savedFirst('Remove after fixing this.')) return;
+  try { await api(`/api/sections/${encodeURIComponent(name)}/remove`, { method: 'POST' });
     app.editor.removed?.(name);
     toast(`${name} removed`, 'ok'); const next = app.sectionNames().find(n => n !== name) ?? null; await reloadProject(next); }
   catch (e) { toast(e.message, true); }
@@ -317,7 +345,7 @@ app.renderNotices = () => {
   $('#notes-n').textContent = list.length;
   $('#notes').classList.toggle('empty', !list.length);
   $('#notes-btn').className = `notesbtn ${list.some(x => x.level === 'error') ? 'err' : n ? 'has' : ''}`;
-  $('#notes-list').innerHTML = list.length ? list.map((x, i) => `<div class="n ${x.level}"><i class="dot ${x.level}"></i><span>${esc(sentence(x.text))}</span>
+  $('#notes-list').innerHTML = list.length ? list.map((x, i) => `<div class="n ${esc(x.level)}"><i class="dot ${esc(x.level)}"></i><span>${esc(sentence(x.text))}</span>
       ${x.level === 'error' && !x.text.startsWith('Floor plan:') ? `<button data-log="${i}">Show log</button>` : ''}</div>`).join('') : '<div class="n">No notices</div>';
   $('#notes-list').querySelectorAll('[data-log]').forEach(b => b.onclick = () => openLogFor(list[+b.dataset.log].text));
   renderFixBar();
@@ -365,7 +393,7 @@ app.pathSaved = name => { if (app.notices.some(x => x.fix?.section === name)) lo
 app.offsetSaved = () => { loadNotices(); pollStatus(); };
 app.realign = async section => {
   const E = app.editor;
-  if (E.hasUnsaved()) await E.saveNow();
+  if (!await savedFirst('Re-align would use the last saved route.')) return;
   let plan;
   try { plan = await api(`/api/run/plan?section=${encodeURIComponent(section)}&realign=1`); } catch (e) { toast(e.message, true); return; }
   if (!plan.ok) { toast(plan.reason, true); return; }
@@ -442,8 +470,10 @@ async function setView(v) {
   $('#view3d-bar').classList.toggle('hidden', v !== 'result');
   $('#hint').classList.toggle('hidden', v !== 'plan');
   renderFixBar();
-  if (v === 'plan') { requestAnimationFrame(() => app.editor.view.resize?.() ?? app.editor.view.redraw()); return; }
+  if (v === 'plan') { three?.setActive(false); requestAnimationFrame(() => app.editor.view.resize?.() ?? app.editor.view.redraw()); return; }
   const t = await ensure3d(); if (!t) return;
+  if (app.view !== v) { if (app.view === 'plan') t.setActive(false); return; }     // the user moved on while three.js loaded
+  t.setActive(true);
   if (v === '3d') { t.showPoints(null); t.update(app.editor.model); $('#view3d-msg').textContent = app.editor.model.rooms.length ? '' : 'No rooms yet. Draw or import a floor plan.'; }
   else await showResult();
 }
@@ -463,8 +493,7 @@ async function loadPly(path) {
   $('#ply-path').textContent = p?.abs || path; $('#ply-path').title = p?.abs || path;
   $('#view3d-msg').textContent = 'Loading the result…'; $('#ply-info').textContent = '';
   try {
-    const res = await fetch(`/api/results/points?path=${encodeURIComponent(path)}&n=200000`);
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
+    const res = await apiFetch(`/api/results/points?path=${encodeURIComponent(path)}&n=200000`);
     const buf = await res.arrayBuffer();
     const n = three.showPoints(buf);
     three.update(app.editor.model, { wire: true });
@@ -549,19 +578,40 @@ async function startMake(section = null, until = null) {
   } catch (e) { app.runError(e); }
 }
 let pollT = 0, etaT = 0, eta = null;
+let staleTab = false;
+// another tab switched the server to a different project: this tab stops polling and writing, and says so
+function showStaleTab() {
+  if (staleTab) return;
+  staleTab = true; clearTimeout(pollT);
+  const bar = $('#trust-bar');
+  bar.innerHTML = `<div class="fx"><span><b>This project was changed in another tab.</b> Reload to see the project that is open now.</span>
+    <button class="primary" id="stale-reload">Reload</button></div>`;
+  bar.classList.remove('hidden');
+  $('#stale-reload').onclick = () => location.reload();
+  $('#run-msg').textContent = 'Project changed in another tab'; document.querySelector('.runtxt').classList.remove('idle');
+}
 async function pollStatus() {
   clearTimeout(pollT);
+  if (staleTab) return;
+  let st, rs;
+  try { [st, rs] = await Promise.all([api('/api/status'), api('/api/run/state')]); }
+  catch (e) {
+    if (e.status === 0) { $('#run-msg').textContent = 'The GUI server is not answering'; document.querySelector('.runtxt').classList.remove('idle'); }
+    else console.error('status poll failed', e);
+    pollT = setTimeout(pollStatus, app.runState?.running ? 2000 : 8000);
+    return;
+  }
+  if (st.root && app.project && st.root !== app.project.root) { showStaleTab(); return; }
   try {
-    const [st, rs] = await Promise.all([api('/api/status'), api('/api/run/state')]);
     const was = app.runState?.running;
     app.status = st; app.runState = rs;
     if (rs.running && Date.now() - etaT > 30000) { etaT = Date.now(); api('/api/run/plan' + (rs.section ? `?section=${encodeURIComponent(rs.section)}` : '')).then(p => { eta = p.minutes; renderRun(); }).catch(() => {}); }
     if (!rs.running) { eta = null; etaT = 0; }
     renderRun();
-    if (was && !rs.running) { toast(rs.ok ? 'Build finished' : 'The build stopped. See Notices.', rs.ok ? 'ok' : true); await reloadProject(app.editor.sec); }
+    if (was && !rs.running) { toast(rs.ok ? 'Build finished' : 'The build stopped. See Notices.', rs.ok ? 'ok' : true); app.editor.resetCams?.(); await reloadProject(app.editor.sec); }
     app.renderLayers();
     if ($('#dlg-run').open) refreshRunDialog(st, rs);
-  } catch { $('#run-msg').textContent = 'The GUI server is not answering'; document.querySelector('.runtxt').classList.remove('idle'); }
+  } catch (e) { console.error('could not show the build status', e); }      // a bug in this page, not the server
   pollT = setTimeout(pollStatus, app.runState?.running ? 2000 : 8000);
 }
 const ago = iso => { const t = Date.parse(iso); if (!t) return ''; const m = (Date.now() - t) / 60000; return m < 1 ? 'just started' : `${fmtMinutes(m)} elapsed`; };
@@ -591,6 +641,7 @@ function renderRun() {
   }
   $('#run-msg').textContent = msg;
   $('#run-time').textContent = time;
+  document.querySelector('.runtxt').title = [msg, time].filter(Boolean).join(' · ');     // narrow windows cut the text
   document.querySelector('.runtxt').classList.toggle('idle', !rs.running && !done && !st.rows.some(r => r.state === 'fail'));
   $('#btn-make').classList.toggle('hidden', !!rs.running);
   $('#btn-stop').classList.toggle('hidden', !rs.running);
@@ -600,22 +651,27 @@ function renderRun() {
 // ---------- advanced: stages & logs ----------
 let curLog = '';
 function initRunDialog() {
-  $('#run-until').innerHTML += app.project.stages.map(s => `<option value="${s}">${esc(STAGE_TXT[s] || s)}</option>`).join('');
+  $('#run-until').innerHTML += app.project.stages.map(s => `<option value="${esc(s)}">${esc(STAGE_TXT[s] || s)}</option>`).join('');
   $('#run-all').onclick = () => startMake(null, $('#run-until').value || null);
   $('#run-log').onchange = e => { curLog = e.target.value; refreshLog(); };
 }
+// rebuilt only when its content changed: a poll used to rebuild it every 2 s, closing an open dropdown under the user
+let runGridHtml = '', runLogHtml = '';
 async function refreshRunDialog(st, rs) {
   const secs = [...new Set(st.rows.map(r => r.section))];
   const cell = Object.fromEntries(st.rows.map(r => [`${r.section}|${r.stage}`, r]));
-  $('#run-grid').innerHTML = `<tr><th>Section</th>${st.stages.map(s => `<th style="text-align:center" title="${esc(STAGE_TXT[s] || s)}">${esc(STAGE_SHORT[s] || s)}</th>`).join('')}<th></th></tr>` +
+  const grid = `<tr><th>Section</th>${st.stages.map(s => `<th style="text-align:center" title="${esc(STAGE_TXT[s] || s)}">${esc(STAGE_SHORT[s] || s)}</th>`).join('')}<th></th></tr>` +
     secs.map(sec => `<tr><td>${sec === '*' ? '<span class="muted">Whole building</span>' : esc(sec)}</td>${st.stages.map(s => {
       const r = cell[`${sec}|${s}`];
       if (!r) return '<td class="cell"></td>';
       const tip = r.stale ? `Settings changed since: ${r.stale}. Build from here again to redo it` : r.log ? 'Show log' : '';
-      return `<td class="cell s-${r.state}" ${r.log ? `data-log="${esc(r.log)}"` : ''} ${tip ? `title="${esc(tip)}"` : ''}>${STATE_TXT[r.state] || r.state}${r.stale ? '*' : ''}</td>`;
+      return `<td class="cell s-${esc(r.state)}" ${r.log ? `data-log="${esc(r.log)}"` : ''} ${tip ? `title="${esc(tip)}"` : ''}>${esc(STATE_TXT[r.state] || r.state)}${r.stale ? '*' : ''}</td>`;
     }).join('')}<td>${sec === '*' ? '' : `<button data-run="${esc(sec)}" ${st.running ? 'disabled' : ''}>Build section</button>`}</td></tr>`).join('');
-  $('#run-grid').querySelectorAll('[data-run]').forEach(b => b.onclick = () => startMake(b.dataset.run, $('#run-until').value || null));
-  $('#run-grid').querySelectorAll('[data-log]').forEach(td => td.onclick = () => { curLog = td.dataset.log; refreshLog(); });
+  if (grid !== runGridHtml || !$('#run-grid').firstChild) {
+    runGridHtml = grid; $('#run-grid').innerHTML = grid;
+    $('#run-grid').querySelectorAll('[data-run]').forEach(b => b.onclick = () => startMake(b.dataset.run, $('#run-until').value || null));
+    $('#run-grid').querySelectorAll('[data-log]').forEach(td => td.onclick = () => { curLog = td.dataset.log; refreshLog(); });
+  }
   $('#run-all').disabled = st.running;
   $('#run-state').textContent = rs.running ? `Building ${rs.section || 'everything'}${rs.until ? ` up to ${STAGE_TXT[rs.until] || rs.until}` : ''} · ${ago(rs.started)}`
     : rs.finished ? `Last build ${rs.ok ? 'finished' : 'stopped'} ${rs.finished.replace('T', ' ')}${rs.error ? ' · ' + sentence(rs.error) : ''}` : '';
@@ -623,7 +679,9 @@ async function refreshRunDialog(st, rs) {
   try { logs = await api('/api/logs'); } catch { /* none */ }
   const names = logs.map(l => l.name);
   if (!curLog || (!names.includes(curLog) && names.length)) curLog = names[0] || '';
-  $('#run-log').innerHTML = names.length ? names.map(n => `<option ${n === curLog ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option value="">No logs yet</option>';
+  const logHtml = names.length ? names.map(n => `<option ${n === curLog ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option value="">No logs yet</option>';
+  if (logHtml !== runLogHtml) { runLogHtml = logHtml; $('#run-log').innerHTML = logHtml; }
+  else if (names.includes(curLog) && $('#run-log').value !== curLog && document.activeElement !== $('#run-log')) $('#run-log').value = curLog;
   if ($('#run-follow').checked) await refreshLog(rs);
 }
 async function refreshLog(rs) {
@@ -641,7 +699,7 @@ function renderSummary() {
   const rows = [
     ['Folder', esc(p.root)], ['GPU profile', esc(p.gpu_profile)], ['Training', `${esc(p.train.trainer)} · preset ${esc(p.train.preset)}`],
     ['Registration', `${esc(p.register.matcher)} matching · ${esc(p.register.mapper)} mapper · floor plan guide ${p.register.use_floorplan_prior ? 'on' : 'off'}`],
-    ['Frames', `${p.extract.max_frames > 0 ? `up to ${p.extract.max_frames}` : 'no limit'} per section`],
+    ['Frames', `${p.extract.max_frames > 0 ? `up to ${esc(p.extract.max_frames)}` : 'no limit'} per section`],
     ['COLMAP', tool(p.tools.colmap)], ['Brush', tool(p.tools.brush)], ['LichtFeld', tool(p.tools.lichtfeld)],
     ['Sections', realSections().map(s => (s.images || s.import_model) ? `${esc(s.name)} <span class="muted">${s.images ? 'photos ' + esc(s.images) : 'imported ' + esc(s.import_model)}</span>` : `${esc(s.name)} <span class="${s.video_exists ? 'muted' : 'miss'}">${esc(s.video)}${s.video_exists ? '' : ' (missing)'}</span>`).join('<br>') || '-'],
   ];
@@ -684,7 +742,10 @@ function openDialog() {
 async function switchTo(path, create) {
   $('#open-err').textContent = '';
   if (!path) { $('#open-err').textContent = 'Choose a folder first.'; return; }
-  if (app.editor.hasUnsaved()) await app.editor.saveNow();
+  if (app.editor.hasUnsaved()) {
+    const m = await app.editor.saveNow();
+    if (m?.length) { $('#open-err').textContent = `Not saved: ${m.join(' · ')}. Fix this first, or it is lost when the project changes.`; return; }
+  }
   try { await api('/api/project/switch', { method: 'POST', body: { path, create } }); location.reload(); }
   catch (e) { $('#open-err').textContent = e.message; }
 }
@@ -778,10 +839,12 @@ function bindUi() {
   // shortcuts
   const keyTool = Object.fromEntries([['v', 'select'], ['r', 'room'], ['d', 'door'], ['w', 'wand'], ['p', 'path'], ['m', 'mark'], ['s', 'scope'], ['h', 'hand'], ['z', 'zoom']]);
   document.addEventListener('keydown', e => {
-    if (document.querySelector('dialog[open]')) return;
-    if (e.key === 'Escape' && document.querySelector('.menu.open')) { document.querySelector('.menu.open .menubtn').click(); return; }
-    const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (document.querySelector('dialog[open]')) { if (mod && k === 's') e.preventDefault(); return; }     // not the browser's Save page
+    if (e.key === 'Escape' && document.querySelector('.menu.open')) { document.querySelector('.menu.open .menubtn').click(); return; }
+    // the photo corner picker is a modal step of the import: Escape closes it only, tool keys wait
+    if (app.importer.cornersOpen()) { if (e.key === 'Escape') { e.preventDefault(); app.importer.closeCorners(); } else if (mod && k === 's') e.preventDefault(); return; }
+    const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
     if (mod && k === 's') { e.preventDefault(); act('save'); return; }
     if (mod && k === 'o') { e.preventDefault(); act('import-plan'); return; }
     if (typing) return;
@@ -794,7 +857,7 @@ function bindUi() {
     if (mod) return;
     if (e.key === '?') { act('help'); return; }
     if (e.key === ' ') {
-      if (document.activeElement?.tagName === 'BUTTON') return;
+      if (document.activeElement?.tagName === 'BUTTON' || document.activeElement?.closest?.('#layers .layer')) return;
       e.preventDefault();
       if (!E.space) { E.space = true; E.view.c.style.cursor = 'grab'; }
       return;

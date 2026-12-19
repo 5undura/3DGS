@@ -62,11 +62,12 @@ export class PlanView {
     this.drag = act;
     const mv = ev => act.move?.(this.toWorld(ev), ev);
     const up = ev => {
-      this.c.removeEventListener('pointermove', mv); this.c.removeEventListener('pointerup', up);
+      this.c.removeEventListener('pointermove', mv); this.c.removeEventListener('pointerup', up); this.c.removeEventListener('pointercancel', up);
       this.drag = null; this.c.style.cursor = this.cursor || ''; act.up?.(this.toWorld(ev), ev); this.redraw();
     };
     this.c.addEventListener('pointermove', mv);
     this.c.addEventListener('pointerup', up);
+    this.c.addEventListener('pointercancel', up);       // touch scroll, lost capture: end the drag like a release
   }
   redraw() {
     if (!this.w) return;

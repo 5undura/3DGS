@@ -16,7 +16,12 @@ export function initSettings(app = {}) {
 
   async function load() {
     try { cur = await api('/api/settings/post'); }
-    catch (e) { box.innerHTML = `<p class="warn small">Could not load the settings: ${esc(e.message)}</p>`; return; }
+    catch (e) {
+      cur = null;
+      box.innerHTML = `<p class="warn small">Could not load the settings: ${esc(e.message)}</p><button id="ps-retry">Try again</button>`;
+      $('#ps-retry').onclick = load;
+      return;
+    }
     render();
   }
 
@@ -29,11 +34,11 @@ export function initSettings(app = {}) {
         <label class="chk" title="Off keeps every usable frame; registration gets much slower. (extract.max_frames)"><input type="checkbox" id="px-cap" ${x.max_frames > 0 ? 'checked' : ''}> Limit frames per section</label>
         <div class="form" style="margin-top:6px">
           <label for="px-max" title="Thinned evenly by time and turning. At least 50.">Most frames</label>
-          <input type="number" id="px-max" min="50" step="50" value="${x.max_frames > 0 ? x.max_frames : 1100}" ${x.max_frames > 0 ? '' : 'disabled'}>
+          <input type="number" id="px-max" min="50" step="50" value="${esc(x.max_frames > 0 ? x.max_frames : 1100)}" ${x.max_frames > 0 ? '' : 'disabled'}>
           <label for="px-diff" title="Mean brightness change from the last kept frame, 0-255 (extract.min_diff)">Skip similar frames below</label>
-          <input type="number" id="px-diff" min="0.5" max="40" step="0.5" value="${x.min_diff}">
+          <input type="number" id="px-diff" min="0.5" max="40" step="0.5" value="${esc(x.min_diff)}">
           <label for="px-sharp" title="Drop frames blurrier than this share of the nearby (about 2 s) median sharpness (extract.sharp_ratio)">Blur cut-off</label>
-          <input type="number" id="px-sharp" min="0.1" max="1.5" step="0.05" value="${x.sharp_ratio}">
+          <input type="number" id="px-sharp" min="0.1" max="1.5" step="0.05" value="${esc(x.sharp_ratio)}">
         </div>
         <p class="help">More frames make registration much longer (1100 frames take 2–7 h). If registration breaks apart, lower Skip similar frames.</p></div>`;
     box.innerHTML += `
@@ -41,9 +46,9 @@ export function initSettings(app = {}) {
         ${WALL_FLAGS.map(([k, t, tip]) => `<label class="chk" title="${esc(tip)}"><input type="checkbox" data-w="${k}" ${w[k] ? 'checked' : ''}> ${t}</label>`).join('')}
         <div class="form" style="margin-top:8px">
           <label for="ps-band" title="Only splats this close to a wall are snapped (walls.band)">Snap distance (m)</label>
-          <input type="number" id="ps-band" min="0" max="0.5" step="0.005" value="${w.band}">
+          <input type="number" id="ps-band" min="0" max="0.5" step="0.005" value="${esc(w.band)}">
           <label for="ps-color" title="Leave splats whose colour differs from the wall more than this, 0-1 (walls.color_tol)">Colour tolerance</label>
-          <input type="number" id="ps-color" min="0" max="1" step="0.01" value="${w.color_tol}">
+          <input type="number" id="ps-color" min="0" max="1" step="0.01" value="${esc(w.color_tol)}">
         </div></div>
       <div class="card"><h4>Cleanup after training</h4><p class="help">All sections.</p>
         <label title="cleanup.enabled, makes splat_clean.ply">Cleanup
@@ -53,7 +58,7 @@ export function initSettings(app = {}) {
             <option value="false" ${c.enabled === false ? 'selected' : ''}>Off</option>
           </select></label>
         <p class="help">With ${esc(c.trainer)} cleanup is ${c.effective ? 'on' : 'off'}. Auto leaves LichtFeld results alone (cleanup smears their walls).</p>
-        <div style="margin-top:6px">${order.map(s => `<label class="chk"><input type="checkbox" data-step="${s}" ${c.steps.includes(s) ? 'checked' : ''}> ${STEP_TXT[s] || s}</label>`).join('')}</div>
+        <div style="margin-top:6px">${order.map(s => `<label class="chk"><input type="checkbox" data-step="${esc(s)}" ${c.steps.includes(s) ? 'checked' : ''}> ${esc(STEP_TXT[s] || s)}</label>`).join('')}</div>
         <p class="help">Split thin splats adds splats.</p></div>`;
     const t = cur.tools || {};
     box.insertAdjacentHTML('afterbegin', `
@@ -75,7 +80,8 @@ export function initSettings(app = {}) {
     $('#lb-probe').onclick = probeLingbot;
     $('#px-cap').onchange = e => { $('#px-max').disabled = !e.target.checked; };
     $('#ps-dirty').textContent = '';
-    box.querySelectorAll('input, select').forEach(i => i.oninput = () => { $('#ps-dirty').textContent = 'Not saved yet'; });
+    // the LingBot switch saves at once: it does not make the form "not saved"
+    box.querySelectorAll('input, select').forEach(i => { if (i.id !== 'lb-on') i.oninput = () => { $('#ps-dirty').textContent = 'Not saved yet'; }; });
   }
 
   let lb = null;
@@ -107,6 +113,7 @@ export function initSettings(app = {}) {
   }
 
   async function save() {
+    if (!cur || !$('#ps-band')) { toast('The settings did not load, so there is nothing to save. Try again first.', true); load(); return; }
     const walls = {};
     box.querySelectorAll('[data-w]').forEach(i => walls[i.dataset.w] = i.checked);
     walls.band = parseFloat($('#ps-band').value);
@@ -127,7 +134,7 @@ export function initSettings(app = {}) {
     } catch (e) { toast(e.message, true); }
   }
 
-  $('#ps-reset').onclick = () => cur && render();
+  $('#ps-reset').onclick = () => (cur ? render() : load());
   $('#ps-save').onclick = save;
   load();
   loadLingbot();

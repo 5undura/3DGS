@@ -195,6 +195,36 @@ class Runner:
         return dict(self.state)
 
 
+def clean_path(d: dict) -> dict:
+    """path.json as the GUI reads it: checked by schemas.parse_path and rebuilt from the parsed values only, so a
+    hand-edited file cannot hand the page strings where it expects numbers (review 12-19: stored XSS through
+    anchors[].t). Raises ValueError (SchemaError) for a file that does not parse or holds non-finite numbers."""
+    import math
+    if not isinstance(d, dict):
+        raise schemas.SchemaError("path.json must be a JSON object")
+    cp = schemas.parse_path(d)
+
+    def fin(v: float, where: str) -> float:
+        if not math.isfinite(v):
+            raise schemas.SchemaError(f"path.json {where}: not a finite number")
+        return v
+
+    anchors = []
+    for i, a in enumerate(cp.anchors):
+        o: dict = {"t": fin(a.t, f"anchors[{i}].t")}
+        if a.point is not None:
+            o["point"] = [fin(a.point[0], f"anchors[{i}].point"), fin(a.point[1], f"anchors[{i}].point")]
+        else:
+            o["s"] = fin(a.s, f"anchors[{i}].s")
+        if a.auto:
+            o["auto"] = True
+        anchors.append(o)
+    stroke = None if cp.stroke is None else [[fin(x, "stroke"), fin(y, "stroke")] for x, y in cp.stroke]
+    return {"version": schemas.VERSION, "camera_height": fin(cp.camera_height, "camera_height"),
+            "sigma_xy": fin(cp.sigma_xy, "sigma_xy"), "sigma_z": fin(cp.sigma_z, "sigma_z"),
+            "stroke": stroke, "anchors": anchors}
+
+
 def create_app(project_root: str | Path, token: str | None = None, trust_store: Path | None = None) -> FastAPI:
     """token: required on /api/ (SameSite=Strict cookie set by opening /?token=..., or X-IndoorGS-Token header).
     None (tests, embedding) = no token check; `indoorgs gui` always passes one.
@@ -650,7 +680,11 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         sp = section_paths(proj(), name)
         if not sp.path_json.exists():
             raise HTTPException(404, "no path.json")
-        return schemas.read_json(sp.path_json)
+        try:
+            return clean_path(schemas.read_json(sp.path_json))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+            # a hand-edited or damaged file: say so instead of handing the page values it would show as is
+            raise HTTPException(422, f"{name}/path.json cannot be read: {e}") from e
 
     @app.put("/api/sections/{name}/path")
     def put_path(name: str, data: dict = Body(...)):
@@ -755,7 +789,8 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                     state = "running"
             rows.append({"section": sec, "stage": stage, "state": state,
                          "log": log.name if log.exists() else None, "stale": stale.get((sec, stage))})
-        return {"rows": rows, "stages": [s.name for s in all_stages()], "running": running}
+        # root: a tab compares it with the project it shows, and stops when another tab switched projects
+        return {"rows": rows, "stages": [s.name for s in all_stages()], "running": running, "root": str(p.root)}
 
     @app.get("/api/run/plan")
     def get_run_plan(section: str | None = None, until: str | None = None, realign: int = 0):

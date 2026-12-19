@@ -33,7 +33,7 @@ export async function createPreview(wrap) {
   let points = null;
   // result PLY points (server /api/results/points binary: u32 count, f32 xyz, u8 rgba). null clears. Returns point count
   function showPoints(buf) {
-    if (points) { scene.remove(points); points.geometry.dispose(); points = null; }
+    if (points) { scene.remove(points); points.geometry.dispose(); points.material.dispose(); points = null; }
     if (!buf) return 0;
     const n = new DataView(buf).getUint32(0, true);
     const pos = new Float32Array(buf, 4, n * 3), col = new Uint8Array(buf, 4 + n * 12, n * 4);
@@ -68,8 +68,15 @@ export async function createPreview(wrap) {
     controls.update(); first = false;
   }
 
+  const shared = new Set([wallMat, floorMat, lineMat, doorMat]);
+  function disposeGroup(g) {           // each update builds new geometry: free the old one on the GPU
+    g.traverse(o => {
+      o.geometry?.dispose();
+      for (const m of [].concat(o.material || [])) if (!shared.has(m)) m.dispose();
+    });
+  }
   function update(model, opt = {}) {
-    scene.remove(group); group = new THREE.Group(); scene.add(group);
+    scene.remove(group); disposeGroup(group); group = new THREE.Group(); scene.add(group);
     const box = new THREE.Box3();
     for (const r of model.rooms) {
       const pts = roomPoly(r), z0 = r.floor_z || 0, z1 = r.ceiling_z ?? z0 + 2.6;
@@ -115,6 +122,13 @@ export async function createPreview(wrap) {
   }
 
   resize();
-  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
-  return { update, showPoints };
+  // render only while the 3D view is shown (the plan view hides it; the loop kept drawing at 60 fps underneath)
+  let active = false;
+  function setActive(on) {
+    if (on === active) return;
+    active = on;
+    renderer.setAnimationLoop(on ? () => { controls.update(); renderer.render(scene, camera); } : null);
+  }
+  setActive(true);
+  return { update, showPoints, setActive };
 }
