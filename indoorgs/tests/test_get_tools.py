@@ -280,3 +280,10 @@ def test_init_hint_names_get_tools_only_where_it_helps():
     assert "get-tools" in missing_tool_hint("brush", "linux")
     linux = missing_tool_hint("colmap", "linux")
     assert "get-tools" not in linux and "build it from source" in linux
+
+
+def test_init_hint_no_get_tools_on_arm():
+    from indoorgs.cli import missing_tool_hint
+    assert "get-tools" in missing_tool_hint("colmap", "win32", "AMD64")
+    assert "get-tools" not in missing_tool_hint("colmap", "win32", "ARM64")
+    assert "get-tools" not in missing_tool_hint("brush", "linux", "aarch64")

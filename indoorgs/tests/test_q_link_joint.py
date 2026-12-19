@@ -13,6 +13,7 @@ import pytest
 from indoorgs import config, plyio
 from indoorgs.colmap import model as cm
 from indoorgs.colmap import sfm_link
+from indoorgs.colmap import runner
 from indoorgs.colmap.runner import ToolResult
 from indoorgs.project import Project
 from indoorgs.stages.base import StageContext, all_stages
@@ -669,3 +670,69 @@ def test_link_colmap_cancel_is_not_a_failure(monkeypatch):
     from indoorgs.colmap.runner import Cancelled
     with pytest.raises(Cancelled):
         col("bundle_adjuster")
+
+
+@pytest.mark.parametrize("mode", ["ceres_fails", "cancel_in_analyzer", "nan", "noop"])
+def test_link_rejected_caspar_result_never_reused(tmp_path, monkeypatch, mode):
+    """Review 20: Caspar writes to <step>_caspar and only a checked result becomes ba2. A rejected one (worse,
+    unreadable error, no pose moved) followed by a failed or cancelled Ceres run must not be picked up on resume."""
+    from indoorgs.stages.link import Link
+    pr = make_two_sections(tmp_path / "p")
+    y = pr.root / "project.yaml"
+    y.write_text(y.read_text(encoding="utf-8").replace("link:\n  min_reg: 5", "link:\n  min_reg: 5\n  ba_backend: caspar"),
+                 encoding="utf-8")
+    pr = Project(pr.root)
+    calls, ba, st = [], [], {"phase": 1, "cancel": False}
+    inner = fake_colmap(pr, calls)
+
+    def out(c):
+        return c[c.index("--output_path") + 1]
+
+    def run(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        if st["cancel"]:
+            return ToolResult(-15, ["not run: cancelled"], cancelled=True)
+        if cmd[1] == "bundle_adjuster":
+            ba.append(cmd)
+            if mode == "noop" and "CASPAR" in cmd:            # silent skip: model written back unchanged
+                m = cm.read_model(Path(cmd[cmd.index("--input_path") + 1]))
+                cm.write_model(m, Path(out(cmd)))
+                return ToolResult(0, [])
+            if st["phase"] == 1 and "CASPAR" not in cmd and out(cmd).endswith("ba2"):
+                return ToolResult(1, ["ceres out of memory"])
+        if st["phase"] == 1 and cmd[1] == "model_analyzer" and ba and "CASPAR" in ba[-1] \
+                and "ba2" in out(ba[-1]) and cmd[cmd.index("--path") + 1] == out(ba[-1]):
+            if mode == "cancel_in_analyzer":
+                st["cancel"] = True
+                return ToolResult(-15, [], cancelled=True)
+            if mode in ("nan", "ceres_fails"):
+                return ToolResult(0, ["Mean reprojection error: nanpx" if mode == "nan" else "Mean reprojection error: 95.0px"])
+        return inner(cmd, log_file=log_file, **kw)
+    monkeypatch.setattr("indoorgs.colmap.runner.run", run)
+    msgs = []
+    try:
+        Link().run(StageContext(pr, None, None, msgs.append))
+    except runner.Cancelled:
+        pass
+    full = pr.link / "full"
+    assert not (full / "ba2_caspar").exists()
+    if mode != "noop":
+        assert not (full / "ba2" / "images.bin").exists()
+    st["phase"], st["cancel"] = 2, False
+    n = len(ba)
+    res = Link().run(StageContext(pr, None, None, msgs.append))
+    assert res.ok, res.message
+    rep = json.loads(pr.link_json.read_text())
+    if mode == "noop":
+        assert any("no pose changed" in m for m in msgs) and rep["ba_backend"] == ["ceres", "ceres"]
+    else:
+        assert len(ba) > n and len(rep["ba_backend"]) == 2       # the BA ran again, not reused
+
+
+def test_analyzer_reproj_reads_only_finite_numbers(monkeypatch, tmp_path):
+    from indoorgs.colmap import sfm_link
+    col = sfm_link.Colmap("colmap", tmp_path / "log.txt", lambda m: None)
+    for text, ok, want in (("Mean reprojection error: 0.91px", True, 0.91), ("Mean reprojection error: 1e-05px", True, 1e-05),
+                           ("Mean reprojection error: nanpx", True, None), ("Mean reprojection error: 0.9px", False, None)):
+        monkeypatch.setattr("indoorgs.colmap.runner.run", lambda *a, **k: ToolResult(0 if ok else 1, [text]))
+        assert col.analyzer_reproj(tmp_path) == want

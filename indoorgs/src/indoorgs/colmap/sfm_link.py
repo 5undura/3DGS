@@ -366,9 +366,16 @@ class Colmap:
             raise RuntimeError(f"colmap {args[0]} failed (code {r.code}): {' / '.join(r.tail[-3:])}")
 
     def analyzer_reproj(self, path: Path) -> float | None:
+        """Mean reprojection error (px) from model_analyzer; None if it failed or printed no finite number."""
         r = runner.run([self.exe, "model_analyzer", "--path", str(path)], log_file=self.log_file)
-        m = re.search(r"Mean reprojection error:\s*([\d.]+)", r.text)
-        return float(m.group(1)) if m else None
+        if getattr(r, "cancelled", False):
+            raise runner.Cancelled("colmap model_analyzer cancelled")
+        m = re.search(r"Mean reprojection error:\s*(\S+?)(?:px)?\s*$", r.text, re.M) if r.ok else None
+        try:
+            v = float(m.group(1)) if m else None
+        except ValueError:
+            return None
+        return v if v is not None and np.isfinite(v) else None
 
 
 def _link(src: Path, dst: Path) -> None:
@@ -531,30 +538,55 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         bad = sorted(models - CASPAR_CAMERAS)
         return f"camera model {', '.join(bad)} (Caspar takes {', '.join(sorted(CASPAR_CAMERAS))} only)" if bad else None
 
+    F = work / "full"
+    progress = F / "ba_progress.json"      # backends used so far in an unfinished full BA (resume keeps "Ceres for the rest")
+
+    def poses_moved(a: Path, b: Path) -> bool:
+        A, B = cm.read_model(a).images, cm.read_model(b).images
+        return any(i in B and (np.abs(A[i].q - B[i].q).max() > 1e-9 or np.abs(A[i].t - B[i].t).max() > 1e-9)
+                   for i in A)
+
     def bundle_adjust(src: Path, dst: Path) -> None:
         """Caspar (COLMAP 4.1+, GPU, only in builds made with CASPAR_ENABLED; the official 4.2.1 Windows zip has
         it off) fits this step when the cameras are PINHOLE (the undistorted section models): intrinsics fixed
-        (refine_focal = refine_extra, as Caspar needs), no pose priors. A COLMAP without it fails, or Caspar makes
-        the reprojection error worse -> the same step again on Ceres, and Ceres for the rest."""
+        (refine_focal = refine_extra, as Caspar needs), no pose priors. Caspar writes to `<dst>_caspar` and the
+        result moves to `dst` only when it is checked: the reprojection error of input and output can both be read,
+        the output is no worse than 1.05x the input, and the poses moved (a silent skip leaves them as they were).
+        Otherwise the same step runs on Ceres, and Ceres for the rest (also after a resume)."""
         if opts.ba_backend == "caspar" and "ceres" not in used:
             why = caspar_skip_reason(src)
             if why is None:
+                tmp = dst.with_name(dst.name + "_caspar")
+                shutil.rmtree(tmp, ignore_errors=True)
+                tmp.mkdir(parents=True)
                 try:
-                    col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args,
+                    col("bundle_adjuster", "--input_path", src, "--output_path", tmp, *ba_args,
                         OPT_BA_BACKEND, "CASPAR")
-                    before, after = col.analyzer_reproj(src), col.analyzer_reproj(dst)
-                    if after is not None and np.isfinite(after) and (before is None or after <= before * 1.05):
+                    before, after = col.analyzer_reproj(src), col.analyzer_reproj(tmp)
+                    if before is None or after is None:
+                        why = f"reprojection error could not be read ({before} -> {after})"
+                    elif after > before * 1.05:
+                        why = f"reprojection error {before} -> {after} px"
+                    elif not poses_moved(src, tmp):
+                        why = "no pose changed (Caspar skipped the model)"
+                    else:
+                        shutil.rmtree(dst, ignore_errors=True)
+                        tmp.rename(dst)
                         used.append("caspar")
+                        progress.write_text(json.dumps(used), encoding="utf-8")
                         return
-                    why = f"reprojection error {before} -> {after} px"
                 except RuntimeError as e:
                     why = str(e)
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
             log(f"link: Caspar bundle adjustment not used ({why}); running it on Ceres")
         col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args)
         used.append("ceres")
+        progress.write_text(json.dumps(used), encoding="utf-8")
 
-    F = work / "full"
     if not (F / "ba2" / "images.bin").exists():
+        if progress.exists() and "ceres" in json.loads(progress.read_text(encoding="utf-8")):
+            used.append("ceres")           # an earlier try fell back to Ceres: do not ask for Caspar again
         write_init(F / "init", cur, lambda s, nm: True)
         for d in ("tri1", "ba1", "tri2", "ba2"):
             (F / d).mkdir(parents=True, exist_ok=True)
@@ -564,7 +596,9 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "ba1",
             "--output_path", F / "tri2", "--clear_points", "0", *TRI_ARGS)
         bundle_adjust(F / "tri2", F / "ba2")
+        used = used[-2:]                   # this run's two steps
         (F / "ba_backend.json").write_text(json.dumps(used), encoding="utf-8")
+        progress.unlink(missing_ok=True)
         if not opts.keep_work:
             for d in ("init", "tri1", "ba1", "tri2"):
                 shutil.rmtree(F / d, ignore_errors=True)

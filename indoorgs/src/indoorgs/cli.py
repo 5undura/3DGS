@@ -21,10 +21,13 @@ BRUSH_WANT = "0.3.0"    # version whose --help option names are used (trainers/b
 MIN_PHOTOS = 30         # check: fewer photos in a photo folder -> warning (P17-7)
 
 
-def missing_tool_hint(name: str, platform: str = sys.platform) -> str:
-    """What init says for a required tool it did not find: get-tools only where a pinned release exists."""
+def missing_tool_hint(name: str, platform: str = sys.platform, machine: str | None = None) -> str:
+    """What init says for a required tool it did not find: get-tools only where a pinned release exists (and the
+    machine is x86-64, which is all get-tools downloads)."""
+    import platform as _platform
     from . import get_tools
-    if any(r.tool == name for r in get_tools.releases_for(platform)):
+    arch = (machine if machine is not None else _platform.machine()).lower()
+    if arch in ("", "amd64", "x86_64", "x64") and any(r.tool == name for r in get_tools.releases_for(platform)):
         return f"required: run `indoorgs get-tools`, then init again; or install it yourself and set tools: {name}"
     note = get_tools.NOTES.get("win32" if platform == "win32" else "linux" if platform.startswith("linux") else platform, "")
     return (f"required: install it yourself and set tools: {name}" + (f"; {note}" if note else ""))
