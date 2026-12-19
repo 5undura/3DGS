@@ -664,12 +664,22 @@ def project_folder(folder: str) -> str:
     return folder
 
 
-def main(argv=None) -> int:
-    for stream in (sys.stdout, sys.stderr):        # `indoorgs run ... > run.log`: write lines as they come
+def setup_streams(streams=None) -> None:
+    """`indoorgs run ... > run.log`: write lines as they come. Redirected under a non-UTF-8 locale (Windows cp949/
+    cp1252), characters the encoding lacks are written as \\uXXXX instead of raising UnicodeEncodeError."""
+    for stream in (sys.stdout, sys.stderr) if streams is None else streams:
+        kw: dict = {"line_buffering": True}
+        enc = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        if enc not in ("utf8", "utf8sig"):
+            kw["errors"] = "backslashreplace"
         try:
-            stream.reconfigure(line_buffering=True)
+            stream.reconfigure(**kw)
         except (AttributeError, ValueError):
             pass
+
+
+def main(argv=None) -> int:
+    setup_streams()
     from .videoprobe import quiet_opencv
     quiet_opencv()                                 # no FFmpeg "moov atom not found" lines from probing a bad video
     stage_list = "\n".join(f"  {st.name:9} {STAGE_HELP.get(st.name, '')}" for st in all_stages())

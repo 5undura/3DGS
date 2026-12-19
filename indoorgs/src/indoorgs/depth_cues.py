@@ -37,6 +37,7 @@ from pathlib import Path
 import numpy as np
 
 from .colmap import external_poses as xp
+from .fsutil import replace_retry
 from .colmap import model as cmodel
 
 DEPTH_POINTS = "depth_points.npz"     # in colmap/: depth points in model coords (used by walls depth_seed, coverage)
@@ -367,7 +368,7 @@ def save_points(path: Path, dp: dict, meta: dict | None = None) -> Path:
              conf=dp["conf"].astype(np.float16), frame=dp["frame"].astype(np.int32), rgb=dp["rgb"].astype(np.uint8),
              names=np.array(dp["names"]), cam_C=np.asarray(dp["cam_C"], float), scale=np.asarray(dp["scale"], float),
              meta=np.array(json.dumps(meta or {}, ensure_ascii=False)))
-    tmp.replace(path)
+    replace_retry(tmp, path)
     return path
 
 

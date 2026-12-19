@@ -23,11 +23,12 @@ Public API
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+
+from .fsutil import replace_retry
 
 SH_C0 = 0.28209479177387814
 
@@ -220,7 +221,7 @@ def write(path: str | Path, ply: GaussianPly) -> Path:
         with open(tmp, "wb") as f:
             f.write(_header_bytes(dt, len(ply.data), ply.comments))
             f.write(np.ascontiguousarray(ply.data.astype(dt, copy=False)).data)
-        os.replace(tmp, path)
+        replace_retry(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -540,7 +541,7 @@ def merge_files(out: str | Path, items: list[tuple[str | Path, object]], comment
                 f.write(np.ascontiguousarray(conform(ply.data, dt)).data)
                 parts.append(ply.n)
                 del ply
-        os.replace(tmp, out)
+        replace_retry(tmp, out)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

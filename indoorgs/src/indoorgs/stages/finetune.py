@@ -21,13 +21,13 @@ retraining (the scene re-fits the fixed areas).
 from __future__ import annotations
 
 import os
-import stat
 from pathlib import Path
 
 from .. import schemas
 from ..colmap import runner
 from ..colmap.runner import move_aside
 from ..config import FINETUNE_TRAINERS
+from ..fsutil import is_dir_link
 from ..trainers import REGISTRY
 from .base import Stage, StageContext, StageResult
 
@@ -131,18 +131,7 @@ def start_iter(run: Path, preset_iters: int) -> int:
 
 
 # ---------------- data view folder (so init.ply is never put in the source folder) ----------------
-def _is_dir_link(p: Path) -> bool:
-    """Symlink or Windows junction (so deleting removes only the link, not the target)."""
-    if p.is_symlink():
-        return True
-    isj = getattr(os.path, "isjunction", None)          # 3.12+
-    if isj is not None:
-        return bool(isj(p))
-    try:
-        attrs = getattr(os.lstat(p), "st_file_attributes", 0)
-    except OSError:
-        return False
-    return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+_is_dir_link = is_dir_link          # symlink or Windows junction (shared helper)
 
 
 def _link_dir(src: Path, dst: Path) -> str:

@@ -8,6 +8,8 @@ rem ===== optional: edit for your PC =====
 rem SEARCH: extra folders to look for COLMAP / Brush in (depth 4), e.g. set SEARCH="D:\tools" "E:\apps"
 rem Default: the INDOORGS_TOOLS environment variable if set, else C:\tools and PATH only.
 set SEARCH=
+rem a trailing \ before the closing quote ("D:\tools\") would swallow the next argument: drop it (not from D:\)
+if defined INDOORGS_TOOLS if "%INDOORGS_TOOLS:~-1%"=="\" if not "%INDOORGS_TOOLS:~-2,1%"==":" set "INDOORGS_TOOLS=%INDOORGS_TOOLS:~0,-1%"
 if defined INDOORGS_TOOLS set SEARCH="%INDOORGS_TOOLS%"
 set "SEARCHARG="
 if defined SEARCH set SEARCHARG=--search %SEARCH%
@@ -27,6 +29,9 @@ set "NAME="
 set /p "NAME=Name or path: "
 if "%NAME%"=="" goto :no_name
 set "NAME=%NAME:"=%"
+rem "D:\scan\my_building\" -> drop one trailing \ (else "%TARGET%" ends as \" and swallows the next argument)
+if "%NAME:~-1%"=="\" if not "%NAME:~-2,1%"==":" set "NAME=%NAME:~0,-1%"
+if "%NAME%"=="" goto :no_name
 set "TARGET=%PROJECTS%\%NAME%"
 echo(%NAME%| findstr /c:":" >nul && set "TARGET=%NAME%"
 echo(%NAME%| findstr /b /c:"\\" >nul && set "TARGET=%NAME%"

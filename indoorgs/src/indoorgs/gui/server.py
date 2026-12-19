@@ -517,11 +517,18 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
             raise HTTPException(400, "empty file")
         try:
             os.link(part, dst)                    # fails if dst appeared meanwhile: never overwrite a video
-            part.unlink()
+            linked = True
         except FileExistsError:
             part.unlink(missing_ok=True)
             raise HTTPException(409, f"{dst.name} appeared meanwhile; upload again") from None
         except OSError:                           # no hard links on this drive
+            linked = False
+        if linked:
+            try:
+                part.unlink()                     # dst is complete; a leftover .part is cleaned up next time
+            except OSError:
+                pass
+        else:
             if dst.exists():
                 part.unlink(missing_ok=True)
                 raise HTTPException(409, f"{dst.name} appeared meanwhile; upload again") from None

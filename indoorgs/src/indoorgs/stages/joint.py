@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import gpu, plyio, schemas
+from ..fsutil import replace_retry
 from ..colmap import model as cm
 from ..colmap import runner, sfm_link
 from ..colmap.runner import move_aside
@@ -117,7 +118,7 @@ def cap_count(path: Path, max_n: int) -> int:
         for k in range(0, h.count, 2_000_000):
             g.write(np.asarray(mm[k:k + 2_000_000])[keep[k:k + 2_000_000]].tobytes())
     del mm
-    tmp.replace(path)
+    replace_retry(tmp, path)
     return h.count - max_n
 
 

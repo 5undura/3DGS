@@ -37,6 +37,7 @@ from pathlib import Path
 import numpy as np
 
 from ..colmap import model as cm
+from ..fsutil import rmtree_force
 
 PREFIX_FMT = "s{:05d}_"
 MARK = "split.json"
@@ -150,7 +151,7 @@ def build(data_dir: Path, out_dir: Path, spec, every: int, base: Path | None = N
     if out_dir.exists():
         if not (out_dir / MARK).exists():
             raise FileExistsError(f"{out_dir} exists but is not an eval split folder (no {MARK}); check manually")
-        shutil.rmtree(out_dir)
+        rmtree_force(out_dir)          # read-only hard links (Windows) would make plain rmtree fail
     m = cm.read_model(data_dir / "sparse" / "0")
     names = [im.name for im in m.images.values()]
     ev = pick_eval(names, spec, every, base)

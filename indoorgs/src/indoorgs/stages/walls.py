@@ -286,6 +286,9 @@ class Walls(Stage):
             return False
         try:
             d = schemas.read_json(ctx.paths.planes_json)
+            if d.get("source_identity") != model_identity(source_dir(ctx) / "sparse" / "0"):
+                ctx.log("walls: planes.json is from another model than the current data_clean -> rerun")
+                return False
             return _source_matches(ctx, d) and not seed_settings_changed(ctx, d) and not detect_settings_changed(ctx, d)
         except Exception:  # noqa: BLE001
             return False
@@ -386,6 +389,9 @@ class Walls(Stage):
         if sc["warn"]:
             msg += f", scale warning {sc['scale']:.3f}"
         if wc.seed or wc.depth_seed:
+            if not (src / "images").is_dir():
+                return StageResult(False, f"image folder {src / 'images'} missing: cannot build data_seed "
+                                          f"(rerun diagnose)")
             seed_dir = p.data_seed
             if seed_dir.exists():
                 ctx.log(f"incomplete data_seed moved to {move_aside(seed_dir).name}")
@@ -466,6 +472,9 @@ class Walls(Stage):
             f"no planes detected: {rep.get('reason') or rep.get('walls_reason') or 'nothing passed the checks'}"
         ctx.log(msg)
         if wc.seed or wc.depth_seed:
+            if not (src / "images").is_dir():
+                return StageResult(False, f"image folder {src / 'images'} missing: cannot build data_seed "
+                                          f"(rerun diagnose)")
             seed_dir = p.data_seed
             if seed_dir.exists():
                 ctx.log(f"incomplete data_seed moved to {move_aside(seed_dir).name}")

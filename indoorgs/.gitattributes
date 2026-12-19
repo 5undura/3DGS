@@ -1,2 +1,4 @@
 # vendored third-party files stay byte-for-byte as published (no CRLF conversion)
 src/indoorgs/gui/static/vendor/** -text
+# Windows batch files need CRLF (cmd.exe misparses labels/goto with LF endings)
+*.bat text eol=crlf

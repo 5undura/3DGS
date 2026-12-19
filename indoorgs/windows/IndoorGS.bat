@@ -18,6 +18,8 @@ if "%PROJ%"=="" goto :no_proj
 set "PROJ=%PROJ:"=%"
 
 :have_proj
+rem a typed "D:\scan\" would end as \" and swallow the next argument: drop one trailing \ (not from D:\)
+if "%PROJ:~-1%"=="\" if not "%PROJ:~-2,1%"==":" set "PROJ=%PROJ:~0,-1%"
 if not exist "%PROJ%\project.yaml" goto :no_yaml
 "%IG%" gui "%PROJ%" --open
 pause

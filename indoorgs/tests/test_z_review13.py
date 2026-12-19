@@ -41,6 +41,10 @@ def test_cut_off_register_rerun_does_not_keep_old_training(tmp_path, monkeypatch
         from indoorgs.colmap.runner import move_aside
         move_aside(c.paths.data_clean)
         cm.write_model(cm.read_model(c.paths.data_model), c.paths.data_clean / "sparse" / "0")
+        if (c.paths.data / "images").is_dir():    # the real diagnose always links data_clean/images
+            diagnose.link_images(c.paths.data / "images", c.paths.data_clean / "images")
+        else:
+            (c.paths.data_clean / "images").mkdir(parents=True)
         schemas.write_json(c.paths.diagnose, {"version": 1, "excluded": [],
                                               "input_model": model_identity(c.paths.data_model)})
         return StageResult(True, "diagnosed")

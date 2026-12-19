@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -256,10 +257,18 @@ def _move_logs(root: Path, name: str, to_dir: Path | None = None, new: str | Non
                 f.rename(to_dir / f.name)
             elif new:
                 dst = f.with_name(new + f.name[len(name):])
-                if not dst.exists():
+                if not dst.exists() or _same_entry(f, dst):     # case-only rename on a case-insensitive disk
                     f.rename(dst)
         except OSError:
             pass
+
+
+def _same_entry(a: Path, b: Path) -> bool:
+    """a and b name the same file/folder (case-insensitive file systems: room1 vs Room1)."""
+    try:
+        return a.exists() and b.exists() and a.samefile(b)
+    except OSError:
+        return False
 
 
 def _busy_folder(e: OSError, d: Path) -> WorkspaceError:
@@ -314,13 +323,23 @@ def rename_section(config_path: Path, root: Path, name: str, new: str) -> dict:
         raise WorkspaceError(f"{name} is also used elsewhere in project.yaml (merge or layout settings): "
                              "rename it there by hand")
     src, dst = root / "sections" / name, root / "sections" / new
-    if dst.exists():
+    case_only = name.casefold() == new.casefold()
+    if dst.exists() and not (case_only and _same_entry(src, dst)):
         raise WorkspaceError(f"the folder sections/{new} already exists: choose another name")
     secs[i]["name"] = new
     moved = src.exists()
     if moved:
         try:
-            src.rename(dst)
+            if case_only:                         # room1 -> Room1: via a temp name (case-insensitive disks)
+                tmp = src.with_name(f"{name}_renaming_{os.getpid()}")
+                src.rename(tmp)
+                try:
+                    tmp.rename(dst)
+                except OSError:
+                    tmp.rename(src)
+                    raise
+            else:
+                src.rename(dst)
         except OSError as e:
             raise _busy_folder(e, src) from e
     try:

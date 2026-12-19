@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 
 from .. import schemas
+from ..fsutil import replace_retry
 from .base import Stage, StageContext, StageResult
 
 TRANSLUCENT_WARN = 0.8
@@ -497,7 +498,7 @@ def write_report(project) -> Path:
     project.report.parent.mkdir(parents=True, exist_ok=True)
     tmp = project.report.with_suffix(".html.tmp")
     tmp.write_text(build_html(project), encoding="utf-8")
-    tmp.replace(project.report)
+    replace_retry(tmp, project.report)
     return project.report
 
 

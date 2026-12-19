@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from ..fsutil import rename_retry
+
 
 @dataclass
 class ToolResult:
@@ -177,8 +179,7 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
             threading.Thread(target=_watch, args=(p, ev, deadline, hit, done), daemon=True).start()
         try:
             for raw in p.stdout:
-                # Windows console programs may write CP949 -> fall back if utf-8 fails
-                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                line = decode_line(raw).rstrip("\r\n")
                 tail.append(line)
                 if f:
                     f.write(line + "\n")
@@ -233,6 +234,19 @@ def stamp() -> str:
     return dt.datetime.now().strftime("%Y%m%d_%H%M%S")
 
 
+def decode_line(raw: bytes) -> str:
+    """Tool output line: UTF-8, else the locale code page (Windows console programs may write CP949/CP1252)."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        import locale
+        enc = locale.getpreferredencoding(False) or "utf-8"
+        try:
+            return raw.decode(enc, errors="replace")
+        except LookupError:
+            return raw.decode("utf-8", errors="replace")
+
+
 def move_aside(path: Path, tag: str = "failed") -> Path | None:
     """Failed outputs are not deleted but moved aside to <name>_<tag>_<time> (CONTRACT sec. 2). For files, the tag goes
     before the extension."""
@@ -248,5 +262,5 @@ def move_aside(path: Path, tag: str = "failed") -> Path | None:
     while new.exists():
         new = new.with_name(new.name + f"_{i}")
         i += 1
-    path.rename(new)
+    rename_retry(path, new)          # Windows: briefly held files (viewer, scanner) block the rename
     return new

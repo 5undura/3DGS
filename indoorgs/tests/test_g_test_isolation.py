@@ -14,10 +14,10 @@ def test_home_is_a_temp_folder(tmp_path_factory):
 
 
 def test_machine_path_and_home_hidden(tmp_path, monkeypatch):
-    from conftest import _test_env
+    from conftest import _MACHINE_PATH, _norm, _test_env
     env = _test_env()
-    start = {os.path.normcase(os.path.realpath(d)) for d in os.environ.get("PATH", "").split(os.pathsep) if d}
-    assert not any(os.path.normcase(os.path.realpath(d)) in start for d in env["PATH"].split(os.pathsep) if d)
+    # PATH as it was when the run started (a library may append to os.environ["PATH"] later, e.g. a DLL folder)
+    assert _MACHINE_PATH and not any(_norm(d) in _MACHINE_PATH for d in env["PATH"].split(os.pathsep) if d)
     assert "HOME" not in env or env["HOME"] != os.environ.get("HOME")
     mine = tmp_path / "bin"
     monkeypatch.setenv("PATH", str(mine) + os.pathsep + os.environ["PATH"])

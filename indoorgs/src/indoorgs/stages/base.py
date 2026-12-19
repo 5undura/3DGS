@@ -97,12 +97,30 @@ class Stage:
 from ..colmap.runner import Cancelled  # noqa: E402,F401  (user cancelled the run; also raised by runner.check_cancel)
 
 
+class PrevMoveError(Exception):
+    """move_prev could not move a previous result aside (Windows: a file in it held open). What was already moved has
+    been put back."""
+
+
 def move_prev(st: Stage, ctx: StageContext) -> list[tuple[Path, Path]]:
-    """Move previous results to <name>_prev_<time> before rerunning (never deletes). Returns [(old path, moved to)]."""
+    """Move previous results to <name>_prev_<time> before rerunning (never deletes). Returns [(old path, moved to)].
+    If one cannot be moved (OSError, e.g. a file in it open in a viewer), the ones already moved are moved back and
+    PrevMoveError is raised (run_one turns it into a failed StageResult)."""
     from ..colmap.runner import move_aside
+    from ..fsutil import rename_retry
     moved = []
     for p in st.prev_targets(ctx):
-        new = move_aside(p, "prev")
+        try:
+            new = move_aside(p, "prev")
+        except OSError as e:
+            for old, nw in reversed(moved):
+                try:
+                    rename_retry(nw, old)
+                    ctx.log(f"{st.name}: {nw.name} -> {old.name} put back")
+                except OSError as e2:
+                    ctx.log(f"{st.name}: could not put {nw.name} back to {old.name}: {e2}")
+            raise PrevMoveError(f"could not move previous result {Path(p).name} aside ({e}); close programs using "
+                                f"files in {p} (viewer, editor, explorer) and run again") from e
         if new is not None:
             ctx.log(f"{st.name}: previous result {p.name} -> {new.name}")
             moved.append((Path(p), new))
@@ -272,6 +290,9 @@ def _take_lock(lock: Path) -> None:
                 lock.unlink()                            # stale: its process is gone
             except FileNotFoundError:
                 pass
+            except OSError as e:                         # Windows: held open / no permission -> treat as running
+                raise AlreadyRunning(f"could not remove the old lock {lock} ({e}). If no IndoorGS is running, "
+                                     f"delete it by hand") from e
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(me, f)
@@ -315,7 +336,11 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
             if (names.index(st.name) >= first_rerun and getattr(st, "invalidate_when_skipped", False)
                     and any(p.exists() for p in st.prev_targets(ctx))):
                 ctx.log(f"{st.name}: not applicable; old results stale after rerun of an earlier stage")
-                move_prev(st, ctx)
+                try:
+                    move_prev(st, ctx)
+                except PrevMoveError as e:
+                    ctx.log(failure_line(st.name, str(e)))
+                    return StageResult(False, str(e))
             return None
         ctx.rerun = names.index(st.name) >= first_rerun
         if not ctx.rerun and st.is_done(ctx):
@@ -330,7 +355,11 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
         if ctx.rerun:
             ctx.log(f"{st.name}: rerun (--rerun)")
             if st.is_done(ctx):
-                moved = move_prev(st, ctx)
+                try:
+                    moved = move_prev(st, ctx)
+                except PrevMoveError as e:
+                    ctx.log(failure_line(st.name, str(e)))
+                    return StageResult(False, str(e))
         if st.scope == "section":
             ctx.log(f"{st.name}: start")      # parsed by cli.progress_echo, gui/server.py, gui/workspace.py, app.js
         try:

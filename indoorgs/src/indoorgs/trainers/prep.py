@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 
 from ..colmap import model as cm
+from ..fsutil import rmtree_force
 
 MARK = "prep.json"
 TMP_MARK = ".prep_tmp"
@@ -87,17 +88,7 @@ def _read(path: Path, reduce: int = 2):
 def _rmtree(path: Path) -> None:
     """rmtree that also removes read-only entries (Windows: hard links to read-only originals share the flag; only
     the link is removed)."""
-    import stat
-
-    import sys
-
-    def again(func, p, _exc):
-        os.chmod(p, stat.S_IWRITE)
-        func(p)
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=again)
-    else:
-        shutil.rmtree(path, onerror=again)
+    rmtree_force(path)
 
 
 # ---------------------------------------------------------------- 1. exposure

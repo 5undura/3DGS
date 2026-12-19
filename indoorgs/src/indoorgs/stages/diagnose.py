@@ -72,6 +72,7 @@ import numpy as np
 from .. import schemas
 from ..colmap import model as cmodel
 from ..colmap.runner import move_aside
+from ..fsutil import is_dir_link
 from ..pathing import FRAME_RE
 from .base import Stage, StageContext, StageResult
 
@@ -393,8 +394,12 @@ def quality_flags(q: dict[str, dict]) -> dict:
 
 
 def link_images(src: Path, dst: Path) -> str:
-    """Make dst point to the src image folder. Returns the method name used."""
+    """Make dst point to the src image folder. Returns the method name used.
+    Raises FileNotFoundError when src is not a folder (a dangling link would only fail later, and differently per
+    OS: os.symlink accepts a missing target, Windows junction/copy does not)."""
     src = Path(src).resolve()
+    if not src.is_dir():
+        raise FileNotFoundError(f"image folder {src} not found (cannot link {dst} to it)")
     if sys.platform == "win32":
         try:
             import _winapi  # stdlib (undocumented but present since 3.5)
@@ -409,7 +414,8 @@ def link_images(src: Path, dst: Path) -> str:
             return "hardlink"
         except OSError:
             shutil.rmtree(dst, ignore_errors=True)
-            shutil.copytree(src, dst)
+            # files the cleanup could not remove are hard links to src: keep them (copy2 onto itself fails)
+            shutil.copytree(src, dst, dirs_exist_ok=True, copy_function=_copy_unless_same)
             return "copy"
     # relative, so the link still works after the project folder is moved or copied
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -417,9 +423,15 @@ def link_images(src: Path, dst: Path) -> str:
     return "symlink"
 
 
+def _copy_unless_same(s, d):
+    if os.path.exists(d) and os.path.samefile(s, d):
+        return d
+    return shutil.copy2(s, d)
+
+
 def _is_link(p: Path) -> bool:
-    isj = getattr(os.path, "isjunction", None)       # Python 3.12+
-    return p.is_symlink() or bool(isj and isj(p))
+    """Symlink or Windows junction (also on Python 3.10/3.11, where os.path cannot see junctions)."""
+    return is_dir_link(p)
 
 
 def check_image_link(dst: Path, src: Path, log=lambda m: None) -> bool:
@@ -433,6 +445,8 @@ def check_image_link(dst: Path, src: Path, log=lambda m: None) -> bool:
         if src.is_dir() and dst.resolve() == src.resolve():
             return True
         if not src.is_dir():
+            # cannot relink: the stage reruns and its link_images reports the missing folder
+            log(f"{dst.parent.name}/images is a link but source image folder {src} is missing (cannot relink)")
             return False
         try:
             os.unlink(dst)                    # removes the link only, never the images it points to
