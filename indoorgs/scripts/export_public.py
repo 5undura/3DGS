@@ -134,6 +134,46 @@ def rewrite_clone(dst: Path, url: str) -> None:
             f.write_text(new, encoding="utf-8")
 
 
+# public name (ROADMAP R1, FABLE_QUEUE P39): the research repo keeps `indoorgs`; the copy is renamed here, byte for byte
+# (keeps the CRLF of the .bat files). The other "IndoorGS" (CVPR 2025 paper) is cited, not renamed. legacy.py spells
+# the old names split ("indoor" + "gs") so this pass leaves them and old projects stay readable.
+RENAME = [(rb"IndoorGS(?!,? CVPR)", "{Title}"), (rb"INDOORGS", "{UPPER}"), (rb"indoorgs", "{lower}")]
+TITLES = {"floorsplat": "FloorSplat"}
+
+
+def rename_product(dst: Path, new: str) -> tuple[int, list[str]]:
+    """indoorgs/IndoorGS/INDOORGS -> new in every file's text and in file and folder names. Returns (files changed,
+    lines that still name the old product other than the cited paper)."""
+    title = TITLES.get(new, new[:1].upper() + new[1:])
+    subs = [(re.compile(pat), rep.format(Title=title, UPPER=new.upper(), lower=new).encode()) for pat, rep in RENAME]
+    changed = 0
+    for f in sorted(dst.rglob("*")):
+        if not f.is_file():
+            continue
+        b = f.read_bytes()
+        if b"\0" in b[:8192]:                    # binary (images, npz)
+            continue
+        nb = b
+        for rx, rep in subs:
+            nb = rx.sub(rep, nb)
+        if nb != b:
+            f.write_bytes(nb)
+            changed += 1
+    for p in sorted(dst.rglob("*"), key=lambda q: len(q.parts), reverse=True):   # deepest first
+        name = p.name
+        for old, rep in (("IndoorGS", title), ("INDOORGS", new.upper()), ("indoorgs", new)):
+            name = name.replace(old, rep)
+        if name != p.name:
+            p.rename(p.with_name(name))
+    left = []
+    for f in sorted(dst.rglob("*")):
+        if f.is_file() and b"\0" not in f.read_bytes()[:8192]:
+            for i, line in enumerate(f.read_bytes().decode("utf-8", "replace").splitlines(), 1):
+                if re.search(r"indoorgs", line, re.I) and not re.search(r"IndoorGS,? CVPR", line):
+                    left.append(f"{f.relative_to(dst)}:{i}: {line.strip()[:120]}")
+    return changed, left
+
+
 def dead_links(dst: Path) -> list[tuple[str, str]]:
     """Relative markdown links whose target was not exported."""
     out = []
@@ -153,8 +193,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("target")
     ap.add_argument("--with-history-docs", action="store_true", help="also copy docs/RND_HISTORY.md")
-    ap.add_argument("--repo-url", default="https://github.com/<owner>/indoorgs.git",
-                    help="public repository URL written into the install lines of README and docs")
+    ap.add_argument("--name", default="floorsplat",
+                    help="public package / command name (indoorgs -> this; 'indoorgs' keeps the research name)")
+    ap.add_argument("--repo-url", default=None,
+                    help="public repository URL written into the install lines of README and docs "
+                         "(default https://github.com/<owner>/<name>.git)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):     # Korean Windows console (cp949) cannot print every hit line
         sys.stdout.reconfigure(errors="replace")
@@ -190,10 +233,15 @@ def main(argv=None) -> int:
         r = dst / "README.md"
         r.write_text(r.read_text(encoding="utf-8").replace(
             " ·\n개발 과정 [docs/RND_HISTORY.md](docs/RND_HISTORY.md)", ""), encoding="utf-8")
-    rewrite_clone(dst, a.repo_url)
+    rewrite_clone(dst, a.repo_url or f"https://github.com/<owner>/{a.name}.git")
     scripts = copy_experiment_scripts(refs, dst)
     if scripts:
         (dst / "experiments" / "README.md").write_text(EXPERIMENTS_README, encoding="utf-8")
+    if a.name != "indoorgs":
+        changed, left = rename_product(dst, a.name)
+        print(f"renamed indoorgs -> {a.name} in {changed} files; {len(left)} lines still name it (should be 0):")
+        for line in left:
+            print("  " + line)
     n = sum(1 for f in dst.rglob("*") if f.is_file())
     print(f"copied {n} files to {dst} (incl. {len(scripts)} experiment scripts the tests load)")
     hits = scan(dst)
