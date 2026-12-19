@@ -158,7 +158,7 @@ def test_settings_roundtrip(client, proj):
     assert cfg.walls.remove_behind is True                         # items not sent are kept
     assert cfg.cleanup.steps == ["needles", "floaters"]
     # other lines and comments untouched
-    assert "# Format example" in text and "# 학습 후 정리" in text
+    assert "# Format example" in text and "# clean-up after training" in text
     keep = [ln for ln in before.splitlines() if not ln.startswith(("walls:", "cleanup:"))]
     assert [ln for ln in text.splitlines() if not ln.startswith(("walls:", "cleanup:"))] == keep
     assert client.get("/api/settings/post").json()["walls"]["band"] == 0.04

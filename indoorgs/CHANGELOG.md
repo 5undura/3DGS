@@ -6,6 +6,7 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- The LingBot Windows shim's messages, pyproject comments and the demo project/plan are in English.
 - NOTICE lists the optional tools that are installed separately and their licenses (COLMAP, Brush, LichtFeld
   Studio, LingBot-Map, RoMa for the learned-relocalization experiment).
 - The import-layout tests (15) use a made-up layout in the old layout_v4 format, so they also run without the

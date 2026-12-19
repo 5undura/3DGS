@@ -26,11 +26,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-gui = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]   # multipart: 도면 업로드
-space = ["ezdxf>=1.1"]          # DXF 도면 불러오기 (space/dxf_import.py)
+gui = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]   # multipart: floor plan upload
+space = ["ezdxf>=1.1"]          # DXF floor plan import (space/dxf_import.py)
 fill = []                       # scipy is now a core dependency (kept for old install commands)
 all = ["indoorgs[gui,space,fill]"]
-dev = ["pytest>=8", "httpx>=0.27", "pillow>=10"]   # httpx: FastAPI TestClient (GUI 테스트), pillow: corridor_match 테스트
+dev = ["pytest>=8", "httpx>=0.27", "pillow>=10"]   # httpx: FastAPI TestClient (GUI tests), pillow: corridor_match tests
 
 [project.scripts]
 indoorgs = "indoorgs.cli:main"
@@ -43,4 +43,4 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-indoorgs = ["gui/static/**/*", "_vendor/flashinfer_shim/flashinfer/*.py"]   # GUI 화면 파일, LingBot Windows shim
+indoorgs = ["gui/static/**/*", "_vendor/flashinfer_shim/flashinfer/*.py"]   # GUI files, LingBot Windows shim

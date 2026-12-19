@@ -1,10 +1,10 @@
-"""Windows 용 flashinfer 대체 (LingBot-Map 2.0 이 쓰는 한 가지만, 순수 PyTorch).
+"""flashinfer stand-in for Windows (only the one call LingBot-Map 2.0 uses, plain PyTorch).
 
-LingBot-Map 2.0 은 `lingbot_map2/layers/flashinfer_cache.py` 에서
-`BatchPrefillWithPagedKVCacheWrapper(workspace, kv_layout="NHD", backend="fa2")` 의
-plan(...) / run(q, paged_kv_cache) 만 씀 (질의 1묶음, causal=False, RoPE 없음).
-flashinfer 는 Linux 전용이라 Windows 에서는 이 폴더를 PYTHONPATH 앞에 두면 같은 계산을
-페이지 모아 붙이기 + F.scaled_dot_product_attention 으로 함 (느리지만 결과는 같아야 함).
+LingBot-Map 2.0 uses only plan(...) / run(q, paged_kv_cache) of
+`BatchPrefillWithPagedKVCacheWrapper(workspace, kv_layout="NHD", backend="fa2")` in
+`lingbot_map2/layers/flashinfer_cache.py` (one query batch, causal=False, no RoPE).
+flashinfer is Linux-only; on Windows, put this folder first on PYTHONPATH and the same computation runs as
+gather-the-pages + F.scaled_dot_product_attention (slower, same result).
 """
 import math
 
@@ -17,16 +17,16 @@ __version__ = "0.0-shim"
 class BatchPrefillWithPagedKVCacheWrapper:
     def __init__(self, workspace=None, kv_layout="NHD", backend=None, **_):
         if kv_layout != "NHD":
-            raise NotImplementedError("shim: NHD 만")
+            raise NotImplementedError("shim: only kv_layout NHD")
         self._plan = None
 
     def plan(self, qo_indptr, paged_kv_indptr, paged_kv_indices, paged_kv_last_page_len,
              num_qo_heads, num_kv_heads, head_dim, page_size, causal=False,
              pos_encoding_mode="NONE", sm_scale=None, **_):
         if causal or pos_encoding_mode not in ("NONE", None):
-            raise NotImplementedError("shim: causal=False, pos_encoding NONE 만")
+            raise NotImplementedError("shim: only causal=False and pos_encoding NONE")
         if len(qo_indptr) != 2 or len(paged_kv_indptr) != 2:
-            raise NotImplementedError("shim: 질의 1묶음만")
+            raise NotImplementedError("shim: only one query batch")
         n_pages = int(paged_kv_indptr[1] - paged_kv_indptr[0])
         last = int(paged_kv_last_page_len[0])
         self._plan = dict(
