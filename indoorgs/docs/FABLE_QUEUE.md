@@ -188,7 +188,7 @@
 ### P40. 저장소 검토 21회차: 이름 바꾼 공개본을 처음 쓰는 사람처럼 (클라우드 Fable 서브에이전트, 12-20, 읽기 전용, mid 4·low 6)
 - 잘 된 것: 공개본 pytest 1040 통과, CLI·init·check·GUI 가 floorsplat 이름, 옛 이름 파일·환경 변수 대체 동작.
 - 고침 (클라우드, 12-20): QUICKSTART·TECH_REPORT 의 "indoorgs 브랜치" 문장, "IndoorGS (CVPR" 인용도 그대로 둠, "an FloorSplat" → "a", 한국어 조사(는→은·로→으로 등, 뒤에 글자가 붙으면 안 바꿈), `--name` 검사, 심볼릭 링크 건너뜀·이름 덮어쓰기 거부, `INDOORGS_TOOLS` 를 Windows bat 만이 아니라 init 이 어디서나 읽음(옛 이름 대체 포함), legacy.py 의 내부 문서 언급 뺌. 팀원 표기: 코드 주석은 "team member", README 에 Team(@5undura·@sungjae127·@wwoo7). README 첫 화면 새로(배너·배지·소개·표·mermaid 흐름도).
-- **PC 할 일**: GUI 스크린샷 3장(`docs/img/gui_*.png`)에 옛 이름 "IndoorGS" 가 찍혀 있음 → 공개본(FloorSplat)으로 다시 찍기(합성 도면 "hall", 영어 UI 가 있으면 영어로).
+- GUI 스크린샷 3장(`docs/img/gui_*.png`)이 옛 이름 "IndoorGS"·한국어 UI → **클라우드가 다시 찍음** (ROADMAP R9, 사용자 요청 12-20). GUI 는 이미 영어라 PC 필요 없음.
 - 안 고침: localStorage 배경 설정 키 바뀜(사용자 한 명 설정 초기화뿐), UTF-16 문서(없음), "Indoorgs" 같은 다른 대소문자(없음, 남으면 보고됨).
 
 ### P39. 저장소 검토 20회차: Caspar 재개·이름 바꾸기 목록 (709bafe, 3a8eeeb) (클라우드 Fable 서브에이전트, 12-20, 읽기 전용, high 1·mid 2·low 3, high 는 fake_colmap 으로 3가지 재현)

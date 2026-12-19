@@ -18,6 +18,7 @@
 | R4 | 설치를 쉽게: COLMAP·Brush 내려받기와 경로 찾기를 `indoorgs init` 이 해 준다 | 클라우드 | 일부: `indoorgs get-tools` (고정 버전 내려받기·SHA256 확인·C:/tools 에 풀기, 12-18). 실제 다운로드는 PC 확인 필요 |
 | R5 | 공개 데이터 결과 표 (PSNR + 비침 + 기하 F1)를 README 에 | 클라우드 + PC | R2 뒤 |
 | R6 | 공개는 `scripts/export_public.py` 로 새 저장소, 새 이력으로 한다. 이 저장소에는 현장 사진 약 300MB(experiments/), 로그, 노트가 이력에 남아 있다 | 사용자 | 결정 대기 |
+| R9 | README·USAGE 의 GUI 스크린샷 3장이 옛 화면: 이름이 IndoorGS, 시작·완성본 화면은 한국어 UI(지금 GUI 는 영어). 처음 보는 사람이 못 알아봄 → 공개본(FloorSplat) GUI 로, 합성 도면 "hall" 프로젝트에서 영어 화면 3장(시작·도면+경로·완성본) 다시 찍기. 다시 찍을 수 있게 스크립트로 | 클라우드 | 진행 (12-20, 사용자 요청) |
 | R7 | GUI 스크린샷 `docs/img/gui_2_plan_route.png` 은 실제 건물 대피도라서 합성 도면으로 다시 찍어야 한다 | 클라우드 | 완료 (PC, 12-18): plan_synth "hall" + 더미 영상, 공개본에 다시 포함 |
 | R8 | 영어 문서: CONTRACT·TECH_REPORT·USAGE 가 대부분 한국어이고, 내보내지 않는 파일을 가리키는 링크가 있다 | 클라우드 | 일부 (12-18): 설정 전체 영어 참고서 `docs/SETTINGS.md` 를 config.py 주석에서 자동 생성(`scripts/settings_reference.py`, 낡으면 테스트 실패), QUICKSTART·README·공개본에 연결. 남은 것: USAGE 의 GUI 안내·CONTRACT·TECH_REPORT 영어. USAGE 영어판 `docs/USAGE_EN.md` (12-18). TECH_REPORT 영어판 `docs/TECH_REPORT_EN.md` (12-19). CONTRACT 영어판 `CONTRACT_EN.md` (12-19). 영어 문서 모두 갖춤 → 완료 |
 | R9 | 시야각을 카메라 내부값에서 읽기 (seams.py VIEW_HALF_DEG 45 는 Osmo 기준), 시간 추정을 GPU 에 맞추기, status 표 정리 | 클라우드 | 대부분 완료: 구간별 시야각 `seams.section_half_fov` (merge 가 사용), 시간은 `preflight.gpu_factor`·화소 수 비례. status 는 설정이 바뀐 완료 단계를 `done*` 로 표시하고 다시 돌리는 명령을 보여 줌 (12-18) |
