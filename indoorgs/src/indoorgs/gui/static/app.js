@@ -1,40 +1,50 @@
-// Single-screen (Photoshop-style) shell: top bar (file, build, result), left tools, center canvas, right layers/properties, bottom video timeline.
-// Drag-and-drop handling, next-step guide, notices. Advanced features (stages & logs, post-processing settings, report/walls) live in dialogs.
-import { api, toast, $, esc } from './util.js';
+// Single-screen shell: top bar (menu, build, result), left tools, centre canvas, right panel (next step, layers,
+// properties), bottom video timeline. Drag and drop, notices, build progress. Advanced views live in dialogs.
+import { api, toast, ask, askText, icon, $, esc, sentence, fmtBytes, fmtMinutes } from './util.js';
 import { createEditor } from './editor.js';
 import { createTimeline } from './timeline.js';
 import { createImporter, planKind } from './importer.js';
 import { initResults } from './results.js';
 import { initSettings } from './settings.js';
-import { roomPoly } from './model.js';
 
 const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'avi', 'mkv', 'mts', 'm2ts', 'webm'];
 const STAGE_TXT = {
-  extract: 'Extracting frames', prior: 'Computing route prior', poses: 'Estimating poses (LingBot)', register: 'Registering', diagnose: 'Dropping bad frames',
+  extract: 'Extracting frames', prior: 'Reading the route', poses: 'Fast poses (LingBot)', register: 'Registering frames', diagnose: 'Dropping bad frames',
   walls: 'Fitting walls', train: 'Training', snap: 'Snapping to walls', cleanup: 'Cleaning up',
-  repair: 'Filling holes', fill: 'Filling gaps', finetune: 'Finetuning', merge: 'Merging sections', report: 'Building report',
+  repair: 'Filling holes', fill: 'Filling gaps', finetune: 'Finetuning', merge: 'Merging sections', link: 'Linking sections',
+  joint: 'Joint training', qa: 'Quality check', report: 'Writing the report',
 };
-const STATE_TXT = { done: 'Done', todo: 'Pending', skip: 'Skipped', fail: 'Failed', running: 'Running' };
+const STAGE_SHORT = {
+  extract: 'Frames', prior: 'Route', poses: 'Fast poses', register: 'Register', diagnose: 'Bad frames', walls: 'Walls', train: 'Train',
+  snap: 'Snap', cleanup: 'Cleanup', repair: 'Holes', fill: 'Gaps', finetune: 'Finetune', merge: 'Merge', link: 'Link', joint: 'Joint', qa: 'Check', report: 'Report',
+};
+const STATE_TXT = { done: 'Done', todo: 'To do', skip: 'Skipped', fail: 'Failed', running: 'Running' };
 const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0112 5c6.4 0 10 7 10 7a17 17 0 01-3.2 4M6.1 6.1C3.6 7.9 2 12 2 12s3.6 7 10 7a9.6 9.6 0 004.9-1.3"/></svg>';
+const LS = { recent: 'indoorgs.recent', skipPlan: 'indoorgs.skipPlan.', guide: 'indoorgs.guideHidden' };
+const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 
 const app = {
-  project: null, status: null, runState: null, notices: [], view: 'plan', bgCfg: { opacity: 0.5 }, guideMini: null,
+  project: null, status: null, runState: null, notices: [], view: 'plan', bgCfg: { opacity: 0.5 }, plys: [],
   toast,
 };
 window.indoorgs = app;          // for tests/debugging
 
 app.sectionNames = () => (app.project?.sections || []).filter(s => !s.placeholder).map(s => s.name);
+const realSections = () => (app.project?.sections || []).filter(s => !s.placeholder);
+const inputOk = s => !!(s.images || s.import_model || s.video_exists);
 app.saveState = (msg, bad) => { const el = $('#save-state'); el.textContent = msg; el.style.color = bad ? 'var(--warn)' : ''; };
 app.busy = msg => { $('#busy').classList.toggle('hidden', !msg); if (msg) $('#busy-msg').textContent = msg; };
 
 async function main() {
   try { app.project = await api('/api/project'); }
-  catch (e) { document.body.innerHTML = `<p class="warn" style="padding:24px">Failed to load project: ${esc(e.message)}</p>`; return; }
+  catch (e) { document.body.innerHTML = `<p class="warn" style="padding:24px">Could not load the project: ${esc(e.message)}</p>`; return; }
   try { Object.assign(app.bgCfg, JSON.parse(localStorage.getItem('indoorgs.bg.' + app.project.root) || '{}')); } catch { /* none */ }
   $('#proj-name').textContent = app.project.name;
   $('#proj-name').title = app.project.root;
   document.title = `${app.project.name} · IndoorGS`;
+  rememberRecent(app.project.root);
   app.timeline = createTimeline(app);
   app.editor = createEditor(app);
   app.importer = createImporter(app);
@@ -52,14 +62,18 @@ async function main() {
   initRunDialog();
   pollStatus();
   loadNotices();
-  api('/api/results/plys').then(j => { app.plys = j.plys; app.refreshGuide(); }).catch(() => {});
+  loadPlys();
   app.saveState(app.editor.planExists ? 'Saved' : '');
+}
+async function loadPlys() {
+  try { app.plys = (await api('/api/results/plys')).plys; } catch { app.plys = []; }
+  app.renderLayers(); app.refreshGuide();
 }
 
 // ---------- sections ----------
 app.selectSection = async name => {
   const nd = app.editor.overlay;
-  if (nd?.kind === 'nudge' && nd.section !== name) { app.editor.stopNudge(); if (app.editor.overlay) return; }
+  if (nd?.kind === 'nudge' && nd.section !== name) { await app.editor.stopNudge(); if (app.editor.overlay) return; }
   await app.editor.loadSection(name);
   app.timeline.load(name);
   app.renderLayers();
@@ -68,8 +82,8 @@ async function reloadProject(selectName) {
   app.project = await api('/api/project');
   renderSummary(); renderTrustBar();
   await app.editor.loadAllPaths();
-  if (selectName) await app.selectSection(selectName);
-  app.renderLayers(); app.refreshGuide(); loadNotices(); pollStatus();
+  if (selectName !== undefined) await app.selectSection(selectName);
+  app.renderLayers(); app.refreshGuide(); loadNotices(); pollStatus(); loadPlys();
 }
 
 // ---------- program paths of a project made elsewhere (P18-2) ----------
@@ -83,49 +97,53 @@ function renderTrustBar() {
   const p = app.project, bar = $('#trust-bar');
   bar.classList.toggle('hidden', !p || p.trusted !== false);
   if (!p || p.trusted !== false) { bar.innerHTML = ''; return; }
-  const rows = Object.entries(p.programs || {}).map(([k, v]) => `<code>${esc(k)}: ${esc(v)}</code>`).join('');
-  bar.innerHTML = `<div class="fx"><span><b>This project runs these programs.</b> Builds and checks stay off until you
+  const rows = Object.entries(p.programs || {}).map(([k, v]) => `<code title="${esc(k)}">${esc(v)}</code>`).join('');
+  bar.innerHTML = `<div class="fx"><span><b>This project runs these programs.</b> Building stays off until you
     confirm them. Trust only folders you made or got from someone you trust.${rows}</span>
-    <button class="primary" id="trust-ok">Trust</button></div>`;
+    <button class="primary" id="trust-ok">Trust these programs</button></div>`;
   $('#trust-ok').onclick = async () => {
-    try { await api('/api/project/trust', { method: 'POST', body: { root: p.root, fingerprint: p.trust_fp } }); app.project.trusted = true; renderTrustBar(); toast('Program paths confirmed'); }
+    try { await api('/api/project/trust', { method: 'POST', body: { root: p.root, fingerprint: p.trust_fp } }); app.project.trusted = true; renderTrustBar(); toast('Programs confirmed', 'ok'); }
     catch (e) { toast(e.message, true); }
   };
 }
 
 // ---------- layers ----------
+const plyOf = name => (app.plys || []).find(p => p.id.startsWith(name + ':'));
 function secBadge(name) {
   const rows = (app.status?.rows || []).filter(r => r.section === name);
-  if (!rows.length) return '';
-  if (rows.some(r => r.state === 'running')) return '<span class="badge run">Running</span>';
+  if (rows.some(r => r.state === 'running')) return '<span class="badge run">Building</span>';
   if (rows.some(r => r.state === 'fail')) return '<span class="badge fail">Failed</span>';
   const act = rows.filter(r => r.state !== 'skip'), done = act.filter(r => r.state === 'done').length;
-  if (act.length && done === act.length) return '<span class="badge done">Done</span>';
-  return done ? `<span class="badge todo">${done}/${act.length}</span>` : '<span class="badge todo">Pending</span>';
+  if (act.length && done === act.length) return '<span class="badge done">Built</span>';
+  if (done) return `<span class="badge todo" title="${done} of ${act.length} stages done">${done}/${act.length}</span>`;
+  if (plyOf(name)) return '<span class="badge done" title="A result exists for this section">Built</span>';
+  return '';
 }
 app.renderLayers = () => {
   const E = app.editor; if (!E) return;
-  const secs = app.project.sections.filter(s => !s.placeholder);
+  const secs = realSections();
   const selPlan = E.sel?.type === 'plan';
+  const planOn = E.vis.photo && E.vis.rooms;
   let h = `<div class="layer ${selPlan ? 'sel' : ''}" data-layer="plan">
-      <button class="eye ${E.vis.photo && E.vis.rooms ? '' : 'off'}" data-eye="plan" title="Show/hide floor plan">${E.vis.photo && E.vis.rooms ? EYE : EYE_OFF}</button>
-      <span class="sw" style="background:#9a9a9a"></span>
-      <span class="nm">Floor Plan<small>${E.model.rooms.length} rooms · ${E.model.doors.length} doors${app.project.has_plan_image ? ' · image underlay' : ''}</small></span>
+      <button class="eye ${planOn ? '' : 'off'}" data-eye="plan" title="${planOn ? 'Hide' : 'Show'} the floor plan" aria-label="${planOn ? 'Hide' : 'Show'} the floor plan">${planOn ? EYE : EYE_OFF}</button>
+      <span class="sw" style="background:var(--cv-room)"></span>
+      <span class="nm">Floor plan<small>${E.model.rooms.length ? `${E.model.rooms.length} rooms · ${E.model.doors.length} doors` : 'None yet (optional)'}${app.project.has_plan_image ? ' · image' : ''}</small></span>
     </div>`;
   h += secs.map(s => {
     const vis = E.vis.secs[s.name] !== false, sel = E.sec === s.name && !selPlan, d = E.paths[s.name];
-    const sub = s.images ? 'Photo folder' : s.import_model ? 'Imported registration'
-      : !s.video_exists ? '<span class="warn">No video</span>' : d?.stroke ? 'Route set' : 'No route';
+    const sub = !inputOk(s) ? `<small class="miss">${s.images ? 'Photo folder missing' : 'Video missing'}</small>`
+      : `<small>${s.images ? 'Photo folder' : s.import_model ? 'Imported registration' : d?.stroke ? 'Route drawn' : s.route_free ? 'No route needed' : 'No route yet'}</small>`;
     return `<div class="layer ${sel ? 'sel' : ''}" data-layer="${esc(s.name)}">
-      <button class="eye ${vis ? '' : 'off'}" data-eye="${esc(s.name)}" title="Show/hide route">${vis ? EYE : EYE_OFF}</button>
+      <button class="eye ${vis ? '' : 'off'}" data-eye="${esc(s.name)}" title="${vis ? 'Hide' : 'Show'} this route" aria-label="${vis ? 'Hide' : 'Show'} route of ${esc(s.name)}">${vis ? EYE : EYE_OFF}</button>
       <span class="sw" style="background:${E.secColor(s.name)}"></span>
-      <span class="nm">${esc(s.name)}<small>${sub}</small></span>${secBadge(s.name)}
+      <span class="nm">${esc(s.name)}${sub}</span>${secBadge(s.name)}
+      <button class="rowmenu" data-row="${esc(s.name)}" title="Section actions" aria-label="Actions for ${esc(s.name)}" aria-haspopup="menu">${icon('more', '')}</button>
     </div>`;
   }).join('');
-  if (!secs.length) h += '<p class="small muted" style="padding:6px 10px">No videos. Drop a video file here.</p>';
+  if (!secs.length) h += '<p class="small muted" style="padding:8px 12px">No videos yet. Drop a video on the window, or use the buttons below.</p>';
   $('#layers').innerHTML = h;
   $('#layers').querySelectorAll('.layer').forEach(el => el.onclick = e => {
-    if (e.target.closest('.eye')) return;
+    if (e.target.closest('.eye, .rowmenu')) return;
     const n = el.dataset.layer;
     if (n === 'plan') { E.select('plan', null); }
     else { E.sel = null; app.selectSection(n); }
@@ -136,42 +154,140 @@ app.renderLayers = () => {
     else E.vis.secs[n] = E.vis.secs[n] === false;
     E.view.redraw(); app.renderLayers();
   });
+  $('#layers').querySelectorAll('[data-row]').forEach(b => b.onclick = e => { e.stopPropagation(); rowMenu(b, b.dataset.row); });
 };
 
-// ---------- next-step guide ----------
+// small pop-up menu next to a button: items = [[label, fn, {danger, disabled}]]
+function popMenu(anchor, items) {
+  document.querySelector('.popmenu')?.remove();
+  const m = document.createElement('div');
+  m.className = 'popmenu'; m.setAttribute('role', 'menu');
+  m.innerHTML = items.map(([t, , o], i) => `<button role="menuitem" data-i="${i}" class="${o?.danger ? 'danger' : ''}" ${o?.disabled ? 'disabled' : ''}>${esc(t)}</button>`).join('');
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.top = `${Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8)}px`;
+  m.style.left = `${Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8))}px`;
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', out, true); anchor.focus(); };
+  const out = e => { if (!m.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', out, true));
+  m.querySelectorAll('button').forEach(b => b.onclick = () => { close(); items[+b.dataset.i][1](); });
+  menuKeys(m, close);
+  m.querySelector('button:not(:disabled)')?.focus();
+}
+function menuKeys(m, close) {
+  m.onkeydown = e => {
+    const bs = [...m.querySelectorAll('button:not(:disabled)')], i = bs.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); bs[(i + 1) % bs.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length]?.focus(); }
+  };
+}
+function rowMenu(btn, name) {
+  const running = !!app.runState?.running, s = realSections().find(x => x.name === name);
+  popMenu(btn, [
+    ['Build this section', () => startMake(name), { disabled: running || !inputOk(s) || app.project.trusted === false }],
+    ['Show stages and logs', () => act('run-detail')],
+    ...(app.project.has_space ? [['Adjust position in the building', () => app.editor.startNudge(name)]] : []),
+    ['Rename…', () => renameSection(name), { disabled: running }],
+    ['Remove from project…', () => removeSection(name), { danger: true, disabled: running }],
+  ]);
+}
+async function renameSection(name) {
+  const taken = new Set(app.sectionNames());
+  const v = await askText({ title: 'Rename section', label: 'New name', value: name,
+    help: 'English letters, digits, _ and - only. The section folder is renamed too; the merge runs again on the next build.',
+    check: x => !x ? 'Enter a name' : !/^[A-Za-z0-9_-]+$/.test(x) ? 'Use English letters, digits, _ and - only' : x !== name && taken.has(x) ? 'That name is taken' : '' });
+  if (!v || v === name) return;
+  try { await app.editor.saveNow(); const j = await api(`/api/sections/${encodeURIComponent(name)}/rename`, { method: 'POST', body: { name: v } });
+    app.editor.renamed?.(name, j.name); toast(`Renamed to ${j.name}`, 'ok'); await reloadProject(j.name); }
+  catch (e) { toast(e.message, true); }
+}
+async function removeSection(name) {
+  const s = realSections().find(x => x.name === name);
+  const ok = await ask({ title: `Remove ${name}?`, ok: 'Remove section', danger: true,
+    html: `<p>The section leaves this project. Nothing is deleted:</p>
+      <ul class="small"><li>the ${s?.images ? 'photo folder' : 'video'} stays where it is${s?.video ? ` (<code>${esc(s.video)}</code>)` : ''};</li>
+      <li>its work folder moves to <code>sections/${esc(name)}_skip</code>, so you can bring it back by hand.</li></ul>
+      <p class="small muted">The merged result is rebuilt on the next build.</p>` });
+  if (!ok) return;
+  try { await app.editor.saveNow(); await api(`/api/sections/${encodeURIComponent(name)}/remove`, { method: 'POST' });
+    toast(`${name} removed`, 'ok'); const next = app.sectionNames().find(n => n !== name) ?? null; await reloadProject(next); }
+  catch (e) { toast(e.message, true); }
+}
+
+// ---------- next step (docked guide) ----------
+const skipKey = () => LS.skipPlan + app.project.root;
 app.refreshGuide = () => {
   const E = app.editor, el = $('#guide'); if (!E) return;
-  const secs = app.project.sections.filter(s => !s.placeholder);
-  const hasPlan = E.model.rooms.length > 0, hasVideo = secs.length > 0;
+  const secs = realSections();
+  const hasPlan = E.model.rooms.length > 0, skipPlan = !hasPlan && !!lsGet(skipKey(), false);
+  const missing = secs.filter(s => !inputOk(s));
+  const hasVideo = secs.length > 0 && !missing.length;
   // route-free sections (imported registration, LingBot without walking route) pick a captured room instead of drawing a route (merge places them there)
   const free = s => s.route_free && !E.paths[s.name]?.stroke;
   const routes = secs.filter(s => E.paths[s.name]?.stroke || free(s)).length;
   const needBends = secs.reduce((n, s) => n + (free(s) ? 0 : E.missingBends(s.name).length), 0);
-  const st = app.status?.rows || [];
-  const made = app.project.has_building || (st.length && st.filter(r => r.section !== '*').every(r => r.state === 'done' || r.state === 'skip'));
+  const made = isMade();
   const running = !!app.runState?.running;
   const steps = [
-    { done: hasPlan, t: 'Import floor plan', sub: app.importer?.active() ? 'Review the draft, then Accept' : 'Drop a floor plan image. Rooms are detected automatically.', btn: ['Choose Image', () => $('#file-plan').click()] },
-    { done: hasVideo, t: 'Add videos', sub: 'Each video becomes a section.', btn: ['Choose Video', () => $('#file-video').click()] },
-    { done: hasVideo && routes === secs.length && !needBends, t: secs.length && secs.every(free) ? 'Set captured room per section' : 'Draw routes and checkpoints', sub: !hasVideo ? '' : routes < secs.length ? `${routes}/${secs.length} sections. Route tool (P)`
-      : `${needBends} turns over 45° need a time. Set a checkpoint (M) at each red marker.`,
-      btn: !hasVideo ? null : routes < secs.length ? ['Draw Route', () => E.setTool('path')] : ['Add Checkpoint', () => E.setTool('mark')], opt: true },
-    { done: made, t: 'Build', sub: running ? 'Running…' : 'About 30-60 min per section', btn: !running && hasVideo ? ['Build', () => startMake()] : null },
+    { done: hasPlan || skipPlan, skipped: skipPlan, t: 'Floor plan', opt: true,
+      sub: app.importer?.active() ? 'Check the draft on the plan, then press Accept.' : 'Drop a plan image, or draw rooms with the Room tool (R). It places your videos in one building.',
+      acts: [['Choose image…', () => $('#file-plan').click(), true], ['Skip, no plan', () => { lsSet(skipKey(), true); app.refreshGuide(); }]] },
+    { done: hasVideo, t: 'Add videos',
+      sub: missing.length ? `${missing.map(s => s.name).join(', ')}: the ${missing.length > 1 ? 'files are' : 'file is'} missing. Re-add, or remove the section from its row menu.` : 'One video per walk. Each becomes a section.',
+      acts: [['Add video…', () => $('#file-video').click(), true], ['Use in place…', () => act('add-video-path')]] },
+    { done: hasVideo && routes === secs.length && !needBends, opt: true,
+      t: secs.length && secs.every(free) ? 'Captured room per section' : 'Route and checkpoints',
+      sub: !secs.length ? '' : routes < secs.length ? `${routes} of ${secs.length} sections have a route. Drag along the path you walked.`
+        : `${needBends} sharp ${needBends === 1 ? 'turn needs' : 'turns need'} a time: pick the frame, then click the dashed ring.`,
+      acts: !secs.length ? [] : routes < secs.length ? [['Draw route', () => E.setTool('path'), true]] : [['Place checkpoint', () => E.setTool('mark'), true]] },
+    { done: made, t: 'Build',
+      sub: running ? 'Building. You can close this tab; keep the terminal open.' : buildBlock() || 'About 30–60 min per section. Finished stages are skipped.',
+      acts: !running && !buildBlock() ? [['Build', () => startMake(), true]] : [] },
   ];
   const now = steps.findIndex(s => !s.done);
-  const mini = app.importer?.active() || (app.guideMini ?? now < 0);
-  el.classList.toggle('mini', mini);
-  el.innerHTML = `<h4>${now < 0 ? 'All done. Open the result above.' : `Step ${now + 1}/4`}<button id="guide-x" title="Collapse/expand">${mini ? 'Expand' : 'Collapse'}</button></h4>
-    <ol>${steps.map((s, i) => `<li class="${s.done ? 'done' : i === now ? 'now' : ''}"><span class="ck">${s.done ? '✓' : i + 1}</span>
-      <span>${s.t}${s.opt ? ' <span class="muted small">(recommended)</span>' : ''}${i === now && s.sub ? `<span class="sub">${s.sub}</span>` : ''}
-      ${i === now && s.btn ? `<br><button data-g="${i}">${s.btn[0]}</button>` : ''}</span></li>`).join('')}</ol>`;
-  $('#guide-x').onclick = () => { app.guideMini = !mini; app.refreshGuide(); };
-  el.querySelectorAll('[data-g]').forEach(b => b.onclick = () => steps[+b.dataset.g].btn[1]());
+  const hidden = !!lsGet(LS.guide, false);
+  el.classList.toggle('mini', hidden);
+  $('#guide-x').textContent = hidden ? 'Show' : 'Hide';
+  $('#guide-x').setAttribute('aria-expanded', String(!hidden));
+  $('#guide-title').textContent = now < 0 ? 'Done' : `Next step · ${now + 1} of ${steps.length}`;
+  el.innerHTML = now < 0
+    ? `<ol><li class="now"><span class="ck">${icon('check', '')}</span><span><span class="t">The building is built.</span><span class="sub">Open it with View result, or rebuild after changes.</span>
+        <span class="acts"><button class="primary" data-res>View result</button></span></span></li></ol>`
+    : `<ol>${steps.map((s, i) => `<li class="${s.done ? 'done' : i === now ? 'now' : ''}"><span class="ck">${s.done ? icon('check', '') : i + 1}</span>
+      <span><span class="t">${s.t}${s.skipped ? ' · skipped' : s.opt ? ' <span class="muted small">(optional)</span>' : ''}</span>${i === now && s.sub ? `<span class="sub">${esc(s.sub)}</span>` : ''}
+      ${i === now && s.acts?.length ? `<span class="acts">${s.acts.map(([t, , p], k) => `<button data-g="${i}:${k}" class="${p ? 'primary' : ''}">${t}</button>`).join('')}</span>` : ''}
+      ${s.skipped ? '<span class="acts"><button data-unskip>Add a plan after all</button></span>' : ''}</span></li>`).join('')}</ol>`;
+  el.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { const [i, k] = b.dataset.g.split(':').map(Number); steps[i].acts[k][1](); });
+  el.querySelector('[data-unskip]')?.addEventListener('click', () => { lsSet(skipKey(), false); app.refreshGuide(); });
+  el.querySelector('[data-res]')?.addEventListener('click', () => setView('result'));
   const hasRes = !!(app.project.has_building || app.plys?.length);
   $('#btn-result').classList.toggle('hidden', !hasRes);
   $('#v-result').classList.toggle('hidden', !hasRes);
   $('#timeline').classList.toggle('none', !app.sectionNames().length);
+  renderBuildButtons(made, hasRes);
 };
+function isMade() {
+  const st = app.status?.rows || [];
+  return !!(app.project.has_building || (st.length && st.filter(r => r.section !== '*').every(r => r.state === 'done' || r.state === 'skip')));
+}
+// why Build cannot start now ('' = it can)
+function buildBlock() {
+  const secs = realSections();
+  if (!secs.length) return 'Add a video first.';
+  const miss = secs.filter(s => !inputOk(s));
+  if (miss.length) return `Missing input for ${miss.map(s => s.name).join(', ')}.`;
+  if (app.project.trusted === false) return 'Confirm the program paths in the bar on the plan first.';
+  return '';
+}
+function renderBuildButtons(made, hasRes) {
+  const b = $('#btn-make'), why = buildBlock();
+  b.disabled = !!why;
+  b.title = why || 'Build the 3D scene from the videos. Finished stages are skipped.';
+  // the next useful action leads: Build until there is a result, then View result
+  b.classList.toggle('primary', !why && !(made && hasRes));
+  $('#btn-result').classList.toggle('primary', made && hasRes);
+}
 
 // ---------- notices ----------
 async function loadNotices() {
@@ -183,14 +299,23 @@ app.renderNotices = () => {
   const list = [...app.notices];
   for (const x of E?.issues || []) list.push({ level: x.level === 'error' ? 'error' : 'warn', text: `Floor plan: ${x.message}` });
   const rs = app.runState;
-  if (rs && rs.finished && rs.ok === false && !app.notices.some(x => x.text.includes(' failed: '))) list.unshift({ level: 'error', text: `Build failed${rs.error ? ': ' + rs.error : ''}. See Advanced > Stages & Logs.` });
+  if (rs && rs.finished && rs.ok === false && !app.notices.some(x => x.text.includes(' failed: '))) list.unshift({ level: 'error', text: `Build stopped${rs.error ? ': ' + rs.error : ''}.` });
   const n = list.filter(x => x.level !== 'info').length;
   $('#notes-n').textContent = list.length;
   $('#notes').classList.toggle('empty', !list.length);
   $('#notes-btn').className = `notesbtn ${list.some(x => x.level === 'error') ? 'err' : n ? 'has' : ''}`;
-  $('#notes-list').innerHTML = list.length ? list.map(x => `<p class="${x.level}">${esc(x.text)}</p>`).join('') : '<p class="info">No notices</p>';
+  $('#notes-list').innerHTML = list.length ? list.map((x, i) => `<div class="n ${x.level}"><i class="dot ${x.level}"></i><span>${esc(sentence(x.text))}</span>
+      ${x.level === 'error' && !x.text.startsWith('Floor plan:') ? `<button data-log="${i}">Show log</button>` : ''}</div>`).join('') : '<div class="n">No notices</div>';
+  $('#notes-list').querySelectorAll('[data-log]').forEach(b => b.onclick = () => openLogFor(list[+b.dataset.log].text));
   renderFixBar();
 };
+// a failure notice names the section and stage ("hall: Registration failed: ..."): open that log
+function openLogFor(text) {
+  const st = app.status?.rows || [];
+  const fail = st.find(r => r.state === 'fail' && r.log && text.includes(r.section)) || st.find(r => r.state === 'fail' && r.log);
+  if (fail) curLog = fail.log;
+  act('run-detail');
+}
 
 // ---------- manual fixes: folded frame range -> add checkpoint -> re-align this section; seam -> adjust position ----------
 function renderFixBar() {
@@ -199,9 +324,9 @@ function renderFixBar() {
   const busy = !!app.runState?.running;
   bar.innerHTML = fx.map((x, i) => {
     const f = x.fix, seg = f.kind !== 'seam';
-    const btns = seg ? `<button data-fx="${i}" data-a="show">Show Range</button>${f.path_changed ? `<button class="primary" data-fx="${i}" data-a="realign" ${busy ? 'disabled' : ''}>Re-align Section</button>` : ''}`
-      : `<button data-fx="${i}" data-a="nudge">Adjust Position</button>`;
-    return `<div class="fx"><span>${esc(x.text)}</span>${btns}<button data-fx="${i}" data-a="hide" title="Hide">×</button></div>`;
+    const btns = seg ? `<button data-fx="${i}" data-a="show">Show the range</button>${f.path_changed ? `<button class="primary" data-fx="${i}" data-a="realign" ${busy ? 'disabled' : ''}>Re-align section</button>` : ''}`
+      : `<button data-fx="${i}" data-a="nudge">Adjust position</button>`;
+    return `<div class="fx"><span>${esc(sentence(x.text))}</span>${btns}<button class="ghost" data-fx="${i}" data-a="hide" title="Hide this" aria-label="Hide this notice">${icon('x')}</button></div>`;
   }).join('');
   bar.querySelectorAll('[data-fx]').forEach(b => b.onclick = () => {
     const x = fx[+b.dataset.fx], f = x.fix;
@@ -213,15 +338,15 @@ function renderFixBar() {
 }
 app.showFix = async f => {
   const E = app.editor;
-  if (E.overlay?.kind === 'nudge') E.stopNudge();
+  if (E.overlay?.kind === 'nudge') await E.stopNudge();
   if (E.sec !== f.section) await app.selectSection(f.section);
   E.vis.secs[f.section] = true;
   app.timeline.setRange(f.t0 != null ? [f.t0, f.t1 ?? f.t0] : null);
   if (f.t0 != null) app.timeline.seek(f.t0);
   E.setTool('mark');
   E.setFocus({ section: f.section, t0: f.t0, t1: f.t1, range: f.range });
-  toast(f.t0 != null ? `Frames ${f.range} = ${app.timeline.fmt(f.t0)}~${app.timeline.fmt(f.t1 ?? f.t0)}. Click your position on the route.`
-    : 'Video time not found for this range. Check frames/done.json.', f.t0 == null);
+  toast(f.t0 != null ? `Frames ${f.range} are ${app.timeline.fmt(f.t0)}–${app.timeline.fmt(f.t1 ?? f.t0)} in the video. Click where you stood on the route.`
+    : 'The video time of this frame range is unknown (frames/done.json is missing).', f.t0 == null);
 };
 app.pathSaved = name => { if (app.notices.some(x => x.fix?.section === name)) loadNotices(); };
 app.offsetSaved = () => { loadNotices(); pollStatus(); };
@@ -231,10 +356,12 @@ app.realign = async section => {
   let plan;
   try { plan = await api(`/api/run/plan?section=${encodeURIComponent(section)}&realign=1`); } catch (e) { toast(e.message, true); return; }
   if (!plan.ok) { toast(plan.reason, true); return; }
-  if (!confirm(`Re-align this section (keeps features and matches):\n\n${plan.text}\n\nStart?`)) return;
+  const ok = await ask({ title: `Re-align ${section}?`, ok: 'Re-align',
+    html: `<p>Registration runs again with your new checkpoints. Features and matches are kept, so it is faster than a full run.</p><pre class="log" style="min-height:0">${esc(plan.text)}</pre>` });
+  if (!ok) return;
   try {
     await api('/api/run/realign', { method: 'POST', body: { section } });
-    toast('Re-align started. Keep this window open.');
+    toast('Re-align started. You can close this tab; keep the terminal open.', 'ok');
     E.setFocus(null); app.timeline.setRange(null);
     pollStatus();
   } catch (e) { app.runError(e); }
@@ -263,11 +390,11 @@ app.loadBg = () => {
 };
 app.bgAlignForm = el => {
   if (!el) return;
-  if (!bgImg) { el.innerHTML = '<span class="small muted">No underlay</span>'; return; }
+  if (!bgImg) { el.innerHTML = '<span class="small muted">No plan image</span>'; return; }
   const al = bgAlign(), r3 = v => Math.round(v * 1000) / 1000;
-  el.innerHTML = `<label>px / m</label><input type="number" step="1" data-b="pxPerM" value="${r3(al.pxPerM)}">
-    <label>Origin X</label><input type="number" step="0.1" data-b="x" value="${r3(al.x)}">
-    <label>Origin Y</label><input type="number" step="0.1" data-b="y" value="${r3(al.y)}">`;
+  el.innerHTML = `<label>Pixels per metre</label><input type="number" step="1" data-b="pxPerM" value="${r3(al.pxPerM)}">
+    <label>Origin X (m)</label><input type="number" step="0.1" data-b="x" value="${r3(al.x)}">
+    <label>Origin Y (m)</label><input type="number" step="0.1" data-b="y" value="${r3(al.y)}">`;
   el.querySelectorAll('input').forEach(i => i.onchange = () => {
     const n = parseFloat(i.value); if (isNaN(n) || (i.dataset.b === 'pxPerM' && n <= 0)) return;
     const a = bgAlign(); a[i.dataset.b] = n;
@@ -277,7 +404,7 @@ app.bgAlignForm = el => {
   });
 };
 
-// ---------- center view: plan / 3D / result ----------
+// ---------- centre view: plan / 3D / result ----------
 let three = null;
 async function ensure3d() {
   if (three) return three;
@@ -288,7 +415,7 @@ async function ensure3d() {
     $('#view3d-msg').textContent = '';
   } catch (e) {
     console.warn(e);
-    $('#view3d-msg').textContent = '3D view unavailable (three.js needs internet). Plan editing still works.';
+    $('#view3d-msg').textContent = 'The 3D view could not start in this browser. Plan editing still works.';
     three = null;
   }
   return three;
@@ -296,37 +423,41 @@ async function ensure3d() {
 app.update3d = () => { if (three && app.view === '3d') three.update(app.editor.model); };
 async function setView(v) {
   app.view = v;
-  document.querySelectorAll('#viewseg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  document.body.className = `view-${v}`;
+  document.querySelectorAll('#viewseg button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-selected', String(b.dataset.v === v)); });
   $('#view3d').classList.toggle('hidden', v === 'plan');
   $('#view3d-bar').classList.toggle('hidden', v !== 'result');
   $('#hint').classList.toggle('hidden', v !== 'plan');
-  $('#guide').classList.toggle('hidden', v !== 'plan');
   renderFixBar();
-  if (v === 'plan') return;
+  if (v === 'plan') { requestAnimationFrame(() => app.editor.view.resize?.() ?? app.editor.view.redraw()); return; }
   const t = await ensure3d(); if (!t) return;
-  if (v === '3d') { t.showPoints(null); t.update(app.editor.model); $('#view3d-msg').textContent = app.editor.model.rooms.length ? '' : 'No rooms'; }
+  if (v === '3d') { t.showPoints(null); t.update(app.editor.model); $('#view3d-msg').textContent = app.editor.model.rooms.length ? '' : 'No rooms yet. Draw or import a floor plan.'; }
   else await showResult();
 }
 async function showResult() {
   try { app.plys = (await api('/api/results/plys')).plys; } catch { app.plys = []; }
   const pick = $('#ply-pick');
-  if (!app.plys.length) { $('#view3d-msg').textContent = 'No result yet. Click Build.'; pick.innerHTML = ''; three?.showPoints(null); three?.update({ rooms: [], doors: [] }); return; }
+  if (!app.plys.length) { $('#view3d-msg').textContent = 'No result yet. Press Build.'; pick.innerHTML = ''; $('#view3d-bar').classList.add('hidden'); three?.showPoints(null); three?.update({ rooms: [], doors: [] }); return; }
+  $('#view3d-bar').classList.remove('hidden');
   const prev = pick.value;
   pick.innerHTML = app.plys.map(p => `<option value="${esc(p.path)}">${esc(p.label)}</option>`).join('');
   if (app.plys.some(p => p.path === prev)) pick.value = prev;
   await loadPly(pick.value);
 }
+const curPly = () => app.plys.find(p => p.path === $('#ply-pick').value);
 async function loadPly(path) {
-  $('#view3d-msg').textContent = 'Loading result…'; $('#ply-info').textContent = '';
+  const p = curPly();
+  $('#ply-path').textContent = p?.abs || path; $('#ply-path').title = p?.abs || path;
+  $('#view3d-msg').textContent = 'Loading the result…'; $('#ply-info').textContent = '';
   try {
     const res = await fetch(`/api/results/points?path=${encodeURIComponent(path)}&n=200000`);
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
     const buf = await res.arrayBuffer();
     const n = three.showPoints(buf);
     three.update(app.editor.model, { wire: true });
-    $('#ply-info').textContent = `${n.toLocaleString()} points (downsampled) · ${path}`;
+    $('#ply-info').textContent = `${p?.bytes ? fmtBytes(p.bytes) + ' · ' : ''}${n.toLocaleString()} splat centres shown as points. This is a preview: open the .ply in a Gaussian splat viewer or in Unity to see it as built.`;
     $('#view3d-msg').textContent = '';
-  } catch (e) { $('#view3d-msg').textContent = `Load failed: ${e.message}`; }
+  } catch (e) { $('#view3d-msg').textContent = `Could not load the result: ${sentence(e.message)}`; }
 }
 
 // ---------- add video ----------
@@ -334,18 +465,18 @@ function uploadVideo(file) {
   return new Promise((ok, bad) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/videos/upload?filename=${encodeURIComponent(file.name)}`);
-    xhr.upload.onprogress = e => { if (e.lengthComputable) app.busy(`Copying video… ${file.name} ${Math.round(e.loaded / e.total * 100)}%`); };
+    xhr.upload.onprogress = e => { if (e.lengthComputable) app.busy(`Copying ${file.name} into the project… ${Math.round(e.loaded / e.total * 100)}%`); };
     xhr.onload = () => { let j = {}; try { j = JSON.parse(xhr.responseText); } catch { /* none */ } xhr.status < 300 ? ok(j) : bad(new Error(j.detail || xhr.status)); };
     // the server may refuse a big upload early (507 low disk / 413) and the browser then sees only a reset connection
-    xhr.onerror = () => bad(new Error('Upload failed (connection closed: check free disk space on the project drive)'));
+    xhr.onerror = () => bad(new Error('the copy stopped (connection closed). Check free disk space on the project drive, or use the video in place'));
     xhr.send(file);
   });
 }
 async function addVideos(files) {
   let last = null;
   for (const f of files) {
-    app.busy(`Copying video… ${f.name}`);
-    try { const j = await uploadVideo(f); last = j.name; toast(`Section "${j.name}" added`); }
+    app.busy(`Copying ${f.name} into the project…`);
+    try { const j = await uploadVideo(f); last = j.name; toast(`Section ${j.name} added`, 'ok'); }
     catch (e) { toast(`${f.name}: ${e.message}`, true); }
   }
   app.busy(null);
@@ -356,7 +487,7 @@ async function handleFiles(files) {
   for (const f of files) {
     const ext = f.name.split('.').pop().toLowerCase();
     if (VIDEO_EXT.includes(ext)) vids.push(f); else if (planKind(f.name)) plans.push(f);
-    else toast(`Unsupported file: ${f.name}`, true);
+    else toast(`${f.name} is not a video or a floor plan (.jpg .png .dxf .svg)`, true);
   }
   if (plans.length) await app.importer.importFile(plans[0]);
   if (vids.length) await addVideos(vids);
@@ -365,17 +496,16 @@ async function handleFiles(files) {
 // ---------- build (run) ----------
 async function startMake(section = null, until = null) {
   const E = app.editor;
-  if (!app.sectionNames().length) { toast('Add a video first', true); return; }
+  const why = buildBlock(); if (why) { toast(why, true); return; }
   if (E.hasUnsaved()) await E.saveNow();
-  const noRoute = app.project.sections.filter(s => !s.placeholder && !E.paths[s.name]?.stroke).map(s => s.name);
-  const needT = app.project.sections.filter(s => !s.placeholder && (!section || s.name === section))
-    .map(s => [s.name, E.missingBends(s.name).length]).filter(x => x[1] > 0);
+  const scope = realSections().filter(s => !section || s.name === section);
+  const noRoute = scope.filter(s => !E.paths[s.name]?.stroke && !s.route_free).map(s => s.name);
+  const needT = scope.map(s => [s.name, E.missingBends(s.name).length]).filter(x => x[1] > 0);
   if (needT.length) {
-    toast(`Turns missing checkpoint times: ${needT.map(([n, k]) => `${n} (${k})`).join(', ')}. Set checkpoints (M) at the red markers.`, true);
+    toast(`Sharp turns without a checkpoint: ${needT.map(([n, k]) => `${n} (${k})`).join(', ')}. Place one at each dashed ring.`, true);
     if (needT.some(x => x[0] === E.sec) || !E.sec) E.setTool('mark'); else app.selectSection(needT[0][0]);
     return;
   }
-  if (noRoute.length && E.model.rooms.length && !confirm(`Sections without a route: ${noRoute.join(', ')}\nRoutes improve results. Build anyway?`)) return;
   // pre-run check: stages and rough time (an interrupted registration restarts from scratch and takes hours)
   let plan = null;
   try {
@@ -384,83 +514,99 @@ async function startMake(section = null, until = null) {
     if (until) q.set('until', until);
     plan = await api('/api/run/plan?' + q.toString());
   } catch (e) { toast(e.message, true); return; }
-  if (!plan.sections.length) { toast('Nothing to do'); return; }
-  const warn = plan.long ? '\n\nRegistration restarts from scratch and may take hours.' : '';
-  if (!confirm(`Run plan:\n\n${plan.text}${warn}\n\nStart?`)) return;
+  if (!plan.sections.length) { toast('Nothing to build: every stage is done. Change something, or rerun a stage from Stages and logs.'); return; }
+  const rows = plan.sections.map(s => `<li><b>${s.section === '*' ? 'Whole building' : esc(s.section)}</b>
+      <span>${s.stages.map(x => esc(STAGE_SHORT[x.stage] || x.label) + (x.again ? ' (restart)' : '')).join(' · ')}</span>
+      <em>${fmtMinutes(s.minutes[0])}–${fmtMinutes(s.minutes[1])}</em></li>`).join('');
+  const ok = await ask({ title: section ? `Build ${section}?` : 'Build the building?', ok: 'Start build',
+    html: `<ul class="ask-list">${rows}</ul>
+      <p class="ask-total">About ${fmtMinutes(plan.minutes[0])}–${fmtMinutes(plan.minutes[1])}</p>
+      ${plan.long ? '<p class="callout"><i class="dot warn"></i><span>Registration runs from the start. It is the slow part and cannot resume if stopped.</span></p>' : ''}
+      ${noRoute.length && E.model.rooms.length ? `<p class="callout"><i class="dot warn"></i><span>No route for ${esc(noRoute.join(', '))}. A route places the section in the plan and makes registration more reliable.</span></p>` : ''}
+      <p class="small muted">You can close this tab while it builds; keep the terminal window open.</p>` });
+  if (!ok) return;
   try {
     await api('/api/run', { method: 'POST', body: { section, until } });
-    toast('Build started. Keep this window open.');
+    toast('Build started', 'ok');
     pollStatus();
   } catch (e) { app.runError(e); }
 }
-let pollT = 0;
+let pollT = 0, etaT = 0, eta = null;
 async function pollStatus() {
   clearTimeout(pollT);
   try {
     const [st, rs] = await Promise.all([api('/api/status'), api('/api/run/state')]);
     const was = app.runState?.running;
     app.status = st; app.runState = rs;
+    if (rs.running && Date.now() - etaT > 30000) { etaT = Date.now(); api('/api/run/plan' + (rs.section ? `?section=${encodeURIComponent(rs.section)}` : '')).then(p => { eta = p.minutes; renderRun(); }).catch(() => {}); }
+    if (!rs.running) { eta = null; etaT = 0; }
     renderRun();
-    if (was && !rs.running) { toast(rs.ok ? 'Build complete' : 'Build stopped. See notices.', !rs.ok); await reloadProject(app.editor.sec); }
+    if (was && !rs.running) { toast(rs.ok ? 'Build finished' : 'The build stopped. See Notices.', rs.ok ? 'ok' : true); await reloadProject(app.editor.sec); }
     app.renderLayers();
     if ($('#dlg-run').open) refreshRunDialog(st, rs);
-  } catch { $('#run-msg').textContent = 'Server disconnected'; }
+  } catch { $('#run-msg').textContent = 'The GUI server is not answering'; document.querySelector('.runtxt').classList.remove('idle'); }
   pollT = setTimeout(pollStatus, app.runState?.running ? 2000 : 8000);
 }
+const ago = iso => { const t = Date.parse(iso); if (!t) return ''; const m = (Date.now() - t) / 60000; return m < 1 ? 'just started' : `${fmtMinutes(m)} elapsed`; };
 function renderRun() {
   const st = app.status, rs = app.runState;
   const rows = st.rows.filter(r => r.state !== 'skip'), done = rows.filter(r => r.state === 'done').length;
   const pct = rows.length ? Math.round(done / rows.length * 100) : 0;
   const bar = $('#run-bar');
   bar.style.width = `${pct}%`;
-  bar.className = rs.running ? 'run' : st.rows.some(r => r.state === 'fail') ? 'fail' : '';
-  let msg;
+  bar.parentElement.setAttribute('aria-valuenow', String(pct));
+  bar.className = !rs.running && st.rows.some(r => r.state === 'fail') ? 'fail' : '';
+  let msg, time = '';
   if (rs.running) {
     const lastStart = [...(rs.lines || [])].reverse().map(l => l.match(/\] (\w+): (start|rerun|시작|다시 돌림)/)).find(Boolean);  // stage start lines from stages/base.py (Korean = old logs)
     const runRow = st.rows.find(r => r.state === 'running');
     const stage = runRow?.stage || lastStart?.[1];
-    const k = done + 1;
-    msg = `${STAGE_TXT[stage] || 'Preparing'}${runRow && runRow.section !== '*' ? ` (${runRow.section})` : ''}… ${Math.min(k, rows.length)}/${rows.length}`;
-    if (rs.cancel_requested) msg = 'Stopping…';
-  } else if (!app.sectionNames().length) msg = 'Add a video to start';
-  else if (rows.length && done === rows.length) msg = 'Done';
-  else if (st.rows.some(r => r.state === 'fail')) msg = `Failed (${done}/${rows.length}) · Build to resume`;
-  else msg = done ? `${done}/${rows.length} done · Build to resume` : 'Ready';
+    msg = `${STAGE_TXT[stage] || 'Preparing'}${runRow && runRow.section !== '*' ? ` · ${runRow.section}` : ''} (${Math.min(done + 1, rows.length)} of ${rows.length})`;
+    time = [ago(rs.started), eta ? `about ${fmtMinutes(eta[0])}–${fmtMinutes(eta[1])} left` : ''].filter(Boolean).join(' · ');
+    if (rs.cancel_requested) { msg = 'Stopping after this step…'; time = ''; }
+    document.title = `${Math.min(done + 1, rows.length)}/${rows.length} ${STAGE_SHORT[stage] || 'Build'} · ${app.project.name}`;
+  } else {
+    if (!app.sectionNames().length) msg = '';
+    else if (rows.length && done === rows.length) msg = 'Built';
+    else if (st.rows.some(r => r.state === 'fail')) msg = `Stopped at ${done} of ${rows.length} stages · Build resumes`;
+    else msg = done ? `${done} of ${rows.length} stages done · Build resumes` : 'Ready';
+    document.title = `${app.project.name} · IndoorGS`;
+  }
   $('#run-msg').textContent = msg;
+  $('#run-time').textContent = time;
   document.querySelector('.runtxt').classList.toggle('idle', !rs.running && !done && !st.rows.some(r => r.state === 'fail'));
   $('#btn-make').classList.toggle('hidden', !!rs.running);
   $('#btn-stop').classList.toggle('hidden', !rs.running);
-  $('#btn-make').disabled = !app.sectionNames().length;
   app.renderNotices(); app.refreshGuide();
 }
 
 // ---------- advanced: stages & logs ----------
 let curLog = '';
 function initRunDialog() {
-  $('#run-until').innerHTML += app.project.stages.map(s => `<option value="${s}">${s} · ${STAGE_TXT[s] || ''}</option>`).join('');
+  $('#run-until').innerHTML += app.project.stages.map(s => `<option value="${s}">${esc(STAGE_TXT[s] || s)}</option>`).join('');
   $('#run-all').onclick = () => startMake(null, $('#run-until').value || null);
   $('#run-log').onchange = e => { curLog = e.target.value; refreshLog(); };
 }
 async function refreshRunDialog(st, rs) {
   const secs = [...new Set(st.rows.map(r => r.section))];
   const cell = Object.fromEntries(st.rows.map(r => [`${r.section}|${r.stage}`, r]));
-  $('#run-grid').innerHTML = `<tr><th>Section</th>${st.stages.map(s => `<th style="text-align:center" title="${STAGE_TXT[s] || ''}">${s}</th>`).join('')}<th></th></tr>` +
-    secs.map(sec => `<tr><td>${sec === '*' ? '<span class="muted">All</span>' : esc(sec)}</td>${st.stages.map(s => {
+  $('#run-grid').innerHTML = `<tr><th>Section</th>${st.stages.map(s => `<th style="text-align:center" title="${esc(STAGE_TXT[s] || s)}">${esc(STAGE_SHORT[s] || s)}</th>`).join('')}<th></th></tr>` +
+    secs.map(sec => `<tr><td>${sec === '*' ? '<span class="muted">Whole building</span>' : esc(sec)}</td>${st.stages.map(s => {
       const r = cell[`${sec}|${s}`];
       if (!r) return '<td class="cell"></td>';
-      const tip = r.stale ? `Settings changed since: ${r.stale}. Run from here again to redo it` : r.log ? 'View log' : '';
+      const tip = r.stale ? `Settings changed since: ${r.stale}. Build from here again to redo it` : r.log ? 'Show log' : '';
       return `<td class="cell s-${r.state}" ${r.log ? `data-log="${esc(r.log)}"` : ''} ${tip ? `title="${esc(tip)}"` : ''}>${STATE_TXT[r.state] || r.state}${r.stale ? '*' : ''}</td>`;
-    }).join('')}<td>${sec === '*' ? '' : `<button data-run="${esc(sec)}" ${st.running ? 'disabled' : ''}>Run Section</button>`}</td></tr>`).join('');
+    }).join('')}<td>${sec === '*' ? '' : `<button data-run="${esc(sec)}" ${st.running ? 'disabled' : ''}>Build section</button>`}</td></tr>`).join('');
   $('#run-grid').querySelectorAll('[data-run]').forEach(b => b.onclick = () => startMake(b.dataset.run, $('#run-until').value || null));
   $('#run-grid').querySelectorAll('[data-log]').forEach(td => td.onclick = () => { curLog = td.dataset.log; refreshLog(); });
   $('#run-all').disabled = st.running;
-  $('#run-state').textContent = rs.running ? `Running (${rs.section || 'all'}${rs.until ? ` · until ${rs.until}` : ''}, started ${rs.started})`
-    : rs.finished ? `Last run: ${rs.ok ? 'OK' : 'Failed'} · ${rs.finished}${rs.error ? ' · ' + rs.error : ''}` : '';
+  $('#run-state').textContent = rs.running ? `Building ${rs.section || 'everything'}${rs.until ? ` up to ${STAGE_TXT[rs.until] || rs.until}` : ''} · ${ago(rs.started)}`
+    : rs.finished ? `Last build ${rs.ok ? 'finished' : 'stopped'} ${rs.finished.replace('T', ' ')}${rs.error ? ' · ' + sentence(rs.error) : ''}` : '';
   let logs = [];
   try { logs = await api('/api/logs'); } catch { /* none */ }
   const names = logs.map(l => l.name);
   if (!curLog || (!names.includes(curLog) && names.length)) curLog = names[0] || '';
-  $('#run-log').innerHTML = names.length ? names.map(n => `<option ${n === curLog ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option value="">No logs</option>';
+  $('#run-log').innerHTML = names.length ? names.map(n => `<option ${n === curLog ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option value="">No logs yet</option>';
   if ($('#run-follow').checked) await refreshLog(rs);
 }
 async function refreshLog(rs) {
@@ -469,72 +615,142 @@ async function refreshLog(rs) {
   if (curLog) { try { lines = (await api(`/api/logs/${encodeURIComponent(curLog)}?n=300`)).lines; } catch (e) { lines = [e.message]; } }
   else if (rs?.lines?.length) lines = rs.lines;
   const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
-  pre.textContent = lines.join('\n') || 'Empty log';
+  pre.textContent = lines.join('\n') || 'This log is empty.';
   if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
 
 function renderSummary() {
-  const p = app.project, tool = v => v ? esc(v) : '<span class="muted">none</span>';
+  const p = app.project, tool = v => v ? esc(v) : '<span class="miss">not found</span>';
   const rows = [
-    ['Folder', esc(p.root)], ['GPU', esc(p.gpu_profile)], ['Training', `${esc(p.train.trainer)} · ${esc(p.train.preset)}`],
-    ['Registration', `${esc(p.register.matcher)} · ${esc(p.register.mapper)} · floor plan prior ${p.register.use_floorplan_prior ? 'on' : 'off'}`],
-    ['Extraction', `max frames ${p.extract.max_frames > 0 ? p.extract.max_frames : 'unlimited'} · min_diff ${p.extract.min_diff} · sharp_ratio ${p.extract.sharp_ratio}`],
+    ['Folder', esc(p.root)], ['GPU profile', esc(p.gpu_profile)], ['Training', `${esc(p.train.trainer)} · preset ${esc(p.train.preset)}`],
+    ['Registration', `${esc(p.register.matcher)} matching · ${esc(p.register.mapper)} mapper · floor plan guide ${p.register.use_floorplan_prior ? 'on' : 'off'}`],
+    ['Frames', `${p.extract.max_frames > 0 ? `up to ${p.extract.max_frames}` : 'no limit'} per section`],
     ['COLMAP', tool(p.tools.colmap)], ['Brush', tool(p.tools.brush)], ['LichtFeld', tool(p.tools.lichtfeld)],
-    ['Sections', p.sections.filter(s => !s.placeholder).map(s => (s.images || s.import_model) ? `${esc(s.name)} <span class="muted">${s.images ? 'photos ' + esc(s.images) : 'imported ' + esc(s.import_model)}</span>` : `${esc(s.name)} <span class="${s.video_exists ? 'muted' : 'warn'}">${esc(s.video)}${s.video_exists ? '' : ' (missing)'}</span>`).join('<br>') || '-'],
+    ['Sections', realSections().map(s => (s.images || s.import_model) ? `${esc(s.name)} <span class="muted">${s.images ? 'photos ' + esc(s.images) : 'imported ' + esc(s.import_model)}</span>` : `${esc(s.name)} <span class="${s.video_exists ? 'muted' : 'miss'}">${esc(s.video)}${s.video_exists ? '' : ' (missing)'}</span>`).join('<br>') || '-'],
   ];
   $('#proj-summary').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+}
+
+// ---------- open / new project: folder picker and recent projects ----------
+function rememberRecent(root) { const r = lsGet(LS.recent, []).filter(x => x !== root); r.unshift(root); lsSet(LS.recent, r.slice(0, 6)); }
+let fpCur = null;
+async function fpLoad(path) {
+  $('#open-err').textContent = '';
+  try {
+    const j = await api('/api/folders?path=' + encodeURIComponent(path || ''));
+    fpCur = j; { const p = $('#open-path'); p.value = j.path; p.scrollLeft = p.scrollWidth; } fpNote();
+    $('#fp-up').disabled = !j.parent;
+    $('#fp-list').innerHTML = (j.parent ? '' : j.roots.filter(r => r !== j.path).map(r => `<button data-p="${esc(r)}">${icon('folder')}${esc(r)}</button>`).join(''))
+      + (j.dirs.length ? j.dirs.map(d => `<button data-p="${esc(j.path.replace(/[\\/]$/, '') + (j.path.includes('\\') ? '\\' : '/') + d.name)}">${icon('folder')}${esc(d.name)}${d.project ? '<span class="tag fit">project</span>' : ''}</button>`).join('')
+        : '<p class="small muted" style="padding:8px 10px">No subfolders</p>');
+    $('#fp-list').querySelectorAll('[data-p]').forEach(b => b.onclick = () => fpLoad(b.dataset.p));
+    $('#open-go').disabled = !j.project;
+    $('#open-new').disabled = j.project || !j.empty;
+  } catch (e) { $('#open-err').textContent = e.message; }
+}
+function fpNote() {
+  const v = $('#open-path').value, j = fpCur;
+  const msgs = [];
+  if (/[^\x20-\x7e]/.test(v)) msgs.push('This path has non-English characters. COLMAP and OpenCV can fail on them: prefer a folder like D:\\scan\\building.');
+  if (j && j.path === v) msgs.push(j.project ? 'This folder is a project: Open project.' : j.empty ? 'Empty folder: New project here makes a project in it.' : 'Pick a folder with a project, or an empty folder for a new one.');
+  $('#fp-note').textContent = msgs.join(' ');
+}
+function openDialog() {
+  $('#open-cur').textContent = app.project.root;
+  const rec = lsGet(LS.recent, []).filter(r => r !== app.project.root);
+  $('#fp-recent-box').classList.toggle('hidden', !rec.length);
+  $('#fp-recent').innerHTML = rec.map(r => `<button data-r="${esc(r)}" title="${esc(r)}">${esc(r.split(/[\\/]/).filter(Boolean).pop() || r)}</button>`).join('');
+  $('#fp-recent').querySelectorAll('[data-r]').forEach(b => b.onclick = () => switchTo(b.dataset.r, false));
+  $('#dlg-open').showModal();
+  fpLoad(app.project.root.replace(/[\\/][^\\/]+[\\/]?$/, '') || app.project.root);
+}
+async function switchTo(path, create) {
+  $('#open-err').textContent = '';
+  if (!path) { $('#open-err').textContent = 'Choose a folder first.'; return; }
+  if (app.editor.hasUnsaved()) await app.editor.saveNow();
+  try { await api('/api/project/switch', { method: 'POST', body: { path, create } }); location.reload(); }
+  catch (e) { $('#open-err').textContent = e.message; }
+}
+
+// ---------- tooltips (hover and keyboard focus) ----------
+function bindTips() {
+  let tip = null;
+  const show = el => {
+    hide(); const t = el.dataset.tip; if (!t) return;
+    tip = document.createElement('div'); tip.className = 'tip'; tip.textContent = t; document.body.appendChild(tip);
+    const r = el.getBoundingClientRect();
+    tip.style.left = `${r.right + 8}px`; tip.style.top = `${Math.min(r.top, innerHeight - tip.offsetHeight - 8)}px`;
+  };
+  const hide = () => { tip?.remove(); tip = null; };
+  document.addEventListener('mouseover', e => { const el = e.target.closest?.('[data-tip]'); if (el) show(el); });
+  document.addEventListener('mouseout', e => { if (e.target.closest?.('[data-tip]')) hide(); });
+  document.addEventListener('focusin', e => { const el = e.target.closest?.('[data-tip]'); if (el && el.matches(':focus-visible')) show(el); else hide(); });
+  document.addEventListener('focusout', hide);
+  document.addEventListener('pointerdown', hide);
 }
 
 // ---------- menu, shortcuts, drag and drop ----------
 function act(a) {
   const E = app.editor;
   ({
-    open: () => { $('#open-cur').textContent = app.project.root; $('#dlg-open').showModal(); },
+    open: openDialog,
     'import-plan': () => $('#file-plan').click(),
     'add-video': () => $('#file-video').click(),
-    'add-video-path': () => $('#dlg-vpath').showModal(),
-    save: async () => { await E.saveNow(); toast('Saved'); },
+    'add-video-path': () => { $('#vpath-err').textContent = ''; $('#dlg-vpath').showModal(); },
+    save: async () => { await E.saveNow(); toast('Saved', 'ok'); },
     settings: () => $('#dlg-settings').showModal(),
     'run-detail': () => { $('#dlg-run').showModal(); refreshRunDialog(app.status, app.runState); },
     results: () => { $('#dlg-results').showModal(); app.results.show(); },
+    help: () => $('#dlg-help').showModal(),
     undo: E.undoAct, redo: E.redoAct, delete: E.del, fit: E.fit,
   })[a]?.();
 }
+app.act = act;
 function bindUi() {
   const E = app.editor;
   document.querySelectorAll('.menu').forEach(m => {
-    m.querySelector('.menubtn').onclick = e => { e.stopPropagation(); const o = m.classList.contains('open'); document.querySelectorAll('.menu').forEach(x => x.classList.remove('open')); m.classList.toggle('open', !o); };
-    m.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { m.classList.remove('open'); act(b.dataset.act); });
+    const btn = m.querySelector('.menubtn');
+    const setOpen = o => { m.classList.toggle('open', o); btn.setAttribute('aria-expanded', String(o)); if (o) m.querySelector('[role=menuitem]')?.focus(); };
+    btn.onclick = e => { e.stopPropagation(); setOpen(!m.classList.contains('open')); };
+    m.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { setOpen(false); act(b.dataset.act); });
+    menuKeys(m.querySelector('.menulist'), () => { setOpen(false); btn.focus(); });
   });
-  document.addEventListener('click', () => document.querySelectorAll('.menu').forEach(x => x.classList.remove('open')));
+  document.addEventListener('click', () => document.querySelectorAll('.menu.open').forEach(x => { x.classList.remove('open'); x.querySelector('.menubtn').setAttribute('aria-expanded', 'false'); }));
   document.querySelectorAll('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
   $('#btn-make').onclick = () => startMake();
   $('#btn-stop').onclick = async () => {
-    if (!confirm('Stop? The current stage restarts next time; finished stages are kept.')) return;
-    try { await api('/api/run/cancel', { method: 'POST' }); toast('Stopping…'); pollStatus(); } catch (e) { toast(e.message, true); }
+    const ok = await ask({ title: 'Stop the build?', ok: 'Stop build', cancel: 'Keep building', danger: true,
+      html: '<p>The current stage starts over next time; finished stages are kept.</p><p class="small muted">Registration cannot resume: stopping it loses its progress.</p>' });
+    if (!ok) return;
+    try { await api('/api/run/cancel', { method: 'POST' }); toast('Stopping after this step…'); pollStatus(); } catch (e) { toast(e.message, true); }
   };
   $('#btn-result').onclick = () => setView('result');
+  $('#btn-help').onclick = () => act('help');
   $('#btn-add-video').onclick = () => $('#file-video').click();
+  $('#btn-add-path').onclick = () => act('add-video-path');
+  $('#guide-x').onclick = () => { lsSet(LS.guide, !lsGet(LS.guide, false)); app.refreshGuide(); };
   $('#file-plan').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) app.importer.importFile(f); };
   $('#file-video').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) addVideos(fs); };
   document.querySelectorAll('#viewseg button').forEach(b => b.onclick = () => setView(b.dataset.v));
   $('#ply-pick').onchange = e => loadPly(e.target.value);
-  $('#notes-btn').onclick = () => $('#notes-list').classList.toggle('hidden');
+  $('#ply-copy').onclick = async () => { const p = curPly(); try { await navigator.clipboard.writeText(p?.abs || ''); toast('Path copied', 'ok'); } catch { toast(`Copy this path: ${p?.abs}`); } };
+  $('#ply-open').onclick = async () => { try { await api('/api/open-folder', { method: 'POST', body: { path: curPly()?.path } }); } catch (e) { toast(e.message, true); } };
+  $('#notes-btn').onclick = () => { const l = $('#notes-list'); l.classList.toggle('hidden'); $('#notes-btn').setAttribute('aria-expanded', String(!l.classList.contains('hidden'))); };
   // open / new
-  const sw = async create => {
-    const path = $('#open-path').value.trim(); if (!path) { toast('Enter a folder path', true); return; }
-    if (E.hasUnsaved()) await E.saveNow();
-    try { await api('/api/project/switch', { method: 'POST', body: { path, create } }); location.reload(); }
-    catch (e) { toast(e.message, true); }
-  };
-  $('#open-new').onclick = () => sw(true);
-  $('#open-go').onclick = () => sw(false);
+  $('#fp-up').onclick = () => fpCur?.parent && fpLoad(fpCur.parent);
+  $('#fp-go').onclick = () => fpLoad($('#open-path').value.trim().replace(/^"|"$/g, ''));
+  $('#open-path').oninput = fpNote;
+  $('#open-path').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#fp-go').click(); } };
+  $('#open-new').onclick = () => switchTo($('#open-path').value.trim(), true);
+  $('#open-go').onclick = () => switchTo($('#open-path').value.trim(), false);
   $('#vpath-go').onclick = async () => {
+    $('#vpath-err').textContent = '';
     try {
       const j = await api('/api/sections/add', { method: 'POST', body: { video: $('#vpath').value, name: $('#vpath-name').value.trim() || null } });
-      $('#dlg-vpath').close(); toast(`Section "${j.name}" added` + (j.note ? `. ${j.note}` : '')); await reloadProject(j.name); E.setTool('path');
-    } catch (e) { toast(e.message, true); }
+      $('#dlg-vpath').close(); toast(`Section ${j.name} added` + (j.note ? `. ${j.note}` : ''), 'ok'); await reloadProject(j.name); E.setTool('path');
+    } catch (e) { $('#vpath-err').textContent = e.message; }
   };
+  bindTips();
   // drag and drop: anywhere on the window
   let dragN = 0;
   const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -542,22 +758,26 @@ function bindUi() {
   window.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
   window.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('#drop').classList.add('hidden'); } });
   window.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); dragN = 0; $('#drop').classList.add('hidden'); handleFiles([...e.dataTransfer.files]); });
-  // shortcuts (Photoshop-like)
+  // shortcuts
   const keyTool = Object.fromEntries([['v', 'select'], ['r', 'room'], ['d', 'door'], ['w', 'wand'], ['p', 'path'], ['m', 'mark'], ['s', 'scope'], ['h', 'hand'], ['z', 'zoom']]);
   document.addEventListener('keydown', e => {
     if (document.querySelector('dialog[open]')) return;
+    if (e.key === 'Escape' && document.querySelector('.menu.open')) { document.querySelector('.menu.open .menubtn').click(); return; }
     const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (mod && k === 's') { e.preventDefault(); act('save'); return; }
     if (mod && k === 'o') { e.preventDefault(); act('import-plan'); return; }
     if (typing) return;
+    if (app.view !== 'plan' && !mod && e.key !== '?') return;     // tools and timeline live in the plan view
     if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? E.redoAct() : E.undoAct(); return; }
     if (mod && k === 'y') { e.preventDefault(); E.redoAct(); return; }
     if (mod && (k === '0')) { e.preventDefault(); E.fit(); return; }
     if (mod && (k === '=' || k === '+')) { e.preventDefault(); E.view.zoom(1.25); return; }
     if (mod && k === '-') { e.preventDefault(); E.view.zoom(0.8); return; }
     if (mod) return;
+    if (e.key === '?') { act('help'); return; }
     if (e.key === ' ') {
+      if (document.activeElement?.tagName === 'BUTTON') return;
       e.preventDefault();
       if (!E.space) { E.space = true; E.view.c.style.cursor = 'grab'; }
       return;
@@ -577,7 +797,6 @@ function bindUi() {
   });
   E.view.c.addEventListener('pointerdown', () => { if (E.space) E.spaceDragged = true; });
   window.addEventListener('beforeunload', e => { if (E.hasUnsaved()) { E.saveNow(); e.preventDefault(); e.returnValue = ''; } });
-  window.addEventListener('resize', () => app.refreshGuide());
 }
 
 main();

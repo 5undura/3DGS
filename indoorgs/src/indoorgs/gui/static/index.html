@@ -13,55 +13,66 @@
 }}
 </script>
 </head>
-<body>
-<!-- top bar: name, file menu, build, result -->
+<body class="view-plan">
+<!-- top bar: name, menu, build, result -->
 <header id="top">
-  <div class="brand">IndoorGS</div>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h11v6h6v9h-17z" style="stroke:var(--cv-room)" stroke-width="1.6"/><path d="M6.5 16.5c2.5-.5 3-4 6-4.5s3.5 2 5.5 2" style="stroke:var(--acc)" stroke-width="2"/><circle cx="6.5" cy="16.5" r="1.4" style="fill:var(--acc)"/></svg><span>IndoorGS</span></div>
   <div class="menu" id="menu-file">
-    <button class="menubtn" aria-haspopup="true" title="Menu">☰ Menu</button>
-    <div class="menulist">
-      <button data-act="import-plan">Import Floor Plan… <kbd>Ctrl+O</kbd></button>
-      <button data-act="add-video">Add Video…</button>
-      <button data-act="save">Save <kbd>Ctrl+S</kbd></button>
-      <button data-act="undo">Undo <kbd>Ctrl+Z</kbd></button>
-      <hr>
-      <button data-act="open">Open / New Project…</button>
-      <hr>
-      <div class="msub">Advanced</div>
-      <button data-act="add-video-path">Add Video or Photo Folder by Path…</button>
-      <button data-act="settings">Post-Processing Settings…</button>
-      <button data-act="run-detail">Stages &amp; Logs…</button>
-      <button data-act="results">Results &amp; Report…</button>
+    <button class="menubtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-list"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
+    <div class="menulist" id="menu-list" role="menu" aria-label="Menu">
+      <div class="msub" role="presentation">File</div>
+      <button role="menuitem" data-act="open">Open or new project…</button>
+      <button role="menuitem" data-act="import-plan">Import floor plan… <kbd>Ctrl+O</kbd></button>
+      <button role="menuitem" data-act="add-video">Add video (copy into project)…</button>
+      <button role="menuitem" data-act="add-video-path">Add video or photo folder in place…</button>
+      <button role="menuitem" data-act="save">Save <kbd>Ctrl+S</kbd></button>
+      <hr role="presentation">
+      <div class="msub" role="presentation">Edit</div>
+      <button role="menuitem" data-act="undo">Undo <kbd>Ctrl+Z</kbd></button>
+      <button role="menuitem" data-act="redo">Redo <kbd>Ctrl+Y</kbd></button>
+      <button role="menuitem" data-act="fit">Fit plan to window <kbd>Ctrl+0</kbd></button>
+      <hr role="presentation">
+      <div class="msub" role="presentation">Build</div>
+      <button role="menuitem" data-act="results">Results and report…</button>
+      <button role="menuitem" data-act="run-detail">Stages and logs…</button>
+      <button role="menuitem" data-act="settings">Build settings…</button>
+      <hr role="presentation">
+      <button role="menuitem" data-act="help">Help and shortcuts <kbd>?</kbd></button>
     </div>
   </div>
   <span id="proj-name" class="projname"></span>
-  <span id="save-state" class="savest"></span>
+  <span id="save-state" class="savest" aria-live="polite"></span>
   <span class="grow"></span>
   <div id="run-box" class="runbox">
-    <div class="runtxt"><span id="run-msg">Ready</span><div class="bar"><i id="run-bar"></i></div></div>
-    <button id="btn-make" class="make" title="Build the 3D scene from video. Finished stages are skipped.">Build ▶</button>
-    <button id="btn-stop" class="hidden" title="Stop. Resumes from here next time.">Stop</button>
+    <div class="runtxt" aria-live="polite"><div><span id="run-msg">Ready</span> <span id="run-time"></span></div><div class="bar" role="progressbar" aria-label="Build progress"><i id="run-bar"></i></div></div>
+    <button id="btn-make" class="make" title="Build the 3D scene from the videos. Finished stages are skipped."><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Build</button>
+    <button id="btn-stop" class="hidden" title="Stop the build. It resumes from the current stage next time."><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1"/></svg>Stop</button>
   </div>
-  <button id="btn-result" class="resultbtn hidden" title="Show the built 3D scene">View Result</button>
+  <button id="btn-result" class="resultbtn hidden" title="Show the built 3D scene">View result</button>
+  <button id="btn-help" class="ghost" title="Help and shortcuts (?)" aria-label="Help and shortcuts"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 014.8.9c0 1.8-2.4 2.2-2.4 3.8"/><path d="M12 17.2v.1"/></svg></button>
 </header>
 
 <div id="work">
-  <!-- left toolbar -->
+  <!-- left toolbar (plan view only) -->
   <nav id="tools" aria-label="Tools"></nav>
 
   <!-- main viewport -->
   <main id="center">
-    <div class="viewseg" id="viewseg">
-      <button data-v="plan" class="on" title="Top-down floor plan (2D)">Plan</button>
-      <button data-v="3d" title="3D preview of rooms">3D</button>
-      <button data-v="result" class="hidden" id="v-result" title="Built result (point view)">Result</button>
+    <div class="viewseg" id="viewseg" role="tablist" aria-label="View">
+      <button data-v="plan" class="on" role="tab" title="Top-down floor plan">Plan</button>
+      <button data-v="3d" role="tab" title="3D preview of the rooms">3D</button>
+      <button data-v="result" class="hidden" id="v-result" role="tab" title="Built result (point preview)">Result</button>
     </div>
-    <canvas id="plan-canvas"></canvas>
+    <canvas id="plan-canvas" aria-label="Floor plan"></canvas>
     <div id="view3d" class="view3d hidden"><div id="view3d-msg" class="v3msg muted"></div>
-      <div id="view3d-bar" class="v3bar hidden"><select id="ply-pick" title="Result to view"></select><span id="ply-info" class="muted small"></span></div></div>
+      <div id="view3d-bar" class="v3bar hidden">
+        <select id="ply-pick" title="Result to view" aria-label="Result to view"></select>
+        <span id="ply-path" class="path"></span>
+        <button id="ply-copy" title="Copy the full path"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 00-1.5-1.5H6A1.5 1.5 0 004.5 6v8A1.5 1.5 0 006 15.5h2.5"/></svg>Copy path</button>
+        <button id="ply-open" title="Show the file in the file manager"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a1.5 1.5 0 011.5-1.5h4l2 2h8a1.5 1.5 0 011.5 1.5v8A1.5 1.5 0 0119 19H5a1.5 1.5 0 01-1.5-1.5z"/></svg>Open folder</button>
+        <span id="ply-info" class="note"></span>
+      </div></div>
 
-    <!-- next-step hint -->
-    <div id="guide" class="guide"></div>
     <!-- manual fixes (folded frame ranges, seams) -->
     <div id="fix-bar" class="fixbar hidden"></div>
     <!-- project made elsewhere: confirm the program paths it will run (P18-2) -->
@@ -70,86 +81,145 @@
     <div id="import-bar" class="importbar hidden"></div>
     <!-- photo corner picking -->
     <div id="corner-pick" class="cornerpick hidden">
-      <div class="cp-bar"><span id="cp-msg"></span><span class="grow"></span><button id="cp-reset">Reset</button><button id="cp-go" class="primary" disabled>Apply Corners</button><button id="cp-cancel">Cancel</button></div>
+      <div class="cp-bar"><span id="cp-msg"></span><span class="grow"></span><button id="cp-reset">Reset</button><button id="cp-go" class="primary" disabled>Apply corners</button><button id="cp-cancel">Cancel</button></div>
       <div class="cp-box"><div class="cp-inner"><img id="cp-img" alt="Floor plan photo"><svg id="cp-svg"></svg></div></div>
     </div>
     <div id="hint" class="hint"></div>
-    <div id="drop" class="drop hidden"><div>Drop Here<br><span class="small">Image: floor plan · Video: new section</span></div></div>
+    <div id="drop" class="drop hidden"><div>Drop to add<br><span class="small">Image: floor plan · Video: a new section</span></div></div>
     <div id="busy" class="busy hidden"><div class="spin"></div><span id="busy-msg">Working…</span></div>
 
     <!-- notices -->
     <div id="notes" class="notes">
-      <button id="notes-btn" class="notesbtn" title="Notices"><span>Notices</span> <b id="notes-n">0</b></button>
+      <button id="notes-btn" class="notesbtn" aria-expanded="false" aria-controls="notes-list"><span>Notices</span> <b id="notes-n">0</b></button>
       <div id="notes-list" class="noteslist hidden"></div>
     </div>
-    <div id="toast" class="toast"></div>
   </main>
 
-  <!-- right: layers, properties -->
+  <!-- right: next step, layers, properties -->
   <aside id="right">
+    <div class="phead"><span id="guide-title">Next step</span><button id="guide-x" class="ghost" aria-expanded="true">Hide</button></div>
+    <div id="guide" class="guide"></div>
     <div class="phead">Layers</div>
     <div id="layers" class="layers"></div>
-    <div class="layer-add"><button id="btn-add-video" title="Choose a video file or drop one on the window">＋ Add Video</button></div>
+    <div class="layer-add">
+      <button id="btn-add-video" title="Copies the video into the project folder. You can also drop videos on the window."><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add video</button>
+      <button id="btn-add-path" title="Use a video or photo folder where it is, without copying (better for large 4K files)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg>Use in place</button>
+    </div>
     <div class="phead">Properties</div>
     <div id="props" class="props"></div>
   </aside>
 </div>
 
-<!-- bottom: video timeline -->
+<!-- bottom: video timeline (plan view only) -->
 <footer id="timeline">
-  <div class="tl-video"><video id="video" preload="metadata" muted playsinline></video><div id="video-msg" class="vmsg small"></div></div>
+  <div class="tl-video" id="tl-video"><video id="video" preload="metadata" muted playsinline></video><div id="video-msg" class="vmsg"></div>
+    <button id="tl-grow" class="grow-btn" title="Enlarge the video (larger while placing checkpoints)" aria-label="Enlarge video"></button></div>
   <div class="tl-main">
     <div class="tl-row">
-      <button id="tl-play" class="icon" title="Play / Pause (Space)">▶</button>
+      <button id="tl-play" class="icon" title="Play / pause (Space or K)" aria-label="Play"></button>
       <span id="tl-sec" class="tl-sec"></span>
       <span id="tl-time" class="tl-time">0:00.0 / 0:00</span>
       <span class="grow"></span>
-      <button id="tl-mark" title="Click your position on the plan for the current frame (M)">Checkpoint</button>
+      <button id="tl-mark" title="Click your position on the route for the current frame (M)">Place checkpoint</button>
     </div>
-    <div id="tl-track" class="tl-track"><div id="tl-fill" class="tl-fill"></div><div id="tl-range" class="tl-range hidden" title="Frame range to fix"></div><div id="tl-marks"></div><div id="tl-head" class="tl-head"></div></div>
+    <div id="tl-track" class="tl-track" role="slider" aria-label="Video time" tabindex="0"><div id="tl-fill" class="tl-fill"></div><div id="tl-range" class="tl-range hidden" title="Frame range to fix"></div><div id="tl-marks"></div><div id="tl-head" class="tl-head"></div></div>
   </div>
 </footer>
+
+<div id="toast" class="toast" popover="manual" role="status"></div>
 
 <input type="file" id="file-plan" accept=".png,.jpg,.jpeg,.bmp,.webp,.tif,.tiff,.dxf,.svg" hidden>
 <input type="file" id="file-video" accept="video/*,.mp4,.mov,.m4v,.avi,.mkv,.mts" multiple hidden>
 
-<!-- dialogs (advanced) -->
+<!-- confirmation sheet (util.ask) -->
+<dialog id="dlg-ask" class="dlg" aria-labelledby="ask-title">
+  <h2 id="ask-title"></h2>
+  <div class="ask-body"></div>
+  <div class="btnrow"><span class="grow"></span><button data-cancel>Cancel</button><button data-ok class="primary">OK</button></div>
+</dialog>
+
 <dialog id="dlg-open" class="dlg">
-  <h2>New / Open Project</h2>
+  <h2>Open or new project</h2>
   <p class="small muted">Current project: <span id="open-cur"></span></p>
-  <div class="form wide"><label>Folder</label><input type="text" id="open-path" placeholder="e.g. D:\scan\my_building"></div>
-  <p class="small muted">ASCII paths recommended. New projects need an empty or new folder.</p>
-  <div class="btnrow"><button id="open-new" class="primary">Create New</button><button id="open-go">Open Folder</button><span class="grow"></span><button data-close>Close</button></div>
+  <div class="fp-path"><button id="fp-up" title="Parent folder" aria-label="Parent folder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    <input type="text" id="open-path" aria-label="Folder" placeholder="Folder path, e.g. D:\scan\my_building"><button id="fp-go">Go</button></div>
+  <div id="fp-list" class="fp-list" role="listbox" aria-label="Folders"></div>
+  <p id="fp-note" class="small muted"></p>
+  <div id="fp-recent-box" class="hidden"><p class="small muted">Recent projects</p><div id="fp-recent" class="fp-recent"></div></div>
+  <p class="ferr" id="open-err"></p>
+  <div class="btnrow"><span class="grow"></span><button data-close>Cancel</button><button id="open-new">New project here</button><button id="open-go" class="primary">Open project</button></div>
 </dialog>
 
 <dialog id="dlg-vpath" class="dlg">
-  <h2>Add Video or Photo Folder by Path</h2>
-  <p class="small muted">Used in place, not copied. A folder adds its photos (.jpg .png, not subfolders) as one section.</p>
-  <div class="form wide"><label>Video File or Photo Folder</label><input type="text" id="vpath" placeholder="e.g. D:\videos\1.MP4 or D:\photos\lobby">
-    <label>Section Name</label><input type="text" id="vpath-name" placeholder="Default: file name"></div>
-  <div class="btnrow"><button id="vpath-go" class="primary">Add</button><span class="grow"></span><button data-close>Close</button></div>
+  <h2>Use a video or photo folder in place</h2>
+  <p class="small muted">Nothing is copied, so this is the better choice for large 4K videos. A photo folder adds its .jpg and .png photos (not subfolders) as one section.</p>
+  <div class="form wide"><label for="vpath">Video or folder</label><input type="text" id="vpath" placeholder="e.g. D:\videos\hall.MP4 or D:\photos\lobby">
+    <label for="vpath-name">Section name</label><input type="text" id="vpath-name" placeholder="From the file name"></div>
+  <p class="ferr" id="vpath-err"></p>
+  <div class="btnrow"><span class="grow"></span><button data-close>Cancel</button><button id="vpath-go" class="primary">Add section</button></div>
+</dialog>
+
+<dialog id="dlg-help" class="dlg big" aria-labelledby="help-title">
+  <h2 id="help-title">Help</h2>
+  <div class="helpcols">
+    <div>
+      <h3>The three steps</h3>
+      <ol>
+        <li><b>Floor plan</b> (optional): drop a plan image or draw rooms with the Room tool. It places sections in one building frame.</li>
+        <li><b>Walk</b>: each video is a <i>section</i>. Draw the route you walked (Route tool), then at each sharp turn place a <i>checkpoint</i>: pick the video frame on the timeline and click where you stood.</li>
+        <li><b>Build</b>: about 30–60 minutes per section on a good GPU. You can close this tab; keep the terminal window open.</li>
+      </ol>
+      <h3>How to film</h3>
+      <ul>
+        <li>Walk slowly with the camera at chest height; turn in place slowly at corners.</li>
+        <li>Lock exposure and white balance if the camera allows it.</li>
+        <li>Overlap the start and end of neighbouring videos by a few steps.</li>
+        <li>Plain white walls need light: switch on every lamp.</li>
+      </ul>
+      <p class="small muted">More in docs/QUICKSTART.md and docs/CAPTURE.md in the program folder.</p>
+    </div>
+    <div>
+      <h3>Shortcuts</h3>
+      <div class="keys">
+        <kbd>V</kbd><span>Select and move</span><kbd>R</kbd><span>Draw a room</span><kbd>D</kbd><span>Add a door</span>
+        <kbd>P</kbd><span>Draw the route</span><kbd>M</kbd><span>Place a checkpoint</span><kbd>H</kbd><span>Pan (or hold Space)</span>
+        <kbd>W</kbd><span>Room wand (on a plan image)</span><kbd>S</kbd><span>Captured rooms</span><kbd>Z</kbd><span>Zoom tool</span>
+        <kbd>Space</kbd><span>Play or pause (tap)</span><kbd>← →</kbd><span>Step 0.5 s (Shift: 5 s)</span>
+        <kbd>Ctrl+Z</kbd><span>Undo</span><kbd>Ctrl+Y</kbd><span>Redo</span><kbd>Ctrl+0</kbd><span>Fit plan to window</span>
+        <kbd>Ctrl+S</kbd><span>Save now (changes also save by themselves)</span><kbd>Delete</kbd><span>Delete the selection</span>
+        <kbd>Esc</kbd><span>Cancel, back to Select</span><kbd>?</kbd><span>This help</span>
+      </div>
+      <h3>Words</h3>
+      <ul>
+        <li><b>Section</b>: one video (or photo folder), built on its own, then merged.</li>
+        <li><b>Checkpoint</b>: "at this time I was here". Turns need one so the route matches the video.</li>
+        <li><b>Captured rooms</b>: the rooms a video saw. Auto by default; set them when a section has no route.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="btnrow"><span class="grow"></span><button data-close class="primary">Close</button></div>
 </dialog>
 
 <dialog id="dlg-settings" class="dlg big">
-  <h2>Post-Processing Settings <span class="muted small">project.yaml · applies next run</span></h2>
+  <h2>Build settings <span class="muted small" title="Saved in project.yaml">Apply from the next build</span></h2>
   <div id="post-settings" class="post-set"></div>
   <div class="btnrow"><button id="ps-save" class="primary">Save</button><button id="ps-reset">Revert</button>
     <span id="ps-dirty" class="muted small"></span><span class="grow"></span><button data-close>Close</button></div>
-  <h3>Project Info</h3>
+  <h3>Project</h3>
   <dl id="proj-summary" class="kv"></dl>
 </dialog>
 
 <dialog id="dlg-run" class="dlg big">
-  <h2>Stages &amp; Logs</h2>
+  <h2>Stages and logs</h2>
   <div class="toolbar flat">
-    <button id="run-all" class="primary">Run All</button>
-    <label class="small muted">Stop After <select id="run-until"><option value="">End</option></select></label>
+    <button id="run-all" class="primary">Build all</button>
+    <label class="small muted">Stop after <select id="run-until"><option value="">The end</option></select></label>
     <span id="run-state" class="muted small"></span><span class="grow"></span><button data-close>Close</button>
   </div>
-  <table class="grid status" id="run-grid"></table>
-  <p class="muted small">Done · Pending · Skipped · Failed · Running. Click a cell to view its log.</p>
-  <div class="toolbar flat"><h3>Log</h3><select id="run-log"></select>
-    <label class="chk"><input type="checkbox" id="run-follow" checked> Auto-refresh</label></div>
+  <div class="gridwrap"><table class="grid status" id="run-grid"></table></div>
+  <p class="muted small">Click a cell to see its log. * = settings changed since that stage ran.</p>
+  <div class="toolbar flat"><h3>Log</h3><select id="run-log" aria-label="Log file"></select>
+    <label class="chk"><input type="checkbox" id="run-follow" checked> Follow</label></div>
   <pre id="run-log-text" class="log"></pre>
 </dialog>
 
@@ -157,15 +227,15 @@
   <div class="toolbar">
     <div class="seg" id="result-views">
       <button data-view="report" class="on">Report</button>
-      <button data-view="walls">Walls &amp; Cleanup</button>
-      <button data-view="tex">Face Textures</button>
+      <button data-view="walls">Walls and cleanup</button>
+      <button data-view="tex">Wall textures</button>
     </div>
     <span class="sep"></span>
-    <span id="result-report-tools"><button id="report-rebuild">Rebuild Report</button>
-      <a href="/api/report" target="_blank">Open in New Window</a></span>
+    <span id="result-report-tools"><button id="report-rebuild">Refresh report</button>
+      <a href="/api/report" target="_blank">Open in a new window</a></span>
     <span id="result-sec-tools" class="hidden">
-      <select id="walls-section" title="Section"></select>
-      <select id="walls-run" title="Training run"></select>
+      <select id="walls-section" title="Section" aria-label="Section"></select>
+      <select id="walls-run" title="Training run" aria-label="Training run"></select>
       <button id="walls-reload">Refresh</button></span>
     <span class="grow"></span><button data-close>Close</button>
   </div>
@@ -175,9 +245,9 @@
     <aside id="tex-list" class="texlist"></aside>
     <div class="texview">
       <div class="toolbar flat">
-        <label class="chk"><input type="checkbox" id="tex-overlay" checked> Show Source</label>
+        <label class="chk"><input type="checkbox" id="tex-overlay" checked> Show where colours came from</label>
         <label class="small muted">Opacity <input type="range" id="tex-alpha" min="0.1" max="1" step="0.05" value="0.55" style="width:100px"></label>
-        <span class="legend small"><i style="background:#22c55e"></i>Photo <i style="background:#f59e0b"></i>Filled (PatchMatch) <i style="background:#a855f7"></i>Painted</span>
+        <span class="legend small"><i style="background:var(--tex-photo)"></i>Photo <i style="background:var(--tex-fill)"></i>Filled in <i style="background:var(--tex-paint)"></i>Painted</span>
         <span class="grow"></span><span id="tex-info" class="muted small"></span>
       </div>
       <div class="texbox"><canvas id="tex-canvas"></canvas></div>

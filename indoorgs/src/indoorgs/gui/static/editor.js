@@ -1,6 +1,6 @@
 // Single-canvas editor: floor plan (rooms, doors) + per-section walking route and checkpoints + captured rooms (scope).
 // Formats in CONTRACT.md section 4 (plan.json, path.json, scope.json). Changes auto-save shortly after; Ctrl+Z undoes.
-import { api, toast, $, esc, T } from './util.js';
+import { api, toast, ask, icon, $, esc, T } from './util.js';
 import { fromJson, toJson, roomPoly, boxFloor, snap, r3, pointInPoly, nearestWall, Polyline } from './model.js';
 import { PlanView } from './view.js';
 
@@ -8,20 +8,20 @@ const RAD = Math.PI / 180;
 const HANDLE = 6;              // handle size (px)
 const MIN_STEP = 0.15;         // route drawing point spacing (m)
 const WALK = 1.0;              // assumed walking speed when video length is unknown (m/s)
-const SEC_COLORS = ['#4cc9f0', '#f7a440', '#7bd389', '#e86bb0', '#b59cf0', '#f2d04b', '#5fb8a8', '#ef6f6c'];
+const SEC_COLORS = ['#5ec4e8', '#f7a440', '#7bd389', '#e86bb0', '#b59cf0', '#f2d04b', '#5fb8a8', '#ef6f6c'];
 const SKIP = '[Not captured]';  // sentinel value (exported only)
 
-export const TOOLS = [          // more: collapsed at first (expand with ⋯; shortcuts always work)
-  { id: 'select', key: 'V', name: 'Select / Move', tip: 'Select / Move (V)' },
+export const TOOLS = [          // more: collapsed at first (expand with the dots button; shortcuts always work)
+  { id: 'select', key: 'V', name: 'Select and move', tip: 'Select and move (V)' },
   { id: 'room', key: 'R', name: 'Room', tip: 'Room (R)\nDrag to draw a rectangle.' },
   { id: 'door', key: 'D', name: 'Door', tip: 'Door (D)\nClick a wall to add a door.' },
   'sep',
   { id: 'path', key: 'P', name: 'Route', tip: 'Route (P)\nDrag to draw the walking route.' },
-  { id: 'mark', key: 'M', name: 'Checkpoint', tip: 'Checkpoint (M)\nClick the route at the current video frame.' },
+  { id: 'mark', key: 'M', name: 'Checkpoint', tip: 'Checkpoint (M)\nPick a video frame, then click where you stood on the route.' },
   'sep',
   { id: 'hand', key: 'H', name: 'Pan', tip: 'Pan (H, or hold Space)' },
-  { id: 'wand', key: 'W', name: 'Room Wand', more: true, tip: 'Room Wand (W)\nClick inside a room on the plan image.' },
-  { id: 'scope', key: 'S', name: 'Captured Rooms', more: true, tip: 'Captured Rooms (S)\nClick rooms to toggle. None selected = auto.' },
+  { id: 'wand', key: 'W', name: 'Room wand', more: true, tip: 'Room wand (W)\nClick inside a room on the plan image.' },
+  { id: 'scope', key: 'S', name: 'Captured rooms', more: true, tip: 'Captured rooms (S)\nClick the rooms this video saw. None picked = auto.' },
   { id: 'zoom', key: 'Z', name: 'Zoom', more: true, tip: 'Zoom (Z)\nClick to zoom in, Alt+click to zoom out.' },
 ];
 const HINTS = {
@@ -31,7 +31,7 @@ const HINTS = {
   wand: 'Click inside a missing room or corridor',
   path: 'Drag the route from start to end',
   mark: 'Pick a frame, then click your position on the route',
-  scope: 'Click captured rooms (filled: selected, dashed: auto)',
+  scope: 'Click the rooms this video saw (filled: picked, dashed: auto)',
   hand: 'Drag to pan',
   zoom: 'Click: zoom in · Alt+click: zoom out',
 };
@@ -191,7 +191,7 @@ export function createEditor(app) {
       const X = view.sx(b.q[0]), Y = view.sy(b.q[1]), need = miss.has(b.s);
       g.save(); g.lineWidth = 2; g.strokeStyle = need ? T.err || '#ef5350' : T.ok || '#7bd389'; g.setLineDash(need ? [4, 3] : []);
       g.beginPath(); g.arc(X, Y, 13, 0, 7); g.stroke(); g.setLineDash([]);
-      if (need) { g.fillStyle = T.err || '#ef5350'; g.font = '600 11px system-ui'; g.textAlign = 'center'; view.label('Time needed', X, Y + 26); }
+      if (need) { g.fillStyle = T.err || '#ef5350'; g.font = '600 11px system-ui'; g.textAlign = 'center'; view.label('Needs a checkpoint', X, Y + 26); }
       g.restore();
     }
   }
@@ -232,7 +232,7 @@ export function createEditor(app) {
     if (!m.rooms.length && !E.overlay && !view.bg) {
       g.fillStyle = T.mute; g.font = '15px system-ui'; g.textAlign = 'center';
       g.fillText('Drop a floor plan image here', view.w / 2, view.h / 2 - 8);
-      g.font = '12.5px system-ui'; g.fillText('or draw rooms with the Room tool', view.w / 2, view.h / 2 + 14);
+      g.font = '12px system-ui'; g.fillText('or draw rooms with the Room tool (R). A plan is optional.', view.w / 2, view.h / 2 + 14);
     }
   };
   function drawHandles(g, r) {
@@ -449,7 +449,7 @@ export function createEditor(app) {
   }
   function addDoor(w) {
     const wall = findWall(w);
-    if (!wall) { toast('Click on a room wall', true); return {}; }
+    if (!wall) { toast('Click on a room wall to add a door there.'); return {}; }
     checkpoint();
     const q = wall.q, rooms = [wall.room.id];
     for (const r of E.model.rooms) if (r !== wall.room && nearestWall(q, roomPoly(r)).dist < 0.3) rooms.push(r.id);
@@ -467,7 +467,7 @@ export function createEditor(app) {
       up() {
         const [p, q] = E.drawRect; E.drawRect = null;
         const wd = Math.abs(q[0] - p[0]), dd = Math.abs(q[1] - p[1]);
-        if (wd < 0.5 || dd < 0.5) { toast('Drag to draw (min 0.5 m)'); view.redraw(); return; }
+        if (wd < 0.5 || dd < 0.5) { toast('Drag to draw a room (at least 0.5 m)'); view.redraw(); return; }
         checkpoint();
         const ceil = E.model.rooms[0]?.ceiling_z ?? 2.6;
         const r = { id: newRoomId(), name: '', kind: 'box', cx: r3((p[0] + q[0]) / 2), cy: r3((p[1] + q[1]) / 2), w: r3(wd), d: r3(dd), yaw: 0, floor_z: 0, ceiling_z: ceil };
@@ -476,7 +476,7 @@ export function createEditor(app) {
     };
   }
   function pathAct(w) {
-    if (!E.sec) { toast('Add a video first', true); return {}; }
+    if (!E.sec) { toast('Add a video first: the route belongs to a video.'); return {}; }
     checkpoint();
     const d = P();
     const keepManual = d.anchors.filter(a => !E.autoA[E.sec]?.has(a));
@@ -487,22 +487,22 @@ export function createEditor(app) {
         if (Math.hypot(w2[0] - last[0], w2[1] - last[1]) >= MIN_STEP) { d.stroke.push([r3(w2[0]), r3(w2[1])]); view.redraw(); }
       },
       up() {
-        if (d.stroke.length < 2) { d.stroke = null; toast('Route too short', true); E.undo.pop(); view.redraw(); return; }
+        if (d.stroke.length < 2) { d.stroke = null; toast('Route too short: drag along the path you walked.'); E.undo.pop(); view.redraw(); return; }
         d.anchors = keepManual;
         autoAnchors(d, true);
         pathChanged();
         const nb = missingBends(d).length;
-        if (keepManual.length) toast(`${keepManual.length} checkpoints moved to the new route. Check positions.`);
-        else toast(nb ? `Route set. ${nb} turns need checkpoints (M).` : 'Route set');
+        if (keepManual.length) toast(`${keepManual.length} checkpoints moved to the new route. Check where they are.`);
+        else toast(nb ? `Route drawn. ${nb} sharp ${nb === 1 ? 'turn needs' : 'turns need'} a checkpoint (M).` : 'Route drawn', 'ok');
       },
     };
   }
   function addMarkAt(w) {
-    if (!E.sec) { toast('Add a video first', true); return; }
+    if (!E.sec) { toast('Add a video first'); return; }
     const d = P(), pl = lineOf(d);
-    if (!pl) { toast('Draw a route first', true); return; }
+    if (!pl) { toast('Draw the route first (P), then place checkpoints on it.'); return; }
     const pr = pl.project(w);
-    if (view.px(pr.dist) > 24) { toast('Click closer to the route', true); return; }
+    if (view.px(pr.dist) > 24) { toast('Click on the route line.'); return; }
     checkpoint();
     const t = r3(app.timeline.time());
     const auto = E.autoA[E.sec] || new Set();
@@ -512,7 +512,7 @@ export function createEditor(app) {
     d.anchors.push(a);
     pathChanged();
     E.sel = { type: 'mark', i: d.anchors.indexOf(a) }; props(); afterChange();
-    toast(`Checkpoint at ${fmt(t)}`);
+    toast(`Checkpoint at ${fmt(t)}`, 'ok');
   }
   function markAct(i) {
     const d = P(); E.sel = { type: 'mark', i }; props(); afterChange();
@@ -539,12 +539,12 @@ export function createEditor(app) {
   async function saveScope(ids) {
     try {
       await api(`/api/sections/${encodeURIComponent(E.sec)}/scope`, { method: 'PUT', body: { version: 1, rooms: ids } });
-      toast(ids.length ? `Captured rooms: ${ids.map(id => roomOf(id)?.name || id).join(', ')}` : 'Captured rooms: auto');
+      toast(ids.length ? `Captured rooms: ${ids.map(id => roomOf(id)?.name || id).join(', ')}` : 'Captured rooms: auto', 'ok');
     } catch (e) { toast(e.message, true); }
     await loadScope(E.sec);
   }
   async function toggleScope(id) {
-    if (!E.sec) { toast('Add a video first', true); return; }
+    if (!E.sec) { toast('Add a video first'); return; }
     if (E.dirtyPlan || !E.planExists) await E.saveNow();
     const cur = E.scopes[E.sec]?.rooms || [];
     saveScope(cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]);
@@ -571,7 +571,7 @@ export function createEditor(app) {
   async function wandAt(w) {
     if (E.overlay?.wand) return E.overlay.wand(w);
     const s = E.model.source || {};
-    if (s.kind !== 'image' || !s.file) { toast('Import a floor plan image first', true); return; }
+    if (s.kind !== 'image' || !s.file) { toast('The room wand works on an imported plan image.'); return; }
     if (wandBusy) return;
     wandBusy = true; app.busy('Detecting room…');
     const off = s.offset || [0, 0];
@@ -583,7 +583,7 @@ export function createEditor(app) {
       const made = wandRooms(j, E.model.rooms, E.model.doors, off);
       planChanged();
       select('room', made[0]);
-      toast(`${j.kind === 'corridor' ? 'Corridor' : 'Room'} found (${Math.round(j.conf * 100)}%)`);
+      toast(`${j.kind === 'corridor' ? 'Corridor' : 'Room'} found (${Math.round(j.conf * 100)}% sure)`, 'ok');
     } catch (e) { toast(e.message, true); }
     finally { wandBusy = false; app.busy(null); }
   }
@@ -636,8 +636,9 @@ export function createEditor(app) {
     view.c.style.cursor = view.cursor;
     $('#hint').textContent = HINTS[t];
     if (t === 'scope' && E.sec && !E.scopes[E.sec]) loadScope(E.sec);
-    if ((t === 'path' || t === 'mark' || t === 'scope') && !E.sec) toast('Add a video first', true);
-    if (t === 'wand' && E.model.source?.kind !== 'image' && !E.overlay) toast('Room Wand needs a floor plan image');
+    if ((t === 'path' || t === 'mark' || t === 'scope') && !E.sec) toast('Add a video first: the route belongs to a video.');
+    if (t === 'wand' && E.model.source?.kind !== 'image' && !E.overlay) toast('The room wand works on an imported plan image.');
+    app.toolChanged?.(t);
     props(); view.redraw();
   }
   E.setTool = setTool;
@@ -668,22 +669,22 @@ export function createEditor(app) {
     el.innerHTML = `<h4>Room</h4><div class="form">
       ${txt('Name', 'name', o)}
       ${box ? num('Width (m)', 'w', o) + num('Depth (m)', 'd', o) : '<label>Shape</label><span class="small muted">Polygon (move only)</span>'}
-      <label>Ceiling Height (m)</label><input type="number" step="0.1" data-k="_h" value="${h}">
+      <label>Ceiling height (m)</label><input type="number" step="0.1" data-k="_h" value="${h}">
       </div>
-      <button class="big" id="p-del">Delete Room</button>
+      <button class="big" id="p-del">Delete room</button>
       <details class="adv"><summary>Advanced</summary><div class="form">
         ${txt('id', 'id', o)}
-        ${box ? num('Center X', 'cx', o) + num('Center Y', 'cy', o) + num('Rotation (°)', 'yaw', o, 1) : ''}
-        ${num('Floor Z', 'floor_z', o)}${num('Ceiling Z', 'ceiling_z', o)}</div></details>`;
+        ${box ? num('Centre X (m)', 'cx', o) + num('Centre Y (m)', 'cy', o) + num('Rotation (°)', 'yaw', o, 1) : ''}
+        ${num('Floor height (m)', 'floor_z', o)}${num('Ceiling height above 0 (m)', 'ceiling_z', o)}</div></details>`;
     bindInputs(el, o, 'room');
     $('#p-del').onclick = E.del;
   }
   function doorProps(el, o) {
     el.innerHTML = `<h4>Door</h4><div class="form">${num('Width (m)', 'width', o)}</div>
       <p class="small muted">Drag along the wall to move.</p>
-      <button class="big" id="p-del">Delete Door</button>
+      <button class="big" id="p-del">Delete door</button>
       <details class="adv"><summary>Advanced</summary><div class="form">${txt('id', 'id', o)}
-        <label>Rooms</label><input type="text" data-k="rooms" value="${esc(o.rooms.join(', '))}">
+        <label>Joins rooms</label><input type="text" data-k="rooms" value="${esc(o.rooms.join(', '))}">
         ${num('Height (m)', 'height', o)}
         <label>Position</label><span class="small">${r3(o.center[0])}, ${r3(o.center[1])}</span></div></details>`;
     bindInputs(el, o, 'door');
@@ -694,10 +695,10 @@ export function createEditor(app) {
     if (!a) { E.sel = null; return sectionProps(el); }
     const k = sortedIdx(d).indexOf(i) + 1, auto = E.autoA[E.sec]?.has(a);
     el.innerHTML = `<h4>Checkpoint ${k}</h4>
-      <p class="small">${auto ? 'Auto marker (route start/end). Editing makes it manual.' : 'Position at this video time.'}</p>
-      <div class="form"><label>Video Time (s)</label><input type="number" step="0.1" min="0" id="m-t" value="${a.t}"></div>
-      <div class="btnrow"><button id="m-now" title="Use the current video time">Use Current Time</button><button id="m-seek">Go to Frame</button></div>
-      <button class="big" id="p-del">Delete Checkpoint</button>`;
+      <p class="help">${auto ? 'Placed automatically at the start or end of the route. Edit it to set it yourself.' : 'Where you stood at this video time.'}</p>
+      <div class="form"><label>Video time (s)</label><input type="number" step="0.1" min="0" id="m-t" value="${a.t}"></div>
+      <div class="btnrow"><button id="m-now" title="Use the current video time">Use current time</button><button id="m-seek">Go to this frame</button></div>
+      <button class="big" id="p-del">Delete checkpoint</button>`;
     const keep = () => { E.sel = { type: 'mark', i: d.anchors.indexOf(a) }; };
     $('#m-t').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v) && v >= 0) { checkpoint(); a.t = r3(v); E.autoA[E.sec]?.delete(a); pathChanged(); keep(); } setTimeout(props); };
     $('#m-now').onclick = () => { checkpoint(); a.t = r3(app.timeline.time()); E.autoA[E.sec]?.delete(a); pathChanged(); keep(); props(); };
@@ -706,16 +707,16 @@ export function createEditor(app) {
   }
   function planProps(el) {
     const s = E.model.source || {}, sc = s.scale;
-    const scaleTxt = !sc || sc.source === 'measured' ? 'Measured' : `Estimated (±${Math.round((sc.rel_sigma || 0.2) * 100)}%, refined from video)`;
+    const scaleTxt = !sc || sc.source === 'measured' ? 'measured' : `estimated (±${Math.round((sc.rel_sigma || 0.2) * 100)}%, refined from the videos)`;
     el.innerHTML = `<h4>Floor Plan</h4>
       <p class="small">${E.model.rooms.length} rooms · ${E.model.doors.length} doors</p>
-      ${app.project.has_plan_image ? `<div class="form"><label>Image Opacity</label><input type="range" min="0" max="1" step="0.05" id="bg-op" value="${app.bgCfg.opacity}"></div>` : '<p class="small muted">No underlay image.</p>'}
-      <div class="form"><label>Ceiling (All Rooms)</label><input type="number" step="0.1" id="all-ceil" placeholder="m"></div>
-      <p class="small muted">Scale: ${esc(scaleTxt)}</p>
+      ${app.project.has_plan_image ? `<div class="form"><label>Image opacity</label><input type="range" min="0" max="1" step="0.05" id="bg-op" value="${app.bgCfg.opacity}"></div>` : '<p class="small muted">No plan image.</p>'}
+      <div class="form"><label>Ceiling, all rooms (m)</label><input type="number" step="0.1" id="all-ceil" placeholder="e.g. 2.6"></div>
+      <p class="small muted">Scale ${esc(scaleTxt)}</p>
       <h4 style="margin-top:12px">Checks</h4><div id="issues">${issuesHtml()}</div>
       <details class="adv"><summary>Advanced</summary>
         <div class="form" id="bg-align"></div>
-        <p class="small muted">Underlay position and scale are saved in plan.json.</p></details>`;
+        <p class="help">Where the plan image sits under the rooms.</p></details>`;
     const op = $('#bg-op'); if (op) op.oninput = () => { app.bgCfg.opacity = +op.value; app.saveBgCfg(); app.applyBg(); };
     $('#all-ceil').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v) && v > 0) { checkpoint(); E.model.rooms.forEach(r => r.ceiling_z = r3(r.floor_z + v)); planChanged(); } };
     app.bgAlignForm($('#bg-align'));
@@ -723,7 +724,7 @@ export function createEditor(app) {
   }
   function sectionProps(el) {
     if (!E.sec) {
-      el.innerHTML = '<p class="small muted">Select a room or door to edit.</p>';
+      el.innerHTML = '<p class="help">Click a room, a door or a checkpoint to edit it. Add a video to start a route.</p>';
       return;
     }
     const sec = app.project.sections.find(s => s.name === E.sec) || {}, d = P() || emptyPath(), sc = E.scopes[E.sec];
@@ -733,28 +734,30 @@ export function createEditor(app) {
       : `Auto <span class="muted">${sc.auto_rooms.length ? '(' + sc.auto_rooms.map(nm).join(', ') + ')' : ''}</span>`;
     el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(E.sec)}"></span> ${esc(E.sec)}</h4>
       ${sec.images ? `<p class="small muted" title="${esc(sec.images)}">Photo folder: ${esc(String(sec.images).split(/[\\/]/).pop())}</p>`
-        : `<p class="small ${sec.video_exists ? 'muted' : 'warn'}" title="${esc(sec.video || '')}">${sec.video_exists ? 'Video: ' : 'Video not found: '}${esc(String(sec.video || '').split(/[\\/]/).pop())}</p>`}
-      ${sec.route_free && !pl ? `<p class="small"><b>${sec.route_free === 'import' ? 'Imported registration (no route needed)' : 'Route-free (LingBot)'}</b></p>
-      <p class="small">Captured room: ${sc?.rooms.length ? '' : '<span class="warn">not set</span>'}</p>
-      <button id="sec-room" class="big" title="Click the room this video captured. Merge places the section there.">Set Captured Room</button>`
-      : `<p class="small">Route: ${pl ? `<b>${pl.length.toFixed(1)} m</b>` : '<span class="warn">none</span>'}</p>
-      <p class="small">Checkpoints: ${marks.length}${pl ? (() => { const nb = missingBends(d).length; return nb ? ` · <span class="warn">${nb} turns need a time</span>` : ' · all turns timed'; })() : ''}</p>`}
+        : `<p class="small ${sec.video_exists ? 'muted' : 'warn'}" title="${esc(sec.video || '')}">${sec.video_exists ? 'Video: ' : 'Video missing: '}${esc(String(sec.video || '').split(/[\\/]/).pop())}</p>`}
+      ${sec.route_free && !pl ? `<p class="small"><b>${sec.route_free === 'import' ? 'Imported registration: no route needed' : 'Fast poses (LingBot): no route needed'}</b></p>
+      <p class="small">Captured room: ${sc?.rooms.length ? '' : '<span class="miss">not set</span>'}</p>
+      <p class="help">The merge places this section in the room you pick.</p>
+      <button id="sec-room" class="big">Set captured room</button>`
+      : `<p class="small">Route: ${pl ? `<b>${pl.length.toFixed(1)} m</b>` : '<span class="miss">not drawn yet</span> · use the Route tool (P)'}</p>
+      <p class="small">Checkpoints: ${marks.length}${pl ? (() => { const nb = missingBends(d).length; return nb ? ` · <span class="miss">${nb} ${nb === 1 ? 'turn needs' : 'turns need'} one</span>` : ' · every turn has one'; })() : ''}</p>`}
       ${marks.length ? `<ul class="marks">${marks.map((m, k) => `<li data-i="${m.i}" class="${E.sel?.type === 'mark' && E.sel.i === m.i ? 'sel' : ''}">
-        <span class="t">${k + 1}. ${fmt(m.t)}${m.auto ? ' <span class="muted">(auto)</span>' : ''}</span><button data-del="${m.i}" title="Delete">×</button></li>`).join('')}</ul>` : ''}
-      ${app.project.has_space ? '<button id="sec-nudge" class="big" title="Manually move and rotate this section in the merged result">Adjust Position</button>' : ''}
+        <span class="t">${k + 1}. ${fmt(m.t)}${m.auto ? ' <span class="muted">(auto)</span>' : ''}</span><button class="ghost" data-del="${m.i}" title="Delete checkpoint ${k + 1}" aria-label="Delete checkpoint ${k + 1}">${icon('x')}</button></li>`).join('')}</ul>` : ''}
+      ${app.project.has_space ? '<button id="sec-nudge" class="big">Adjust position in the building</button><p class="help">Only if this section lands in the wrong place after a build.</p>' : ''}
       <p class="small">Captured rooms: ${scopeTxt}</p>
-      ${sc?.rooms.length ? '<button id="sc-auto" class="big">Reset Captured Rooms to Auto</button>' : ''}
-      ${sc?.yaml_rooms?.length ? '<p class="small muted">Captured rooms are set in project.yaml.</p>' : ''}
+      <p class="help">The rooms this video saw. Auto is right for most sections.</p>
+      ${sc?.rooms.length ? '<button id="sc-auto" class="big">Back to auto</button>' : ''}
+      ${sc?.yaml_rooms?.length ? '<p class="small muted" title="project.yaml sections[].rooms">Captured rooms are also set in the project settings file.</p>' : ''}
       <details class="adv"><summary>Advanced</summary><div class="form">
-        ${num('Camera Height (m)', 'camera_height', d, 0.05, 'min="0.3"')}${num('Sigma XY (m)', 'sigma_xy', d, 0.1, 'min="0.01"')}${num('Sigma Z (m)', 'sigma_z', d, 0.1, 'min="0.01"')}
-      </div><p class="small muted">Accurate camera height improves scale. Captured room changes apply from the walls stage.</p>
-      <div class="btnrow"><button id="sec-clear">Clear Route</button></div></details>`;
+        ${num('Camera height (m)', 'camera_height', d, 0.05, 'min="0.3"')}${num('Route slack, sideways (m)', 'sigma_xy', d, 0.1, 'min="0.01" title="How far the camera may be from the drawn route (sigma_xy)"')}${num('Route slack, height (m)', 'sigma_z', d, 0.1, 'min="0.01" title="How far the camera may be from camera height (sigma_z)"')}
+      </div><p class="help">Camera height sets the scale; measure it if you can. Slack: how closely you followed the drawn route.</p>
+      <div class="btnrow"><button id="sec-clear">Clear route</button></div></details>`;
     el.querySelectorAll('.marks li').forEach(li => {
       li.querySelector('.t').onclick = () => { E.sel = { type: 'mark', i: +li.dataset.i }; app.timeline.seek(P().anchors[+li.dataset.i].t); props(); afterChange(); };
       li.querySelector('[data-del]').onclick = () => { E.sel = { type: 'mark', i: +li.dataset.i }; E.del(); };
     });
     el.querySelectorAll('input[data-k]').forEach(i => i.onchange = () => {
-      const v = parseFloat(i.value); if (isNaN(v) || v <= 0) { toast('Must be greater than 0', true); i.value = d[i.dataset.k]; return; }
+      const v = parseFloat(i.value); if (isNaN(v) || v <= 0) { toast('Enter a number above 0', true); i.value = d[i.dataset.k]; return; }
       checkpoint(); d[i.dataset.k] = v; pathChanged();
     });
     const sa = $('#sc-auto'); if (sa) sa.onclick = E.scopeAuto;
@@ -767,19 +770,19 @@ export function createEditor(app) {
     if (k === 'id') {
       v = v.trim();
       const list = kind === 'room' ? E.model.rooms : E.model.doors;
-      if (!v || list.some(x => x !== o && x.id === v)) { toast('ID is empty or duplicate', true); input.value = o.id; E.undo.pop(); return; }
+      if (!v || list.some(x => x !== o && x.id === v)) { toast('That id is empty or already used', true); input.value = o.id; E.undo.pop(); return; }
       if (kind === 'room') {
         E.model.doors.forEach(d => d.rooms = d.rooms.map(id => id === o.id ? v : id));
-        Object.values(E.scopes).forEach(sc => { if (sc.rooms.includes(o.id)) toast('Room ID used in captured rooms changed. Reselect captured rooms.', true); });
+        Object.values(E.scopes).forEach(sc => { if (sc.rooms.includes(o.id)) toast('This room was a captured room of a section: pick the captured rooms again.', true); });
       }
       o.id = v;
     } else if (k === 'name') o.name = v;
     else if (k === 'rooms') o.rooms = v.split(',').map(x => x.trim()).filter(Boolean);
     else if (k === 'ceiling_z' && v === '') o.ceiling_z = null;
-    else if (k === '_h') { const n = parseFloat(v); if (!(n > 0)) { toast('Must be greater than 0', true); E.undo.pop(); setTimeout(props); return; } o.ceiling_z = r3(o.floor_z + n); }
+    else if (k === '_h') { const n = parseFloat(v); if (!(n > 0)) { toast('Enter a number above 0', true); E.undo.pop(); setTimeout(props); return; } o.ceiling_z = r3(o.floor_z + n); }
     else {
       const n = parseFloat(v);
-      if (isNaN(n) || (['w', 'd', 'width', 'height'].includes(k) && n <= 0)) { toast('Must be greater than 0', true); E.undo.pop(); setTimeout(props); return; }
+      if (isNaN(n) || (['w', 'd', 'width', 'height'].includes(k) && n <= 0)) { toast('Enter a number above 0', true); E.undo.pop(); setTimeout(props); return; }
       const ties = kind === 'room' && ['cx', 'cy', 'w', 'd', 'yaw'].includes(k) ? doorTies(o) : null;
       o[k] = n;
       if (ties) applyTies(o, ties);
@@ -797,8 +800,8 @@ export function createEditor(app) {
   }
   function issuesHtml() {
     const xs = E.issues;
-    if (!xs.length) return '<p class="muted small">No issues</p>';
-    return `<ul class="issues">${xs.map((x, i) => `<li class="${x.level}" data-i="${i}" title="Click to select">${x.level === 'error' ? 'Error' : 'Warning'} · ${esc(x.message)}</li>`).join('')}</ul>`;
+    if (!xs.length) return '<p class="muted small">No problems found</p>';
+    return `<ul class="issues">${xs.map((x, i) => `<li class="${x.level}" data-i="${i}" title="Click to select it on the plan"><i class="dot ${x.level === 'error' ? 'error' : 'warn'}"></i><span>${esc(x.message)}</span></li>`).join('')}</ul>`;
   }
   function bindIssues() {
     document.querySelectorAll('#issues li').forEach(li => li.onclick = () => {
@@ -894,6 +897,12 @@ export function createEditor(app) {
     }
     E.sel = null; planChanged(); E.fit();
   };
+  // a section renamed from its row menu: move what the editor keeps under the old name
+  E.renamed = (a, b) => {
+    for (const m of [E.paths, E.pathExists, E.autoA, E.scopes, E.cams, E.vis.secs]) if (a in m) { m[b] = m[a]; delete m[a]; }
+    if (E.dirtyPath.delete(a)) E.dirtyPath.add(b);
+    if (E.sec === a) E.sec = b;
+  };
   E.setOverlay = o => { E.overlay = o; if (!o) schedSave(); view.redraw(); };
   E.SKIP = SKIP;
 
@@ -943,18 +952,18 @@ export function createEditor(app) {
   async function loadNudgePoints(o) {
     try {
       const ply = (await api('/api/results/plys')).plys.find(p => p.id.startsWith(o.section + ':'));
-      if (!ply) { o.msg = 'No 3D result yet; showing cameras only'; return; }
+      if (!ply) { o.msg = 'No built result yet: showing the camera path only.'; return; }
       const buf = await (await fetch(`/api/results/points?path=${encodeURIComponent(ply.path)}&n=60000`)).arrayBuffer();
       const n = new DataView(buf).getUint32(0, true), xyz = new Float32Array(buf, 4, n * 3), out = [];
       for (let i = 0; i < n; i++) { const z = xyz[3 * i + 2]; if (z > 0.3 && z < 2.0) out.push([xyz[3 * i], xyz[3 * i + 1]]); }
       const step = Math.max(1, Math.floor(out.length / 15000));
       o.pts = out.filter((_, i) => i % step === 0);
-    } catch (e) { o.msg = `Failed to load 3D points: ${e.message}`; }
+    } catch (e) { o.msg = `Could not load the 3D points: ${e.message}`; }
     if (E.overlay === o) { view.redraw(); props(); }
   }
   E.startNudge = async name => {
     if (!name) return;
-    if (E.overlay && E.overlay.kind !== 'nudge') { toast('Finish the floor plan draft first', true); return; }
+    if (E.overlay && E.overlay.kind !== 'nudge') { toast('Accept or cancel the floor plan draft first.', true); return; }
     if (E.hasUnsaved()) await E.saveNow();
     if (name !== E.sec) await app.selectSection(name);
     let off = { dx: 0, dy: 0, yaw_deg: 0, pivot: [0, 0], exists: false };
@@ -978,11 +987,11 @@ export function createEditor(app) {
       g.strokeStyle = T.handle; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.beginPath();
       g.moveTo(view.sx(c[0]), view.sy(c[1])); g.lineTo(view.sx(h[0]), view.sy(h[1])); g.stroke(); g.setLineDash([]);
       g.fillStyle = T.bg; g.beginPath(); g.arc(view.sx(h[0]), view.sy(h[1]), 9, 0, 7); g.fill(); g.stroke();
-      g.fillStyle = T.handle; g.font = '13px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('↻', view.sx(h[0]), view.sy(h[1]) + 1);
-      g.textBaseline = 'alphabetic';
+      { const X = view.sx(h[0]), Y = view.sy(h[1]); g.lineWidth = 1.6; g.beginPath(); g.arc(X, Y, 4.5, -0.3, 4.4); g.stroke();
+        g.fillStyle = T.handle; g.beginPath(); g.moveTo(X + 4.2, Y - 3.6); g.lineTo(X + 6.8, Y + 0.4); g.lineTo(X + 2.2, Y + 0.6); g.fill(); }
       g.beginPath(); g.arc(view.sx(c[0]), view.sy(c[1]), 4, 0, 7); g.fill();
       g.font = '600 12px system-ui'; g.fillStyle = T.label;
-      view.label(`Move ${o.dx.toFixed(1)}, ${o.dy.toFixed(1)} m · Rotate ${o.yaw.toFixed(0)}°`, view.sx(c[0]), view.sy(c[1]) + 22);
+      view.label(`Moved ${o.dx.toFixed(1)}, ${o.dy.toFixed(1)} m · turned ${o.yaw.toFixed(0)}°`, view.sx(c[0]), view.sy(c[1]) + 22);
       g.restore();
     };
     o.hover = w => { const { h } = nudgeHandle(o); view.c.style.cursor = near(w, h, 12) ? 'grab' : 'move'; };
@@ -996,7 +1005,7 @@ export function createEditor(app) {
       return { move(w) { o.dx = Math.round((d0[0] + w[0] - w0[0]) * 10) / 10; o.dy = Math.round((d0[1] + w[1] - w0[1]) * 10) / 10; nudgeChanged(); } };
     };
     E.setOverlay(o); E.sel = null;
-    $('#hint').textContent = 'Drag: move (0.1 m) · ↻ handle: rotate (1°) · Save when done';
+    $('#hint').textContent = 'Drag to move (0.1 m steps) · drag the round handle to turn (1°) · Save when done';
     const pts = [...cams, ...(E.paths[name]?.stroke || [])];
     if (pts.length) view.fit(pts.map(p => nudgeXf(o, p)));
     props(); view.redraw();
@@ -1008,27 +1017,27 @@ export function createEditor(app) {
     try {
       const r = await api(`/api/sections/${encodeURIComponent(o.section)}/offset`, { method: 'PUT', body: { dx: o.dx, dy: o.dy, yaw_deg: o.yaw, pivot: o.pivot } });
       o.dx = r.dx; o.dy = r.dy; o.yaw = r.yaw_deg; o.saved0 = JSON.stringify([o.dx, o.dy, o.yaw]); o.saved = true;
-      toast('Position saved. Build re-runs Merge only.');
+      toast('Position saved. The next build only re-runs the merge.', 'ok');
       app.offsetSaved?.(o.section);
     } catch (e) { toast(e.message, true); }
     props(); view.redraw();
   };
-  E.stopNudge = (force = false) => {
+  E.stopNudge = async (force = false) => {
     const o = E.overlay; if (o?.kind !== 'nudge') return;
-    if (!force && !o.saved && !confirm('Discard unsaved position?')) return;
+    if (!force && !o.saved && !await ask({ title: 'Discard the new position?', ok: 'Discard', cancel: 'Keep editing', danger: true, html: '<p>You moved this section but did not save.</p>' })) return;
     E.setOverlay(null); $('#hint').textContent = HINTS[E.tool]; view.c.style.cursor = view.cursor || '';
     props(); view.redraw();
   };
   function nudgeProps(el) {
     const o = E.overlay;
-    el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(o.section)}"></span> ${esc(o.section)}: Adjust Position</h4>
-      <p class="small">Drag to move, use the ↻ handle to rotate. Rough placement is enough; seams are refined automatically.</p>
+    el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(o.section)}"></span> ${esc(o.section)}: adjust position</h4>
+      <p class="help">Drag to move, drag the round handle to turn. Rough is enough: the seams are fitted automatically.</p>
       <div class="form"><label>X (m)</label><input type="number" step="0.1" id="nd-dx" value="${o.dx.toFixed(1)}">
         <label>Y (m)</label><input type="number" step="0.1" id="nd-dy" value="${o.dy.toFixed(1)}">
         <label>Rotation (°)</label><input type="number" step="1" id="nd-yaw" value="${o.yaw.toFixed(0)}"></div>
       ${o.msg ? `<p class="small muted">${esc(o.msg)}</p>` : ''}
       <p class="small ${o.saved ? 'muted' : 'warn'}">${o.saved ? 'Saved' : 'Unsaved'}</p>
-      <div class="btnrow"><button id="nd-save" class="primary">Save</button><button id="nd-zero">Reset</button><button id="nd-stop">Close</button></div>`;
+      <div class="btnrow"><button id="nd-save" class="primary">Save position</button><button id="nd-zero">Reset</button><button id="nd-stop">Close</button></div>`;
     for (const [id, k, f] of [['nd-dx', 'dx', 10], ['nd-dy', 'dy', 10], ['nd-yaw', 'yaw', 1]]) {
       $('#' + id).onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { o[k] = Math.round(v * f) / f; nudgeChanged(); } };
     }
@@ -1049,11 +1058,11 @@ export function createEditor(app) {
     hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7c0 4-2.5 7-6 7s-5-2-7-6l-1-2a1.4 1.4 0 012.3-1.5L8 13"/>',
     zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/>',
   };
-  const btn = t => `<button data-tool="${t.id}" data-tip="${esc(t.tip)}" aria-label="${esc(t.name)}"><svg viewBox="0 0 24 24">${ICON[t.id]}</svg><span class="k">${t.key}</span></button>`;
+  const btn = t => `<button data-tool="${t.id}" data-tip="${esc(t.tip)}" aria-label="${esc(t.name)} (${t.key})" aria-keyshortcuts="${t.key}"><svg viewBox="0 0 24 24">${ICON[t.id]}</svg></button>`;
   $('#tools').innerHTML = TOOLS.filter(t => t === 'sep' || !t.more).map(t => t === 'sep' ? '<div class="tsep"></div>' : btn(t)).join('')
-    + `<button id="tools-more" data-tip="More tools" aria-label="More tools"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg></button>
+    + `<button id="tools-more" data-tip="More tools: room wand, captured rooms, zoom" aria-label="More tools" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg></button>
     <div class="more hidden" id="tools-more-box">${TOOLS.filter(t => t.more).map(btn).join('')}</div>`;
   document.querySelectorAll('#tools button[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
-  $('#tools-more').onclick = () => $('#tools-more-box').classList.toggle('hidden');
+  $('#tools-more').onclick = () => { const b = $('#tools-more-box'); b.classList.toggle('hidden'); $('#tools-more').setAttribute('aria-expanded', String(!b.classList.contains('hidden'))); };
   return E;
 }

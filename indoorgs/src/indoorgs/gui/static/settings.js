@@ -2,13 +2,13 @@
 import { api, toast, $, esc } from './util.js';
 
 const WALL_FLAGS = [
-  ['enabled', 'Refit Planes', 'Refit floor plan planes to registered points (walls/planes.json)'],
-  ['seed', 'Seed Points', 'Seed points on fitted planes for training (data_seed)'],
-  ['snap', 'Wall Snap', 'Snap and flatten splats near walls after training (splat_walls.ply)'],
-  ['repair', 'Plane Repair', 'Fill see-through or empty areas from surrounding splats (splat_repaired.ply)'],
-  ['texture', 'Face Texture Colors', 'Take fill colors from projected photos / PatchMatch textures (walls/tex)'],
+  ['enabled', 'Refit walls to the scan', 'Move the plan walls to where the scan finds them (walls.enabled, walls/planes.json)'],
+  ['seed', 'Seed points on walls', 'Give training starting points on the fitted walls (walls.seed)'],
+  ['snap', 'Flatten walls', 'Snap splats near a wall onto it after training (walls.snap, splat_walls.ply)'],
+  ['repair', 'Fill see-through holes', 'Fill empty or see-through wall areas from the splats around them (walls.repair, splat_repaired.ply)'],
+  ['texture', 'Colours from photos', 'Take hole-fill colours from the photos, or fill them in (walls.texture, walls/tex)'],
 ];
-const STEP_TXT = { floaters: 'Floaters', huge: 'Huge Splats', needles: 'Needle Split', sh: 'SH Damping' };
+const STEP_TXT = { floaters: 'Remove floaters', huge: 'Remove huge splats', needles: 'Split thin splats', sh: 'Reduce colour shimmer' };
 
 export function initSettings() {
   const box = $('#post-settings');
@@ -16,7 +16,7 @@ export function initSettings() {
 
   async function load() {
     try { cur = await api('/api/settings/post'); }
-    catch (e) { box.innerHTML = `<p class="warn small">Failed to load settings: ${esc(e.message)}</p>`; return; }
+    catch (e) { box.innerHTML = `<p class="warn small">Could not load the settings: ${esc(e.message)}</p>`; return; }
     render();
   }
 
@@ -25,65 +25,65 @@ export function initSettings() {
     const order = [...c.steps, ...cur.cleanup_steps.filter(s => !c.steps.includes(s))];
     const x = cur.extract;
     box.innerHTML = `
-      <div class="card"><h4>Frame Extraction <span class="muted small">all sections · re-runs from extraction</span></h4>
-        <label class="chk" title="Off keeps all qualifying frames; registration gets much slower."><input type="checkbox" id="px-cap" ${x.max_frames > 0 ? 'checked' : ''}> Limit Frames per Section</label>
+      <div class="card"><h4>Frames from the video</h4><p class="help">All sections. Changing these rebuilds from the start.</p>
+        <label class="chk" title="Off keeps every usable frame; registration gets much slower. (extract.max_frames)"><input type="checkbox" id="px-cap" ${x.max_frames > 0 ? 'checked' : ''}> Limit frames per section</label>
         <div class="form" style="margin-top:6px">
-          <label title="Thinned evenly by time and rotation. Min 50.">Max Frames</label>
+          <label for="px-max" title="Thinned evenly by time and turning. At least 50.">Most frames</label>
           <input type="number" id="px-max" min="50" step="50" value="${x.max_frames > 0 ? x.max_frames : 1100}" ${x.max_frames > 0 ? '' : 'disabled'}>
-          <label title="Mean brightness difference from the last kept frame (0-255).">Min Scene Difference</label>
+          <label for="px-diff" title="Mean brightness change from the last kept frame, 0-255 (extract.min_diff)">Skip similar frames below</label>
           <input type="number" id="px-diff" min="0.5" max="40" step="0.5" value="${x.min_diff}">
-          <label title="Drop frames below this ratio of the local (~2 s) median sharpness.">Sharpness Ratio</label>
+          <label for="px-sharp" title="Drop frames blurrier than this share of the nearby (about 2 s) median sharpness (extract.sharp_ratio)">Blur cut-off</label>
           <input type="number" id="px-sharp" min="0.1" max="1.5" step="0.05" value="${x.sharp_ratio}">
         </div>
-        <p class="small muted">More frames mean much longer registration (1100 frames ≈ 2-7 h). Lower Min Scene Difference if registration breaks.</p></div>`;
+        <p class="help">More frames make registration much longer (1100 frames take 2–7 h). If registration breaks apart, lower Skip similar frames.</p></div>`;
     box.innerHTML += `
-      <div class="card"><h4>Wall Flattening <span class="muted small">plan-frame sections only</span></h4>
+      <div class="card"><h4>Walls</h4><p class="help">For sections placed on a floor plan.</p>
         ${WALL_FLAGS.map(([k, t, tip]) => `<label class="chk" title="${esc(tip)}"><input type="checkbox" data-w="${k}" ${w[k] ? 'checked' : ''}> ${t}</label>`).join('')}
         <div class="form" style="margin-top:8px">
-          <label title="Only splats within this distance of a plane are snapped.">Snap Distance (m)</label>
+          <label for="ps-band" title="Only splats this close to a wall are snapped (walls.band)">Snap distance (m)</label>
           <input type="number" id="ps-band" min="0" max="0.5" step="0.005" value="${w.band}">
-          <label title="Skip splats whose max channel difference from the wall color exceeds this (0..1).">Color Tolerance</label>
+          <label for="ps-color" title="Leave splats whose colour differs from the wall more than this, 0-1 (walls.color_tol)">Colour tolerance</label>
           <input type="number" id="ps-color" min="0" max="1" step="0.01" value="${w.color_tol}">
         </div></div>
-      <div class="card"><h4>Post-Training Cleanup <span class="muted small">all sections</span></h4>
-        <label>Cleanup (splat_clean.ply)
+      <div class="card"><h4>Cleanup after training</h4><p class="help">All sections.</p>
+        <label title="cleanup.enabled, makes splat_clean.ply">Cleanup
           <select id="ps-clean">
             <option value="auto" ${c.enabled === 'auto' ? 'selected' : ''}>Auto (on for ${esc(c.auto_trainers.join(', '))})</option>
             <option value="true" ${c.enabled === true ? 'selected' : ''}>On</option>
             <option value="false" ${c.enabled === false ? 'selected' : ''}>Off</option>
           </select></label>
-        <p class="small muted">Trainer ${esc(c.trainer)}: cleanup ${c.effective ? 'on' : 'off'}. Auto skips LichtFeld (cleanup smears walls).</p>
+        <p class="help">With ${esc(c.trainer)} cleanup is ${c.effective ? 'on' : 'off'}. Auto leaves LichtFeld results alone (cleanup smears their walls).</p>
         <div style="margin-top:6px">${order.map(s => `<label class="chk"><input type="checkbox" data-step="${s}" ${c.steps.includes(s) ? 'checked' : ''}> ${STEP_TXT[s] || s}</label>`).join('')}</div>
-        <p class="small muted">Needle Split increases splat count.</p></div>`;
+        <p class="help">Split thin splats adds splats.</p></div>`;
     box.insertAdjacentHTML('afterbegin', `
-      <div class="card" id="lb-card"><h4>Fast Registration <span class="muted small">LingBot-Map 2.0 · non-commercial (CC BY-NC 4.0) · experimental</span></h4>
-        <label class="chk" title="register.mode: external. LingBot initial poses, refined by COLMAP."><input type="checkbox" id="lb-on" ${lb && lb.enabled ? 'checked' : ''}> Fast Registration (LingBot, non-commercial)</label>
+      <div class="card" id="lb-card"><h4>Fast registration <span class="tag">experimental</span></h4><p class="help">LingBot-Map 2.0 guesses the camera path first, then COLMAP refines it. Non-commercial licence (CC BY-NC 4.0).</p>
+        <label class="chk" title="register.mode: external"><input type="checkbox" id="lb-on" ${lb && lb.enabled ? 'checked' : ''}> Use fast registration</label>
         <p class="small muted" id="lb-state">${lbText()}</p>
-        <button id="lb-probe" title="Runs tools.lingbot_python once to check torch, CUDA and flashinfer">Check torch/CUDA</button>
-        <p class="small muted">Cuts registration from hours to under 1 h. Results (PLY) are non-commercial only. Applies to the next registration.</p></div>`);
+        <button id="lb-probe" title="Runs LingBot's Python once to check torch, CUDA and flashinfer">Check that it runs</button>
+        <p class="help">Cuts registration from hours to under an hour. Results made with it are for non-commercial use only. Applies from the next registration.</p></div>`);
     $('#lb-on').onchange = e => toggleLingbot(e.target);
     $('#lb-probe').onclick = probeLingbot;
     $('#px-cap').onchange = e => { $('#px-max').disabled = !e.target.checked; };
     $('#ps-dirty').textContent = '';
-    box.querySelectorAll('input, select').forEach(i => i.oninput = () => { $('#ps-dirty').textContent = 'Unsaved'; });
+    box.querySelectorAll('input, select').forEach(i => i.oninput = () => { $('#ps-dirty').textContent = 'Not saved yet'; });
   }
 
   let lb = null;
   function lbText() {
     if (!lb) return 'Checking LingBot…';
-    const mode = lb.enabled ? 'On (register.mode external)' : `Off (register.mode ${lb.mode})`;
-    let av = lb.available ? `Available: ${lb.summary}` : `LingBot unavailable: ${lb.summary} (project.yaml tools.lingbot_*, indoorgs check)`;
+    const mode = lb.enabled ? 'On' : 'Off';
+    let av = lb.available ? `Ready: ${lb.summary}` : `Not set up on this PC (${lb.summary}). See "LingBot" in docs/USAGE_EN.md to set it up.`;
     if (lb.user_poses) av = `Using external poses: ${lb.user_poses}`;
     return esc(`${mode} · ${av}`) + (lb.warnings.length ? `<br>${esc(lb.warnings.join(' / '))}` : '');
   }
   function showLb() { const e = $('#lb-state'); if (e) e.innerHTML = lbText(); const c = $('#lb-on'); if (c && lb) c.checked = lb.enabled; }
   async function loadLingbot() {
-    try { lb = await api('/api/settings/lingbot'); } catch (e) { lb = null; const x = $('#lb-state'); if (x) x.textContent = `Check failed: ${e.message}`; return; }
+    try { lb = await api('/api/settings/lingbot'); } catch (e) { lb = null; const x = $('#lb-state'); if (x) x.textContent = `Could not check: ${e.message}`; return; }
     showLb();
   }
   async function probeLingbot() {
     const b = $('#lb-probe'); if (b) b.disabled = true;
-    const x = $('#lb-state'); if (x) x.textContent = 'Checking torch/CUDA…';
+    const x = $('#lb-state'); if (x) x.textContent = 'Checking torch and CUDA…';
     try { lb = await api('/api/settings/lingbot/probe', { method: 'POST' }); showLb(); }
     catch (e) { showLb(); toast(e.message, true); }
     finally { if (b) b.disabled = false; }
@@ -92,7 +92,7 @@ export function initSettings() {
     try {
       lb = await api('/api/settings/lingbot', { method: 'PUT', body: { enabled: el.checked } });
       showLb();
-      toast(lb.enabled ? (lb.available || lb.user_poses ? 'Fast registration on' : 'Fast registration on, but LingBot is unavailable') : 'Fast registration off', lb.enabled && !lb.available && !lb.user_poses);
+      toast(lb.enabled ? (lb.available || lb.user_poses ? 'Fast registration on' : 'Fast registration on, but LingBot is not set up on this PC') : 'Fast registration off', lb.enabled && !lb.available && !lb.user_poses ? true : 'ok');
     } catch (e) { el.checked = !el.checked; toast(e.message, true); }
   }
 
@@ -101,14 +101,14 @@ export function initSettings() {
     box.querySelectorAll('[data-w]').forEach(i => walls[i.dataset.w] = i.checked);
     walls.band = parseFloat($('#ps-band').value);
     walls.color_tol = parseFloat($('#ps-color').value);
-    if (!isFinite(walls.band) || !isFinite(walls.color_tol)) { toast('Invalid number', true); return; }
+    if (!isFinite(walls.band) || !isFinite(walls.color_tol)) { toast('Snap distance and colour tolerance need numbers', true); return; }
     const steps = [...box.querySelectorAll('[data-step]')].filter(i => i.checked).map(i => i.dataset.step);
     const extract = { max_frames: $('#px-cap').checked ? parseInt($('#px-max').value, 10) : 0,
       min_diff: parseFloat($('#px-diff').value), sharp_ratio: parseFloat($('#px-sharp').value) };
-    if (!Object.values(extract).every(isFinite) || (extract.max_frames > 0 && extract.max_frames < 50)) { toast('Invalid extraction values (Max Frames must be 50+)', true); return; }
+    if (!Object.values(extract).every(isFinite) || (extract.max_frames > 0 && extract.max_frames < 50)) { toast('Check the frame values: Most frames must be 50 or more', true); return; }
     try {
       cur = await api('/api/settings/post', { method: 'PUT', body: { walls, extract, cleanup: { enabled: { auto: 'auto', true: true, false: false }[$('#ps-clean').value], steps } } });
-      render(); toast('Settings saved');
+      render(); toast('Settings saved. They apply from the next build.', 'ok');
     } catch (e) { toast(e.message, true); }
   }
 

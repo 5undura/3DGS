@@ -5,6 +5,15 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### GUI redesign (12-19)
+- New look: one accent colour (route cyan), quiet graphite panels, SVG icons, sentence-case labels, visible focus.
+- Next-step guide in the right panel (plan and route marked optional, with Skip); Build says why it is disabled and
+  shows a confirm sheet with stages and time per section; progress shows stage, section, elapsed time and ETA.
+- Sections can be renamed and removed from the row menu (the folder moves to `<name>_skip`, nothing is deleted).
+- Folder picker with recent projects instead of a bare path box; in-app confirm sheets replace browser `confirm()`.
+- Result bar shows the full PLY path with Copy path and Open folder; help sheet (`?`) with steps and shortcuts.
+- Review and practicality notes: `docs/GUI_REVIEW.md`.
+
 ### Faster link (12-19)
 - `link.ba_backend: caspar` (off by default): the whole-building bundle adjustment can use COLMAP's GPU backend
   Caspar (COLMAP 4.1+ builds made with Caspar; the official Windows zip is not). A COLMAP without it falls back to

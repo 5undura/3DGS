@@ -197,6 +197,135 @@ def _rewrite_sections(text: str, secs: list) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ---------- remove / rename a section (GUI row menu) ----------
+def _mentions(obj, name: str) -> bool:
+    """name used as a key or a string value anywhere in obj (outside the sections list)."""
+    if isinstance(obj, dict):
+        return any(str(k) == name or _mentions(v, name) for k, v in obj.items())
+    if isinstance(obj, list):
+        return any(_mentions(v, name) for v in obj)
+    return isinstance(obj, str) and obj == name
+
+
+def _write_sections(config_path: Path, text: str, raw: dict, secs: list) -> None:
+    want = dict(raw)
+    want["sections"] = secs
+    try:
+        config_mod.parse(want)
+    except config_mod.ConfigError as e:
+        raise WorkspaceError(str(e))
+    new = _rewrite_sections(text, secs)
+    if yaml.safe_load(new) != want:
+        raise WorkspaceError("could not safely edit project.yaml (please edit sections by hand)")
+    tmp = config_path.with_suffix(config_path.suffix + ".tmp")
+    tmp.write_text(new, encoding="utf-8")
+    tmp.replace(config_path)
+
+
+def _read_sections(config_path: Path, name: str) -> tuple[str, dict, list, int]:
+    text = config_path.read_text(encoding="utf-8")
+    raw = yaml.safe_load(text) or {}
+    if not isinstance(raw, dict):
+        raise WorkspaceError("project.yaml top level is not a mapping")
+    secs = [dict(s) for s in (raw.get("sections") or []) if isinstance(s, dict)]
+    i = next((k for k, s in enumerate(secs) if str(s.get("name")) == name), None)
+    if i is None:
+        raise WorkspaceError(f"no section named {name}")
+    return text, raw, secs, i
+
+
+def _skip_folder(d: Path) -> Path:
+    out, n = d.with_name(d.name + "_skip"), 2
+    while out.exists():
+        out = d.with_name(f"{d.name}_skip{n}")
+        n += 1
+    return out
+
+
+def remove_section(config_path: Path, root: Path, name: str) -> dict:
+    """Take a section out of project.yaml. Nothing is deleted: its video stays where it is and sections/<name> moves
+    to sections/<name>_skip (the project's rule for data you take out). The last section becomes the empty
+    placeholder, since a project needs one section. Returns {name, moved_to}."""
+    text, raw, secs, i = _read_sections(config_path, name)
+    rest = {k: v for k, v in raw.items() if k != "sections"}
+    if _mentions(rest, name):
+        raise WorkspaceError(f"{name} is also used elsewhere in project.yaml (merge or layout settings): "
+                             "remove it there first")
+    del secs[i]
+    if not secs:
+        secs = [{"name": PLACEHOLDER, "video": ""}]     # its old folder moves to *_skip below
+    d = root / "sections" / name
+    moved = None
+    if d.exists():
+        moved = _skip_folder(d)
+        d.rename(moved)
+    try:
+        _write_sections(config_path, text, raw, secs)
+    except Exception:
+        if moved:
+            moved.rename(d)                       # put the folder back: project.yaml was not changed
+        raise
+    return {"name": name, "moved_to": moved.relative_to(root).as_posix() if moved else None}
+
+
+def rename_section(config_path: Path, root: Path, name: str, new: str) -> dict:
+    """Rename a section in project.yaml and its sections/<name> folder (merge notices the change and runs again)."""
+    new = str(new or "").strip()
+    if not new or not new.isascii() or not new.replace("_", "").replace("-", "").isalnum():
+        raise WorkspaceError("use English letters, digits, _ and - only (the name becomes a folder name)")
+    text, raw, secs, i = _read_sections(config_path, name)
+    if new == name:
+        return {"name": name}
+    if any(str(s.get("name")) == new for s in secs):
+        raise WorkspaceError(f"a section named {new} already exists")
+    rest = {k: v for k, v in raw.items() if k != "sections"}
+    if _mentions(rest, name):
+        raise WorkspaceError(f"{name} is also used elsewhere in project.yaml (merge or layout settings): "
+                             "rename it there by hand")
+    src, dst = root / "sections" / name, root / "sections" / new
+    if dst.exists():
+        raise WorkspaceError(f"the folder sections/{new} already exists: choose another name")
+    secs[i]["name"] = new
+    moved = src.exists()
+    if moved:
+        src.rename(dst)
+    try:
+        _write_sections(config_path, text, raw, secs)
+    except Exception:
+        if moved:
+            dst.rename(src)                       # put the folder back: project.yaml was not changed
+        raise
+    return {"name": new, "old": name}
+
+
+# ---------- folder browser (open / new project) ----------
+def list_folders(path: str | None) -> dict:
+    """Subfolders of path for the GUI folder picker (no files). Empty path = home folder plus drive roots."""
+    import os
+    import string
+    roots = []
+    if os.name == "nt":
+        roots = [f"{d}:\\" for d in string.ascii_uppercase if Path(f"{d}:\\").exists()]
+    else:
+        roots = ["/"]
+    p = Path(path).expanduser() if path else Path.home()
+    if not p.is_dir():
+        raise WorkspaceError(f"folder not found: {p}")
+    dirs = []
+    try:
+        for c in sorted(p.iterdir(), key=lambda x: x.name.lower()):
+            try:
+                if c.is_dir() and not c.name.startswith((".", "$")):
+                    dirs.append({"name": c.name, "project": (c / "project.yaml").is_file()})
+            except OSError:
+                continue
+    except OSError as e:
+        raise WorkspaceError(f"cannot read {p}: {e}")
+    parent = str(p.parent) if p.parent != p else None
+    return {"path": str(p), "parent": parent, "dirs": dirs[:500], "project": (p / "project.yaml").is_file(),
+            "empty": not any(True for _ in p.iterdir()), "roots": roots, "home": str(Path.home())}
+
+
 # ---------- new project ----------
 def new_project(folder: Path) -> Path:
     folder = Path(folder)

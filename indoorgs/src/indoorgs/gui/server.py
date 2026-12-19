@@ -376,11 +376,67 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
             if not photos:
                 raise HTTPException(400, f"no .jpg/.jpeg/.png photos directly in {video}")
             return _add_section(Path(video).as_posix(), body.get("name") or None, images=True)
-        if not video or not Path(video).is_file():
-            raise HTTPException(400, f"video file or photo folder not found: {video}")
+        if not video:
+            raise HTTPException(400, "enter the path of a video file or a photo folder")
+        if not Path(video).is_file():
+            raise HTTPException(400, f"no video file or photo folder at {video}: check the path")
         if Path(video).suffix.lower() not in workspace.VIDEO_EXT:
             raise HTTPException(400, "video files only (.mp4 .mov etc.)")
         return _add_section(Path(video).as_posix(), body.get("name") or None)
+
+    @app.post("/api/sections/{name}/remove")
+    def remove_section(name: str):
+        """Take a section out of the project. Its video is untouched; sections/<name> moves to sections/<name>_skip."""
+        if runner.busy():
+            raise HTTPException(409, "cannot remove a section while a build is running")
+        p = proj()
+        try:
+            return workspace.remove_section(p.config_path, p.root, name)
+        except workspace.WorkspaceError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/sections/{name}/rename")
+    def rename_section(name: str, body: dict = Body(...)):
+        if runner.busy():
+            raise HTTPException(409, "cannot rename a section while a build is running")
+        p = proj()
+        try:
+            return workspace.rename_section(p.config_path, p.root, name, str((body or {}).get("name") or ""))
+        except workspace.WorkspaceError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/folders")
+    def get_folders(path: str = ""):
+        """Folder picker for Open / New project (folders only, this PC)."""
+        try:
+            return workspace.list_folders(path.strip().strip('"') or None)
+        except workspace.WorkspaceError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/open-folder")
+    def open_folder(body: dict = Body(...)):
+        """Show a result folder in the file manager. Only folders inside the project."""
+        p = proj()
+        rel = str((body or {}).get("path") or "")
+        f = (p.root / rel).resolve()
+        if not f.is_relative_to(p.root.resolve()):
+            raise HTTPException(400, "only folders inside the project")
+        if f.is_file():
+            f = f.parent
+        if not f.is_dir():
+            raise HTTPException(404, f"folder not found: {f}")
+        import subprocess
+        import sys
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(f))  # noqa: S606  (a local folder the user asked to see)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(f)])
+            else:
+                subprocess.Popen(["xdg-open", str(f)])
+        except OSError as e:
+            raise HTTPException(500, f"could not open the file manager: {e}. The folder is {f}")
+        return {"ok": True, "path": str(f)}
 
     @app.post("/api/videos/upload")
     async def upload_video(request: Request, filename: str):
@@ -441,7 +497,12 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.get("/api/results/plys")
     def get_plys():
-        return {"plys": workspace.result_plys(proj())}
+        p = proj()
+        out = []
+        for x in workspace.result_plys(p):
+            f = p.root / x["path"]
+            out.append(x | {"abs": str(f), "bytes": f.stat().st_size if f.is_file() else None})
+        return {"plys": out}
 
     @app.get("/api/results/points")
     def get_points(path: str, n: int = 150000):

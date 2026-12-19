@@ -24,7 +24,7 @@ export function createImporter(app) {
 
   async function importFile(file) {
     const kind = planKind(file.name);
-    if (!kind) { toast('Supported: .jpg .png .dxf .svg', true); return; }
+    if (!kind) { toast('Floor plans can be .jpg, .png, .dxf or .svg files', true); return; }
     if (P) cancel();
     cur = { file, kind, opt: kind === 'image' ? { auto_corners: true } : { recenter: true } };
     await make('Detecting rooms…');
@@ -94,7 +94,7 @@ export function createImporter(app) {
     setBg();
   }
   async function wandAt(w) {
-    if (cur.kind !== 'image' || !P.j.source_file) { toast('Room Wand works on image plans only', true); return; }
+    if (cur.kind !== 'image' || !P.j.source_file) { toast('The room wand works on image plans only'); return; }
     app.busy('Detecting room…');
     try {
       const s = P.j.plan.source;
@@ -105,7 +105,7 @@ export function createImporter(app) {
       const made = E.wandRooms(j, P.rooms, P.doors, P.off);
       for (const r of made) P.items[r.id] = { kind: j.kind, conf: j.conf };
       P.sel = made[0]?.id; view.redraw(); renderBar();
-      toast(`${j.kind === 'corridor' ? 'Corridor' : 'Room'} added`);
+      toast(`${j.kind === 'corridor' ? 'Corridor' : 'Room'} added`, 'ok');
     } catch (e) { toast(e.message, true); }
     finally { app.busy(null); }
   }
@@ -115,28 +115,28 @@ export function createImporter(app) {
     const has = E.model.rooms.length > 0, it = r && P.items[r.id];
     const sc = P.j.plan.source.scale;
     const none = !P.rooms.length;
-    bar.innerHTML = `<div class="row1"><b>Floor Plan Draft</b><span class="small">${none ? '<span class="warn">No rooms found.</span>' : `${P.rooms.length} rooms · ${P.doors.length} doors`}
+    bar.innerHTML = `<div class="row1"><b>Floor plan draft</b><span class="small">${none ? '<span class="warn">No rooms found.</span>' : `${P.rooms.length} rooms · ${P.doors.length} doors`}
         ${P.j.auto_corners ? '<span class="muted">(perspective corrected)</span>' : ''}</span>
         <span class="grow"></span>
-        ${none ? (cur.kind === 'image' ? '<button class="primary" id="ib-corners2">Pick Corners</button><button id="ib-bgonly" title="Use the image as underlay and draw rooms manually">Use as Underlay</button>' : '')
+        ${none ? (cur.kind === 'image' ? '<button class="primary" id="ib-corners2">Pick corners</button><button id="ib-bgonly" title="Keep the image under the plan and draw rooms yourself">Use as background</button>' : '')
           : has ? '<button class="primary" id="ib-replace" title="Replace the current plan with this draft">Replace</button><button id="ib-add" title="Add to the current plan">Add</button>'
               : '<button class="primary" id="ib-replace">Accept</button>'}
         <button id="ib-cancel">Cancel</button></div>
-      <p class="small muted" style="margin:6px 0 0">Click a room to select it. Add missing rooms with <b>Room Wand (W)</b>.
+      <p class="small muted" style="margin:6px 0 0">Click a room to select it. Add missing rooms with the <b>room wand (W)</b>.
         ${P.j.warnings?.length ? `<br><span class="warn">${P.j.warnings.map(esc).join(' · ')}</span>` : ''}</p>
       ${r ? `<div class="btnrow"><span class="small">Selected: <b>${it?.kind === 'corridor' ? 'Corridor' : 'Room'}</b>${it ? ` (${Math.round(it.conf * 100)}%)` : ''}</span>
-        <button id="ib-del">Delete</button><button id="ib-kind">${it?.kind === 'corridor' ? 'Make Room' : 'Make Corridor'}</button></div>` : ''}
-      <div class="btnrow">${low ? `<button id="ib-low">Delete Low Confidence (${low})</button>` : ''}
-        ${cur.kind === 'image' ? '<button id="ib-corners" title="Pick the four plan corners to correct perspective">Pick Corners</button>' : ''}</div>
-      <details class="adv"><summary>Advanced: Known Dimensions</summary>
+        <button id="ib-del">Delete</button><button id="ib-kind">${it?.kind === 'corridor' ? 'Make it a room' : 'Make it a corridor'}</button></div>` : ''}
+      <div class="btnrow">${low ? `<button id="ib-low">Delete unsure rooms (${low})</button>` : ''}
+        ${cur.kind === 'image' ? '<button id="ib-corners" title="Pick the four plan corners to straighten a photo taken at an angle">Pick corners</button>' : ''}</div>
+      <details class="adv"><summary>Known size</summary>
         <p class="small muted">Scale: ${sc && sc.source !== 'measured' ? `estimated (±${Math.round((sc.rel_sigma || .2) * 100)}%), refined from video` : 'measured'}</p>
-        <div class="form">${cur.kind === 'image' ? `<label>Plan Width (m)</label><input type="number" step="0.1" id="ib-w" placeholder="optional">
-          <label>Plan Height (m)</label><input type="number" step="0.1" id="ib-h" placeholder="requires corners">
-          <label>px / m</label><input type="number" step="1" id="ib-ppm" placeholder="auto">
-          <label></label><label class="chk"><input type="checkbox" id="ib-old" ${cur.opt.method === 'binary' ? 'checked' : ''}> Legacy (binarize)</label>`
-          : cur.kind === 'svg' ? '<label>px / m</label><input type="number" step="1" id="ib-ppm" placeholder="auto">'
-          : '<label>m / unit</label><input type="number" step="0.001" id="ib-scale" placeholder="from file units">'}</div>
-        <div class="btnrow"><button id="ib-redo">Rebuild Draft</button></div></details>`;
+        <div class="form">${cur.kind === 'image' ? `<label>Plan width (m)</label><input type="number" step="0.1" id="ib-w" placeholder="optional">
+          <label>Plan height (m)</label><input type="number" step="0.1" id="ib-h" placeholder="needs corners">
+          <label>Pixels per metre</label><input type="number" step="1" id="ib-ppm" placeholder="auto">
+          <label></label><label class="chk"><input type="checkbox" id="ib-old" ${cur.opt.method === 'binary' ? 'checked' : ''}> Older detector (black and white)</label>`
+          : cur.kind === 'svg' ? '<label>Pixels per metre</label><input type="number" step="1" id="ib-ppm" placeholder="auto">'
+          : '<label>Metres per unit</label><input type="number" step="0.001" id="ib-scale" placeholder="from the file">'}</div>
+        <div class="btnrow"><button id="ib-redo">Detect again</button></div></details>`;
     const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
     on('#ib-replace', () => apply(true));
     on('#ib-add', () => apply(false));
@@ -156,7 +156,7 @@ export function createImporter(app) {
       const o = cur.opt, n = id => parseFloat($(id)?.value), pos = x => x > 0 ? x : undefined;
       if (cur.kind === 'image') {
         const w = pos(n('#ib-w')), h = pos(n('#ib-h')), p = pos(n('#ib-ppm'));
-        if (w && h && o.corners) o.size_m = [w, h]; else if (w || h) { toast('Width and height both require corners', true); return; } else delete o.size_m;
+        if (w && h && o.corners) o.size_m = [w, h]; else if (w || h) { toast('Width and height together need the four corners picked first', true); return; } else delete o.size_m;
         if (p) o.px_per_m = p; else delete o.px_per_m;
         o.method = $('#ib-old').checked ? 'binary' : 'segment';
       } else if (cur.kind === 'svg') { const p = pos(n('#ib-ppm')); if (p) o.px_per_m = p; else delete o.px_per_m; }
@@ -232,7 +232,7 @@ export function createImporter(app) {
     if (align) app.loadBg();
     await E.saveNow();
     toast(n ? `Floor plan ${replace ? 'applied' : 'added'}: ${n} rooms`
-      : 'Underlay set. Draw rooms with Room (R) or Room Wand (W).');
+      : 'Plan image set as background. Draw rooms with the Room tool (R) or the room wand (W).', 'ok');
     app.refreshGuide();
   }
   function endPreview() { P = null; view.bg = null; E.setOverlay(null); app.applyBg(); }

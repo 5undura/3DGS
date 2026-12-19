@@ -107,7 +107,7 @@ export class PlanView {
       }
       g.stroke();
     }
-    // origin axes (X red, Y green, like Blender)
+    // origin axes (muted: a guide, not a warning)
     const ax = Math.round(this.sx(0)) + .5, ay = Math.round(this.sy(0)) + .5;
     g.strokeStyle = T.axisX; g.beginPath(); g.moveTo(0, ay); g.lineTo(this.w, ay); g.stroke();
     g.strokeStyle = T.axisY; g.beginPath(); g.moveTo(ax, 0); g.lineTo(ax, this.h); g.stroke();
@@ -136,9 +136,16 @@ export class PlanView {
       g.fillStyle = sel ? T.selFill : opt.dim ? T.roomFillDim : T.roomFill;
       g.fill();
       g.lineWidth = sel ? 2 : 1.5; g.strokeStyle = sel ? T.sel : opt.dim ? T.roomDim : T.room; g.stroke();
-      const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-      g.fillStyle = sel ? T.sel : opt.dim ? T.labelDim : T.label; g.font = '12px system-ui'; g.textAlign = 'center';
-      this.label(r.name || r.id, this.sx(cx), this.sy(cy));
+      // name at the room's top-left corner, clear of the route and checkpoints that run through the middle
+      g.fillStyle = sel ? T.sel : opt.dim ? T.labelDim : T.label; g.font = '12px system-ui';
+      const xs = pts.map(p => this.sx(p[0])), ys = pts.map(p => this.sy(p[1]));
+      const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+      const name = r.name || r.id, tw = g.measureText(name).width;
+      if (w > tw + 12 && h > 24 && (r.kind !== 'box' || Math.abs(r.yaw || 0) < 1)) { g.textAlign = 'left'; this.label(name, x0 + 6, y0 + 16); }
+      else if (w > 24) {
+        const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+        g.textAlign = 'center'; this.label(name, this.sx(cx), this.sy(cy));
+      }
     }
   }
   door(d, poly, sel) {

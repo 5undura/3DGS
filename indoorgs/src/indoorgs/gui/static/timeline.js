@@ -1,5 +1,5 @@
 // Bottom timeline: scrub the selected section's video, checkpoints as dots on the time axis
-import { $, esc } from './util.js';
+import { $, esc, icon } from './util.js';
 
 export function createTimeline(app) {
   const video = $('#video'), track = $('#tl-track');
@@ -15,7 +15,8 @@ export function createTimeline(app) {
     rg.classList.toggle('hidden', !range);
     if (range) { rg.style.left = `${Math.min(100, range[0] / L * 100)}%`; rg.style.width = `${Math.max(0.6, Math.min(100, (range[1] - range[0]) / L * 100))}%`; }
     $('#tl-time').textContent = `${fmt(t)} / ${dur > 0 ? fmt(dur) : '?'}`;
-    $('#tl-play').textContent = video.paused ? '▶' : '❚❚';
+    const pb = $('#tl-play'), paused = video.paused, want = paused ? 'play' : 'pause';
+    if (pb.dataset.i !== want) { pb.innerHTML = icon(want); pb.dataset.i = want; pb.setAttribute('aria-label', paused ? 'Play' : 'Pause'); }
   }
   function setMarks() {
     const E = app.editor; if (!E) return;
@@ -47,7 +48,7 @@ export function createTimeline(app) {
   $('#tl-play').onclick = () => togglePlay();
   $('#tl-mark').onclick = () => app.editor.setTool(app.editor.tool === 'mark' ? 'select' : 'mark');
   function togglePlay() {
-    if (!(dur > 0)) { app.toast?.('Cannot play video'); return; }
+    if (!(dur > 0)) { app.toast?.('This section has no playable video.'); return; }
     video.paused ? video.play() : video.pause();
   }
   video.addEventListener('timeupdate', () => { paint(); app.editor?.view.redraw(); });
@@ -58,16 +59,30 @@ export function createTimeline(app) {
     if (!sec) return;
     dur = 0;
     const so = app.project.sections.find(s => s.name === sec);
-    $('#video-msg').textContent = so?.images ? 'Photo folder section (no video)' : so?.import_model ? 'Imported registration (no video)'
-      : so?.video_exists ? 'Playback not supported (e.g. H.265). Timeline still works.' : 'Video file not found';
+    $('#video-msg').textContent = so?.images ? 'Photo folder: no video' : so?.import_model ? 'Imported registration: no video'
+      : so?.video_exists ? 'This browser cannot play the video (often H.265). The timeline still works.' : 'Video file missing';
     setMarks();
   });
+
+  // bigger preview: by the button, and automatically while placing checkpoints (you need to recognise the place)
+  let bigByUser = null;
+  const box = $('#tl-video'), growB = $('#tl-grow');
+  function setBig(on) {
+    box.classList.toggle('big', on);
+    growB.innerHTML = icon(on ? 'shrink' : 'expand');
+    growB.setAttribute('aria-label', on ? 'Make the video small' : 'Enlarge the video');
+    growB.title = on ? 'Make the video small' : 'Enlarge the video';
+  }
+  growB.onclick = () => { bigByUser = !box.classList.contains('big'); setBig(bigByUser); };
+  app.toolChanged = t => setBig(bigByUser ?? t === 'mark');
+  setBig(false);
+  $('#tl-play').innerHTML = icon('play'); $('#tl-play').dataset.i = 'play';
 
   function setRange(r) { range = r && r[0] != null ? [r[0], r[1] ?? r[0]] : null; paint(); }
   function load(name) {
     sec = name; dur = 0; fake = 0; range = null;
-    $('#tl-sec').innerHTML = name ? `<span style="color:${app.editor.secColor(name)}">■</span> ${esc(name)}` : '<span class="muted">No video</span>';
-    $('#video-msg').textContent = name ? 'Loading…' : '';
+    $('#tl-sec').innerHTML = name ? `<span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${app.editor.secColor(name)}"></span>${esc(name)}` : '<span class="muted">No video selected</span>';
+    $('#video-msg').textContent = name ? 'Loading video…' : 'No video';
     if (name) video.src = `/api/sections/${encodeURIComponent(name)}/video`;
     else { video.removeAttribute('src'); video.load(); }
     setMarks();
