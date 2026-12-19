@@ -21,7 +21,8 @@ def test_machine_path_and_home_hidden(tmp_path, monkeypatch):
     assert "HOME" not in env or env["HOME"] != os.environ.get("HOME")
     mine = tmp_path / "bin"
     monkeypatch.setenv("PATH", str(mine) + os.pathsep + os.environ["PATH"])
-    assert _test_env()["PATH"] == str(mine)                                   # a test's own entries stay
+    # a test's own entries stay (on Windows, importing cv2 appends its DLL folder to PATH: allowed)
+    assert _test_env()["PATH"].split(os.pathsep)[0] == str(mine)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="~/tools is searched on Linux/macOS only")
