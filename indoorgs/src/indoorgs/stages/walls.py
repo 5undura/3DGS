@@ -87,20 +87,38 @@ def seed_units(ctx: StageContext) -> float:
     return 1.0 / mpu if mpu > 0 else 1.0
 
 
+_IDENTITY_CACHE: dict[tuple, dict] = {}
+_IDENTITY_CACHE_MAX = 64
+
+
 def model_identity(model_dir: Path) -> dict | None:
     """Identity of a COLMAP model folder: image count + images.bin sha1 (to check data_seed was built from the current
-    data_clean)."""
+    data_clean). The sha1 is cached by (resolved path, size, mtime_ns, inode): is_done calls this on every GUI status
+    poll, and hashing a large images.bin each time was most of the poll's cost."""
     import hashlib
     ib = Path(model_dir) / "images.bin"
-    if not ib.exists():
+    try:
+        stt = ib.stat()
+    except OSError:
         return None
+    try:
+        key = (str(ib.resolve()), stt.st_size, stt.st_mtime_ns, stt.st_ino)
+    except OSError:
+        key = None
+    if key is not None and key in _IDENTITY_CACHE:
+        return dict(_IDENTITY_CACHE[key])
     h = hashlib.sha1()
     with open(ib, "rb") as f:
         n_images = int.from_bytes(f.read(8), "little")
         f.seek(0)
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-    return {"n_images": n_images, "images_bin_sha1": h.hexdigest()}
+    out = {"n_images": n_images, "images_bin_sha1": h.hexdigest()}
+    if key is not None:
+        if len(_IDENTITY_CACHE) >= _IDENTITY_CACHE_MAX:
+            _IDENTITY_CACHE.pop(next(iter(_IDENTITY_CACHE)))
+        _IDENTITY_CACHE[key] = dict(out)
+    return out
 
 
 STALE_MSG = "walls is out of date: rerun walls (walls/planes.json is from another model than the current data_clean)"

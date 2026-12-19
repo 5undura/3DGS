@@ -23,7 +23,9 @@ CC BY-NC 4.0 (non-commercial): do not use the outputs (PLY) commercially.
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
+import os
 import time
 from pathlib import Path
 
@@ -66,6 +68,20 @@ def _frames(paths) -> list[Path]:
 
 def _fp(frames: list[Path]) -> str:
     return frames_fingerprint([(f.name, f.stat().st_size) for f in frames])
+
+
+def _frames_fp_fast(paths) -> str | None:
+    """_fp(_frames(paths)) (None when there are no frames) from one os.scandir pass: on Windows the directory listing
+    already carries each file's size, so a GUI status poll no longer stats every frame. Same names, order (Path
+    sort) and sizes as glob + stat."""
+    try:
+        with os.scandir(paths.frames) as it:
+            ent = {Path(e.path): e for e in it if fnmatch.fnmatch(e.name, "f_*.jpg")}
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    if not ent:
+        return None
+    return frames_fingerprint([(f.name, ent[f].stat().st_size) for f in sorted(ent)])
 
 
 def settings(ctx: StageContext, r: dict | None = None) -> dict:
@@ -114,8 +130,8 @@ class Poses(Stage):
         if done and not ctx.rerun:
             try:
                 d = schemas.read_json(self.outputs(ctx)[0])
-                fr = _frames(ctx.paths)
-                if fr and d.get("frames_fp") and d["frames_fp"] != _fp(fr):
+                fp = _frames_fp_fast(ctx.paths) if d.get("frames_fp") else None
+                if fp is not None and d["frames_fp"] != fp:
                     ctx.log("note: images changed since LingBot poses were made. To redo: --rerun poses")
                 elif d.get("settings") and not d.get("adopted") and d["settings"] != settings(ctx):
                     ctx.log("note: LingBot settings changed (current result uses old settings). To redo: --rerun poses")

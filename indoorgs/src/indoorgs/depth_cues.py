@@ -98,14 +98,38 @@ def _image_size(cam: cmodel.Camera, ds: xp.DepthSet) -> tuple[int, int]:
 
 
 # ---------------------------------------------------------------- scale
+class PointTable:
+    """3D point id -> xyz lookup as a sorted id array (np.searchsorted per frame, not a dict lookup per keypoint)."""
+
+    def __init__(self, pts: dict):
+        ids = np.fromiter(pts.keys(), np.int64, len(pts))
+        o = np.argsort(ids, kind="stable")
+        self.ids = ids[o]
+        X = np.array([np.asarray(v, float) for v in pts.values()], float).reshape(-1, 3)
+        self.xyz = X[o]
+
+    def find(self, pid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """(found mask, row in xyz for the found ones)"""
+        pid = np.asarray(pid, np.int64)
+        if not len(self.ids):
+            return np.zeros(len(pid), bool), np.zeros(0, np.intp)
+        pos = np.clip(np.searchsorted(self.ids, pid), 0, len(self.ids) - 1)
+        ok = self.ids[pos] == pid
+        return ok, pos[ok]
+
+
 def frame_scale(im: cmodel.Image, cam: cmodel.Camera, depth: np.ndarray, conf: np.ndarray, conf_thr: float,
-                pts: dict, ds: xp.DepthSet) -> tuple[float | None, int, float | None]:
-    """One frame: median of registered-point model z depth / LingBot depth. Returns (s_f, n points, relative MAD)."""
+                pts: dict | PointTable, ds: xp.DepthSet) -> tuple[float | None, int, float | None]:
+    """One frame: median of registered-point model z depth / LingBot depth. Returns (s_f, n points, relative MAD).
+    pts: {point id: xyz} or a PointTable of it (build that once when calling per frame)."""
+    if not isinstance(pts, PointTable):
+        pts = PointTable(pts)
     sel = np.flatnonzero(im.pid >= 0) if len(im.pid) else np.zeros(0, int)
-    sel = [k for k in sel if int(im.pid[k]) in pts]
+    found, rows = pts.find(np.asarray(im.pid)[sel])
+    sel = sel[found]
     if len(sel) < 3:
         return None, len(sel), None
-    X = np.array([pts[int(im.pid[k])] for k in sel], float)
+    X = pts.xyz[rows]
     xy = np.asarray(im.xy, float)[sel]
     z = (X @ im.R.T + np.asarray(im.t, float))[:, 2]
     u, v = xp.image_to_depth_px(xy[:, 0], xy[:, 1], _image_size(cam, ds), ds.input_wh, ds.depth_wh)
@@ -253,7 +277,7 @@ def build_depth_points(model: cmodel.Model, ds: xp.DepthSet, cfg: DepthCfg | Non
     order = [n for n in ds.names if n in by_name]
     if not order:
         raise ValueError("no depth frame is a registered image in the model (check image names)")
-    pts = {pid: p.xyz for pid, p in model.points.items()}
+    pts = PointTable({pid: p.xyz for pid, p in model.points.items()})
     # 1) frame scale
     thr, s_raw, n_f, mad_f = {}, {}, {}, {}
     di = {n: i for i, n in enumerate(ds.names)}

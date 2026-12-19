@@ -282,37 +282,35 @@ def link_order(names: list[str], contacts: list[dict], ref: str | None = None) -
 
 # ---------------------------------------------------------------- 3 pairs
 def covis_pairs(m: cm.Model, names: set[str] | None, k: int, min_shared: int) -> set[tuple[str, str]]:
-    """Image pairs sharing >= min_shared 3D points in the model; for each image its top k partners."""
+    """Image pairs sharing >= min_shared 3D points in the model; for each image its top k partners.
+    Shared counts come from the sparse point x image incidence A (1 where a point's track holds the image): C = A^T A,
+    upper triangle (was O(track length^2) per point in Python)."""
+    from scipy.sparse import coo_matrix, triu
     ims = [im for im in m.images.values() if names is None or im.name in names]
-    idx = {im.id: i for i, im in enumerate(ims)}
-    by_len: dict[int, list[np.ndarray]] = {}
-    for p in m.points.values():
-        tr = np.asarray(p.track)
-        if len(tr) < 2:
-            continue
-        u = np.unique([idx[int(i)] for i in tr[:, 0] if int(i) in idx])
-        if len(u) >= 2:
-            by_len.setdefault(len(u), []).append(u)
     nI = len(ims)
-    keys, cnts = [], []
-    for L, rows in by_len.items():
-        A = np.array(rows, np.int64)
-        ii, jj = np.triu_indices(L, 1)
-        kk = (A[:, ii] * nI + A[:, jj]).ravel()
-        u, c = np.unique(kk, return_counts=True)
-        keys.append(u)
-        cnts.append(c)
-    if not keys:
+    tracks = [np.asarray(p.track) for p in m.points.values()]
+    tracks = [t for t in tracks if len(t) >= 2]
+    if not nI or not tracks:
         return set()
-    kk = np.concatenate(keys)
-    cc = np.concatenate(cnts)
-    order = np.argsort(kk, kind="stable")
-    kk, cc = kk[order], cc[order]
-    first = np.r_[True, kk[1:] != kk[:-1]]
-    u = kk[first]
-    c = np.add.reduceat(cc, np.flatnonzero(first))
-    ok = c >= min_shared
-    u, c = u[ok], c[ok]
+    lens = np.fromiter((len(t) for t in tracks), np.int64, len(tracks))
+    img = np.concatenate([t[:, 0] for t in tracks]).astype(np.int64)
+    row = np.repeat(np.arange(len(tracks), dtype=np.int64), lens)
+    ids = np.array([im.id for im in ims], np.int64)
+    o = np.argsort(ids, kind="stable")
+    sid = ids[o]
+    pos = np.clip(np.searchsorted(sid, img), 0, nI - 1)
+    ok = sid[pos] == img
+    A = coo_matrix((np.ones(int(ok.sum()), np.int64), (row[ok], o[pos[ok]])), shape=(len(tracks), nI)).tocsr()
+    A.sum_duplicates()
+    A.data[:] = 1                                       # an image listed twice in one track counts once
+    C = triu(A.T @ A, k=1).tocoo()
+    c = np.asarray(C.data, np.int64)
+    keep = c >= min_shared
+    if not keep.any():
+        return set()
+    u = C.row[keep].astype(np.int64) * nI + C.col[keep].astype(np.int64)
+    srt = np.argsort(u, kind="stable")
+    u, c = u[srt], c[keep][srt]
     I, J = u // nI, u % nI
     out = set()
     for side_a, side_b in ((I, J), (J, I)):
@@ -540,7 +538,7 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     def caspar_skip_reason(src: Path) -> str | None:
         """Caspar (COLMAP 4.2.1) optimizes only PINHOLE / SIMPLE_RADIAL cameras and silently skips the others with exit
         0 (an imported SIMPLE_PINHOLE section would just keep its start poses), so check before asking for it."""
-        models = {cm.CAM_NAMES.get(c.model, str(c.model)) for c in cm.read_model(src).cameras.values()}
+        models = {cm.CAM_NAMES.get(c.model, str(c.model)) for c in cm.read_cameras(src).values()}
         bad = sorted(models - CASPAR_CAMERAS)
         return f"camera model {', '.join(bad)} (Caspar takes {', '.join(sorted(CASPAR_CAMERAS))} only)" if bad else None
 
@@ -548,7 +546,7 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     progress = F / "ba_progress.json"      # backends used so far in an unfinished full BA (resume keeps "Ceres for the rest")
 
     def poses_moved(a: Path, b: Path) -> bool:
-        A, B = cm.read_model(a).images, cm.read_model(b).images
+        A, B = cm.read_images(a), cm.read_images(b)
         return any(i in B and (np.abs(A[i].q - B[i].q).max() > 1e-9 or np.abs(A[i].t - B[i].t).max() > 1e-9)
                    for i in A)
 

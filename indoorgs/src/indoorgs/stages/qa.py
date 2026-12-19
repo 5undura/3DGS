@@ -26,13 +26,20 @@ def ply_health(path: Path, chunk: int = 2_000_000) -> dict:
     plyio.check_required(h.dtype.names, where=str(path))   # PlyError with the missing names (no bare KeyError)
     mm = np.memmap(path, dtype=h.dtype, mode="r", offset=h.data_offset, shape=(h.count,))
     names = [n for n in h.dtype.names if h.dtype.fields[n][0].kind == "f"]
+    # all fields packed float32 (every trainer's PLY): rows are a plain (n, fields) float32 view, no per-chunk stack
+    f4 = np.dtype("<f4")
+    flat = (len(names) == len(h.dtype.names) and h.dtype.itemsize == 4 * len(names)
+            and all(h.dtype.fields[n][0] == f4 and h.dtype.fields[n][1] == 4 * i for i, n in enumerate(names)))
     nan = inf = 0
     ops = []
     for k in range(0, h.count, chunk):
         blk = np.asarray(mm[k:k + chunk])
-        F = np.stack([blk[n] for n in names], 1)
-        nan += int(np.isnan(F).any(1).sum())
-        inf += int(np.isinf(F).any(1).sum())
+        F = blk.view(f4).reshape(len(blk), len(names)) if flat else np.stack([blk[n] for n in names], 1)
+        bad = ~np.isfinite(F).all(1)                  # one pass; NaN / inf split only on the (rare) bad rows
+        if bad.any():
+            Fb = F[bad]
+            nan += int(np.isnan(Fb).any(1).sum())
+            inf += int(np.isinf(Fb).any(1).sum())
         op = blk["opacity"].astype(np.float64)
         op = op[np.isfinite(op)]
         ops.append(1 / (1 + np.exp(-np.clip(op, -60, 60))))

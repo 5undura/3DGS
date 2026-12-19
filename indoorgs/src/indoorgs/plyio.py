@@ -466,13 +466,14 @@ def _rotate_sh(d: np.ndarray, R: np.ndarray) -> None:
         start += m
 
 
-def transform(ply: GaussianPly, M, warn_sh: bool = True) -> GaussianPly:
+def transform(ply: GaussianPly, M, warn_sh: bool = True, inplace: bool = False) -> GaussianPly:
     """New PLY with similarity transform M (4x4) applied.
     Position p' = sR p + t, rotation q' = q_R * q, scale (log) + log s, normal n' = R n,
     SH higher order (f_rest, degree 1-3) rotated with sh_rotation (color seen from R d equals the original from d).
-    (f_dc and opacity are unchanged by a similarity. warn_sh is a legacy argument, no longer used)"""
+    (f_dc and opacity are unchanged by a similarity. warn_sh is a legacy argument, no longer used)
+    inplace=True writes into ply.data (callers that own a fresh array: saves one copy of the file in memory)."""
     s, R, t = similarity_parts(M)
-    d = ply.data.copy()
+    d = ply.data if inplace else ply.data.copy()
     P = ply.xyz @ (s * R).T + t
     for i, k in enumerate("xyz"):
         d[k] = P[:, i]
@@ -511,9 +512,32 @@ def stats(ply: GaussianPly) -> dict:
 
 
 # ---------------- merging large files ----------------
+def _read_blocks(path, h: Header, rows: int):
+    """(first row, fresh structured array) for each run of up to `rows` vertices of the PLY (32MB reads like read())."""
+    need_all = h.count * h.dtype.itemsize
+    with open(path, "rb") as f:
+        f.seek(h.data_offset)
+        got_all = 0
+        for a in range(0, h.count, rows):
+            arr = np.empty(min(rows, h.count - a), dtype=h.dtype)
+            mv, need, got = memoryview(arr.view(np.uint8).reshape(-1)), arr.nbytes, 0
+            while got < need:
+                n = f.readinto(mv[got:min(got + (32 << 20), need)])
+                if not n:
+                    break
+                got += n
+            got_all += got
+            if got < need:
+                raise PlyError(f"{path}: not enough data ({got_all}/{need_all} bytes). Check that the file was fully "
+                               "downloaded")
+            yield a, arr
+
+
 def merge_files(out: str | Path, items: list[tuple[str | Path, object]], comments: list[str] | None = None,
-                warn_sh: bool = True, masks: list | None = None) -> dict:
-    """Fit [(PLY path, 4x4 or None)] to common attributes, transform and write one out. One file in memory at a time.
+                warn_sh: bool = True, masks: list | None = None, chunk_rows: int = 1 << 20) -> dict:
+    """Fit [(PLY path, 4x4 or None)] to common attributes, transform and write one out. Streams chunk_rows vertices at a
+    time (read -> mask -> transform in place -> conform -> write; every step is per row, so the bytes equal a
+    whole-file pass), so peak memory is a few chunks rather than ~3x the largest file.
     masks: per-file bool array of splats to keep, or None (all). Input files are untouched.
     Returns: {"count": total, "parts": [count each], "names": attributes}"""
     out = Path(out)
@@ -533,14 +557,20 @@ def merge_files(out: str | Path, items: list[tuple[str | Path, object]], comment
         with open(tmp, "wb") as f:
             f.write(_header_bytes(dt, total, comments))
             for (p, M), h, keep in zip(items, heads, masks):
-                ply = read(p)
-                if keep is not None:
-                    ply = GaussianPly(ply.data[np.asarray(keep)], ply.comments)
+                n_out = 0
                 if M is not None:
-                    ply = transform(ply, M, warn_sh=warn_sh)
-                f.write(np.ascontiguousarray(conform(ply.data, dt)).data)
-                parts.append(ply.n)
-                del ply
+                    similarity_parts(M)                  # a bad matrix fails even for an empty file (as before)
+                for blk in _read_blocks(p, h, chunk_rows):
+                    a, rows = blk
+                    if keep is not None:
+                        rows = rows[np.asarray(keep[a:a + len(rows)])]       # fancy index: a fresh array
+                    ply = GaussianPly(rows, h.comments)
+                    if M is not None:
+                        ply = transform(ply, M, warn_sh=warn_sh, inplace=True)
+                    f.write(np.ascontiguousarray(conform(ply.data, dt)).data)
+                    n_out += ply.n
+                    del ply, rows, blk
+                parts.append(n_out)
         replace_retry(tmp, out)
     except BaseException:
         tmp.unlink(missing_ok=True)

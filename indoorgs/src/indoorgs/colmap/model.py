@@ -219,6 +219,12 @@ def read_images(folder: Path) -> dict[int, Image]:
     return _read_txt(d)[1] if ext == "txt" else _read_images_bin(d / "images.bin")
 
 
+def read_cameras(folder: Path) -> dict[int, Camera]:
+    """Cameras only (skips images.bin and points3D.bin)."""
+    d, ext = find_model(folder)
+    return _read_txt(d)[0] if ext == "txt" else _read_cameras_bin(d / "cameras.bin")
+
+
 def count_images(folder: Path) -> int:
     """Number of registered images (reads only the first 8 bytes of images.bin)."""
     d, ext = find_model(folder)

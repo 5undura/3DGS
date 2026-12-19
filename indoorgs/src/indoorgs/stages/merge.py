@@ -504,11 +504,11 @@ def _section_cams(paths) -> np.ndarray | None:
     from ..colmap import model as cmodel
     for src in (paths.data_clean, paths.data):
         try:
-            m = cmodel.read_model(src / "sparse" / "0")
+            ims = cmodel.read_images(src / "sparse" / "0")
         except FileNotFoundError:
             continue
-        if m.images:
-            return np.array([im.center for im in sorted(m.images.values(), key=lambda im: im.name)])
+        if ims:
+            return np.array([im.center for im in sorted(ims.values(), key=lambda im: im.name)])
     return None
 
 
@@ -862,6 +862,24 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
     del pts, trees
 
 
+MAX_GRID_CELLS = 40_000_000   # 2D merge grids (split_floor, split_partition): ~2 km^2 at 5 cm; beyond this they need GBs
+
+
+def _grid_shape(lo, hi, cell: float, what: str) -> tuple:
+    shape = tuple(np.ceil((hi - lo) / cell).astype(int) + 1)
+    if float(shape[0]) * float(shape[1]) > MAX_GRID_CELLS:
+        raise ValueError(f"{what}: grid {shape[0]}x{shape[1]} cells of {cell} m is over {MAX_GRID_CELLS:,} cells "
+                         f"(splats spread over {hi[0] - lo[0]:.0f} x {hi[1] - lo[1]:.0f} m). Use a larger cell or crop "
+                         "far floaters first")
+    return shape
+
+
+def _count_grid(i: np.ndarray, j: np.ndarray, shape) -> np.ndarray:
+    """float32 count of (i, j) cells (== np.add.at(zeros, (i, j), 1.0), without its per-element cost)."""
+    flat = np.ravel_multi_index((i, j), shape) if len(i) else np.zeros(0, np.intp)
+    return np.bincount(flat, minlength=shape[0] * shape[1]).reshape(shape).astype(np.float32)
+
+
 def _disk(r: int) -> np.ndarray:
     a = np.arange(-r, r + 1) ** 2
     return np.add.outer(a, a) <= r * r
@@ -921,14 +939,12 @@ def partition_owner_map(names, pts, ops, cams_xy, cell: float = 0.05, min_count:
     allp = np.concatenate([pts[n][:, :2] for n in names])
     lo = np.percentile(allp, 0.1, axis=0) - 1.0
     hi = np.percentile(allp, 99.9, axis=0) + 1.0
-    shape = tuple(np.ceil((hi - lo) / cell).astype(int) + 1)
+    shape = _grid_shape(lo, hi, cell, "split_partition")
 
     def grid(X):
         ij = np.floor((X - lo) / cell).astype(int)
         ok = (ij[:, 0] >= 0) & (ij[:, 1] >= 0) & (ij[:, 0] < shape[0]) & (ij[:, 1] < shape[1])
-        g = np.zeros(shape, np.float32)
-        np.add.at(g, (ij[ok, 0], ij[ok, 1]), 1.0)
-        return g
+        return _count_grid(ij[ok, 0], ij[ok, 1], shape)
 
     def cam_cells(C):
         if C is None or not len(C):
@@ -968,16 +984,28 @@ def partition_owner_map(names, pts, ops, cams_xy, cell: float = 0.05, min_count:
 
     def region(m, n):
         """cells of m in components (after opening = door necks cut) holding home cameras of n; the opening's shaved
-        edges given back by growing ro steps inside m only."""
-        mo = ndimage.binary_opening(m, _disk(ro))
+        edges given back by growing ro steps inside m only. Worked on m's bounding box plus a margin wider than every
+        step's reach (opening ro, growth inside m): the same cells as on the whole grid, at a fraction of the cost."""
+        out = np.zeros(m.shape, bool)
+        rows = np.flatnonzero(m.any(1))
+        if not len(rows):
+            return out
+        cols = np.flatnonzero(m.any(0))
+        pad = ro + 3
+        w = (slice(max(0, rows[0] - pad), min(m.shape[0], rows[-1] + pad + 1)),
+             slice(max(0, cols[0] - pad), min(m.shape[1], cols[-1] + pad + 1)))
+        mw = m[w]
+        mo = ndimage.binary_opening(mw, _disk(ro))
         lab, _ = ndimage.label(mo)
-        ij = cam_cells(home[n])
+        ij = cam_cells(home[n]) - np.array([w[0].start, w[1].start])
+        ij = ij[(ij[:, 0] >= 0) & (ij[:, 1] >= 0) & (ij[:, 0] < mw.shape[0]) & (ij[:, 1] < mw.shape[1])]
         hit = np.unique(lab[ij[:, 0], ij[:, 1]]) if len(ij) else np.zeros(0, int)
         keep = np.isin(lab, hit[hit > 0])
         if not keep.any():
-            return keep
+            return out
         other = ndimage.binary_dilation(mo & ~keep, _disk(1))
-        return ndimage.binary_dilation(keep, iterations=ro, mask=m & ~other) | keep
+        out[w] = ndimage.binary_dilation(keep, iterations=ro, mask=mw & ~other) | keep
+        return out
 
     D = {}
     W = {}
@@ -1027,16 +1055,27 @@ def partition_owner_map(names, pts, ops, cams_xy, cell: float = 0.05, min_count:
     hub = max(names, key=lambda n: rec["sections"][n]["floor_m2"])
     head = int(round(door_head_m / cell))
     grown = 0
-    for it in range(head + int(round(grow_m / cell))):
-        taken = np.zeros(shape, bool)
+    n_it = head + int(round(grow_m / cell))
+    # each claim grows at most one cell per step: work on its bounding box + n_it + 2 cells (same cells as the whole
+    # grid). A cell taken earlier in a step is no longer free (claim < 0) for the sections after it.
+    win = {}
+    for n in names:
+        ii, jj = np.nonzero(claim == idx[n])
+        win[n] = None if not len(ii) else (
+            slice(max(0, ii.min() - n_it - 2), min(shape[0], ii.max() + n_it + 3)),
+            slice(max(0, jj.min() - n_it - 2), min(shape[1], jj.max() + n_it + 3)))
+    for it in range(n_it):
+        taken = 0
         for n in names:
-            if it < head and n == hub:
+            if (it < head and n == hub) or win[n] is None:
                 continue
-            c = ndimage.binary_dilation(claim == idx[n], _disk(1)) & (claim < 0) & ~W[n] & ~taken
-            claim[c] = idx[n]
-            taken |= c
-        grown += int(taken.sum())
-        if not taken.any() and it >= head:
+            w = win[n]
+            cl = claim[w]                                     # a view: writes go to claim
+            c = ndimage.binary_dilation(cl == idx[n], _disk(1)) & (cl < 0) & ~W[n][w]
+            cl[c] = idx[n]
+            taken += int(c.sum())
+        grown += taken
+        if not taken and it >= head:
             break
     rec["hub"] = hub
     rec["grown_m2"] = round(grown * cell * cell, 2)
@@ -1435,14 +1474,14 @@ def bounds_finetune(names, plys, masks, secmap, cfg, out_dir: Path, iters: int, 
     fc = cfg.finetune
     rec = {}
     from . import bounds_masks as bm
-    from ..colmap.model import read_model
+    from ..colmap.model import read_images
     quads = None
     if layout is not None and bounds is not None:   # doorways from every video's camera path (time = image name order)
         cams = {}
         for n in names:
             sp = secmap[n][1]
             sp = (sp.data_clean if sp.data_clean.exists() else sp.root / "data") / "sparse"
-            ims = sorted(read_model(sp).images.values(), key=lambda i: i.name)
+            ims = sorted(read_images(sp).values(), key=lambda i: i.name)
             cams[n] = align.apply(layout[n]["matrix"], np.array([i.center for i in ims]))
         doors = bm.door_crossings(bounds, cams)
         quads = bm.door_quads(doors)
@@ -1626,9 +1665,7 @@ def floor_density(P: np.ndarray, opacity: np.ndarray, lo, shape, cell: float, z_
     X = P[(op > 0.5) & (np.abs(P[:, 2]) <= z_tol), :2]
     ij = np.floor((X - lo) / cell).astype(int)
     ok = (ij[:, 0] >= 0) & (ij[:, 1] >= 0) & (ij[:, 0] < shape[0]) & (ij[:, 1] < shape[1])
-    D = np.zeros(shape, np.float32)
-    np.add.at(D, (ij[ok, 0], ij[ok, 1]), 1.0)
-    return ndimage.uniform_filter(D, 3)
+    return ndimage.uniform_filter(_count_grid(ij[ok, 0], ij[ok, 1], shape), 3)
 
 
 def floor_ownership(names, pts, plys, cams, owners, cell: float, log=lambda m: None,
@@ -1639,7 +1676,7 @@ def floor_ownership(names, pts, plys, cams, owners, cell: float, log=lambda m: N
     allp = np.concatenate([pts[names[i]][:, :2] for i in idx])
     lo = np.percentile(allp, 0.1, axis=0) - 1.0
     hi = np.percentile(allp, 99.9, axis=0) + 1.0
-    shape = tuple(np.ceil((hi - lo) / cell).astype(int) + 1)
+    shape = _grid_shape(lo, hi, cell, "split_floor")
     D = {}
     for i in idx:
         n = names[i]
@@ -1647,8 +1684,14 @@ def floor_ownership(names, pts, plys, cams, owners, cell: float, log=lambda m: N
     # a section owns a floor cell when its floor is dense there and several times denser than every other section's
     # (a room floor seen by the corridor only through the door is sparse in the corridor model); else shared
     F = {}
-    for i in idx:
-        other = np.max([D[j] for j in idx if j != i], 0) if len(idx) > 1 else np.zeros(shape, np.float32)
+    if len(idx) > 1:          # densest other section per cell from the top two (was a max over the others per section)
+        Ds = np.stack([D[i] for i in idx])
+        top = np.argmax(Ds, 0)
+        m1 = np.take_along_axis(Ds, top[None], 0)[0]
+        m2 = np.partition(Ds, len(idx) - 2, axis=0)[len(idx) - 2]
+        del Ds
+    for k, i in enumerate(idx):
+        other = np.where(top == k, m2, m1) if len(idx) > 1 else np.zeros(shape, np.float32)
         F[i] = (D[i] >= min_count) & (D[i] >= ratio * other)
     shared = np.zeros(shape, bool)
     for i in idx:
@@ -1656,14 +1699,25 @@ def floor_ownership(names, pts, plys, cams, owners, cell: float, log=lambda m: N
     for i in idx:
         shared &= ~F[i]
     forced = {}
+    # ratio > 1: the floors are disjoint (each is >= ratio x every other), so one owner grid answers "whose floor" for
+    # every section at once; else the first other floor in idx order per splat, as before
+    first = None
+    if ratio > 1 and min_count > 0:
+        first = np.full(shape, -1, np.int32)
+        for j in idx:
+            first[F[j]] = j
     for i in idx:
         n = names[i]
         ij = np.clip(np.floor((pts[n][:, :2] - lo) / cell).astype(int), 0, np.array(shape) - 1)
         own = F[i][ij[:, 0], ij[:, 1]]
-        other = np.full(len(ij), -1, np.int32)
-        for j in idx:
-            if j != i:
-                other[(other < 0) & F[j][ij[:, 0], ij[:, 1]]] = j
+        if first is not None:
+            other = first[ij[:, 0], ij[:, 1]]
+            other[other == i] = -1
+        else:
+            other = np.full(len(ij), -1, np.int32)
+            for j in idx:
+                if j != i:
+                    other[(other < 0) & F[j][ij[:, 0], ij[:, 1]]] = j
         o = owners[n]
         sh = shared[ij[:, 0], ij[:, 1]]
         mine = own

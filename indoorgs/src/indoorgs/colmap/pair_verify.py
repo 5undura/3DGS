@@ -320,13 +320,43 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
     - pairs with fewer than min_inliers inliers are unused by mapper, so left alone (not counted in pairs)
     - pairs in keep_pairs (set of pair_id) were checked separately and are kept (anchored's opposite-direction pairs)"""
     with closing(sqlite3.connect(str(db_path))) as c:
-        ims = dict(c.execute("SELECT image_id, name FROM images"))
-        order = {i: k for k, (n, i) in enumerate(sorted((n, i) for i, n in ims.items()))}
-        kp = {i: np.frombuffer(b, np.float32).reshape(r, cc)[:, :2].astype(np.float64)
-              for i, r, cc, b in c.execute("SELECT image_id, rows, cols, data FROM keypoints") if r}
-        rows = c.execute("SELECT pair_id, rows, data FROM two_view_geometries WHERE rows >= ?",
-                         (min_inliers,)).fetchall()
-    st = {"pairs": len(rows), "kept_sequential": 0, "kept": 0, "drop_rot": 0, "drop_dir": 0, "drop_unknown": 0,
+        st = _verify_pairs_db(c, ref, seq_keep, rot_tol_deg, dir_tol_deg, min_baseline_m, drop_unknown, min_inliers,
+                              keep_pairs, ref_loose, prior_pos, unknown_max_m, route_yaw, unknown_yaw_tol_deg)
+    drop = st.pop("_drop")
+    with closing(sqlite3.connect(str(db_path))) as c, c:
+        c.executemany("DELETE FROM two_view_geometries WHERE pair_id=?", [(p,) for p in drop])
+    st["dropped"] = len(drop)
+    return st
+
+
+KP_CACHE = 256          # images whose keypoints stay in memory while verifying (pairs come in pair_id = image order)
+
+
+def _verify_pairs_db(c, ref, seq_keep, rot_tol_deg, dir_tol_deg, min_baseline_m, drop_unknown, min_inliers,
+                     keep_pairs, ref_loose, prior_pos, unknown_max_m, route_yaw, unknown_yaw_tol_deg) -> dict:
+    """verify_pairs body on an open connection: keypoints are read per image when a pair needs them (float32 x, y,
+    small LRU) and pairs are streamed from the cursor, so a large database is never all in memory. Returns stats plus
+    "_drop" (pair ids to delete)."""
+    from collections import OrderedDict
+    ims = dict(c.execute("SELECT image_id, name FROM images"))
+    order = {i: k for k, (n, i) in enumerate(sorted((n, i) for i, n in ims.items()))}
+    has_kp = {i for i, r in c.execute("SELECT image_id, rows FROM keypoints") if r}
+    cache: OrderedDict = OrderedDict()
+
+    def kp(i):
+        if i in cache:
+            cache.move_to_end(i)
+            return cache[i]
+        r, cc, b = c.execute("SELECT rows, cols, data FROM keypoints WHERE image_id=?", (i,)).fetchone()
+        a = np.frombuffer(b, np.float32).reshape(r, cc)[:, :2].copy()
+        cache[i] = a
+        if len(cache) > KP_CACHE:
+            cache.popitem(last=False)
+        return a
+
+    n_pairs = c.execute("SELECT COUNT(*) FROM two_view_geometries WHERE rows >= ?", (min_inliers,)).fetchone()[0]
+    rows = c.execute("SELECT pair_id, rows, data FROM two_view_geometries WHERE rows >= ?", (min_inliers,))
+    st = {"pairs": int(n_pairs), "kept_sequential": 0, "kept": 0, "drop_rot": 0, "drop_dir": 0, "drop_unknown": 0,
           "drop_no_pose": 0, "ref_poses": len(ref.poses)}
     if ref_loose is not None:
         st.update({"kept_loose": 0, "drop_loose": 0})
@@ -359,9 +389,10 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
                 elif route_yaw is not None:
                     ya, yb = route_yaw.get(ims[i1]), route_yaw.get(ims[i2])
                     rel = None
-                    if ya is not None and yb is not None and i1 in kp and i2 in kp:
+                    if ya is not None and yb is not None and i1 in has_kp and i2 in has_kp:
                         m = np.frombuffer(blob, np.uint32).reshape(r, 2)
-                        rel = _relative_pose(kp[i1][m[:, 0]], kp[i2][m[:, 1]], *ref.kd(ims[i1]), *ref.kd(ims[i2]))
+                        rel = _relative_pose(kp(i1)[m[:, 0]].astype(np.float64), kp(i2)[m[:, 1]].astype(np.float64),
+                                             *ref.kd(ims[i1]), *ref.kd(ims[i2]))
                     if rel is None:
                         why = "drop_prior_yaw"
                     else:
@@ -384,8 +415,9 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
             continue
         m = np.frombuffer(blob, np.uint32).reshape(r, 2)
         rel = None
-        if i1 in kp and i2 in kp:
-            rel = _relative_pose(kp[i1][m[:, 0]], kp[i2][m[:, 1]], *ref.kd(ims[i1]), *ref.kd(ims[i2]))
+        if i1 in has_kp and i2 in has_kp:
+            rel = _relative_pose(kp(i1)[m[:, 0]].astype(np.float64), kp(i2)[m[:, 1]].astype(np.float64),
+                                 *ref.kd(ims[i1]), *ref.kd(ims[i2]))
         why = None
         if rel is None:
             why = "drop_no_pose"
@@ -403,9 +435,7 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
             st["drop_loose" if loose else why] += 1
         else:
             st["kept_loose" if loose else "kept"] += 1
-    with closing(sqlite3.connect(str(db_path))) as c, c:
-        c.executemany("DELETE FROM two_view_geometries WHERE pair_id=?", [(p,) for p in drop])
-    st["dropped"] = len(drop)
+    st["_drop"] = drop
     return st
 
 

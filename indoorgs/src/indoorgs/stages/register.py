@@ -1839,7 +1839,7 @@ class Register(Stage):
             if not (r.ok and (reg / "images.bin").exists()):
                 raise RuntimeError(f"{CMD_REGISTRATOR} failed (round {k + 1}, code {r.code})")
             m = cmodel.read_model(reg)
-            have = {im.name for im in cmodel.read_model(cur).images.values()}
+            have = {im.name for im in cmodel.read_images(cur).values()}
             new = sorted(im.name for im in m.images.values() if im.name not in have)
             stray = [n for n in new if n not in preds]
             q = quality_flags(image_quality(m))
@@ -2237,7 +2237,7 @@ class Register(Stage):
             except Exception as e:  # noqa: BLE001
                 ctx.log(f"warning: post-finish external pose comparison failed ({type(e).__name__}: {e})")
         if unc:
-            got = {im.name for im in cmodel.read_model(sparse / "0").images.values()} & unc
+            got = {im.name for im in cmodel.read_images(sparse / "0").values()} & unc
             st["uncertain"]["registered"] = len(got)
             ctx.log(f"uncertain: {len(unc)}, attached in finish {len(got)} (rest -> neighbor re-registration)")
         st.update({**fst, "finish": fin, "python_seconds": secs})

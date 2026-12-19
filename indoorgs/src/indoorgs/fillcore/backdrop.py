@@ -10,6 +10,7 @@ Two ways to define planes
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 from typing import Callable
 
@@ -339,8 +340,11 @@ def hole_mask(train: plyio.GaussianPly, backdrop_xyz: np.ndarray, kind: np.ndarr
     if keep.any():
         tree = cKDTree(train.xyz[keep]); opk = op[keep]
         for s in range(0, len(Q), 20000):
-            for j, idx in enumerate(tree.query_ball_point(Q[s:s + 20000], r)):
-                cover[s + j] = opk[idx].sum()
+            lists = tree.query_ball_point(Q[s:s + 20000], r)
+            lens = np.fromiter(map(len, lists), np.int64, len(lists))
+            flat = np.fromiter(chain.from_iterable(lists), np.intp, int(lens.sum()))
+            cover[s:s + len(lists)] = np.bincount(np.repeat(np.arange(len(lists)), lens), weights=opk[flat],
+                                                  minlength=len(lists))
     hole = cover < thr
     if not keep_walls:
         hole &= kind != WALL
