@@ -6,6 +6,8 @@ versions may change the project.yaml format (the changes are listed here).
 ## [Unreleased]
 
 ### Easier install (12-18)
+- NOTICE: the splat-repair commit the adapted code comes from and its NOTICE text; licenses of the pip packages
+  (opencv-python wheels bundle FFmpeg under LGPL-2.1).
 - CONTRIBUTING.md explains the internal notes that code comments cite (not published).
 - USAGE.md / USAGE_EN.md: the install section names `get-tools` for COLMAP and Brush; the Korean guides say that
   the measurement notes they cite are not in the public repository.

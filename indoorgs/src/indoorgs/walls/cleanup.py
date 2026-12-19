@@ -7,7 +7,8 @@ splats alone, independent of planes. (Floaters behind walls: snap.remove_behind_
 # ---------------------------------------------------------------------------
 # Attribution (Apache License 2.0): some ideas in remove_floaters are adapted from splat-repair
 #   splat-repair, Copyright 2026 Nicolas Drum, https://github.com/NicolasDrum/splat-repair
-#   core/splatcore/cleanup.py. Notice in indoorgs/NOTICE, license text in indoorgs/licenses/Apache-2.0.txt.
+#   core/splatcore/cleanup.py, commit cef0d2c7ed9c44402bb59ec22b980117fa4c4162 (2026-11-26).
+#   Notice in indoorgs/NOTICE, license text in indoorgs/licenses/Apache-2.0.txt.
 # Adapted:
 #   - "isolation alone is not evidence": kNN-distance isolation removes only **together** with faintness (low opacity)
 #     or bulk (cleanup.analyse v_iso x max(v_faint, v_bulk)). Here an AND of two thresholds instead of soft scores

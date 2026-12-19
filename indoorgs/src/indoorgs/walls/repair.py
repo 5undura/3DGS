@@ -4,8 +4,9 @@ on splat_walls.ply).
 # ---------------------------------------------------------------------------
 # Attribution (Apache License 2.0): parts of this file are adapted from splat-repair
 #   splat-repair, Copyright 2026 Nicolas Drum, https://github.com/NicolasDrum/splat-repair
-#   core/splatcore/repair.py ("Fast Fill" = rim donor strategy). Notice in indoorgs/NOTICE,
-#   license text in indoorgs/licenses/Apache-2.0.txt.
+#   core/splatcore/repair.py ("Fast Fill" = rim donor strategy),
+#   commit cef0d2c7ed9c44402bb59ec22b980117fa4c4162 (2026-11-26).
+#   Notice in indoorgs/NOTICE, license text in indoorgs/licenses/Apache-2.0.txt.
 # Ported and changed (all modified):
 #   _pick_rim_donors   <- repair._donors_from_rim : stochastic pick among k=10 inverse-distance-weighted neighbours
 #   (unchanged).
