@@ -112,7 +112,13 @@ def read_header(path: str | Path) -> Header:
             elif parts[0] in ("comment", "obj_info"):
                 comments.append(line)
             elif parts[0] == "element":
-                elements.append((parts[1], int(parts[2]), []))
+                try:
+                    n = int(parts[2])
+                except (IndexError, ValueError):
+                    raise PlyError(f"{path}: bad element line ({line})") from None
+                if n < 0:
+                    raise PlyError(f"{path}: negative element count ({line})")
+                elements.append((parts[1], n, []))
             elif parts[0] == "property":
                 if not elements:
                     raise PlyError(f"{path}: property before element")
@@ -130,6 +136,12 @@ def read_header(path: str | Path) -> Header:
         if name == "vertex":
             if len(set(dt.names)) != len(dt.names):
                 raise PlyError(f"{path}: duplicate attribute name")
+            # binary: the data size is known, so a header claiming more than the file holds stops here, before
+            # anything allocates count x itemsize bytes (a crafted count would ask for terabytes)
+            need, have = offset + skip + count * dt.itemsize, Path(path).stat().st_size
+            if need > have:
+                raise PlyError(f"{path}: not enough data ({max(0, have - offset - skip)}/{count * dt.itemsize} bytes "
+                               "for the vertex element). Check that the file was fully downloaded")
             return Header(count, dt, comments, offset + skip, skip)
         skip += count * dt.itemsize
     raise PlyError(f"{path}: no element vertex")

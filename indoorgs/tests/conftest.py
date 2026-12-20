@@ -68,3 +68,17 @@ def _hide_machine_tools(request, monkeypatch):
     monkeypatch.setattr(td, "find_tools", find_tools)
     monkeypatch.setattr(td, "common_roots", lambda env=None: common(_test_env() if env is None else env))
     monkeypatch.setattr(lingbot, "default_roots", lambda env=None: lb_roots(_test_env() if env is None else env))
+
+
+@pytest.fixture(autouse=True)
+def _cli_trusts_test_projects(request, monkeypatch):
+    """Most CLI tests write project.yaml with fake tool paths and call `check` / `run` (no terminal to answer the
+    trust y/N): the CLI treats those projects as trusted. The gate itself is tested with @pytest.mark.trust_gate
+    (tests/test_z_security.py). The GUI and trust.py are unchanged by this."""
+    if request.node.get_closest_marker("trust_gate"):
+        return
+    try:
+        from indoorgs import cli
+    except ImportError:
+        return
+    monkeypatch.setattr(cli, "project_trusted", lambda p: True)

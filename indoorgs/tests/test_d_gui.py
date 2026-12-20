@@ -44,8 +44,11 @@ def test_index_and_project(client):
 def test_gui_token(proj, tmp_path):
     """P18-3: with a token, /api/ needs the cookie set by /?token=... (or the header); "/" without it shows only a note."""
     from indoorgs.gui.server import TOKEN_COOKIE, gui_token
-    tok = gui_token(tmp_path / "tok" / "gui_token")
-    assert tok == gui_token(tmp_path / "tok" / "gui_token") and len(tok) >= 32       # kept across restarts
+    old = tmp_path / "tok" / "gui_token"
+    old.parent.mkdir()
+    old.write_text("x" * 43, encoding="utf-8")                                         # an older version's file
+    tok = gui_token(old)
+    assert tok != gui_token(old) and len(tok) >= 32 and not old.exists()               # new on every launch, not kept
     c = TestClient(create_app(proj, token=tok))
     assert c.get("/api/project").status_code == 401
     r = c.get("/")
@@ -54,12 +57,14 @@ def test_gui_token(proj, tmp_path):
     r = c.get(f"/?token={tok}", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/"
     sc = r.headers["set-cookie"].lower()
-    assert "httponly" in sc and "samesite=strict" in sc
+    assert "httponly" in sc and "samesite=strict" in sc and "max-age" not in sc and "expires" not in sc
     assert c.get("/api/project").status_code == 200 and "IndoorGS" in c.get("/").text       # cookie from now on
     c2 = TestClient(create_app(proj, token=tok))
     assert c2.get("/api/project", headers={"X-IndoorGS-Token": tok}).status_code == 200
     c2.cookies.set(TOKEN_COOKIE, "x" * 43)
     assert c2.post("/api/run", json={}).status_code == 401
+    assert c.post("/api/run", json={}).status_code == 401                     # right cookie but no header from the page
+    assert f'content="{tok}"' in c.get("/").text                               # the page's script reads it from here
     assert c2.get("/static/app.js").status_code == 200                                  # page code is public
 
 

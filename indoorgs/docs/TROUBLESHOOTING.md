@@ -19,6 +19,7 @@ same command with `--debug` to get the full traceback, and include it when you o
 
 | Symptom | Fix |
 |---|---|
+| `not run: this project's program paths are not confirmed on this PC` (exit 2), or `check` says `found (not run: project not trusted)` | The project was made on another PC or its tool paths changed. Read the listed paths; if you trust them, run `indoorgs check <project> --trust` (or `indoorgs run <project> --trust`, or answer y in a terminal). A `WARNING: … inside the project folder you received` line means the program came with the folder: point `tools:` at your own install unless you trust whoever sent it. |
 | `not enough disk` before the run starts | Free space or move the project. The estimate includes ~4.5 GB per 1,000 images for link. `--no-disk-check` skips the check. |
 | A stage stopped (crash, Ctrl+C, power) | Run the same command again. Finished stages are skipped; link resumes where it stopped. |
 | Registration takes many hours | Normal with COLMAP (3–4 h per 1,000 images on an RTX 5090). Keep `extract.max_frames` at 1,100. Fewer frames per section is faster. |

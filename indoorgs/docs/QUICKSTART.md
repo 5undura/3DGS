@@ -93,7 +93,7 @@ works). Above that it keeps `sequential` (photos named in walking order); switch
 ```
 indoorgs check D:/scan/my_building
 ```
-Look at the last line: `all required items ok` means you can run. Lines saying `optional`, `not configured`,
+Look at the last line: `all required items ok` means you can run. A project made on another PC first lists its program paths and checks files only (`programs not run: project not trusted`); if they are yours to run, add `--trust`. Lines saying `optional`, `not configured`,
 `other detected candidate` or `space (plan.json): missing` (no floor plan) are fine. The GPU line shows the splat
 budget the final training will use. Example (one video section, tools from `get-tools`, 12 GB GPU):
 ```

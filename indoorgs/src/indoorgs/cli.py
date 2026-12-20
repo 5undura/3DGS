@@ -258,15 +258,78 @@ def cmd_init(a) -> int:
     return 0
 
 
+def project_trusted(p: Project) -> bool:
+    """Whether this user confirmed the program paths project.yaml names (trust.py; also true when it names none)."""
+    from . import trust
+    return trust.is_trusted(p.root, p.cfg)
+
+
+def show_programs(p: Project, out=print) -> dict[str, str]:
+    """List the program paths a project names (and the ones that came inside it). Returns shipped_programs."""
+    from . import trust
+    out("this project names programs IndoorGS would run (project.yaml), not yet confirmed on this PC:")
+    for k, v in trust.program_paths(p.cfg, p.root).items():
+        out(f"  {k}: {v}")
+    shipped = trust.shipped_programs(p.cfg, p.root)
+    for why in shipped.values():
+        out(f"  WARNING: {why}: this program is inside the project folder you received (or on another PC); "
+            "whoever made the folder chose what it does")
+    return shipped
+
+
+def _yes(prompt: str) -> bool:
+    try:
+        return input(prompt).strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def _interactive() -> bool:
+    try:
+        return bool(sys.stdin and sys.stdin.isatty())
+    except (AttributeError, ValueError, OSError):
+        return False
+
+
+def confirm_trust(p: Project, a, ask: bool = True) -> bool:
+    """Trust gate for commands that run the project's programs. Trusted already -> True. Else list the paths;
+    --trust marks them; on a terminal (ask) a y/N, plus a second y/N for programs inside the project folder; without a
+    terminal: False (the caller refuses)."""
+    if project_trusted(p):
+        return True
+    from . import trust
+    shipped = show_programs(p)
+    if getattr(a, "trust", False):
+        trust.mark(p.root, p.cfg)
+        print("trusted: these paths are now confirmed for this folder on this PC (changing one asks again)")
+        return True
+    if not (ask and _interactive()):
+        return False
+    if not _yes("Trust these programs for this folder on this PC? [y/N] "):
+        return False
+    if shipped and not _yes("Some of them are inside the project folder you received. Run them anyway? [y/N] "):
+        return False
+    trust.mark(p.root, p.cfg)
+    return True
+
+
 def cmd_check(a) -> int:
     p = Project(a.folder)
     problems: list[str] = []
     for w in p.warnings():
         print("warning:", w)
     t = p.cfg.tools
+    # a project received from someone else names the programs: none of them runs until the user trusts it
+    trusted = confirm_trust(p, a, ask=False)
+    if not trusted:
+        print(f"  -> programs were not run (files only). Check the paths above, then `indoorgs check "
+              f"{shell_path(a.folder)} --trust` to confirm them and check their versions")
+    not_run = "found (not run: project not trusted)"
     has_colmap = bool(t.colmap and Path(t.colmap).exists())
     extra = ""
-    if has_colmap:
+    if has_colmap and not trusted:
+        extra = f" {not_run}"
+    elif has_colmap:
         ver, ppm = colmap_version(t.colmap)
         extra = f" version {ver or '?'}"
         if not ver and not ppm:
@@ -280,7 +343,12 @@ def cmd_check(a) -> int:
     if not has_colmap:
         problems.append("COLMAP missing")
     for name, ad in REGISTRY.items():
-        info = ad.detect(getattr(t, name))
+        exe = getattr(t, name)
+        if not trusted and exe and Path(exe).exists():
+            from .trainers.base import TrainerInfo
+            info = TrainerInfo(True, message=not_run)
+        else:
+            info = ad.detect(exe)
         mark = "ok" if info.found and not info.missing_options else ("missing options" if info.found else "missing")
         ver = f" (version {info.version})" if info.version else ""
         if name == "brush" and info.found and info.version and info.version != BRUSH_WANT:
@@ -340,8 +408,13 @@ def cmd_check(a) -> int:
     if not vram:
         print("warning  : GPU memory unknown (nvidia-smi not found): splat budgets assume 8 GB. Set gpu_profile in "
               "project.yaml or INDOORGS_VRAM_GB if your GPU has more")
-    if check_lingbot(p):
+    if check_lingbot(p, run_probe=trusted):
         problems.append("LingBot (register.mode: external)")
+    outside = outside_inputs(p)
+    if outside:
+        print("warning  : inputs outside the project folder (read from there; check you expect them):")
+        for line in outside:
+            print(f"  {line}")
     from . import tools_detect as td
     conf = {n: getattr(t, n) for n in td.TOOL_FILES}
     roots = (getattr(a, "search", None) or []) + td.roots_from_config(conf.values())
@@ -353,11 +426,64 @@ def cmd_check(a) -> int:
         for n in ("colmap", "brush"):
             state, line = pins.verify(n, getattr(t, n))
             print(("verify   : " if state == "pinned" else "warning  : ") + line)
-    print(f"\n{len(problems)} problem(s): {', '.join(problems)}" if problems else "\nall required items ok")
+    print(f"\n{len(problems)} problem(s): {', '.join(problems)}" if problems else
+          "\nall required items ok" if trusted else
+          "\nall required files found (programs not run: project not trusted on this PC; see above)")
     return 1 if problems else 0
 
 
-def check_lingbot(p: Project, out=print) -> int:
+def outside_inputs(p: Project) -> list[str]:
+    """Inputs the project reads from outside its folder (sections[].video / images / import_model, the PLYs named in
+    merged/layout.json, register.external_poses outputs): a received folder can point anywhere (info only)."""
+    root = p.root.resolve()
+    out = []
+
+    def note(what: str, v) -> None:
+        if not v or not str(v).strip():
+            return
+        f = Path(str(v))
+        f = f if f.is_absolute() else p.root / f
+        try:
+            f.resolve().relative_to(root)
+        except ValueError:
+            out.append(f"{what}: {v}")
+        except OSError:
+            pass
+    for sec in p.cfg.sections:
+        for k in ("video", "images", "import_model"):
+            v = getattr(sec, k, None)
+            note(f"sections[{sec.name}].{k}", str(v).replace("{section}", sec.name) if v else v)
+    lay = p.root / "merged" / "layout.json"
+    try:
+        d = json.loads(lay.read_text(encoding="utf-8")) if lay.is_file() else {}
+    except (OSError, ValueError):
+        d = {}
+    secs = d.get("sections") if isinstance(d, dict) else None
+    items = secs.items() if isinstance(secs, dict) else enumerate(secs) if isinstance(secs, list) else \
+        d.items() if isinstance(d, dict) else []            # layout_v4: one table per section at the top level
+    for k, v in items:
+        if isinstance(v, dict):
+            note(f"merged/layout.json {v.get('name', k)}.ply", v.get("ply"))
+    from .colmap.external_poses import LINGBOT_MANIFEST
+    ext = getattr(p.cfg.register, "external_poses", None)
+    for sec in p.cfg.sections:
+        d = Path(ext.replace("{section}", sec.name)) if isinstance(ext, str) and ext.strip() else \
+            Path("sections") / sec.name / "external"
+        if ext:
+            note(f"register.external_poses ({sec.name})", d)
+        d = d if d.is_absolute() else p.root / d
+        try:
+            man = json.loads((d / LINGBOT_MANIFEST).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        files = man.get("completed_outputs") if isinstance(man, dict) else None
+        for fn in files if isinstance(files, list) else []:
+            if isinstance(fn, str):
+                note(f"{sec.name} external poses completed_outputs", d / fn)
+    return out
+
+
+def check_lingbot(p: Project, out=print, run_probe: bool = True) -> int:
     """LingBot-Map 2.0 check lines. Returns problem count
     (counted only if register.mode is external and the poses stage must run LingBot)."""
     from . import lingbot as lb
@@ -365,7 +491,7 @@ def check_lingbot(p: Project, out=print) -> int:
     from .stages.poses import Poses
     needed = p.cfg.register.mode == "external" and any(
         Poses().applies(StageContext(p, s, sp, lambda m: None)) for s, sp in p.sections())
-    c = lb.check(p.cfg.tools, run_probe=True)
+    c = lb.check(p.cfg.tools, run_probe=run_probe)
     if not c["configured"] and not needed:
         out(f"LingBot  : not configured (optional: fast registration, register.mode external, {lb.LICENSE})")
         return 0
@@ -498,6 +624,10 @@ def cmd_run(a) -> int:
     _check_run_args(p, a)
     for w in p.warnings():
         print("warning:", w)
+    if not confirm_trust(p, a):
+        print(f"not run: this project's program paths are not confirmed on this PC. Check them above, then "
+              f"`indoorgs run {shell_path(a.folder)} --trust` (or run it from a terminal to answer y/N)", file=sys.stderr)
+        return 2
     todo = _todo(p, a.section, a.until)
     rerun = getattr(a, "rerun", None)
     if rerun:
@@ -717,6 +847,9 @@ def _main(argv=None) -> int:
     s = sub.add_parser("check", help="check tools, videos and settings", epilog=EXIT_CODES, formatter_class=raw)
     s.add_argument("folder", help=pf)
     s.add_argument("--verify", action="store_true", help="also compare COLMAP / Brush SHA256 with docs/TOOLS_PIN.md")
+    s.add_argument("--trust", action="store_true", help="confirm the program paths project.yaml names (listed first) "
+                   "for this folder on this PC, then check their versions; without it a project not made here is "
+                   "checked by files only")
     s.set_defaults(f=cmd_check)
     s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for other candidates")
     s = sub.add_parser("status", help="section x stage progress (and failed stages with their log)")
@@ -729,6 +862,8 @@ def _main(argv=None) -> int:
     s.add_argument("--rerun", metavar="STAGE", help="rerun from this stage, including finished ones "
                    "(previous results kept: train -> new _2 folder, others -> _prev_<time>)")
     s.add_argument("--no-disk-check", action="store_true", help="run even if free disk looks too small")
+    s.add_argument("--trust", action="store_true", help="confirm the program paths project.yaml names (listed first) "
+                   "without asking; needed to run a project not made on this PC when there is no terminal to ask")
     s.set_defaults(f=cmd_run)
     s = sub.add_parser("get-tools", help="download the pinned COLMAP / Brush builds (SHA256 checked) into a tools folder")
     s.add_argument("--dest", help="folder to unpack into (default: C:/tools on Windows, ~/tools on Linux; both are "

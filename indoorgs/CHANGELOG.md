@@ -5,6 +5,24 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Security (12-20)
+- `indoorgs check` no longer runs the programs a received project names (COLMAP `help`, trainer `--help`/`--version`,
+  the LingBot torch probe) until the project is trusted on this PC; it lists the paths and how to confirm them with
+  the new `check --trust`. `indoorgs run` asks y/N on a terminal and, without one, stops with exit code 2 unless
+  `--trust` is given. Projects made by `indoorgs init` or the GUI on this PC stay trusted.
+- Programs inside the project folder (or on a network path) need a second, separate confirmation: a checkbox in the
+  GUI's trust bar, a second y/N in the CLI.
+- The base config `train.lichtfeld_overrides` would adopt from `sections/*/train/lichtfeld_*` is now part of the
+  trusted fingerprint (path + sha256).
+- GUI token: new on every launch and not stored (`~/.indoorgs/gui_token` is removed); the cookie is a session cookie;
+  writes need the `X-IndoorGS-Token` header from the page as well (trust, run and the LingBot probe need both).
+- GUI responses carry `X-Content-Type-Options: nosniff`; the page has a Content-Security-Policy (own scripts only).
+  The video endpoint serves only video file types, as a video type.
+- Re-align runs the project that was checked for trust (no second read of project.yaml).
+- A binary PLY whose header claims more data than the file holds (or a negative count) is refused before any
+  allocation.
+- `check` warns about inputs that resolve outside the project folder.
+
 ### Docs and messages (12-20)
 - A section put beside the others without a floor plan: qa, merge and the docs no longer point to the GUI's
   position tool (it needs a plan); they say to change that section's `matrix_4x4` in `merged/layout.json`, set

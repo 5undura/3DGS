@@ -54,6 +54,7 @@ addopts = ["--strict-markers"]
 markers = [
   "slow: takes several seconds (synthetic experiment runs); CI runs them on one matrix entry, skip with -m 'not slow'",
   "machine_tools: let the tool search see this PC's PATH, ~/tools, C:/tools (tests/conftest.py hides them otherwise)",
+  "trust_gate: keep the CLI trust gate on (tests/conftest.py treats test projects as trusted by the CLI otherwise)",
 ]
 
 [tool.setuptools.package-data]

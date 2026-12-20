@@ -4,8 +4,11 @@ point those at anything, so the GUI asks once before it runs a project whose pro
 
 The marker lives outside the project, in ~/.indoorgs/trusted.json (INDOORGS_HOME overrides the folder), keyed by the
 project folder and holding a hash of the program paths: change a path and the GUI asks again. Projects made by
-`indoorgs init` or the GUI's New Project on this PC are marked when they are made. The CLI never asks: typing
-`indoorgs run` is the user's own decision."""
+`indoorgs init` or the GUI's New Project on this PC are marked when they are made. The CLI uses the same marker:
+`indoorgs check` runs none of the project's programs until it is trusted (`check --trust` marks it after listing the
+paths), `indoorgs run` asks y/N on a terminal and refuses (exit 2) without one unless `--trust` is given.
+Programs inside the project folder (or on a network share) came with the folder: both ask a second, separate
+confirmation for them (shipped_programs)."""
 from __future__ import annotations
 
 import hashlib
@@ -40,6 +43,79 @@ def _where(v: str) -> str:
     return f"{v} (= {os.path.abspath(v)})"
 
 
+def _sha256(f: Path) -> str:
+    h = hashlib.sha256()
+    with open(f, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _template_line(cfg, root: Path | None) -> str | None:
+    """The training_config.json train.lichtfeld_overrides would build on when train.lichtfeld_template is not set:
+    stages/train.py adopts the newest one under sections/*/train/lichtfeld_*, which a received project can ship. Its
+    path and sha256 are part of what the user confirms (only when overrides are set and the trainer is LichtFeld)."""
+    t = getattr(cfg, "train", None)
+    if root is None or t is None or getattr(t, "trainer", None) != "lichtfeld" or not getattr(t, "lichtfeld_overrides", None) \
+            or getattr(t, "lichtfeld_template", None):
+        return None
+    from .trainers.lichtfeld import find_template
+    files = []
+    for s in getattr(cfg, "sections", []) or []:
+        f = find_template([Path(root) / "sections" / s.name / "train"])
+        if f is not None and f not in files:
+            files.append(f)
+    if not files:
+        return None
+    try:
+        return "; ".join(f"{f} (sha256 {_sha256(f)[:16]})" for f in files)
+    except OSError:
+        return "; ".join(map(str, files))
+
+
+def is_network(v: str) -> bool:
+    """\\\\host\\share or //host/share (a local long path \\\\?\\C:\\ is not)."""
+    import re
+    from pathlib import PureWindowsPath
+    s = str(v)
+    if re.match(r"^[\\/]{2}[?.][\\/][A-Za-z]:", s):
+        return False
+    return s[:2] in ("\\\\", "//", "\\/", "/\\") or PureWindowsPath(s).drive[:2] in ("\\\\", "//")
+
+
+def _inside(p: Path, root: Path) -> bool:
+    try:
+        Path(p).resolve().relative_to(Path(root).resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def shipped_programs(cfg, root: Path) -> dict[str, str]:
+    """Tool entries that point inside the project folder or at a network path: they came with the folder, so whoever
+    made it chose what runs. {field: why}. A relative entry counts if it lands in the project from either the current
+    folder or the project folder."""
+    out = {}
+    for k in TOOL_FIELDS:
+        v = getattr(cfg.tools, k, None)
+        if not v or (k == "python" and str(v).strip() == "python"):
+            continue
+        v = str(v)
+        if is_network(v):
+            out[k] = f"tools.{k} is a network path ({v})"
+            continue
+        if Path(v).is_absolute():
+            cands = [Path(v)]
+        elif not any(sep in v for sep in ("/", "\\")):
+            w = shutil.which(v)
+            cands = [Path(w)] if w else []
+        else:
+            cands = [Path(os.path.abspath(v)), Path(root) / v]
+        if any(_inside(c, root) for c in cands):
+            out[k] = f"tools.{k} is inside the project folder you received ({v})"
+    return out
+
+
 def program_paths(cfg, root: Path | None = None) -> dict[str, str]:
     """Program paths and argument lists this project sets (the plain default `python` is not a path and is left out).
     root: project folder, for project-relative entries (train.lichtfeld_template)."""
@@ -57,6 +133,9 @@ def program_paths(cfg, root: Path | None = None) -> dict[str, str]:
             if k == "lichtfeld_template" and root is not None and not Path(v).is_absolute():
                 v = f"{v} (= {Path(root) / v})"
             out[f"{sec}.{k}"] = v
+    auto = _template_line(cfg, root)
+    if auto:
+        out["train.lichtfeld_template (auto)"] = auto
     return out
 
 

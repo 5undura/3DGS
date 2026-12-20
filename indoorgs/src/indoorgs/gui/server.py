@@ -77,30 +77,42 @@ LOCKED_PAGE = ("<!doctype html><meta charset=utf-8><title>IndoorGS</title><body 
                "out of the GUI.</p>")
 
 
-def gui_token(path: Path | None = None) -> str:
-    """Per-user secret for the GUI (P18-3): another account or program on this PC can reach 127.0.0.1 but cannot read
-    this file, so it cannot drive /api/. Kept in ~/.indoorgs/gui_token (owner-only) so a bookmarked page keeps working
-    after a restart."""
+def gui_token(old: Path | None = None) -> str:
+    """Secret for this GUI launch (P18-3): another account or program on this PC can reach 127.0.0.1 but does not know
+    it, so it cannot drive /api/. New on every `indoorgs gui` and never written to disk (12-20 security review: a
+    year-long cookie that never changed reached every other service on 127.0.0.1, cookies ignore ports). A token file
+    an older version kept (~/.indoorgs/gui_token, or old) is removed."""
     import secrets
     from .. import legacy
-    path = path or legacy.home_dir() / "gui_token"
+    old = old or legacy.home_dir() / "gui_token"
     try:
-        tok = path.read_text(encoding="utf-8").strip()
-        if re.fullmatch(r"[A-Za-z0-9_\-]{32,}", tok):
-            if os.name != "nt":
-                try:
-                    os.chmod(path, 0o600)         # an older file may have been made readable by others
-                except OSError:
-                    pass
-            return tok
+        old.unlink()
     except OSError:
         pass
-    tok = secrets.token_urlsafe(32)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(tok)
-    return tok
+    return secrets.token_urlsafe(32)
+
+
+TOKEN_HEADER = "x-indoorgs-token"
+# writes that run programs or confirm them: the cookie and the header (from the page's own script) are both needed
+STRICT_PATHS = ("/api/project/trust", "/api/run", "/api/settings/lingbot/probe")
+VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+               ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".mts": "video/mp2t", ".m2ts": "video/mp2t",
+               ".ts": "video/mp2t", ".wmv": "video/x-ms-wmv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg",
+               ".3gp": "video/3gpp", ".flv": "video/x-flv"}
+# the GUI page: own scripts only (three.js is in static/vendor), the import map is the one inline script (hashed)
+INDEX_CSP = ("default-src 'self'; script-src 'self' {hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
+             "blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; "
+             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def _inline_script_hashes(html: str) -> str:
+    """'sha256-...' sources for the inline <script> blocks of index.html (the import map), for script-src."""
+    import base64
+    import hashlib
+    out = []
+    for m in re.finditer(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S | re.I):
+        out.append("'sha256-" + base64.b64encode(hashlib.sha256(m.group(1).encode("utf-8")).digest()).decode() + "'")
+    return " ".join(out)
 
 
 def _within(path: Path, root: Path) -> bool:
@@ -149,10 +161,11 @@ class Runner:
                             lambda: run_all(project, only_section=section, until=until, echo=self.lines.append,
                                             cancel=self.cancel_ev))
 
-    def start_realign(self, section: str) -> dict:
-        """Re-align this section only (realign.run). 400 + reason if not possible."""
+    def start_realign(self, section: str, project: Project | None = None) -> dict:
+        """Re-align this section only (realign.run). 400 + reason if not possible. project: the one the caller checked
+        (trust), as in start."""
         from .. import realign
-        project = Project(self.root)
+        project = project or Project(self.root)
         project.section(section)
         c = realign.check(project, section)
         if not c["ok"]:
@@ -237,6 +250,14 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
     app = FastAPI(title="IndoorGS")
 
     @app.middleware("http")
+    async def _nosniff(request: Request, call_next):
+        """Every answer (refusals included) with nosniff: a file served from the project is never run as a script or
+        page because its bytes look like one. Registered first = outermost."""
+        r = await call_next(request)
+        r.headers["X-Content-Type-Options"] = "nosniff"
+        return r
+
+    @app.middleware("http")
     async def _local_only(request: Request, call_next):
         """Local tool: answer only requests addressed to this machine (blocks DNS rebinding) and refuse writes sent
         from other web pages (cross-site Origin). TestClient's host "testserver" is allowed for the tests."""
@@ -278,10 +299,17 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                                     status_code=409)
         if token is not None and request.url.path.startswith("/api/"):
             import hmac
-            got = request.cookies.get(TOKEN_COOKIE) or request.headers.get("x-indoorgs-token") or ""
-            if not hmac.compare_digest(got.encode(), token.encode()):
-                return JSONResponse({"detail": "GUI token missing: open the address printed by `indoorgs gui`"},
-                                    status_code=401)
+            path = request.url.path
+            cookie, header = request.cookies.get(TOKEN_COOKIE) or "", request.headers.get(TOKEN_HEADER) or ""
+
+            def ok(v: str) -> bool:
+                return bool(v) and hmac.compare_digest(v.encode(), token.encode())
+            write = request.method not in ("GET", "HEAD", "OPTIONS")
+            strict = write and any(path == x or path.startswith(x + "/") for x in STRICT_PATHS)
+            good = (ok(cookie) and ok(header)) if strict else ok(header) if write else (ok(cookie) or ok(header))
+            if not good:
+                return JSONResponse({"detail": "GUI token missing: open the address printed by `indoorgs gui` "
+                                               "(reload the page after a restart)"}, status_code=401)
         return await call_next(request)
 
     runner = Runner(holder["root"])
@@ -355,6 +383,9 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         fp = (body or {}).get("fingerprint")
         if fp != trust.fingerprint(p.root, p.cfg) or (body or {}).get("root") != str(p.root):
             raise HTTPException(409, "the project or its program paths changed since this page loaded: reload")
+        if trust.shipped_programs(p.cfg, p.root) and (body or {}).get("shipped_ok") is not True:
+            raise HTTPException(400, "some programs are inside the project folder you received: tick the separate "
+                                     "box that confirms them too")
         if trust_store is not None:
             trust.mark(p.root, p.cfg, trust_store)
         return {"ok": True, "trusted": True}
@@ -381,7 +412,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 "stages": [s.name for s in all_stages()], "sections": secs,
                 "has_report": p.report.exists(), "has_building": p.building_ply.exists(),
                 "trusted": trusted(p), "programs": trust.program_paths(c, p.root),
-                "trust_fp": trust.fingerprint(p.root, c),
+                "trust_fp": trust.fingerprint(p.root, c), "shipped": trust.shipped_programs(c, p.root),
                 "run_block": run_blockers(p, None, None),
                 "scale": vars(c.scale) if hasattr(c, "scale") else {}}
 
@@ -768,6 +799,8 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         # serve only the video listed in project.yaml (never the request path)
         if not video.is_file():
             raise HTTPException(404, f"video not found: {sec.video}")
+        if video.suffix.lower() not in workspace.VIDEO_EXT:
+            raise HTTPException(415, f"not a video file type ({video.suffix or 'no extension'}): {sec.video}")
         return _range_response(video, request.headers.get("range"))
 
     # ---------- run ----------
@@ -826,9 +859,10 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         sec = str((body or {}).get("section") or "")
         if not sec:
             raise HTTPException(400, "section is required")
-        need_trust(proj())
+        p = proj()
+        need_trust(p)
         try:
-            return runner.start_realign(sec)
+            return runner.start_realign(sec, p)
         except KeyError as e:
             raise HTTPException(404, str(e).strip("'\""))
 
@@ -902,11 +936,15 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
             raise HTTPException(409, "cannot change settings while running")
         p = proj()
         was = trusted(p)
+        shipped_before = set(trust.shipped_programs(p.cfg, p.root).values())
         try:
             out = post.save_post_settings(p.config_path, data)
             if isinstance(data, dict) and data.get("tools") and was and trust_store is not None:
                 p2 = proj()
-                trust.mark(p2.root, p2.cfg, trust_store)    # paths typed here, in a project already trusted
+                # paths typed here, in a project already trusted; a newly typed path inside the project folder still
+                # goes through the trust bar's separate confirmation
+                if set(trust.shipped_programs(p2.cfg, p2.root).values()) <= shipped_before:
+                    trust.mark(p2.root, p2.cfg, trust_store)
             return out
         except post.SettingsError as e:
             raise HTTPException(400, str(e))
@@ -962,12 +1000,18 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 if not hmac.compare_digest(given.encode(), token.encode()):
                     return HTMLResponse(LOCKED_PAGE, status_code=401)
                 # drop the token from the address bar (history, screenshots); the cookie carries it from now on
+                # a session cookie: gone when the browser closes; a restarted server has a new token anyway
                 r = Response(status_code=303, headers={"Location": "/"})
-                r.set_cookie(TOKEN_COOKIE, token, max_age=365 * 86400, httponly=True, samesite="strict", path="/")
+                r.set_cookie(TOKEN_COOKIE, token, httponly=True, samesite="strict", path="/")
                 return r
             if not hmac.compare_digest((request.cookies.get(TOKEN_COOKIE) or "").encode(), token.encode()):
                 return HTMLResponse(LOCKED_PAGE, status_code=401)
-        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        csp = INDEX_CSP.format(hashes=_inline_script_hashes(html))
+        if token is not None:            # the page's script sends it back in a header on writes (util.js rootHeader)
+            html = html.replace("<head>", f'<head>\n<meta name="indoorgs-token" content="{token}">', 1)
+        return HTMLResponse(html, headers={"Cache-Control": "no-store", "Content-Security-Policy": csp,
+                                           "Referrer-Policy": "no-referrer"})
 
     class _NoCache(StaticFiles):      # a reload picks up code edits immediately (so the browser never uses stale JS)
         def file_response(self, *a, **kw):
@@ -981,7 +1025,8 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
 def _range_response(path: Path, range_header: str | None) -> Response:
     size = path.stat().st_size
-    ctype = mimetypes.guess_type(path.name)[0] or "video/mp4"
+    # a video type only (never text/html or a script type guessed from a renamed file)
+    ctype = VIDEO_TYPES.get(path.suffix.lower(), "application/octet-stream")
     headers = {"Accept-Ranges": "bytes"}
     if not range_header:
         return FileResponse(path, media_type=ctype, headers=headers)

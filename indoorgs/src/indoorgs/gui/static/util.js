@@ -7,7 +7,14 @@ export const sentence = s => { s = String(s ?? '').trim(); return s ? s[0].toUpp
 // the project this tab shows: writes carry it, so a tab left open after another tab switched projects is refused
 let curRoot = '';
 export function setRoot(r) { curRoot = r || ''; }
-export function rootHeader() { return curRoot ? { 'X-IndoorGS-Root': encodeURIComponent(curRoot) } : {}; }
+// the GUI token of this server launch, put into index.html by the server: writes carry it in a header as well as the
+// cookie (a cookie also reaches other programs on 127.0.0.1, a header only comes from this page)
+const token = document.querySelector('meta[name="indoorgs-token"]')?.content || '';
+export function rootHeader() {
+  const h = curRoot ? { 'X-IndoorGS-Root': encodeURIComponent(curRoot) } : {};
+  if (token) h['X-IndoorGS-Token'] = token;
+  return h;
+}
 // fetch() with the GUI's error texts: a network failure says the server is gone, an HTTP error carries the
 // server's detail as a sentence (e.status set). Returns the Response when ok. Used by api() and by raw uploads.
 export async function apiFetch(url, init = {}) {

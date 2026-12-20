@@ -112,11 +112,18 @@ function renderTrustBar() {
   bar.classList.toggle('hidden', !p || p.trusted !== false);
   if (!p || p.trusted !== false) { bar.innerHTML = ''; return; }
   const rows = Object.entries(p.programs || {}).map(([k, v]) => `<code title="${esc(k)}">${esc(v)}</code>`).join('');
+  // programs inside the project folder (or on a share) came with the folder: a separate, explicit confirmation
+  const shipped = Object.values(p.shipped || {});
+  const ship = shipped.length ? `<label class="trust-shipped"><input type="checkbox" id="trust-shipped">
+    <span><b>This program is inside the project folder you received.</b> Whoever made the folder chose what it does.
+    Run it anyway.${shipped.map(w => `<code>${esc(w)}</code>`).join('')}</span></label>` : '';
   bar.innerHTML = `<div class="fx"><span><b>This project runs these programs.</b> Building stays off until you
-    confirm them. Trust only folders you made or got from someone you trust.${rows}</span>
-    <button class="primary" id="trust-ok">Trust these programs</button></div>`;
+    confirm them. Trust only folders you made or got from someone you trust.${rows}${ship}</span>
+    <button class="primary" id="trust-ok"${shipped.length ? ' disabled' : ''}>Trust these programs</button></div>`;
+  const box = $('#trust-shipped');
+  if (box) box.onchange = () => { $('#trust-ok').disabled = !box.checked; };
   $('#trust-ok').onclick = async () => {
-    try { await api('/api/project/trust', { method: 'POST', body: { root: p.root, fingerprint: p.trust_fp } }); app.project.trusted = true; renderTrustBar(); toast('Programs confirmed', 'ok'); }
+    try { await api('/api/project/trust', { method: 'POST', body: { root: p.root, fingerprint: p.trust_fp, shipped_ok: !!box?.checked } }); app.project.trusted = true; renderTrustBar(); toast('Programs confirmed', 'ok'); }
     catch (e) { toast(e.message, true); }
   };
 }
