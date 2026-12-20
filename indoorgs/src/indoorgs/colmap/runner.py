@@ -25,6 +25,7 @@ class ToolResult:
     code: int
     tail: list[str] = field(default_factory=list)   # last output lines (stdout+stderr combined)
     cancelled: bool = False                          # stopped by cancel (cancel_scope Event)
+    timed_out: bool = False                          # stopped by run(timeout=) (code -9; -9 alone may be the OOM killer)
 
     @property
     def ok(self) -> bool:
@@ -262,7 +263,7 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
     """Run a command. Output (stdout+stderr) is appended to log_file; returns the last keep lines.
     code=127 if the executable is missing. COLMAP writes results to stderr (glog), so both are merged.
     If the cancel_scope Event is set, kill the process (and children) and set cancelled=True.
-    After timeout (seconds), kill the process (and children) even if output continues; code=-9 ("stopped: timeout").
+    After timeout (seconds), kill the process (and children) even if output continues; code=-9 ("stopped: timeout"), timed_out=True.
     env, cwd: passed to Popen as is (LingBot: flashinfer stub module on PYTHONPATH, run from the repo folder)."""
     cmd = [str(c) for c in cmd]
     ev = _cancel
@@ -325,7 +326,7 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
                 f.write("stopped: cancelled\n")
         if f:
             f.write(f"[exit code {code}]\n")
-        return ToolResult(code, list(tail), cancelled=hit[0])
+        return ToolResult(code, list(tail), cancelled=hit[0], timed_out=bool(hit[1] and not hit[0]))
     finally:
         if f:
             f.close()

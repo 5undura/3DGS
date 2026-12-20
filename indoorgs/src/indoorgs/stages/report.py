@@ -741,6 +741,12 @@ def _photos_html(secs: list[dict]) -> str:
             li.append(f"{sum(rv['rejected'].values())} images not recovered: {_e(reason_text(rv['rejected']))}"
                       + (f" ({_e(rv.get('rejected_where'))})" if rv.get("rejected_where") else "")
                       + " — possible holes in that segment")
+        xin = ((rg.get("external") or {}).get("input") or {}) if isinstance(rg.get("external"), dict) else {}
+        ndrop = int(xin.get("nonfinite_dropped") or 0) + int(xin.get("invalid_dropped") or 0)
+        if ndrop:
+            li.append(f'<span class="warn">⚠ External poses left out</span>: {_num(ndrop)} '
+                      f'({_num(xin.get("nonfinite_dropped") or 0)} nan/inf, {_num(xin.get("invalid_dropped") or 0)} '
+                      "not a rotation) — those images got no external pose")
         if c["excluded_by"]:
             li.append("Excluded by diagnose (by reason, overlaps counted in each): " + ", ".join(
                 f"{_e(EXCL_LABEL.get(k, k))} {_num(v)}" for k, v in c["excluded_by"].items()))

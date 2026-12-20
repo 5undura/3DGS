@@ -5,6 +5,27 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Fixed: LingBot path (fast registration, 12-20 review)
+- A finished `register.mode: external` result is no longer kept on old poses: `register.json` `external` records
+  the pose fingerprint (plus a cheap file id), and register runs again (old results moved aside) when the LingBot
+  output or the `register.external_poses` folder now holds other poses — e.g. after a failed `--rerun poses`
+  followed by a plain run. `stale_settings` reports it too.
+- Relative `tools.lingbot_*` paths are made absolute against the project folder (current folder as fallback, as for
+  section videos) before LingBot runs with its clone as working folder; `indoorgs check` and the GUI use the same.
+- Damaged LingBot depth files (truncated npz, bad CRC, missing `raw_indices`) are a warning only; poses are still
+  used, also when an existing output is adopted.
+- `intrinsics` with a different count than `poses_c2w` is refused with a clear message; intrinsics with nan/inf or a
+  focal ≤ 0 are ignored and the focal is the median of the rest (`bad_K_dropped`).
+- A pose that is not a rotation is dropped like a nan pose (`invalid_dropped`) instead of failing the run; when every
+  pose is invalid the message says the run diverged. Dropped counts are kept in `register.json`
+  `external.input` and shown in `report.html`. Output without `poses_c2w` says it is not LingBot-Map 2.0 output.
+- Timeout vs killed: `runner.ToolResult.timed_out` is set only when IndoorGS stopped the process; exit code -9
+  without it is reported as "killed by the system (most likely out of memory)" with smaller-settings advice.
+- `indoorgs init` / GUI LingBot discovery takes python, clone and weights from one install (venv inside or next to
+  the clone) instead of mixing folders.
+- Docs: the flashinfer shim is `indoorgs/_vendor/flashinfer_shim`; LingBot install steps in USAGE_EN.md and
+  USAGE.md; a LingBot section in TROUBLESHOOTING.md.
+
 ### Fixed: floor plan import (DXF, SVG, photos, plan.json, 12-20)
 - DXF: entity coordinates are converted from OCS to WCS (mirrored entities with extrusion 0,0,-1 no longer import
   mirrored); blocks (INSERT) are exploded recursively (depth 8); ARC, CIRCLE, ELLIPSE and SPLINE are approximated

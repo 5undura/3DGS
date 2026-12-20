@@ -283,7 +283,19 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   register: {mode: external}
   ```
   `indoorgs init` 이 기본 위치 `C:\3DGS\lingbot`·`C:\tools\lingbot`·`~/lingbot`(또는 `--search` 폴더 아래 lingbot*)에서 찾아 채우고, `indoorgs check` 가 python·torch+CUDA·가중치·flashinfer 대체 모듈을 점검.
-  Windows 는 `--no-compile` + `experiments\lingbot\flashinfer_shim` 을 자동으로 씀. 1,100장: LingBot 약 5분 + 정합 약 40분 (RTX 5090, COLMAP 기본 약 3시간).
+  Windows 는 `--no-compile` + 함께 들어 있는 `indoorgs/_vendor/flashinfer_shim`(`PYTHONPATH` 앞에)을 자동으로 씀. 1,100장: LingBot 약 5분 + 정합 약 40분 (RTX 5090, COLMAP 기본 약 3시간).
+  **LingBot 설치** (PC 마다 한 번, 전용 venv·전역 pip 아님, BF16 되는 CUDA GPU, torch ≥ 2.8, 비상업용 라이선스). Windows, `C:\3DGS\lingbot` 에:
+  ```powershell
+  git clone https://github.com/Robbyant/lingbot-map-v2 C:\3DGS\lingbot\lingbot-map-v2
+  py -3.12 -m venv C:\3DGS\lingbot\.venv                       # 3.11 도 됨
+  C:\3DGS\lingbot\.venv\Scripts\python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+  C:\3DGS\lingbot\.venv\Scripts\python -m pip install numpy Pillow opencv-python einops "huggingface_hub>=0.25" "safetensors>=0.4.3"
+  C:\3DGS\lingbot\.venv\Scripts\python -m pip install --no-deps -e C:\3DGS\lingbot\lingbot-map-v2   # flashinfer 빼고 (Linux 전용)
+  cd C:\3DGS\lingbot\lingbot-map-v2
+  C:\3DGS\lingbot\.venv\Scripts\python download_model.py --source hf --output C:\3DGS\lingbot\checkpoints\base-streaming   # model_weights.pt 4.4 GB
+  ```
+  그다음 `indoorgs init` (또는 위 경로를 `tools:` 에) 과 `indoorgs check <프로젝트>`. Linux 는 `.venv/bin/python`, 되면 진짜 `flashinfer-python` 설치, 아니면 shim 을 씀.
+  학교망처럼 TLS 를 들여다보는 망에서는 pip 에 `--use-feature=truststore`. 상대 경로 `tools.lingbot_*` 는 프로젝트 폴더 기준.
   **기본값은 여전히 `two_pass`** (라이선스·검증 남음). 직접 돌린 결과를 쓰려면 예전처럼 `external_poses`(그러면 poses 단계는 안 돎).
   다시 돌리기: `--rerun poses` (이전 출력은 `lingbot_prev_<시각>`). 시간 제한 `register.lingbot_timeout_min: 180`, 8 GB GPU 는 메모리가 모자랄 수 있음
   **LingBot 깊이 (12-05, 실험용, 기본 끔, `experiments/lingbot/RESULTS_depth.md`)**: `register: {mode: external, lingbot_depth: true}` 면 LingBot 을

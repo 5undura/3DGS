@@ -956,21 +956,21 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
             raise HTTPException(400, str(e))
 
     # ---------- fast registration (LingBot-Map 2.0, non-commercial) ----------
-    lingbot_cache: dict = {}            # (python, repo, checkpoint) -> lingbot.check result (torch check takes seconds, so cached for the server's lifetime)
+    lingbot_cache: dict = {}            # (project, python, repo, checkpoint, config) -> lingbot.check result (torch check takes seconds, so cached for the server's lifetime)
 
     def lingbot_check(p: Project, probe: bool) -> dict:
         """Files only unless probe (P18-2: opening the GUI must not run the project's tools.lingbot_python; the torch
         check runs only from the 'Check torch/CUDA' button, a POST). A probed result is reused while it is cached."""
         from .. import lingbot as lb
         t = p.cfg.tools
-        key = (t.lingbot_python, t.lingbot_repo, t.lingbot_checkpoint, t.lingbot_config)
+        key = (str(p.root), t.lingbot_python, t.lingbot_repo, t.lingbot_checkpoint, t.lingbot_config)
         if probe:
             why = lb.unsafe_python(t.lingbot_python, p.root)
             if why:
                 raise HTTPException(400, why)
-            lingbot_cache[key] = lb.check(t, run_probe=True)
+            lingbot_cache[key] = lb.check(t, run_probe=True, base=p.root)
             return lingbot_cache[key]
-        return lingbot_cache.get(key) or lb.check(t, run_probe=False)
+        return lingbot_cache.get(key) or lb.check(t, run_probe=False, base=p.root)
 
     @app.get("/api/settings/lingbot")
     def get_lingbot():

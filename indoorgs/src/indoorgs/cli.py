@@ -495,7 +495,7 @@ def check_lingbot(p: Project, out=print, run_probe: bool = True) -> int:
     from .stages.poses import Poses
     needed = p.cfg.register.mode == "external" and any(
         Poses().applies(StageContext(p, s, sp, lambda m: None)) for s, sp in p.sections())
-    c = lb.check(p.cfg.tools, run_probe=run_probe)
+    c = lb.check(p.cfg.tools, run_probe=run_probe, base=p.root)
     if not c["configured"] and not needed:
         out(f"LingBot  : not configured (optional: fast registration, register.mode external, {lb.LICENSE})")
         return 0

@@ -58,13 +58,31 @@ def shim_dir() -> Path | None:
     return d if (d / "flashinfer" / "__init__.py").is_file() else None
 
 
-def resolve(tools) -> dict:
-    """tools.lingbot_* -> {python, repo, infer, weights, config, problems}. Empty problems = runnable (files only)."""
+def abs_path(v, base: Path | None = None) -> str | None:
+    """A tools.lingbot_* path made absolute. LingBot runs with cwd = its repo folder, so a relative path must not be
+    left for the child to read against that folder. Relative paths are taken against the project folder (base), like
+    section video / photo paths in Project, falling back to the current folder when only that one has it (old
+    projects run from their own folder)."""
+    if not v:
+        return v
+    p = Path(str(v)).expanduser()
+    if p.is_absolute():
+        return str(p)
+    if base is not None:
+        here = Path(base) / p
+        if here.exists() or not p.exists():
+            p = here
+    return os.path.normpath(os.path.abspath(p))
+
+
+def resolve(tools, base: Path | None = None) -> dict:
+    """tools.lingbot_* -> {python, repo, infer, weights, config, problems}. Empty problems = runnable (files only).
+    All four paths come back absolute (relative ones against base = the project folder, see abs_path)."""
     probs: list[str] = []
-    py = getattr(tools, "lingbot_python", None)
-    repo = getattr(tools, "lingbot_repo", None)
-    ck = getattr(tools, "lingbot_checkpoint", None)
-    cf = getattr(tools, "lingbot_config", None)
+    py = abs_path(getattr(tools, "lingbot_python", None), base)
+    repo = abs_path(getattr(tools, "lingbot_repo", None), base)
+    ck = abs_path(getattr(tools, "lingbot_checkpoint", None), base)
+    cf = abs_path(getattr(tools, "lingbot_config", None), base)
     if not (py or repo or ck):
         return {"configured": False,
                 "problems": ["not configured (tools.lingbot_python, lingbot_repo, lingbot_checkpoint)"]}
@@ -173,10 +191,11 @@ def unsafe_python(python: str | None, project_root: Path | None) -> str | None:
     return None
 
 
-def check(tools, run_probe: bool = True) -> dict:
+def check(tools, run_probe: bool = True, base: Path | None = None) -> dict:
     """For indoorgs check and the GUI. Returns {ok, configured, problems, warnings, probe, summary, license, ...}.
-    ok = all files present and (with run_probe) torch+CUDA works and flashinfer (real or shim) is available."""
-    r = resolve(tools)
+    ok = all files present and (with run_probe) torch+CUDA works and flashinfer (real or shim) is available.
+    base: project folder for relative tools.lingbot_* paths (resolve)."""
+    r = resolve(tools, base)
     out = {"ok": False, "configured": r["configured"], "problems": list(r["problems"]), "warnings": [],
            "probe": None, "license": LICENSE, "paths": {k: r.get(k) for k in ("python", "repo", "weights", "config")}}
     if not r["configured"]:
@@ -261,11 +280,34 @@ def _is_repo(d: Path) -> bool:
     return (d / INFER).is_file() and ((d / "lingbot_map2").is_dir() or (d / "download_model.py").is_file())
 
 
+def _weights_dir(d: Path) -> Path | None:
+    """d/checkpoints/<name> holding model_weights.pt (base-streaming first). None if none."""
+    ck = d / "checkpoints"
+    if not ck.is_dir():
+        return None
+    try:
+        dirs = sorted((x for x in ck.iterdir() if (x / WEIGHTS).is_file()),
+                      key=lambda x: (x.name != "base-streaming", x.name))
+    except OSError:
+        return None
+    return dirs[0] if dirs else None
+
+
+def _install(repo: Path) -> dict[str, str | None]:
+    """One LingBot install anchored on a folder passing _is_repo: its venv and weights inside the clone first, then
+    next to it (same parent folder). Nothing from any other folder."""
+    py = _venv_python(repo) or _venv_python(repo.parent)
+    ck = _weights_dir(repo) or _weights_dir(repo.parent)
+    return {"lingbot_python": str(py) if py else None, "lingbot_repo": str(repo),
+            "lingbot_checkpoint": str(ck) if ck else None}
+
+
 def discover(roots=(), env: dict | None = None) -> dict[str, str | None]:
-    """First candidates for {lingbot_python, lingbot_repo, lingbot_checkpoint} (None if missing). roots are
-    lingbot folders or their parents (lingbot* subfolders are checked too). Weights: the folder under checkpoints/
-    containing model_weights.pt
-    (base-streaming first)."""
+    """{lingbot_python, lingbot_repo, lingbot_checkpoint} of one install (None where missing). roots are lingbot
+    folders or their parents (lingbot* subfolders are checked too). Each clone found (a folder passing _is_repo, or
+    one directly below a searched folder) is one candidate with its own venv and weights (_install); the first one
+    that has all three wins, else the one with the most. Keys from different installs are never mixed, and a venv
+    that does not sit inside or next to a clone is not taken."""
     found: dict[str, str | None] = {"lingbot_python": None, "lingbot_repo": None, "lingbot_checkpoint": None}
     cands: list[Path] = []
     for r in [*map(Path, roots), *default_roots(env)]:
@@ -276,31 +318,24 @@ def discover(roots=(), env: dict | None = None) -> dict[str, str | None]:
             cands += sorted(d for d in r.iterdir() if d.is_dir() and re.match(r"(?i)lingbot", d.name))
         except OSError:
             pass
+    best, best_n, seen = None, 0, set()
     for r in cands:
-        if found["lingbot_python"] is None:
-            p = _venv_python(r)
-            if p:
-                found["lingbot_python"] = str(p)
-        if found["lingbot_repo"] is None:
-            try:
-                subs = [r] + sorted(d for d in r.iterdir() if d.is_dir())
-            except OSError:
-                subs = [r]
-            for d in subs:
-                if _is_repo(d):
-                    found["lingbot_repo"] = str(d)
-                    break
-        if found["lingbot_checkpoint"] is None:
-            ck = r / "checkpoints"
-            if ck.is_dir():
-                try:
-                    dirs = sorted((d for d in ck.iterdir() if (d / WEIGHTS).is_file()),
-                                  key=lambda d: (d.name != "base-streaming", d.name))
-                except OSError:
-                    dirs = []
-                if dirs:
-                    found["lingbot_checkpoint"] = str(dirs[0])
-    return found
+        try:
+            subs = [r] + sorted(d for d in r.iterdir() if d.is_dir())
+        except OSError:
+            subs = [r]
+        for d in subs:
+            key = os.path.normcase(str(d.resolve())) if d.exists() else str(d)
+            if key in seen or not _is_repo(d):
+                continue
+            seen.add(key)
+            inst = _install(d)
+            n = sum(1 for v in inst.values() if v)
+            if n == 3:
+                return inst
+            if n > best_n:
+                best, best_n = inst, n
+    return best or found
 
 
 def add_to_yaml(text: str, found: dict, anchor: str = "  lichtfeld:") -> str:

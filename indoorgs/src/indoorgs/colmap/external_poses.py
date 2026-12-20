@@ -33,14 +33,16 @@ import json
 import math
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 LINGBOT_MANIFEST = "manifest.json"
-# np.load of a truncated / damaged npz (zip): BadZipFile, EOFError, OSError, ValueError (bad header), KeyError
-NPZ_ERRORS = (zipfile.BadZipFile, EOFError, OSError, ValueError, KeyError)
+# np.load of a truncated / damaged npz (zip): BadZipFile, EOFError, OSError, ValueError (bad header), KeyError,
+# zlib.error (damaged compressed member)
+NPZ_ERRORS = (zipfile.BadZipFile, EOFError, OSError, ValueError, KeyError, zlib.error)
 POSE_JSON = "poses.json"
 # depth digest written by the poses stage inside the LingBot output folder (every k images, float16)
 DEPTH_STORE = "indoorgs_depth.npz"
@@ -75,8 +77,9 @@ class ExternalPoses:
         """Median focal length at original size (mean of fx, fy). None if no K."""
         if not self.K:
             return None
-        f = [0.5 * (k[0, 0] + k[1, 1]) for k in self.K.values()]
-        return float(np.median(f))
+        f = np.array([0.5 * (k[0, 0] + k[1, 1]) for k in self.K.values()], float)
+        f = f[np.isfinite(f) & (f > 0)]          # one diverged K (nan) must not turn the focal into nan
+        return float(np.median(f)) if f.size else None
 
     def scale_K_to(self, wh: tuple[int, int]) -> None:
         """K relative to original image size wh (register calls it with the DB camera size). For processing-size K, undo
@@ -151,6 +154,13 @@ def pose_notes(ep) -> list[str]:
     if nb:
         out.append(f"warning: {nb} LingBot poses with nan/inf left out (e.g. {ep.info.get('nonfinite_examples')}); "
                    "those images get no external pose")
+    ni = (ep.info or {}).get("invalid_dropped")
+    if ni:
+        out.append(f"warning: {ni} LingBot poses that are not rotations left out (e.g. {ep.info.get('invalid_examples')});"
+                   " those images get no external pose")
+    nk = (ep.info or {}).get("bad_K_dropped")
+    if nk:
+        out.append(f"warning: {nk} LingBot intrinsics with nan/inf or a focal <= 0 ignored (focal from the others)")
     return out
 
 
@@ -241,6 +251,8 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
     c2w: dict[str, np.ndarray] = {}
     Kp: dict[str, np.ndarray] = {}
     bad: list[str] = []                       # frames whose pose has nan/inf: dropped, not fatal
+    invalid: list[str] = []                   # frames whose 3x3 block is not a rotation: dropped the same way
+    bad_K = 0                                 # intrinsics with nan/inf or focal <= 0: ignored (pose kept)
     for fn in files:
         p = d / fn
         if not p.is_file():
@@ -248,7 +260,10 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
         try:
             with np.load(p, allow_pickle=False) as z:
                 if "poses_c2w" not in z.files:
-                    raise ExternalPoseError(f"{fn}: no poses_c2w")
+                    raise ExternalPoseError(
+                        f"{fn}: no poses_c2w (keys {sorted(z.files)[:6]}). This is not LingBot-Map 2.0 infer.py "
+                        "output as IndoorGS reads it (older lingbot-map or a changed format?): update the "
+                        "lingbot-map-v2 clone (experiments/lingbot/README.md) and run LingBot again")
                 P = np.asarray(z["poses_c2w"], float)
                 Ks = np.asarray(z["intrinsics"], float) if "intrinsics" in z.files else None
                 if "raw_indices" in z.files:
@@ -265,6 +280,9 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
                                     "(copy interrupted, disk full?). Run LingBot again") from None
         if P.ndim != 3 or len(P) != len(idx):
             raise ExternalPoseError(f"{fn}: poses_c2w {P.shape} does not match {len(idx)} indices")
+        if Ks is not None and len(Ks) != len(P):
+            raise ExternalPoseError(f"{fn}: intrinsics has {len(Ks)} entries but poses_c2w has {len(P)}; the file does "
+                                    "not come from one LingBot run (wrong version or edited?). Run LingBot again")
         for k, i in enumerate(idx):
             if not 0 <= i < len(names):
                 raise ExternalPoseError(f"{fn}: index {i} is outside input image count {len(names)}")
@@ -272,12 +290,26 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
             if P[k].shape in ((4, 4), (3, 4)) and not np.all(np.isfinite(P[k])):
                 bad.append(nm)                 # one diverged frame must not throw away the whole run
                 continue
-            c2w[nm] = _check_pose(P[k], f"{fn} #{i} ({nm})")
+            try:
+                c2w[nm] = _check_pose(P[k], f"{fn} #{i} ({nm})")
+            except ExternalPoseError:
+                if P[k].shape not in ((4, 4), (3, 4)):
+                    raise                      # wrong shape = wrong format, not one diverged frame
+                invalid.append(nm)             # e.g. a zero / scaled rotation block: dropped like nan poses
+                continue
             if Ks is not None:
-                Kp[nm] = np.asarray(Ks[k], float).reshape(3, 3)
+                Kk = np.asarray(Ks[k], float).reshape(3, 3)
+                if np.all(np.isfinite(Kk)) and Kk[0, 0] > 0 and Kk[1, 1] > 0:
+                    Kp[nm] = Kk
+                else:
+                    bad_K += 1
     if not c2w:
+        if bad or invalid:
+            raise ExternalPoseError(f"{d}: every LingBot pose was invalid ({len(bad)} nan/inf, {len(invalid)} not a "
+                                    "rotation): the run diverged. Check the images (dark, blurred, one wall), run "
+                                    "LingBot again, or use register.mode two_pass / self for this section")
         raise ExternalPoseError(f"{d}: no npz containing poses")
-    bad_set = set(bad)
+    bad_set = set(bad) | set(invalid)
     missing = [n for n in names if n not in c2w and n not in bad_set]
     if missing and not allow_incomplete:
         raise ExternalPoseError(f"{len(missing)} images without poses (e.g. {missing[:3]}). Output is incomplete")
@@ -306,6 +338,11 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
     if bad:
         info["nonfinite_dropped"] = len(bad)
         info["nonfinite_examples"] = bad[:3]
+    if invalid:
+        info["invalid_dropped"] = len(invalid)
+        info["invalid_examples"] = invalid[:3]
+    if bad_K:
+        info["bad_K_dropped"] = bad_K
     if wh and in_wh[0] > 0 and in_wh[1] > 0:
         kept = crop_kept(wh, in_wh)
         info["crop_kept"] = [round(kept[0], 3), round(kept[1], 3)]
@@ -428,12 +465,17 @@ def _depth_arrays(z, fn: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 def read_depth_store(path: Path) -> DepthSet:
-    with np.load(Path(path), allow_pickle=False) as z:
-        names = [str(v) for v in z["names"]]
-        info = json.loads(str(z["info"])) if "info" in z.files else {}
-        wh = tuple(int(v) for v in z["image_wh"]) if "image_wh" in z.files and int(z["image_wh"][0]) > 0 else None
-        return DepthSet(names, np.asarray(z["depth"], np.float16), np.asarray(z["conf"], np.float16),
-                        tuple(int(v) for v in z["input_wh"]), wh, info)
+    """DEPTH_STORE npz -> DepthSet. ExternalPoseError if it is truncated or damaged (NPZ_ERRORS)."""
+    try:
+        with np.load(Path(path), allow_pickle=False) as z:
+            names = [str(v) for v in z["names"]]
+            info = json.loads(str(z["info"])) if "info" in z.files else {}
+            wh = tuple(int(v) for v in z["image_wh"]) if "image_wh" in z.files and int(z["image_wh"][0]) > 0 else None
+            return DepthSet(names, np.asarray(z["depth"], np.float16), np.asarray(z["conf"], np.float16),
+                            tuple(int(v) for v in z["input_wh"]), wh, info)
+    except NPZ_ERRORS as e:
+        raise ExternalPoseError(f"{Path(path).name}: cannot read ({type(e).__name__}: {e}); the depth digest is "
+                                "truncated or damaged") from None
 
 
 def write_depth_store(ds: DepthSet, path: Path) -> Path:
@@ -487,17 +529,30 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
         p = d / fn
         if not p.is_file():
             raise ExternalPoseError(f"{fn} listed in manifest is missing")
-        with np.load(p, allow_pickle=False) as z:
-            idx = np.asarray(z["raw_indices"], int).reshape(-1) if "raw_indices" in z.files else \
-                np.arange(int(m.group(1)), int(m.group(2)))
-            sel = [k for k, i in enumerate(idx) if int(i) in want]
-            if not sel:
-                continue
-            D, Cf = _depth_arrays(z, fn)
-            for k in sel:
-                got_n.append(names[int(idx[k])])
-                got_d.append(D[k].astype(np.float16))
-                got_c.append(Cf[k].astype(np.float16))
+        try:
+            with np.load(p, allow_pickle=False) as z:
+                if "raw_indices" in z.files:
+                    idx = np.asarray(z["raw_indices"], int).reshape(-1)
+                elif m:
+                    idx = np.arange(int(m.group(1)), int(m.group(2)))
+                else:
+                    raise ExternalPoseError(f"{fn}: no raw_indices and name is not <start>_<end>.npz")
+                sel = [k for k, i in enumerate(idx) if int(i) in want]
+                if not sel:
+                    continue
+                D, Cf = _depth_arrays(z, fn)
+                for k in sel:
+                    if not 0 <= int(idx[k]) < len(names) or k >= len(D):
+                        raise ExternalPoseError(f"{fn}: depth index {int(idx[k])} outside {len(names)} images / "
+                                                f"{len(D)} depth maps")
+                    got_n.append(names[int(idx[k])])
+                    got_d.append(D[k].astype(np.float16))
+                    got_c.append(Cf[k].astype(np.float16))
+        except ExternalPoseError:
+            raise
+        except NPZ_ERRORS as e:
+            raise ExternalPoseError(f"{fn}: cannot read depth ({type(e).__name__}: {e}); the file is truncated or "
+                                    "damaged") from None
     if not got_n:
         raise ExternalPoseError(f"{d}: no npz containing depth")
     wh = tuple(int(v) for v in image_wh) if image_wh else None

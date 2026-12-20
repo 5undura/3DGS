@@ -286,7 +286,19 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   register: {mode: external}
   ```
   `indoorgs init` looks in the default places `C:\3DGS\lingbot`, `C:\tools\lingbot` and `~/lingbot` (or lingbot* under the `--search` folders) and fills these in; `indoorgs check` checks python, torch+CUDA, the weights and the flashinfer replacement module.
-  On Windows, `--no-compile` + `experiments\lingbot\flashinfer_shim` are used automatically. 1,100 frames: LingBot about 5 min + registration about 40 min (RTX 5090; default COLMAP about 3 hours).
+  On Windows, `--no-compile` + the bundled `indoorgs/_vendor/flashinfer_shim` (put first on `PYTHONPATH`) are used automatically. 1,100 frames: LingBot about 5 min + registration about 40 min (RTX 5090; default COLMAP about 3 hours).
+  **Installing LingBot** (once per PC; its own venv, never the global pip; CUDA GPU with BF16, torch ≥ 2.8; non-commercial licence). Windows, in `C:\3DGS\lingbot`:
+  ```powershell
+  git clone https://github.com/Robbyant/lingbot-map-v2 C:\3DGS\lingbot\lingbot-map-v2
+  py -3.12 -m venv C:\3DGS\lingbot\.venv                       # 3.11 also works
+  C:\3DGS\lingbot\.venv\Scripts\python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+  C:\3DGS\lingbot\.venv\Scripts\python -m pip install numpy Pillow opencv-python einops "huggingface_hub>=0.25" "safetensors>=0.4.3"
+  C:\3DGS\lingbot\.venv\Scripts\python -m pip install --no-deps -e C:\3DGS\lingbot\lingbot-map-v2   # without flashinfer (Linux only)
+  cd C:\3DGS\lingbot\lingbot-map-v2
+  C:\3DGS\lingbot\.venv\Scripts\python download_model.py --source hf --output C:\3DGS\lingbot\checkpoints\base-streaming   # model_weights.pt, 4.4 GB
+  ```
+  Then `indoorgs init` (or the paths above in `tools:`) and `indoorgs check <project>`. On Linux, use `.venv/bin/python` and install the real `flashinfer-python` if you can; otherwise the shim is used.
+  Behind a TLS-inspecting network, pip needs `--use-feature=truststore`. Relative `tools.lingbot_*` paths are read from the project folder.
   **The default is still `two_pass`** (license and validation still open). To use poses you computed yourself, use `external_poses` as before (then the poses stage does not run).
   To re-run: `--rerun poses` (the previous output is kept as `lingbot_prev_<time>`). Time limit `register.lingbot_timeout_min: 180`; an 8 GB GPU may run out of memory
   **LingBot depth (experimental, off by default)**: with `register: {mode: external, lingbot_depth: true}`, LingBot runs

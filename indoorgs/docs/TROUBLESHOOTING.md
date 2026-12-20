@@ -31,6 +31,23 @@ same command with `--debug` to get the full traceback, and include it when you o
 | cleanup log: `warning: floaters: rule '<name>' would remove … splats (…% > 20%); not applied (wrong unit or settings?)` | A safety cap: one floaters rule may remove at most 20% of the splats. Usually the section's size is off (no floor found, or a wrong `scale.known_length`) or a `cleanup` setting is too strict. The other rules still ran; `clean.json` lists it under `skipped_rules`. |
 | `clean.json` `huge.growth_capped: true` | `huge` splitting was limited (at most 64 pieces per splat, at most +50% splats) so the count does not explode. Nothing to fix; a few very large splats stay coarser. |
 
+## LingBot (fast registration, `register.mode: external`)
+
+Log: `logs/<section>_poses_lingbot.log`. Install steps: USAGE_EN.md, "Installing LingBot".
+
+| Symptom | Fix |
+|---|---|
+| `LingBot unavailable: python not found / infer.py not found / weights model_weights.pt not found` | `tools.lingbot_python`, `lingbot_repo` (the clone with `infer.py`) or `lingbot_checkpoint` (folder with `model_weights.pt` + `config.json`) is wrong. Relative paths are read from the project folder; full paths are safer. `indoorgs init <folder>` fills them from one install it finds; `indoorgs check <project>` lists what is missing. To use poses you made yourself instead, set `register.external_poses`. |
+| `LingBot failed (killed by the system, exit code -9: most likely out of memory …)` | The system (usually the out-of-memory killer) stopped LingBot, not IndoorGS. Use fewer images per section (`extract.max_frames`, or split the section), close other GPU programs (training, viewers), turn off `register.lingbot_depth`. 12 GB GPUs may be short for 1,100 images. |
+| `LingBot failed (timeout after register.lingbot_timeout_min …)` | IndoorGS stopped it after the time limit. Raise `register.lingbot_timeout_min` (default 180) or split the section. |
+| `LingBot failed (exit code 1): … CUDA out of memory` | Same fixes as "killed" above. |
+| `LingBot input order differs from image name order` / `… images missing from LingBot input` | LingBot must see the frames in name (time) order. Leave only the extracted `f_*.jpg` files in `frames/` (remove copies or other images), then `indoorgs run <folder> --rerun poses`. |
+| `warning: LingBot saw only 32% of the image height …` | Portrait (or very wide) video: LingBot crops to 512×288, so its poses rest on a narrow band of each frame. Prefer `register.mode: two_pass` or `self` for that section. |
+| `… no poses_c2w … This is not LingBot-Map 2.0 infer.py output` / `intrinsics has N entries but poses_c2w has M` | Wrong LingBot version or an edited output folder. Update the `lingbot-map-v2` clone (LingBot-Map 2.0 `infer.py`) and run `--rerun poses`. |
+| `every LingBot pose was invalid (… nan/inf, … not a rotation): the run diverged` | LingBot lost track on every frame (very dark, blurred or one plain wall). Run again, or use `register.mode: two_pass` / `self`. A few dropped poses only give a warning; `report.html` shows how many. |
+| `warning: LingBot depth digest failed (…); poses kept` | A depth file is damaged or missing; registration still uses the poses, only `depth_planes` / `walls.depth_seed` are skipped. `--rerun poses` makes new output. |
+| `note: external poses changed since register ran -> register runs again` | LingBot output (or the `register.external_poses` folder) changed after registration, so registration is redone on the new poses. The old result is moved aside (`*_prev_*` / unfinished folders), not deleted. |
+
 ## Building assembly (merge, link)
 
 | Symptom | Fix |

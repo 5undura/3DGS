@@ -88,7 +88,7 @@ def settings(ctx: StageContext, r: dict | None = None) -> dict:
     """Settings stored in the done marker (notify on change). The python path is excluded (moving the venv gives the
     same result)."""
     rc = ctx.project.cfg.register
-    r = r or lb.resolve(ctx.project.cfg.tools)
+    r = r or lb.resolve(ctx.project.cfg.tools, ctx.project.root)
     return {"weights": r.get("weights"), "config": r.get("config"),
             "compile": lb.default_compile(rc.lingbot_compile), "args": [str(a) for a in rc.lingbot_args],
             "no_depth": not rc.lingbot_depth}
@@ -105,6 +105,31 @@ def check_order(man_names: list[str], frames: list[str]) -> str | None:
         i = next(k for k, (a, b) in enumerate(zip(seq, sorted(frames))) if a != b)
         return f"LingBot input order differs from image name order (#{i}: {seq[i]} != {sorted(frames)[i]})"
     return None
+
+
+# exit codes of a process killed by SIGKILL without our timeout: -9 (Popen, POSIX: e.g. the Linux OOM killer) or 137
+# (128 + 9, when a shell or wrapper passes it on)
+KILLED_CODES = (-9, 137)
+
+
+def failure_message(res, rc, section: str, n_frames: int) -> str:
+    """Why LingBot failed, with the next step. The timeout hint only when runner.run stopped it for
+    register.lingbot_timeout_min; a SIGKILL from anything else (most often the out-of-memory killer) says so."""
+    last = " / ".join(x for x in res.tail[-3:] if x.strip())
+    log = f"logs/{section}_poses_lingbot.log"
+    oom_line = any("out of memory" in x.lower() for x in res.tail[-20:])
+    if getattr(res, "timed_out", False):
+        return (f"LingBot failed (timeout after register.lingbot_timeout_min {rc.lingbot_timeout_min:g} min): "
+                f"{last[:400]} ({log}). Raise register.lingbot_timeout_min, or split the section")
+    if res.code in KILLED_CODES:
+        return (f"LingBot failed (killed by the system, exit code {res.code}: most likely out of memory (RAM or GPU)): "
+                f"{last[:400]} ({log}). Try fewer images in this section (extract.max_frames or split the section, "
+                f"now {n_frames}), close other GPU programs"
+                + (", or turn off register.lingbot_depth" if rc.lingbot_depth else ""))
+    why = f"exit code {res.code}"
+    hint = (". Out of GPU memory: try fewer images (extract.max_frames or split the section)"
+            + (", or register.lingbot_depth: false" if rc.lingbot_depth else "")) if oom_line else ""
+    return f"LingBot failed ({why}): {last[:400]} ({log}){hint}"
 
 
 class Poses(Stage):
@@ -154,7 +179,7 @@ class Poses(Stage):
         ncam = photo_camera_groups(p)
         if ncam > 1:                   # register would refuse these poses after the LingBot run: say so first
             return StageResult(False, multi_camera_message(ncam, rc.mode))
-        r = lb.resolve(ctx.project.cfg.tools)
+        r = lb.resolve(ctx.project.cfg.tools, ctx.project.root)
         if r["problems"]:
             return StageResult(False, "LingBot unavailable: " + "; ".join(r["problems"])
                                + ". Check with `indoorgs check`. To use a manual run, set register.external_poses")
@@ -169,6 +194,8 @@ class Poses(Stage):
                 ep, why = None, str(e)
             if ep is not None and why is None:
                 ctx.log(f"using existing LingBot output ({out}, {len(ep)} images)")
+                for note in xp.pose_notes(ep):
+                    ctx.log(note)
                 self._depth_store(ctx, out)
                 self._mark(out, frames, st, ep, 0.0, adopted=True)
                 return StageResult(True, f"existing output, {len(ep)} images", [out])
@@ -195,9 +222,7 @@ class Poses(Stage):
             return StageResult(False, "cancelled")
         if not res.ok:
             last = " / ".join(x for x in res.tail[-3:] if x.strip())
-            why = "timeout (register.lingbot_timeout_min)" if res.code == -9 else f"exit code {res.code}"
-            return StageResult(False, f"LingBot failed ({why}): {last[:400]} "
-                                      f"(logs/{ctx.section.name}_poses_lingbot.log)")
+            return StageResult(False, failure_message(res, rc, ctx.section.name, len(frames)))
         try:
             ep = xp.read_lingbot(out, frames_dir=p.frames)
         except xp.ExternalPoseError as e:
@@ -225,7 +250,7 @@ class Poses(Stage):
         try:
             ds = xp.read_lingbot_depth(out, stride=rc.lingbot_depth_stride, frames_dir=ctx.paths.frames, use_store=False)
             f = xp.write_depth_store(ds, out / xp.DEPTH_STORE)
-        except (xp.ExternalPoseError, OSError, ValueError) as e:
+        except (xp.ExternalPoseError, MemoryError, *xp.NPZ_ERRORS) as e:   # never fails the stage: poses still used
             ctx.log(f"warning: LingBot depth digest failed ({e}); poses kept, depth_planes / depth_seed unavailable")
             return ", no depth"
         mb = f.stat().st_size / 1e6

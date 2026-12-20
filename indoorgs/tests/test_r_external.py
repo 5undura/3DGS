@@ -135,8 +135,9 @@ def test_read_lingbot_status_and_errors(tmp_path):
         xp.read_lingbot(write_lingbot(tmp_path / "f", [nm[0]] * 12, R, C))
     bad = R.copy()
     bad[3] = bad[3] * 3.0
-    with pytest.raises(xp.ExternalPoseError, match="rotation"):
-        xp.read_lingbot(write_lingbot(tmp_path / "g", nm, bad, C))
+    # one non-rotation pose is dropped like a nan pose (12-20 review), not fatal
+    ep = xp.read_lingbot(write_lingbot(tmp_path / "g", nm, bad, C))
+    assert len(ep) == 11 and nm[3] not in ep.c2w and ep.info["invalid_dropped"] == 1
     # incomplete output is read as far as it goes with allow_incomplete
     d = write_lingbot(tmp_path / "h", nm, R, C, status="running")
     m = json.loads((d / "manifest.json").read_text())

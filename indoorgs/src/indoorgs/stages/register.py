@@ -571,6 +571,67 @@ def external_path(ctx) -> Path:
     return q if q.is_absolute() else ctx.project.root / q
 
 
+def ext_source_id(path: Path) -> str | None:
+    """Cheap identity of the external pose files (name, size, mtime of manifest.json, the npz files, poses.json or the
+    .json file). Same id = same poses without reading them; a different id only means "read and compare the
+    fingerprint". None if the path is missing."""
+    from ..colmap import external_poses as xp
+    p = Path(path)
+    try:
+        if p.is_file():
+            files = [p]
+        elif p.is_dir():
+            files = sorted(f for f in p.iterdir() if f.name in (xp.LINGBOT_MANIFEST, xp.POSE_JSON)
+                           or xp._NPZ_RE.match(f.name))
+        else:
+            return None
+        h = hashlib.sha1(str(p).encode())
+        for f in files:
+            stt = f.stat()
+            h.update(f"{f.name}:{stt.st_size}:{stt.st_mtime_ns}\n".encode())
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+_EXT_FP_CACHE: dict[tuple[str, str], str] = {}      # (path, source_id) -> fingerprint (GUI status polls is_done)
+
+
+def external_changed(ctx) -> str | None:
+    """Why a finished register.mode external result no longer matches the external poses it would read now (LingBot
+    rerun, a failed --rerun poses then a plain run, register.external_poses folder edited or pointed elsewhere), else
+    None. Unknown (old register.json without a fingerprint, poses unreadable right now) counts as unchanged: the
+    run itself reports unreadable poses."""
+    rc = ctx.project.cfg.register
+    if rc.mode != "external" or import_spec(ctx):
+        return None
+    path = ctx.paths.colmap / INFO
+    try:
+        info = schemas.read_json(path) if path.exists() else {}
+    except Exception:  # noqa: BLE001
+        return None
+    ex = info.get("external") if isinstance(info, dict) else None
+    if str(info.get("mode", "")).split("|")[0] != "external" or not isinstance(ex, dict) or not ex.get("fingerprint"):
+        return None
+    src = external_path(ctx)
+    sid = ext_source_id(src)
+    if sid is None:
+        return None
+    if sid == ex.get("source_id") and str(src) == ex.get("path"):
+        return None
+    fp = _EXT_FP_CACHE.get((str(src), sid))
+    if fp is None:
+        from ..colmap import external_poses as xp
+        try:
+            fp = xp.read_external(src, frames_dir=ctx.paths.frames).fingerprint()
+        except xp.ExternalPoseError:
+            return None
+        _EXT_FP_CACHE[(str(src), sid)] = fp
+    if fp != ex["fingerprint"]:
+        return f"external poses changed since register ran ({src})"
+    return None
+
+
 def _pass1_tag(path: Path, rc) -> str:
     """pass1.done content: priors.json fingerprint (+ pass-1 settings unless default -> same as old pass1.done)."""
     t = _priors_tag(path)
@@ -658,10 +719,25 @@ class Register(Stage):
                 rc.mode not in ("external", "self") and base in ("external", "self")) or (
                 rc.mode == "two_pass" and base == "anchored"):
             diff.append("mode")
-        return ", ".join(f"register.{d}" for d in diff) or None
+        out = ", ".join(f"register.{d}" for d in diff)
+        why = external_changed(ctx)
+        return ", ".join(x for x in (out, why) if x) or None
 
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.paths.data_model]
+
+    def is_done(self, ctx: StageContext) -> bool:
+        """Also not done when the external poses it was built from changed (external_changed): later stages would
+        otherwise keep training on the old poses. On --rerun run_all moves the old result aside itself."""
+        if not super().is_done(ctx):
+            return False
+        if getattr(ctx, "rerun", False):
+            return True
+        why = external_changed(ctx)
+        if why:
+            ctx.log(f"note: {why} -> register runs again (old results are moved aside, not deleted)")
+            return False
+        return True
 
     def prev_targets(self, ctx: StageContext) -> list[Path]:
         # Moving colmap/ whole would take priors.json too, so register outputs
@@ -2149,10 +2225,15 @@ class Register(Stage):
         E = pc.from_external(ep)
         priors = _read_priors(p.priors) if (rc.use_floorplan_prior and p.priors.exists()) else None
         tp = pc.teleports(E)
-        st: dict = {"source": ep.source, "path": str(external_path(ctx)), "poses": len(order), "frames": len(frames),
+        src = external_path(ctx)
+        st: dict = {"source": ep.source, "path": str(src), "poses": len(order), "frames": len(frames),
                     "input": {k: v for k, v in ep.info.items() if k in ("status", "input_wh", "image_wh", "aspect_cropped",
-                                                                     "keyframe_interval", "scene_scale", "license")},
-                    "teleports_in": tp["teleports"], "rot_jumps_in": tp["rot_jumps"]}
+                                                                     "keyframe_interval", "scene_scale", "license",
+                                                                     "nonfinite_dropped", "invalid_dropped",
+                                                                     "bad_K_dropped")},
+                    "teleports_in": tp["teleports"], "rot_jumps_in": tp["rot_jumps"],
+                    # what the finished register was built from: is_done redoes it when these poses change
+                    "fingerprint": ep.fingerprint(), "source_id": ext_source_id(src)}
         dbd = anchored.read_db(db)
         _, _, w, h, _ = dbd.camera
         ep.scale_K_to((int(w), int(h)))
