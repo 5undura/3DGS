@@ -1,9 +1,32 @@
 # Changelog
 
-All notable changes to IndoorGS. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, minor
-versions may change the project.yaml format (the changes are listed here).
+All notable changes to IndoorGS. Versions follow [Semantic Versioning](https://semver.org/). Before 1.0 any release,
+patch releases included, may change behaviour or the project.yaml format; what you have to do after updating is
+listed under "Upgrading" in that release.
 
 ## [Unreleased]
+
+## [0.2.1] - 2026-12-20
+
+### Upgrading from 0.2.0
+- Trust each project once: run `indoorgs check <project> --trust` (or answer y in the GUI / at `indoorgs run`).
+  Until then unattended runs (`indoorgs run` without a terminal, scripts, schedulers) stop with exit code 2.
+- `plan.json` is checked more strictly (duplicate, missing or numeric door ids, door width 0, true/false as a
+  number, an outline on one line). `check` and `run` then say "plan.json is invalid: <reason>. Fix it in the GUI
+  editor (Floor plan) or by hand" and nothing runs until it is fixed.
+- Hand placements made with 0.2.0: 0.2.0 wrote every `merged/layout.json` entry as `"source": "layout.json"`, so
+  merge cannot tell a hand-placed section from the others and says so once. Set the hand-placed entry's `"source"`
+  to `"manual"`, delete the other entries and run `indoorgs run <project> --rerun merge`.
+- `qa.json` from 0.2.0 has no `settings`: status, the report and the GUI say "QA was written by an older version";
+  the next `indoorgs run` re-checks it (only qa and report run). A `register.json` of `register.mode: external`
+  without a pose fingerprint gets one on the next run when the pose files are older than it, else register runs
+  again.
+- New `register.min_registered` (default 0.3): a new registration whose model used holds fewer than 30% of the
+  section's frames fails (with ways out) instead of going on; finished registrations are not re-judged. Set it to 0
+  for the 0.2.0 behaviour.
+- Training whose last export is below the requested step count now fails as "stopped early" (moved to
+  `*_failed_*`) even with exit code 0. With `train.extra_args --export-every N`, the expected last export is the
+  last multiple of N up to the step count (warned before training starts); use a divisor of the step count.
 
 ### Fixed: floor plan editor (12-20 review)
 - Captured rooms follow the plan: renaming a room (or replacing the plan) moves the id in every section's
@@ -28,10 +51,6 @@ versions may change the project.yaml format (the changes are listed here).
 - Rejected property values and clicks on a handle without a drag add no undo step (they cleared redo). Room ids are
   letters, digits, `_` and `-` (as `SpaceModel`); ids already in a saved plan stay accepted. `plan.json` rejects
   duplicate, missing or non-string door ids, floor outlines without area and box sizes that are not positive.
-
-## [0.2.1] - 2026-12-20
-
-- Docs: corrected result claims to match the evidence (README, TECH_REPORT_EN.md, TECH_REPORT.md).
 
 ### Fixed: LingBot path (fast registration, 12-20 review)
 - A finished `register.mode: external` result is no longer kept on old poses: `register.json` `external` records
@@ -223,6 +242,7 @@ versions may change the project.yaml format (the changes are listed here).
   for a small home, phone video (HEVC, rotation, variable frame rate, stabilization, HDR; untested items marked).
 
 ### Docs and messages (12-20)
+- Docs: corrected result claims to match the evidence (README, TECH_REPORT_EN.md, TECH_REPORT.md).
 - A section put beside the others without a floor plan: qa, merge and the docs no longer point to the GUI's
   position tool (it needs a plan); they say to change that section's `matrix_4x4` in `merged/layout.json`, set
   `"source": "manual"` and run `indoorgs run <project> --rerun merge`. With a plan the label is "Adjust position in

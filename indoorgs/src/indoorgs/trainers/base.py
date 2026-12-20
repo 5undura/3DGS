@@ -74,6 +74,7 @@ class TrainerAdapter:
     # named in the out-of-memory hint
     iters_option = ""
     interval_options: list[str] = []
+    export_every_option = ""            # option for the export interval (Brush --export-every); "" = exports at the end
     cap_option = ""
     width_option = ""
     # options of train.extra_args that finetune_command also uses, passed through to finetune

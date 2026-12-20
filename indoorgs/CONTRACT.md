@@ -683,3 +683,12 @@ GUI `/api/project` sections[] 에 `route_free`·`import_model` (길 대신 "이 
 - 개발 중 GPU 검증은 짧게(학습 5,000회). 긴 학습은 A가 한 번에 하나씩.
 - 커밋 작성자 5undura, 커밋 메시지에 서명 줄 없음. IndoorGS 작업은 `indoorgs` 브랜치.
 - 새 의존성은 `pyproject.toml`에 추가하고 이유를 커밋 메시지에 적는다. 시스템 설치(CUDA, VS 등)는 사용자에게 먼저 묻는다.
+
+## 외부 포즈와 학습 실행 (0.2.1)
+- register.json `external` (register `mode: external`): `fingerprint`(포즈 요약값), `source_id`(포즈 파일 이름·크기·수정 시각,
+  빠른 확인용), `input` 개수(`nonfinite_dropped`·`invalid_dropped`·`bad_K_dropped`). 0.2.0 이 쓴 register.json 에는 fingerprint 가
+  없음: 포즈 파일이 모두 register.json 보다 오래됐으면 `fingerprint_backfilled: true` 로 채우고 register 는 완료 유지, 하나라도
+  새것이면 register 를 다시 함. fingerprint 가 다르면 다시 함.
+- train run.json `last_export`: `--export-every N` 이 전체 스텝을 나누지 못할 때 학습기가 마지막으로 쓰는 스텝
+  (floor(전체/N)*N). 전체 스텝과 다를 때만 기록하고, 중간 멈춤 판단은 이 값과 비교함.
+

@@ -160,6 +160,9 @@ python -m pytest -q                         # ~1,250 tests with fake COLMAP / Br
 File formats and stage contracts: [CONTRACT_EN.md](CONTRACT_EN.md) (한국어 [CONTRACT.md](CONTRACT.md)). How to report problems and send changes:
 [CONTRIBUTING.md](CONTRIBUTING.md). Release notes: [CHANGELOG.md](CHANGELOG.md).
 
+**Upgrading** from an older version: read "Upgrading from …" at the top of the release in
+[CHANGELOG.md](CHANGELOG.md) (from 0.2.0: trust each project once with `indoorgs check <project> --trust`).
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). The local web UI bundles three.js 0.160.0 (MIT,

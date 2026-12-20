@@ -19,6 +19,34 @@ class SchemaError(ValueError):
     pass
 
 
+class PlanError(SchemaError):
+    """plan.json holds a value this version refuses (e.g. one 0.2.0 accepted): something the user fixes, not a bug."""
+
+
+PLAN_FIX_HINT = "Fix it in the GUI editor (Floor plan) or by hand"
+
+
+def plan_invalid_message(reason) -> str:
+    """The one message for an unreadable floor plan (check, run, stages)."""
+    return f"plan.json is invalid: {str(reason).rstrip('.')}. {PLAN_FIX_HINT}"
+
+
+def plan_problem(path) -> str | None:
+    """Why plan.json at path cannot be used (None: missing or fine). Read once by check and run before work starts."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    try:
+        load_plan(path)
+    except (SchemaError, OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        if isinstance(e, json.JSONDecodeError):
+            return f"not valid JSON ({e})"
+        return str(e)
+    except (KeyError, TypeError, AttributeError) as e:   # a field of the wrong kind the checks above miss
+        return f"unexpected content ({type(e).__name__}: {e})"
+    return None
+
+
 def _xy(v, where) -> tuple[float, float]:
     if not (isinstance(v, (list, tuple)) and len(v) == 2):
         raise SchemaError(f"{where}: must be two numbers [x, y]")
@@ -271,7 +299,13 @@ REPLACE_WAIT_S = 0.05
 
 
 def load_plan(path) -> Plan:
-    return parse_plan(read_json(path))
+    d = read_json(path)
+    try:
+        return parse_plan(d)
+    except PlanError:
+        raise
+    except SchemaError as e:                 # stages show it as "plan.json is invalid: …" (stages/base.py)
+        raise PlanError(str(e)) from e
 
 
 def load_path(path) -> CameraPath:

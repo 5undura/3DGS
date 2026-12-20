@@ -1241,6 +1241,9 @@ def run_blockers(p, section: str | None, until: str | None, no_disk_check: bool 
         return ""                                    # unknown section/stage: start() reports it
     if not todo:
         return ""
+    bad_plan = p.plan_problem()                     # e.g. a plan.json 0.2.0 accepted (same message as the CLI)
+    if bad_plan:
+        return "cannot run: " + bad_plan
     if any(st in ("walls", "merge") for _, st in todo):        # the stages that read the captured rooms
         secs = None if any(sec == "*" for sec, _ in todo) else {sec for sec, _ in todo}
         why = stale_scope(p, secs)

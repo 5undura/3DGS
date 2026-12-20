@@ -155,6 +155,27 @@ def edited_entries(d: dict) -> list[str]:
     return out
 
 
+LEGACY_LAYOUT_HINT = (
+    "merged/layout.json is from IndoorGS 0.2.0 (every entry \"source\": \"layout.json\", no \"written_sha1\"): "
+    "it no longer says which section was placed by hand, so all are kept as start placements and refined. If you "
+    "placed a section by hand, set that entry's \"source\" to \"manual\" (kept where it is), delete the other "
+    "entries (placed again automatically) and run `indoorgs run <project> --rerun merge`")
+
+
+def legacy_layout_hint(d) -> str | None:
+    """LEGACY_LAYOUT_HINT when every layout.json entry is a 0.2.0 read-back ("source": "layout.json*" without
+    written_sha1): 0.2.0 wrote hand placements and automatic ones the same way, so 0.2.1 cannot tell them apart
+    (upgrade review 12-20). None otherwise; once this merge has written the file, the entries carry written_sha1."""
+    sec = (d or {}).get("sections") if isinstance(d, dict) else None
+    if not isinstance(sec, dict) or not sec:
+        return None
+    for e in sec.values():
+        if not (isinstance(e, dict) and str(e.get("source", "")).startswith("layout.json")
+                and not e.get("written_sha1")):
+            return None
+    return LEGACY_LAYOUT_HINT
+
+
 def read_layout(path: Path, names: list[str], info: dict | None = None,
                 identity: dict | None = None) -> tuple[dict[str, np.ndarray], list[str]]:
     """{section: 4x4}, notes. Format in the module docstring.
@@ -221,6 +242,9 @@ def read_layout(path: Path, names: list[str], info: dict | None = None,
         if "unity_fix_4x4" in e:
             notes.append(f"{n}: unity_fix_4x4 not applied (correction applied separately in Unity coordinates)")
     notes.insert(0, f"input layout format: {fmt}")
+    hint = legacy_layout_hint(d) if fmt == "indoorgs" else None
+    if hint:
+        notes.insert(1, hint)
     return out, notes
 
 
@@ -2152,6 +2176,8 @@ class Merge(Stage):
                 user_layout, layout_input = convert_input_layout(pr, user_layout, plan_any, secmap, ctx.log)
             except (ValueError, KeyError) as e:
                 return StageResult(False, f"merged/layout.json read failed: {e}")
+            if LEGACY_LAYOUT_HINT in notes:
+                ctx.log("note: " + LEGACY_LAYOUT_HINT)
             if layout_input:
                 tp = layout_input.get("to_plan") or {}
                 notes.append(f"layout_v4 conversion: up axis {layout_input.get('axes_applied') or 'unchanged'}, plan fit "

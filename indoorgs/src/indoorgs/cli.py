@@ -393,7 +393,10 @@ def cmd_check(a) -> int:
         if not ok:
             problems.append(f"video of {sec.name}")
         print(f"video {sec.name:12}: {'ok' if ok else why}  {sec.video}")
-    print(f"space (plan.json): {'ok' if p.has_space else 'missing (space features off)'}")
+    bad_plan = p.plan_problem()
+    if bad_plan:
+        problems.append("plan.json")
+    print(f"space (plan.json): {bad_plan or ('ok' if p.has_space else 'missing (space features off)')}")
     from . import gpu
     vram = gpu.detect_vram_gb()
     used = gpu.resolve(p.cfg.gpu_profile, vram_gb=vram)
@@ -571,7 +574,7 @@ def cmd_status(a) -> int:
 def qa_status_lines(p: Project) -> list[str]:
     """Last lines of `indoorgs status`: one-line qa verdict (same freshness rule as the qa stage), the failed checks
     in plain words with their fix, and where the report is."""
-    from .stages.qa import gate_info, qa_state
+    from .stages.qa import QA_OLD_VERSION, gate_info, qa_state
     folder = shell_path(p.root)
     q = qa_state(p)
     st, rec = q["state"], q["rec"]
@@ -580,6 +583,8 @@ def qa_status_lines(p: Project) -> list[str]:
         out.append("qa: off (project.yaml qa.enabled: false)")
     elif st == "none":
         out.append("qa: not run yet (it runs at the end of `indoorgs run`)")
+    elif st == "stale" and q.get("legacy"):
+        out.append(f"qa: {QA_OLD_VERSION} - run `indoorgs run {folder}`")
     elif st == "stale":
         out.append(f"qa: out of date (the final PLY, its inputs or the qa settings changed since) - run "
                    f"`indoorgs run {folder}` to re-check")
@@ -661,6 +666,11 @@ def cmd_run(a) -> int:
     if not confirm_trust(p, a):
         print(f"not run: this project's program paths are not confirmed on this PC. Check them above, then "
               f"`indoorgs run {shell_path(a.folder)} --trust` (or run it from a terminal to answer y/N)", file=sys.stderr)
+        return 2
+    bad_plan = p.plan_problem()       # e.g. a plan.json 0.2.0 accepted: say so once instead of failing at prior
+    if bad_plan:
+        print(f"cannot run: {bad_plan}", file=sys.stderr)
+        print(f"  then `indoorgs check {shell_path(a.folder)}`", file=sys.stderr)
         return 2
     todo = _todo(p, a.section, a.until)
     rerun = getattr(a, "rerun", None)

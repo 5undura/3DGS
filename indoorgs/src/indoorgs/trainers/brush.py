@@ -55,6 +55,7 @@ class Brush(TrainerAdapter):
     finetune_unsupported = ""
     iters_option = "--total-steps"
     interval_options = ["--export-every", "--eval-every"]   # both set to the iteration count in command()
+    export_every_option = "--export-every"
     cap_option = "--max-splats"
     width_option = "--max-resolution"
     finetune_passthrough = ["--sh-degree", "--max-resolution"]   # finetune_command uses both

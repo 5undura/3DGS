@@ -248,7 +248,8 @@ def evaluate(pr, ply: Path) -> dict:
 def qa_state(pr) -> dict:
     """What the report / status / GUI show about qa: {state, rec, ok, failed, matches}.
     state: off (qa.enabled false) | none (no qa.json) | stale (Qa.is_done is False: the final PLY, its inputs or
-    the qa settings changed since) | current."""
+    the qa settings changed since) | current. legacy: stale only because an older version wrote qa.json
+    (QA_OLD_VERSION)."""
     from .base import StageContext
     if not pr.cfg.qa.enabled:
         return {"state": "off", "rec": None, "failed": [], "ok": None, "matches": True}
@@ -260,8 +261,15 @@ def qa_state(pr) -> dict:
         return {"state": "none", "rec": None, "failed": [], "ok": None, "matches": True}
     fresh = Qa().is_done(StageContext(pr, None, None, lambda m: None))
     gates = rec.get("gates") if isinstance(rec.get("gates"), dict) else {}
+    # qa.json from 0.2.0 has no "settings": stale only for that reason (upgrade review 12-20: it read as if the
+    # final PLY had changed)
+    legacy = not fresh and "settings" not in rec and Qa.files_fresh(pr)
     return {"state": "current" if fresh else "stale", "rec": rec, "ok": bool(rec.get("ok")),
-            "failed": [k for k, v in gates.items() if not v], "matches": same_ply(pr, rec.get("ply"), pr.final_ply())}
+            "failed": [k for k, v in gates.items() if not v], "matches": same_ply(pr, rec.get("ply"), pr.final_ply()),
+            "legacy": legacy}
+
+
+QA_OLD_VERSION = "QA was written by an older version; the next run re-checks it (only qa and report run)"
 
 
 def _placement(pr, res: dict) -> None:
@@ -299,14 +307,19 @@ class Qa(Stage):
     def outputs(self, ctx: StageContext) -> list[Path]:
         return [ctx.project.qa_json]
 
-    def is_done(self, ctx: StageContext) -> bool:
-        pr = ctx.project
+    @staticmethod
+    def files_fresh(pr) -> bool:
+        """qa.json is newer than the final PLY and the other files the gates read (the time half of is_done)."""
         ply = pr.final_ply()
         if not (pr.qa_json.exists() and ply.exists()):
             return False
         t = pr.qa_json.stat().st_mtime
         # review 12-19: link.json, layout.json, holdout.json (and the plan's doors) feed the gates too
-        if any(t < f.stat().st_mtime for f in [ply, *qa_inputs(pr)] if f.exists()):
+        return not any(t < f.stat().st_mtime for f in [ply, *qa_inputs(pr)] if f.exists())
+
+    def is_done(self, ctx: StageContext) -> bool:
+        pr = ctx.project
+        if not self.files_fresh(pr):
             return False
         try:
             rec = schemas.read_json(pr.qa_json)

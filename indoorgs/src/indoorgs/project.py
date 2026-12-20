@@ -145,6 +145,12 @@ class Project:
     def has_space(self) -> bool:
         return self.plan_json.exists()
 
+    def plan_problem(self) -> str | None:
+        """'plan.json is invalid: <reason>. Fix it …' when plan.json exists but cannot be used, else None."""
+        from . import schemas
+        why = schemas.plan_problem(self.plan_json)
+        return schemas.plan_invalid_message(why) if why else None
+
     def section(self, name: str) -> SectionPaths:
         names = [s.name for s in self.cfg.sections]
         if name not in names:
@@ -182,10 +188,11 @@ class Project:
         """Check section capture scope (project.yaml rooms, scope.json): rooms not in the floor plan, conflicting entries."""
         from . import schemas, scope
         out = []
+        unreadable = False
         try:
             plan = schemas.load_plan(self.plan_json) if self.has_space else None
-        except Exception:  # noqa: BLE001  (floor plan errors are reported elsewhere)
-            plan = None
+        except Exception:  # noqa: BLE001  (floor plan errors are reported elsewhere: check, run, plan_problem)
+            plan, unreadable = None, True
         for s, sp in self.sections():
             try:
                 rooms, origin = scope.manual_rooms(s, sp)
@@ -195,7 +202,8 @@ class Project:
             if not rooms:
                 continue
             if plan is None:
-                out.append(f"section {s.name}: capture scope ({origin}) {rooms} set but no plan.json; ignored")
+                why = "plan.json unreadable (see the plan.json message)" if unreadable else "no plan.json"
+                out.append(f"section {s.name}: capture scope ({origin}) {rooms} set but {why}; ignored")
                 continue
             _, bad = scope.check_rooms(plan, rooms)
             if bad:

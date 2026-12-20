@@ -51,10 +51,12 @@ def _sha256(f: Path) -> str:
     return h.hexdigest()
 
 
-def _template_line(cfg, root: Path | None) -> str | None:
+def _template_line(cfg, root: Path | None, content_only: bool = False) -> str | None:
     """The training_config.json train.lichtfeld_overrides would build on when train.lichtfeld_template is not set:
     stages/train.py adopts the newest one under sections/*/train/lichtfeld_*, which a received project can ship. Its
-    path and sha256 are part of what the user confirms (only when overrides are set and the trainer is LichtFeld)."""
+    path and sha256 are shown to the user (only when overrides are set and the trainer is LichtFeld). content_only
+    (the trust fingerprint): the sha256 values alone, so a later training that writes an identical template into a
+    newer lichtfeld_* folder does not make the project ask again (upgrade review 12-20)."""
     t = getattr(cfg, "train", None)
     if root is None or t is None or getattr(t, "trainer", None) != "lichtfeld" or not getattr(t, "lichtfeld_overrides", None) \
             or getattr(t, "lichtfeld_template", None):
@@ -68,6 +70,8 @@ def _template_line(cfg, root: Path | None) -> str | None:
     if not files:
         return None
     try:
+        if content_only:
+            return "; ".join(sorted({f"sha256 {_sha256(f)}" for f in files}))
         return "; ".join(f"{f} (sha256 {_sha256(f)[:16]})" for f in files)
     except OSError:
         return "; ".join(map(str, files))
@@ -116,9 +120,10 @@ def shipped_programs(cfg, root: Path) -> dict[str, str]:
     return out
 
 
-def program_paths(cfg, root: Path | None = None) -> dict[str, str]:
+def program_paths(cfg, root: Path | None = None, content_only: bool = False) -> dict[str, str]:
     """Program paths and argument lists this project sets (the plain default `python` is not a path and is left out).
-    root: project folder, for project-relative entries (train.lichtfeld_template)."""
+    root: project folder, for project-relative entries (train.lichtfeld_template). content_only: the automatic
+    LichtFeld template by its content hash alone (fingerprint)."""
     t = cfg.tools
     out = {}
     for k in TOOL_FIELDS:
@@ -133,14 +138,14 @@ def program_paths(cfg, root: Path | None = None) -> dict[str, str]:
             if k == "lichtfeld_template" and root is not None and not Path(v).is_absolute():
                 v = f"{v} (= {Path(root) / v})"
             out[f"{sec}.{k}"] = v
-    auto = _template_line(cfg, root)
+    auto = _template_line(cfg, root, content_only)
     if auto:
         out["train.lichtfeld_template (auto)"] = auto
     return out
 
 
 def fingerprint(root: Path, cfg) -> str:
-    data = json.dumps(program_paths(cfg, root), sort_keys=True, ensure_ascii=False)
+    data = json.dumps(program_paths(cfg, root, content_only=True), sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 

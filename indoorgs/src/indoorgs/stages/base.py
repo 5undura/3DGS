@@ -10,6 +10,7 @@ from typing import Callable, Literal
 
 from ..project import Project, SectionPaths
 from ..config import Section
+from .. import schemas
 
 
 def settings_record(cfg, prefix: str, skip: tuple[str, ...] = ()) -> dict:
@@ -368,6 +369,8 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
             res = StageResult(False, f"{st.name}: not implemented yet")
         except Cancelled:          # not restored: the next plain run redoes the stage the user asked to rerun
             raise
+        except schemas.PlanError as e:     # a plan.json 0.2.0 accepted and this version refuses: not a bug
+            res = StageResult(False, schemas.plan_invalid_message(e))
         except Exception as e:  # noqa: BLE001 - a bug in one stage must not stop the other sections (docstring)
             import traceback
             for line in traceback.format_exc().rstrip().splitlines():

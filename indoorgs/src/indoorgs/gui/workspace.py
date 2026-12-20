@@ -478,12 +478,15 @@ def qa_notices(project) -> list[dict]:
     """Quality check of the final file in plain words: one notice per failed check with its fix, or one that the
     check is out of date (same rule as the qa stage, Qa.is_done)."""
     from ..cli import shell_path
-    from ..stages.qa import gate_info, qa_state
+    from ..stages.qa import QA_OLD_VERSION, gate_info, qa_state
     try:
         q = qa_state(project)
     except Exception:  # noqa: BLE001
         return []
     folder = shell_path(project.root)
+    if q["state"] == "stale" and q.get("legacy"):
+        return [{"level": "info", "section": "project", "kind": "qa",
+                 "text": f"{QA_OLD_VERSION}. Run `indoorgs run {folder}` or Build."}]
     if q["state"] == "stale":
         return [{"level": "warn", "section": "project", "kind": "qa",
                  "text": f"Quality check is out of date (the final file changed since). Run `indoorgs run {folder}` "

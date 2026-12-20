@@ -139,6 +139,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import shutil
 import sqlite3
 import struct
@@ -571,19 +572,25 @@ def external_path(ctx) -> Path:
     return q if q.is_absolute() else ctx.project.root / q
 
 
+def _ext_source_files(p: Path) -> list[Path] | None:
+    """The external pose files register reads (manifest.json, the npz files, poses.json, or the .json file itself).
+    None if the path is missing. OSError passes through."""
+    from ..colmap import external_poses as xp
+    if p.is_file():
+        return [p]
+    if p.is_dir():
+        return sorted(f for f in p.iterdir() if f.name in (xp.LINGBOT_MANIFEST, xp.POSE_JSON) or xp._NPZ_RE.match(f.name))
+    return None
+
+
 def ext_source_id(path: Path) -> str | None:
     """Cheap identity of the external pose files (name, size, mtime of manifest.json, the npz files, poses.json or the
     .json file). Same id = same poses without reading them; a different id only means "read and compare the
     fingerprint". None if the path is missing."""
-    from ..colmap import external_poses as xp
     p = Path(path)
     try:
-        if p.is_file():
-            files = [p]
-        elif p.is_dir():
-            files = sorted(f for f in p.iterdir() if f.name in (xp.LINGBOT_MANIFEST, xp.POSE_JSON)
-                           or xp._NPZ_RE.match(f.name))
-        else:
+        files = _ext_source_files(p)
+        if files is None:
             return None
         h = hashlib.sha1(str(p).encode())
         for f in files:
@@ -600,8 +607,8 @@ _EXT_FP_CACHE: dict[tuple[str, str], str] = {}      # (path, source_id) -> finge
 def external_changed(ctx) -> str | None:
     """Why a finished register.mode external result no longer matches the external poses it would read now (LingBot
     rerun, a failed --rerun poses then a plain run, register.external_poses folder edited or pointed elsewhere), else
-    None. Unknown (old register.json without a fingerprint, poses unreadable right now) counts as unchanged: the
-    run itself reports unreadable poses."""
+    None. Old register.json without a fingerprint: _backfill_external. Poses unreadable right now count as
+    unchanged: the run itself reports unreadable poses."""
     rc = ctx.project.cfg.register
     if rc.mode != "external" or import_spec(ctx):
         return None
@@ -611,8 +618,10 @@ def external_changed(ctx) -> str | None:
     except Exception:  # noqa: BLE001
         return None
     ex = info.get("external") if isinstance(info, dict) else None
-    if str(info.get("mode", "")).split("|")[0] != "external" or not isinstance(ex, dict) or not ex.get("fingerprint"):
+    if str(info.get("mode", "")).split("|")[0] != "external" or not isinstance(ex, dict):
         return None
+    if not ex.get("fingerprint"):
+        return _backfill_external(ctx, path, info, ex)
     src = external_path(ctx)
     sid = ext_source_id(src)
     if sid is None:
@@ -629,6 +638,42 @@ def external_changed(ctx) -> str | None:
         _EXT_FP_CACHE[(str(src), sid)] = fp
     if fp != ex["fingerprint"]:
         return f"external poses changed since register ran ({src})"
+    return None
+
+
+def _backfill_external(ctx, path: Path, info: dict, ex: dict) -> str | None:
+    """register.json from 0.2.0 has no external.fingerprint (upgrade review 12-20: it counted as unchanged forever).
+    Pose files all older than register.json: the poses it was built from -> record their fingerprint now (register.json
+    keeps its modification time) and treat as unchanged. Any newer: changed (register runs again)."""
+    src = external_path(ctx)
+    try:
+        files = _ext_source_files(src)
+        if not files:
+            return None                               # missing poses: the run itself reports them
+        done_ns = path.stat().st_mtime_ns
+        newer = [f.name for f in files if f.stat().st_mtime_ns > done_ns]
+    except OSError:
+        return None
+    if newer:
+        return (f"external poses changed since register ran ({src}: {', '.join(newer[:3])}"
+                f"{' …' if len(newer) > 3 else ''} newer than register.json, which an older version wrote without "
+                "a pose fingerprint)")
+    from ..colmap import external_poses as xp
+    try:
+        fp = xp.read_external(src, frames_dir=ctx.paths.frames).fingerprint()
+    except xp.ExternalPoseError:
+        return None
+    sid = ext_source_id(src)
+    ex.update({"fingerprint": fp, "source_id": sid, "fingerprint_backfilled": True})
+    ex.setdefault("path", str(src))
+    try:
+        stt = path.stat()
+        schemas.write_json(path, info)
+        os.utime(path, ns=(stt.st_atime_ns, stt.st_mtime_ns))   # later stages compare times with register.json
+    except OSError:
+        pass
+    if sid:
+        _EXT_FP_CACHE[(str(src), sid)] = fp
     return None
 
 

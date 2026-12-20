@@ -682,3 +682,12 @@ GUI `/api/project` sections[] carry `route_free`·`import_model` (instead of a r
 - Never guess external tool option names. Check them with `--help`/`-h` and write the checked version in a code comment.
 - Keep GPU checks during development short (5,000 training iterations). Long training runs go one at a time.
 - Add new dependencies to `pyproject.toml` and give the reason in the commit message. Discuss system installs (CUDA, Visual Studio, etc.) with the maintainers first; contributors' machines are not changed silently.
+
+## External poses and training runs (0.2.1)
+- register.json `external` (register `mode: external`): `fingerprint` (poses digest), `source_id` (name/size/mtime of the
+  pose files, cheap check), `input` counts (`nonfinite_dropped`, `invalid_dropped`, `bad_K_dropped`). A register.json written
+  by 0.2.0 has no fingerprint: if every pose file is older than register.json it is filled in with
+  `fingerprint_backfilled: true` (register stays done); if any is newer, register runs again. Different fingerprint = redo.
+- train run.json `last_export`: the last export step the trainer will write when `--export-every N` does not divide the step
+  count (floor(total/N)*N). Written only when it differs from the step count; the stopped-early check compares against it.
+

@@ -186,6 +186,26 @@ def align_intervals(ad, cmd: list, extra: list, preset_iters: int, log=lambda m:
     return cmd
 
 
+def last_export(ad, cmd: list, iters: int) -> tuple[int, str | None]:
+    """(iteration of the last export the command asks for, warning or None). With an export interval N that does not
+    divide the step count (train.extra_args --export-every N), the last export is at floor(iters / N) * N: that is
+    the finished result, not "stopped early" (upgrade review 12-20)."""
+    raw = cmd_value(cmd, getattr(ad, "export_every_option", ""))
+    try:
+        every = int(raw) if raw is not None else 0
+    except ValueError:
+        return iters, None
+    if every <= 0 or iters % every == 0:
+        return iters, None
+    last = (iters // every) * every
+    opt = ad.export_every_option
+    if last == 0:
+        return iters, (f"{opt} {every} is more than the {iters} training steps: the trainer may write no export at "
+                       f"all. Set {opt} to {iters} (or a divisor of it) in train.extra_args")
+    return last, (f"{opt} {every} does not divide the {iters} training steps: the last export is at step {last}, so "
+                  f"steps {last + 1}-{iters} are not in the result. Use a divisor of {iters} in train.extra_args")
+
+
 def oom_hint(ad, lines, cap, width) -> str:
     """' - looks like the GPU ran out of memory ...' when the trainer output says so, else ''."""
     from ..trainers.base import looks_oom
@@ -494,20 +514,26 @@ class Train(Stage):
             iters = int(cmd_value(cmd, ad.iters_option) or preset.iters)
         except ValueError:
             iters = preset.iters
+        want, why = last_export(ad, cmd, iters)
+        if why:
+            ctx.log("warning: train.extra_args: " + why)
         rec = {"version": schemas.VERSION, "settings": self.settings(ctx), "input_model": self.input_identity(ctx),
                "eval_split": es, "iters": iters, "gpu": ginfo, "trainer": trainer, "lichtfeld_overrides": lfo,
                "command": [str(c) for c in cmd]}
+        if want != iters:
+            rec["last_export"] = want
         schemas.write_json(run / RUN_JSON, rec)
         r = runner.run(cmd, log_file=run / "train_log.txt")
         result = ad.find_result(run)
         from ..trainers.base import result_iteration
         n = result_iteration(result)
-        early = r.ok and result is not None and n is not None and n < iters
+        early = r.ok and result is not None and n is not None and n < want
         if not r.ok or result is None or early:
             tail = " / ".join(r.tail[-3:])
             hint = oom_hint(ad, r.tail, ginfo.get("max_splats"), ginfo.get("max_resolution"))
             if early:
-                head = f"training stopped early at iteration {n} of {iters} (exit code 0, last export {result.name})"
+                head = (f"training stopped early at iteration {n} of {iters} (exit code 0, last export {result.name}"
+                        + (f", expected {want}" if want != iters else "") + ")")
             else:
                 head = f"training failed (code {r.code}, PLY {'present' if result else 'missing'}): {tail}"
             return StageResult(False, f"{head}{hint} -> {self._aside(ctx, run)}")
@@ -542,7 +568,7 @@ class Train(Stage):
         result = ad.find_result(run)
         if result is None:
             return None, f"no {ad.name} export in the folder"
-        it, want = result_iteration(result), rec.get("iters")
+        it, want = result_iteration(result), rec.get("last_export", rec.get("iters"))
         if it is not None and isinstance(want, int) and it < want:
             return None, f"export stopped at iteration {it} of {want}"
         diff = settings_diff(rec.get("settings"), self.settings(ctx)) if "settings" in rec else "no settings record"

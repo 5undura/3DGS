@@ -363,6 +363,10 @@ def summary(project, data: dict) -> dict:
                 else "the final file, its inputs or the qa settings changed since")
         banner = (f'<p class="banner" role="status">⚠ QA is out of date ({what}) — run '
                   f"<code>indoorgs run {_e(folder)}</code> to re-check.</p>")
+        if qs.get("legacy") and qs.get("matches", True):
+            from .qa import QA_OLD_VERSION
+            banner = (f'<p class="banner" role="status">⚠ {_e(QA_OLD_VERSION)} — <code>indoorgs run '
+                      f"{_e(folder)}</code>.</p>")
     elif qs.get("failed"):
         n = len(qs["failed"])
         v, cls, why = "Failed", "v-bad", f"{n} of {len(gates)} checks failed. See how to fix each below."
