@@ -5,6 +5,30 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Fixed: floor plan editor (12-20 review)
+- Captured rooms follow the plan: renaming a room (or replacing the plan) moves the id in every section's
+  `scope.json`, and a deleted room is dropped from it (the page says which sections lost captured rooms; rooms set in
+  `project.yaml` are reported, not written). Build stops early when a section's captured rooms are all missing from
+  the plan, instead of failing in the walls stage.
+- Two tabs no longer overwrite each other silently: `GET /api/plan` and `GET /api/sections/<s>/path` answer an
+  `X-IndoorGS-Rev` revision, the GUI sends it back on save, and a file changed elsewhere answers 409; the page stops
+  saving and offers a reload. Callers that send no revision are not checked.
+- Deleting every room now saves: `plan.json` is moved aside to `floorplan/plan_skip.json` (`plan_skip_2.json`, …; never
+  deleted) through `POST /api/plan/clear`, and the project goes on without a floor plan.
+- Undo / redo keep the route of the section the step belongs to (redo lost a route drawn in another section).
+- Adjust position: `manual_offset.json` keeps keys it does not edit (e.g. `scale`) and its values (stored to 1 mm /
+  0.001°, rounded only on screen); saving without a change does not rewrite the file.
+- Doors relink to the rooms whose walls are within 0.3 m after a door drag and after rooms are added, moved, resized,
+  turned or deleted; the checks warn about a door that joins one room while another room's wall is there too.
+- Moving a room snaps the move to 0.1 m steps, not the room centre to the grid; hold Alt for no snap.
+- Edits refused while a build ran (in the GUI or `indoorgs run` in a terminal) are saved when it ends.
+- The example-project notice no longer covers the draft review's Replace / Add / Cancel buttons.
+- Keyboard: rooms and doors are rows in the Layers list (Tab, Enter selects); arrow keys move the selected room or door
+  (0.1 m, Shift 1 m), Delete removes it.
+- Rejected property values and clicks on a handle without a drag add no undo step (they cleared redo). Room ids are
+  letters, digits, `_` and `-` (as `SpaceModel`); ids already in a saved plan stay accepted. `plan.json` rejects
+  duplicate, missing or non-string door ids, floor outlines without area and box sizes that are not positive.
+
 ## [0.2.1] - 2026-12-20
 
 - Docs: corrected result claims to match the evidence (README, TECH_REPORT_EN.md, TECH_REPORT.md).

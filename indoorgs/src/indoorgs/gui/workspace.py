@@ -631,7 +631,9 @@ def read_offset(sp) -> dict:
 
 
 def write_offset(sp, data: dict) -> dict:
-    """Written rounded to 0.1 m / 1°. WorkspaceError if invalid."""
+    """Save dx, dy, yaw_deg, pivot (kept as given, to 1 mm / 0.001°: the page rounds only what it shows). Other keys
+    of an existing file (e.g. a hand-set "scale") are kept, and an unchanged file is not rewritten (its time tells
+    the notices whether merge ran since). "changed" in the answer. WorkspaceError if invalid."""
     try:
         dx, dy, yaw = (float(data.get(k, 0.0)) for k in ("dx", "dy", "yaw_deg"))
         piv = [float(v) for v in (data.get("pivot") or [0.0, 0.0])]
@@ -642,11 +644,20 @@ def write_offset(sp, data: dict) -> dict:
     if abs(dx) > OFFSET_MAX_M or abs(dy) > OFFSET_MAX_M:
         raise WorkspaceError(f"move is limited to {OFFSET_MAX_M:g} m")
     yaw = ((yaw + 180.0) % 360.0) - 180.0
-    out = {"version": schemas.VERSION, "dx": round(dx, 1) + 0.0, "dy": round(dy, 1) + 0.0, "yaw_deg": round(yaw) + 0.0,
-           "pivot": [round(v, 3) for v in piv]}
+    f = sp.root / OFFSET_FILE
+    try:
+        old = schemas.read_json(f) if f.exists() else None
+    except (OSError, ValueError):
+        old = None                                   # damaged: replaced by the values just given
+    old = old if isinstance(old, dict) else None
+    vals = {"dx": round(dx, 3) + 0.0, "dy": round(dy, 3) + 0.0, "yaw_deg": round(yaw, 3) + 0.0,
+            "pivot": [round(v, 3) + 0.0 for v in piv]}
+    out = {"version": schemas.VERSION} | (old or {}) | vals
+    if old is not None and out == ({"version": schemas.VERSION} | old):
+        return vals | {"changed": False}
     sp.root.mkdir(parents=True, exist_ok=True)
-    schemas.write_json(sp.root / OFFSET_FILE, out)
-    return out
+    schemas.write_json(f, out)
+    return vals | {"changed": True}
 
 
 # ---------- result PLYs ----------

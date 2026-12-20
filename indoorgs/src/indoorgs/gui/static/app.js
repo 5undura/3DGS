@@ -162,6 +162,16 @@ app.renderLayers = () => {
       <span class="sw" style="background:var(--cv-room)"></span>
       <span class="nm">Floor plan<small>${E.model.rooms.length ? `${E.model.rooms.length} rooms · ${E.model.doors.length} doors` : 'None yet (optional)'}${app.project.has_plan_image ? ' · image' : ''}</small></span>
     </div>`;
+  // rooms and doors as rows: Tab reaches them, Enter selects, then arrows move and Delete removes (review 12-20)
+  const objRows = [...E.model.rooms.map(r => ['room', r]), ...E.model.doors.map(d => ['door', d])];
+  if (objRows.length) {
+    h += `<div class="objrows" role="group" aria-label="Rooms and doors">${objRows.map(([t, o]) => {
+      const on = E.sel?.obj === o, key = `${t}:${o.id}`;
+      const label = t === 'room' ? (o.name ? `${o.name} (${o.id})` : o.id) : `${o.id} · ${o.rooms.join(' / ') || 'no rooms'}`;
+      return `<div class="layer obj ${on ? 'sel' : ''}" data-obj="${esc(key)}" role="button" tabindex="0" aria-pressed="${on}" aria-label="${t === 'room' ? 'Room' : 'Door'} ${esc(label)}">
+        <span class="sw ${t}"></span><span class="nm">${esc(label)}</span></div>`;
+    }).join('')}</div>`;
+  }
   h += secs.map(s => {
     const vis = E.vis.secs[s.name] !== false, sel = E.sec === s.name && !selPlan, d = E.paths[s.name];
     const sub = demoGap(s) ? '<small>Example: no video</small>'
@@ -179,7 +189,7 @@ app.renderLayers = () => {
   const fa = document.activeElement, box = $('#layers');
   let want = null;
   if (focusRow != null) { want = ['row', focusRow]; focusRow = null; }
-  else if (box.contains(fa)) want = ['row', 'eye', 'layer'].map(k => [k, fa.dataset[k]]).find(([, v]) => v != null) || null;
+  else if (box.contains(fa)) want = ['row', 'eye', 'layer', 'obj'].map(k => [k, fa.dataset[k]]).find(([, v]) => v != null) || null;
   box.innerHTML = h;
   if (want) [...box.querySelectorAll(`[data-${want[0]}]`)].find(x => x.dataset[want[0]] === want[1])?.focus();
   const pick = n => { if (n === 'plan') E.select('plan', null); else { E.sel = null; app.selectSection(n); } };
@@ -190,6 +200,17 @@ app.renderLayers = () => {
       e.preventDefault(); e.stopPropagation();
       const n = el.dataset.layer; pick(n);
       requestAnimationFrame(() => [...$('#layers').querySelectorAll('.layer')].find(x => x.dataset.layer === n)?.focus());
+    };
+  });
+  const objOf = key => { const i = key.indexOf(':'), t = key.slice(0, i), id = key.slice(i + 1); return [t, (t === 'room' ? E.model.rooms : E.model.doors).find(o => o.id === id)]; };
+  $('#layers').querySelectorAll('[data-obj]').forEach(el => {
+    const pickObj = () => { const [t, o] = objOf(el.dataset.obj); if (o) { if (app.view !== 'plan') setView('plan'); E.select(t, o); } };
+    el.onclick = pickObj;
+    el.onkeydown = e => {
+      if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault(); e.stopPropagation();
+      const k = el.dataset.obj; pickObj();
+      requestAnimationFrame(() => [...$('#layers').querySelectorAll('[data-obj]')].find(x => x.dataset.obj === k)?.focus());
     };
   });
   $('#layers').querySelectorAll('[data-eye]').forEach(b => b.onclick = () => {
@@ -634,12 +655,14 @@ async function pollStatus() {
   }
   if (st.root && app.project && st.root !== app.project.root) { showStaleTab(); return; }
   try {
-    const was = app.runState?.running;
+    const was = app.runState?.running, wasBusy = app.runState?.busy;
     app.status = st; app.runState = rs;
     if (rs.running && Date.now() - etaT > 30000) { etaT = Date.now(); api('/api/run/plan' + (rs.section ? `?section=${encodeURIComponent(rs.section)}` : '')).then(p => { eta = p.minutes; renderRun(); }).catch(() => {}); }
     if (!rs.running) { eta = null; etaT = 0; }
     renderRun();
     if (was && !rs.running) { toast(rs.ok ? 'Build finished' : 'The build stopped. See Notices.', rs.ok ? 'ok' : true); app.editor.resetCams?.(); await reloadProject(app.editor.sec); }
+    // edits refused while a build ran (here or `indoorgs run` in a terminal) are saved once it ends (review 12-20)
+    if (!rs.busy && (was || wasBusy || app.editor.retryAfterRun)) app.editor.runEnded();
     app.renderLayers();
     if ($('#dlg-run').open) refreshRunDialog(st, rs);
   } catch (e) { console.error('could not show the build status', e); }      // a bug in this page, not the server
@@ -901,6 +924,12 @@ function bindUi() {
     }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); E.del(); return; }
     if (e.key === 'Escape') { if (E.overlay?.kind === 'nudge') { E.stopNudge(); return; } if (app.importer.active()) app.importer.cancel(); E.select(null); E.setTool('select'); return; }
+    // a selected room or door: arrows move it (0.1 m, Shift 1 m); otherwise Left/Right step through the video
+    if (e.key.startsWith('Arrow') && (E.sel?.type === 'room' || E.sel?.type === 'door') && !E.overlay) {
+      const st = e.shiftKey ? 1 : 0.1, v = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, st], ArrowDown: [0, -st] }[e.key];
+      if (v) { e.preventDefault(); E.nudgeSel(...v); }
+      return;
+    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { app.timeline.seek(app.timeline.time() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 0.5)); return; }
     if (k === 'k') { app.timeline.togglePlay(); return; }
     if (keyTool[k]) E.setTool(keyTool[k]);

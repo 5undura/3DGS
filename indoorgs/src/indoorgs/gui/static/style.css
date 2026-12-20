@@ -174,6 +174,12 @@ button.make,button.resultbtn{height:32px;padding:0 16px;font-weight:600}
 .layer .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .layer .nm small{display:block;color:var(--mute);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis}
 .layer .nm small.warn{color:var(--warn)}
+/* rooms and doors of the floor plan (keyboard: Tab to a row, Enter selects, arrows move, Delete removes) */
+.objrows{border-bottom:1px solid var(--line)}
+.layer.obj{padding:3px 8px 3px 28px;border-bottom:0;font-size:var(--fs-s)}
+.layer.obj .sw.room{background:var(--cv-room)}
+.layer.obj .sw.door{background:var(--cv-door, var(--warn));border-radius:50%}
+.layer:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .badge{font-size:var(--fs-xs);padding:0 7px;border-radius:var(--r);background:var(--btn);border:1px solid var(--line2);white-space:nowrap;flex:none;line-height:18px}
 .badge.done{background:var(--ok-weak);color:var(--ok);border-color:transparent}
 .badge.run{background:var(--act-weak);color:var(--act);border-color:transparent}
@@ -334,6 +340,10 @@ iframe{flex:1;border:0;width:100%;background:var(--sub)}
 .fixbar .fx button{flex:none;font-size:var(--fs-s)}
 .trustbar{top:56px;bottom:auto;z-index:9;border-color:var(--bad)}
 .demobar{top:56px;bottom:auto;z-index:8;border-color:var(--line)}
+/* review 12-20: the example notice covered the draft review's Replace / Add / Cancel row. While a draft is reviewed
+   the notice steps aside (it comes back after), and the review bar sits above every other bar */
+main:has(#import-bar:not(.hidden)) #demo-bar{display:none}
+.importbar{z-index:10}
 .trustbar code{display:block;font-size:var(--fs-s);color:var(--txt);word-break:break-all}
 .trustbar .trust-shipped{display:flex;gap:6px;align-items:flex-start;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);color:var(--bad)}
 .trustbar .trust-shipped input{margin-top:3px;flex:none}

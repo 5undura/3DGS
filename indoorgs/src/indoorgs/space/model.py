@@ -388,6 +388,12 @@ class SpaceModel:
                     if d.width > math.dist(a, b) + 1e-6:
                         issues.append(Issue("warn", "door_too_wide",
                                             f"{d.id}: width {d.width}m > wall length {math.dist(a, b):.2f}m", [d.id, rid]))
+            if len(d.rooms) == 1:              # review 12-20: a door against two rooms' walls that joins only one
+                other = [w[0] for w in self.walls_near(d.center, 0.3) if w[0] != d.rooms[0]]
+                if other:
+                    issues.append(Issue("warn", "door_one_sided",
+                                        f"{d.id}: joins only {d.rooms[0]}, but {other[0]}'s wall is there too",
+                                        [d.id, other[0]]))
         return issues
 
     # ---------- conversion / save ----------

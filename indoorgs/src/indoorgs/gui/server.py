@@ -238,6 +238,122 @@ def clean_path(d: dict) -> dict:
             "stroke": stroke, "anchors": anchors}
 
 
+# ---------- floor plan / route edits: revisions and captured-room upkeep (editor review 12-20) ----------
+REV_HEADER = "X-IndoorGS-Rev"            # GET answers carry the file's revision, PUTs send back the one they edited
+CONFLICT_HEADER = "X-IndoorGS-Conflict"  # set on the 409 of a stale revision (the page offers a reload)
+ROOM_ID = re.compile(r"[A-Za-z0-9_\-]+")  # same rule as space/model.py SpaceModel._check_id
+_write_lock = threading.Lock()
+
+
+def file_rev(path: Path) -> str:
+    """Revision of a file the editor writes: a hash of its bytes ("none" while it does not exist). A hash, not
+    mtime: a file rewritten within the clock's resolution still reads as changed."""
+    import hashlib
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+    except FileNotFoundError:
+        return "none"
+
+
+def check_rev(path: Path, rev: str | None, name: str) -> None:
+    """409 when the page edited another version of the file than the one on disk (two tabs, or a hand edit).
+    rev None = a caller that does not send one (scripts, older pages): no check."""
+    if rev is None:
+        return
+    cur = file_rev(path)
+    if rev != cur:
+        raise HTTPException(409, f"{name} was changed elsewhere (another tab or program) since this page loaded it: "
+                                 f"reload to see the latest version", headers={CONFLICT_HEADER: "1", REV_HEADER: cur})
+
+
+def unique_aside(path: Path, tag: str = "skip") -> Path:
+    """floorplan/plan.json -> floorplan/plan_skip.json, plan_skip_2.json, ... (never an existing file)."""
+    n, dst = 1, path.with_name(f"{path.stem}_{tag}{path.suffix}")
+    while dst.exists():
+        n += 1
+        dst = path.with_name(f"{path.stem}_{tag}_{n}{path.suffix}")
+    return dst
+
+
+def _floors(plan) -> dict:
+    return {r.id: tuple((round(float(x), 3), round(float(y), 3)) for x, y in r.floor) for r in plan.rooms} if plan else {}
+
+
+def room_id_changes(old_plan, new_plan, hint: dict | None = None) -> tuple[dict, set]:
+    """Rooms renamed (old id -> new id) and removed between two plans. hint: the page's own record of renames;
+    a room whose id vanished while a new id with the very same outline appeared counts as renamed too (a rename
+    the page could not tell, e.g. undo of a saved rename)."""
+    old, new = _floors(old_plan), _floors(new_plan)
+    gone, added = set(old) - set(new), set(new) - set(old)
+    ren = {}
+    for a, b in (hint or {}).items():
+        if a in gone and b in added and b not in ren.values():
+            ren[a] = b
+    for a in sorted(gone - set(ren)):
+        same = [b for b in sorted(added - set(ren.values())) if new[b] == old[a]]
+        if len(same) == 1:
+            ren[a] = same[0]
+    return ren, gone - set(ren)
+
+
+def fix_scopes(p, ren: dict, removed: set) -> list[dict]:
+    """Follow room renames / removals in every section's scope.json (review 12-20: a deleted or renamed captured
+    room left scope.json pointing at nothing and the walls stage failed late). Sections whose rooms are set in
+    project.yaml are not written (the GUI never edits them); they are listed with "yaml": True."""
+    from .. import scope
+    out = []
+    if not ren and not removed:
+        return out
+    for s, sp in p.sections():
+        yaml_rooms = list(getattr(s, "rooms", None) or [])
+        hit = [r for r in yaml_rooms if r in ren or r in removed]
+        if hit:
+            out.append({"section": s.name, "yaml": True, "rooms": yaml_rooms, "renamed": {r: ren[r] for r in hit if r in ren},
+                        "removed": [r for r in hit if r in removed], "now_auto": False})
+            continue
+        try:
+            rooms = scope.read_scope(sp)
+        except Exception:  # noqa: BLE001  (a damaged scope.json is reported by the project warnings)
+            continue
+        if not any(r in ren or r in removed for r in rooms):
+            continue
+        new = []
+        for r in rooms:
+            if r in removed:
+                continue
+            r = ren.get(r, r)
+            if r not in new:
+                new.append(r)
+        schemas.write_json(sp.scope_json, {"version": schemas.VERSION, "rooms": new})
+        out.append({"section": s.name, "yaml": False, "rooms": new, "renamed": {r: ren[r] for r in rooms if r in ren},
+                    "removed": [r for r in rooms if r in removed], "now_auto": not new})
+    return out
+
+
+def stale_scope(p, sections: set | None) -> str:
+    """Why the walls / merge stages would stop on a section's captured rooms ('' = they would not): rooms that are
+    all missing from plan.json, or project.yaml and scope.json disagreeing. sections None = every section."""
+    from .. import scope
+    if not p.has_space:
+        return ""
+    try:
+        plan = schemas.load_plan(p.plan_json)
+    except Exception:  # noqa: BLE001  (plan errors are reported by the plan checks)
+        return ""
+    for s, sp in p.sections():
+        if sections is not None and s.name not in sections:
+            continue
+        try:
+            rooms, origin = scope.manual_rooms(s, sp)
+        except scope.ScopeError as e:
+            return f"cannot run: {e}"
+        if rooms and not scope.check_rooms(plan, rooms)[0]:
+            fix = ("edit sections[].rooms in project.yaml" if origin == "project.yaml"
+                   else "pick them again with the Captured rooms tool (S), or press Back to auto")
+            return f"cannot run: section {s.name}: captured rooms {rooms} are not in the floor plan any more. {fix}"
+    return ""
+
+
 def create_app(project_root: str | Path, token: str | None = None, trust_store: Path | None = None) -> FastAPI:
     """token: required on /api/ (SameSite=Strict cookie set by opening /?token=..., or X-IndoorGS-Token header).
     None (tests, embedding) = no token check; `indoorgs gui` always passes one.
@@ -338,7 +454,9 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         except KeyError:
             raise HTTPException(404, f"no such section: {name}")
 
-    def put_json(path: Path, data, parse, name: str):
+    def put_json(path: Path, data, parse, name: str, rev: str | None = None, before=None):
+        """Validate and write one editor file. rev: the revision the page edited (409 if the file changed since).
+        before(parsed): runs after validation, before the write (may raise HTTPException)."""
         if busy():
             raise HTTPException(409, f"cannot change {name} while running")
         if not isinstance(data, dict):
@@ -346,13 +464,16 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         data = dict(data)
         data.setdefault("version", schemas.VERSION)
         try:
-            parse(data)
+            parsed = parse(data)
         except schemas.SchemaError as e:
             raise HTTPException(400, str(e))
         except (KeyError, TypeError, ValueError) as e:
             raise HTTPException(400, f"{name}: format error ({type(e).__name__}: {e})")
-        schemas.write_json(path, data)
-        return {"ok": True, "path": str(path)}
+        with _write_lock:
+            check_rev(path, rev, name)
+            extra = before(parsed) if before else None
+            schemas.write_json(path, data)
+            return {"ok": True, "path": str(path), "rev": file_rev(path)} | (extra or {})
 
     @app.exception_handler(KeyError)
     async def _key_error(request: Request, exc: KeyError):
@@ -650,14 +771,56 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
     def get_plan():
         p = proj()
         if not p.plan_json.exists():
-            raise HTTPException(404, "no plan.json (you can create a new space)")
-        return schemas.read_json(p.plan_json)
+            raise HTTPException(404, "no plan.json (you can create a new space)", headers={REV_HEADER: "none"})
+        raw = p.plan_json.read_bytes()
+        import hashlib
+        return JSONResponse(json.loads(raw.decode("utf-8")), headers={REV_HEADER: hashlib.sha256(raw).hexdigest()[:16]})
 
     @app.put("/api/plan")
-    def put_plan(data: dict = Body(...)):
-        out = put_json(proj().plan_json, data, schemas.parse_plan, "plan.json")
+    def put_plan(request: Request, data: dict = Body(...)):
+        """Save plan.json. Header X-IndoorGS-Rev: the revision the page loaded (409 if it changed since). Body key
+        _renames {old id: new id}: the page's room renames since its last save. Captured rooms (scope.json) follow
+        renames and drop removed rooms; the answer's "scope" lists the sections changed."""
+        p = proj()
+        data = dict(data)
+        hint = data.pop("_renames", None)
+        hint = {a: b for a, b in hint.items() if isinstance(a, str) and isinstance(b, str)} if isinstance(hint, dict) else {}
+        try:
+            old = schemas.load_plan(p.plan_json) if p.plan_json.exists() else None
+        except Exception:  # noqa: BLE001  (a broken file is replaced by a valid one)
+            old = None
+        known = {r.id for r in old.rooms} if old else set()
+        for r in data.get("rooms") or []:
+            rid = r.get("id") if isinstance(r, dict) else None
+            if isinstance(rid, str) and rid not in known and not ROOM_ID.fullmatch(rid):
+                raise HTTPException(400, f"room id {rid!r}: use letters, digits, _ or - only")
+
+        def before(new):
+            ren, removed = room_id_changes(old, new, hint)
+            return {"scope": fix_scopes(p, ren, removed), "renamed": ren, "removed": sorted(removed)}
+        out = put_json(p.plan_json, data, schemas.parse_plan, "plan.json", request.headers.get(REV_HEADER), before)
         out["issues"] = plan_import.validate_plan(data)       # does not block saving, only reports
         return out
+
+    @app.post("/api/plan/clear")
+    def clear_plan(request: Request):
+        """No rooms left: plan.json is moved aside (floorplan/plan_skip.json, never deleted) and the project goes
+        on without a floor plan, as before one was made. Captured rooms of every section drop the plan's rooms."""
+        p = proj()
+        if busy():
+            raise HTTPException(409, "cannot change plan.json while running")
+        with _write_lock:
+            check_rev(p.plan_json, request.headers.get(REV_HEADER), "plan.json")
+            if not p.plan_json.exists():
+                return {"ok": True, "moved_to": None, "scope": [], "rev": "none"}
+            try:
+                old = schemas.load_plan(p.plan_json)
+            except Exception:  # noqa: BLE001
+                old = None
+            dst = unique_aside(p.plan_json)
+            p.plan_json.replace(dst)
+            sc = fix_scopes(p, {}, set(_floors(old)))
+        return {"ok": True, "moved_to": dst.relative_to(p.root).as_posix(), "scope": sc, "rev": "none"}
 
     @app.get("/api/plan/validate")
     def validate_saved():
@@ -715,15 +878,15 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         if not sp.path_json.exists():
             raise HTTPException(404, "no path.json")
         try:
-            return clean_path(schemas.read_json(sp.path_json))
+            return JSONResponse(clean_path(schemas.read_json(sp.path_json)), headers={REV_HEADER: file_rev(sp.path_json)})
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             # a hand-edited or damaged file: say so instead of handing the page values it would show as is
             raise HTTPException(422, f"{name}/path.json cannot be read: {e}") from e
 
     @app.put("/api/sections/{name}/path")
-    def put_path(name: str, data: dict = Body(...)):
+    def put_path(name: str, request: Request, data: dict = Body(...)):
         sp = section_paths(proj(), name)
-        return put_json(sp.path_json, data, schemas.parse_path, "path.json")
+        return put_json(sp.path_json, data, schemas.parse_path, "path.json", request.headers.get(REV_HEADER))
 
     # ---------- capture scope ----------
     def auto_rooms(plan, sp) -> tuple[list[str], str | None]:
@@ -875,7 +1038,8 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.get("/api/run/state")
     def run_state():
-        return runner.snapshot()
+        # busy: this GUI's build or `indoorgs run` in a terminal (logs/run.lock); the editor retries its saves after
+        return runner.snapshot() | {"busy": busy()}
 
     @app.get("/api/logs")
     def list_logs():
@@ -1077,6 +1241,11 @@ def run_blockers(p, section: str | None, until: str | None, no_disk_check: bool 
         return ""                                    # unknown section/stage: start() reports it
     if not todo:
         return ""
+    if any(st in ("walls", "merge") for _, st in todo):        # the stages that read the captured rooms
+        secs = None if any(sec == "*" for sec, _ in todo) else {sec for sec, _ in todo}
+        why = stale_scope(p, secs)
+        if why:
+            return why
     miss = cli.missing_tools(p, {st for _, st in todo})
     if miss:
         hint = cli.colmap_free_hint(miss, todo, cli.shell_path(str(p.root)))

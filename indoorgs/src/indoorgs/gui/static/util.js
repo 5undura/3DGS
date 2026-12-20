@@ -24,14 +24,18 @@ export async function apiFetch(url, init = {}) {
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try { const j = await res.json(); if (j?.detail != null) msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch { /* no body */ }
-    const e = new Error(sentence(msg)); e.status = res.status; throw e;
+    const e = new Error(sentence(msg)); e.status = res.status;
+    // a save of a file that changed since this page read it (another tab, a hand edit): the page offers a reload
+    e.conflict = res.headers.get('X-IndoorGS-Conflict') === '1'; e.rev = res.headers.get('X-IndoorGS-Rev');
+    throw e;
   }
   return res;
 }
 export async function api(url, opt = {}) {
-  const init = { method: opt.method || 'GET', headers: opt.method && opt.method !== 'GET' ? rootHeader() : {} };
+  const init = { method: opt.method || 'GET', headers: { ...(opt.method && opt.method !== 'GET' ? rootHeader() : {}), ...(opt.headers || {}) } };
   if (opt.body !== undefined) { init.body = JSON.stringify(opt.body); init.headers['Content-Type'] = 'application/json'; }
   const res = await apiFetch(url, init);
+  opt.onHeaders?.(res.headers);           // e.g. the file revision (X-IndoorGS-Rev) of an editor file
   return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
 }
 

@@ -117,6 +117,17 @@ def box_to_floor(center, size, yaw_deg=0.0) -> list[tuple[float, float]]:
     return pts
 
 
+def _collinear(pts, eps: float = 1e-6) -> bool:
+    """True when every point lies on one line (within eps m): a floor outline without area. A crossing outline
+    (bow tie) has a signed area of 0 too but is not this; validate reports it as self-intersecting."""
+    p0 = pts[0]
+    far = max(pts, key=lambda p: (p[0] - p0[0]) ** 2 + (p[1] - p0[1]) ** 2)
+    L = ((far[0] - p0[0]) ** 2 + (far[1] - p0[1]) ** 2) ** 0.5
+    if L <= eps:
+        return True
+    return all(abs((far[0] - p0[0]) * (p[1] - p0[1]) - (far[1] - p0[1]) * (p[0] - p0[0])) / L <= eps for p in pts)
+
+
 def parse_plan(d: dict) -> Plan:
     _check_version(d, "plan.json")
     if d.get("units", "m") != "m":
@@ -144,6 +155,8 @@ def parse_plan(d: dict) -> Plan:
             box = {"center": _xy(b.get("center"), where + ".box.center"),
                    "size": _xy(b.get("size"), where + ".box.size"),
                    "yaw_deg": _num(b.get("yaw_deg", 0), where + ".box.yaw_deg")}
+            if not (box["size"][0] > 0 and box["size"][1] > 0):
+                raise SchemaError(f"{where}.box.size: width and depth must be positive")
             floor = box_to_floor(box["center"], box["size"], box["yaw_deg"])
         else:
             if not isinstance(r["floor"], list):
@@ -153,6 +166,8 @@ def parse_plan(d: dict) -> Plan:
                 raise SchemaError(f"{where}: floor needs at least 3 points")
             area2 = sum(floor[k][0] * floor[(k + 1) % len(floor)][1] - floor[(k + 1) % len(floor)][0] * floor[k][1]
                         for k in range(len(floor)))
+            if _collinear(floor):        # all points on one line (or the same point): no floor to stand on
+                raise SchemaError(f"{where}: floor outline has no area (all points on one line)")
             if area2 < 0:
                 floor = floor[::-1]  # clockwise -> counter-clockwise
         fz = _num(r.get("floor_z", 0.0), where + ".floor_z")
@@ -164,11 +179,19 @@ def parse_plan(d: dict) -> Plan:
         rooms.append(Room(rid, floor, fz, None if cz is None else float(cz), r.get("name", ""), box))
     if not rooms:
         raise SchemaError("plan.json: rooms is empty")
-    doors = []
+    doors, door_ids = [], set()
+    if not isinstance(d.get("doors") or [], list):
+        raise SchemaError("plan.json: doors must be a list")
     for i, dr in enumerate(d.get("doors") or []):
         where = f"plan.json doors[{i}]"
         if not isinstance(dr, dict):
             raise SchemaError(f"{where}: must be an object")
+        did = dr.get("id")
+        if not isinstance(did, str) or not did:
+            raise SchemaError(f"{where}: id must be a non-empty string")
+        if did in door_ids:
+            raise SchemaError(f"{where}: duplicate door id {did!r}")
+        door_ids.add(did)
         if not isinstance(dr.get("rooms", []), list):
             raise SchemaError(f"{where}: rooms must be a list of room ids")
         for rid in dr.get("rooms", []):
@@ -177,7 +200,7 @@ def parse_plan(d: dict) -> Plan:
         w, h = _num(dr["width"], where + ".width"), _num(dr.get("height", 2.1), where + ".height")
         if w <= 0 or h <= 0:
             raise SchemaError(f"{where}: width and height must be positive")
-        doors.append(Door(dr["id"], list(dr.get("rooms", [])), _xy(dr.get("center"), where + ".center"), w, h))
+        doors.append(Door(did, list(dr.get("rooms", [])), _xy(dr.get("center"), where + ".center"), w, h))
     return Plan(rooms, doors, d.get("source") or {"kind": "boxes"})
 
 

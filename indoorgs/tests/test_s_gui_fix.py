@@ -187,7 +187,7 @@ def test_gui_realign_and_offset_api(tmp_path):
     # manual offset
     assert cl.get("/api/sections/room_r101/offset").json()["exists"] is False
     r = cl.put("/api/sections/room_r101/offset", json={"dx": 1.234, "dy": -0.06, "yaw_deg": 12.6, "pivot": [1, 2]})
-    assert r.status_code == 200 and (r.json()["dx"], r.json()["dy"], r.json()["yaw_deg"]) == (1.2, -0.1, 13.0)
+    assert r.status_code == 200 and (r.json()["dx"], r.json()["dy"], r.json()["yaw_deg"]) == (1.234, -0.06, 12.6)
     g = cl.get("/api/sections/room_r101/offset").json()
     assert g["exists"] and g["pivot"] == [1.0, 2.0]
     assert cl.put("/api/sections/room_r101/offset", json={"dx": "a"}).status_code == 400
