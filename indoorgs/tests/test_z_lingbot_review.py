@@ -195,11 +195,12 @@ def test_runner_sets_timed_out_flag():
     assert r.ok and not r.timed_out
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX SIGKILL")
 def test_poses_sigkill_is_not_called_timeout(tmp_path, monkeypatch):
     root, ctx, logs, log, fk = TV.setup(tmp_path, monkeypatch)
+    kill = ("os.kill(os.getpid(), signal.SIGKILL)" if os.name != "nt"
+            else "os._exit(137)")                                  # Windows: no SIGKILL; 137 = 128+9 as a shell reports it
     (fk["repo"] / "infer.py").write_text(
-        "import os, signal\nprint('loading')\nos.kill(os.getpid(), signal.SIGKILL)\n", encoding="utf-8")
+        f"import os, signal\nprint('loading')\n{kill}\n", encoding="utf-8")
     r = Poses().run(ctx)
     assert not r.ok and "killed" in r.message and "out of memory" in r.message
     assert "timeout" not in r.message
