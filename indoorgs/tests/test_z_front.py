@@ -89,7 +89,22 @@ def test_hdr_note(tmp_path):
                        capture_output=True)
     if r.returncode:
         pytest.skip("ffmpeg could not write the test video")
-    assert "HDR video (HLG)" in hdr_note(v)
+    from indoorgs.videoprobe import color_transfer
+    if color_transfer(v, shutil.which("ffprobe")) != "arib-std-b67":
+        pytest.skip("this ffmpeg build did not tag the transfer function")  # parser covered by the fake-ffprobe test
+    assert "HDR video (HLG)" in hdr_note(v, shutil.which("ffprobe"))
+
+
+def test_hdr_note_from_ffprobe_output(tmp_path, monkeypatch):
+    """Parser and warning without depending on how an ffmpeg build tags test videos."""
+    import subprocess as sp
+    from indoorgs import videoprobe
+
+    def fake_run(cmd, **k):
+        return sp.CompletedProcess(cmd, 0, stdout="smpte2084\n", stderr="")
+    monkeypatch.setattr(sp, "run", fake_run)
+    note = videoprobe.hdr_note(tmp_path / "v.mp4", ffprobe="ffprobe")
+    assert note and "PQ" in note
 
 
 def test_hdr_note_without_ffprobe(tmp_path):
