@@ -2,7 +2,7 @@
 
 English version of [USAGE.md](USAGE.md) (Korean).
 
-**Summary**: run `windows\install.bat` once → make a project with `windows\new_project.bat` → open the app with `windows\IndoorGS.bat` → drag the videos onto the window → **Build ▶** → **View result**. That is all you need.
+**Summary**: run `windows\install.bat` once → make a project with `windows\new_project.bat` → open the app with `windows\IndoorGS.bat` → drag the videos onto the window → **Build** → **View result**. That is all you need.
 
 **Optional, with a floor plan**: drag a floor-plan photo (e.g. the evacuation plan) onto the window too and draw the route you walked on it. The plan places every section in one building frame; the route and its checkpoints guide registration. Without a plan, sections are placed from the scans themselves and route and checkpoints are not used.
 Everything works by double-clicking; no terminal needed (COLMAP and Brush too: `windows\get_tools.bat`). Tested on real data: one building (captured twice), Windows + RTX 5090/5070 ([TECH_REPORT_EN.md](TECH_REPORT_EN.md)). Short English guide: [QUICKSTART.md](QUICKSTART.md).
@@ -44,14 +44,14 @@ sections:
 train: {trainer: brush, preset: default}     # higher quality: trainer: lichtfeld
 ```
 Save and close Notepad, and the result of `indoorgs check` is shown (tools and videos found or missing, other candidates found automatically).
-You can also drag a video file onto the app window (section 4) to make a section (the video is copied into the project's `videos\` folder; the original is not changed. To use it without copying: ☰ Menu > Advanced > **Add Video or Photo Folder by Path…**).
+You can also drag a video file onto the app window (section 4) to make a section (the video is copied into the project's `videos\` folder; the original is not changed. To use it without copying: ☰ **Menu** > **Add video or photo folder in place…**, or **Use in place** under Layers).
 
 **Photo folder**: instead of a video, `images: D:/capture/lobby_photos` (jpg/png; walking order = file name order). Photos with a different size or orientation are left out (take all landscape or all portrait).
 `init --images` writes `register: {matcher: exhaustive}` for you if the folder has 300 photos or fewer. For more photos taken in no particular order, set `exhaustive` yourself (slow). Relative paths in `video` and `images` are relative to the project folder.
 
 **Without a floor plan (`merge.auto_place`, on by default)**: each section is leveled, with the floor at z = 0 and scaled by the camera height (default 1.4 m, `register.route_free_camera_height`).
 From the second section on, photos from the start and end of the video are matched to the previous section to join them. So **start each video where the previous one ended, and overlap by a few meters**.
-A section that cannot be joined is placed to the side, with a warning in the report (move it with **Adjust Position** in the app). Not yet tested on real video (synthetic data only).
+A section that cannot be joined is placed to the side, with a warning in the report. The app's **Adjust position in the building** needs a floor plan, so without one move it in `merged\layout.json`: in that section's entry change `matrix_4x4` (section → building, 4×4, z up; the last column is the x, y, z shift in metres, roughly is enough) and set `"source": "manual"`, then `indoorgs run <project> --rerun merge` (merge does not notice the edit by itself; link and the later stages run again after it). Not yet tested on real video (synthetic data only).
 
 Adding trainer options (`train.extra_args`; only names you have confirmed with `--help`): e.g. `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — the default option with the same name (`--bg-mode=modulation`) is dropped and yours is used.
 
@@ -72,25 +72,25 @@ Training presets:
 Drag the project folder onto `windows\IndoorGS.bat` (or double-click it, then drag the folder onto the window and press Enter).
 A local page (`http://127.0.0.1:8765/?token=…`) opens in your browser. To quit, close the black console window.
 The token at the end of the address is a key that stops other accounts or programs on the same PC from controlling the app (`~/.indoorgs/gui_token`). The browser remembers it after the first visit, so later `http://127.0.0.1:8765/` is enough. In a browser that has not opened it before, paste the full address printed in the black window. Limitation: browser cookies do not separate ports, so other local servers opened in the same browser (other ports on 127.0.0.1) also receive this cookie → open unknown local web programs in a different browser.
-The first time you open a project folder made by someone else (one with tool paths in project.yaml), a red bar at the top lists the programs this project will run ("This project runs these programs."). Builds and LingBot checks are blocked (403) until you click **Trust**. Folders made on this PC with `indoorgs init` or a new project in the app are not asked about. The confirmation is stored outside the project in `~/.indoorgs/trusted.json` (folder + path hash), so if you move the folder you are asked again. The command line `indoorgs run` does not ask (you called it directly).
+The first time you open a project folder made by someone else (one with tool paths in project.yaml), a red bar at the top lists the programs this project will run ("This project runs these programs."). Builds and LingBot checks are blocked (403) until you click **Trust these programs**. Folders made on this PC with `indoorgs init` or a new project in the app are not asked about. The confirmation is stored outside the project in `~/.indoorgs/trusted.json` (folder + path hash), so if you move the folder you are asked again. The command line `indoorgs run` does not ask (you called it directly).
 
 ### One screen (like Photoshop)
-There are no tabs; everything is on one screen. The next-step guide at the top left (**Step n/4**) tells you what to do next and ticks itself off when you do it.
+There are no tabs; everything is on one screen. The guide at the top left (**Next step · n of N**) tells you what to do next and ticks itself off when you do it.
 
 | Where | What it does |
 |---|---|
-| Top | **☰ Menu** (Import Floor Plan…, Add Video…, Save, Undo, Open / New Project…, Advanced), **Build ▶** + progress bar (e.g. "Registering… 3/25"), and **View Result** when a result exists |
-| Left tools | Select / Move `V` · Room `R` (drag a rectangle) · Door `D` · Route `P` · Checkpoint `M` · Pan `H` (or drag while holding Space). Under `⋯` (More tools): Room Wand `W` · Captured Rooms `S` · Zoom `Z` |
+| Top | **☰ Menu** (File: **Open or new project…**, **Import floor plan…**, **Add video (copy into project)…**, **Add video or photo folder in place…**, **Save**; Edit: **Undo**, **Redo**, **Fit plan to window**; Build: **Results and report…**, **Stages and logs…**, **Build settings…**; **Help and shortcuts**), **Build** (**Stop** while it runs) + progress bar (e.g. "Registering frames · corridor1 (3 of 25)"), and **View result** when a result exists |
+| Left tools | **Select and move** `V` · **Room** `R` (drag a rectangle) · **Door** `D` · **Route** `P` · **Checkpoint** `M` · **Pan** `H` (or hold Space). Under `⋯` (More tools): **Room wand** `W` · **Captured rooms** `S` · **Zoom** `Z` |
 | Center | The large plan (the photo underlay is grey). Switch with **Plan / 3D / Result** at the top, in the same place: 2D plan, rooms in 3D, and the result PLY (shown as reduced points) |
-| Right | **Layers**: one row for the plan and one per video (section); the eye = show/hide, plus a status (e.g. No video · Route set · No route). Below it, **Properties**: only for the selected item (room, door, checkpoint, section), in plain words; everything else is under "Advanced" |
-| Bottom | Video timeline of the selected section. Scrub to pick a scene, then click on the route in the plan to add a checkpoint (older names: "I was here", anchor) |
-| Top right | **Notices**: missing videos, failed stages (e.g. "room_r101: frame extraction failed — no video"), plan checks, diagnosis summary |
+| Right | **Layers**: one row for the plan and one per video (section); the eye = show/hide, plus a status; `⋯` on a row = **Build this section**, **Show stages and logs**, **Adjust position in the building** (only with a floor plan), **Rename…**, **Remove from project…**. **Add video** / **Use in place** add sections. Below it, **Properties**: only for the selected item (room, door, checkpoint, section), in plain words; rarely needed fields are under **Advanced** |
+| Bottom | Video timeline of the selected section. Scrub to pick a scene, then **Place checkpoint** and click on the route in the plan |
+| Top right | **Notices**: missing videos, failed stages, plan checks, diagnosis summary. Fixes you can make in the app also show in a bar over the plan (see "Manual fixes") |
 
 - **Drag and drop**: a floor-plan photo (.jpg .png, or .dxf .svg) → automatic plan draft (finds the plan border in the photo, straightens it, sets the size) → click **Accept** in the bar at the top. A video → a new section (name made from the file name in English letters, e.g. `1.MP4` → `video1`)
-- (With a floor plan only; without one, skip route and checkpoints.) When you draw the **Route**, "auto" checkpoints are added at the start (0 s) and end (end of the video) (`auto: true`; the end is set to the real video length at build time). Every **turn of more than 45°** gets a red "Time needed" mark, and you must place a checkpoint near it (within 1 m) before you can build. You can add more, e.g. in front of doors
-- Changes are **saved automatically** after a moment ("Saved" at the top). `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Delete` delete, `Ctrl+0` fit all, short `Space` = play/pause video, `←/→` 0.5 s
+- (With a floor plan only; without one, skip route and checkpoints.) When you draw the **Route**, "auto" checkpoints are added at the start (0 s) and end (end of the video) (`auto: true`; the end is set to the real video length at build time). Every **turn of more than 45°** gets a red dashed ring, and you must place a checkpoint near it (within 1 m) before you can build (Properties: "2 turns need one"). You can add more, e.g. in front of doors
+- Changes are **saved automatically** after a moment (the save state is shown next to the project name). `Ctrl+Z` undo, `Ctrl+Y` redo, `Delete` delete the selection, `Ctrl+0` fit plan to window, `Ctrl+S` save now, `Esc` back to Select, short `Space` = play/pause video, `←/→` 0.5 s (Shift: 5 s), `?` help and shortcuts
 - Captured rooms (what each video covers) are automatic by default, so you can leave them. The size is automatic too, and settings start at the defaults (Brush baseline)
-- Advanced (☰ Menu > Advanced): **Stages & Logs…** (run by stage, stop after a stage, one section only), **Post-Processing Settings…**, **Results & Report…** (report, walls, face textures), **Add Video or Photo Folder by Path…**
+- ☰ **Menu** > Build: **Stages and logs…** (section × stage grid, **Build all** with **Stop after**, click a cell for its log), **Build settings…** (frames, walls, cleanup, programs, fast registration; saved in `project.yaml`, used from the next build), **Results and report…** (**Report**, **Walls and cleanup**, **Wall textures**)
 
 ![Start screen](img/gui_1_start.png)
 ![Plan and route](img/gui_2_plan_route.png)
@@ -99,14 +99,14 @@ There are no tabs; everything is on one screen. The next-step guide at the top l
 ## 5. Make the space (optional, recommended)
 
 The floor plan (left tools, evacuation-plan photo). With a space, registration is aligned to plan coordinates, and sections can be merged without extra transforms.
-- **Room (R)** → drag a rectangle; use **Select / Move (V)** to move, resize and rotate; **Door (D)** → click a wall. Units are meters
+- **Room (R)** → drag a rectangle; use **Select and move (V)** to move, resize and rotate; **Door (D)** → click a wall. Units are meters
 - If you have a plan image, put it in as `floorplan\plan.png` as a background and fit the boxes on top of it
-- **Import floor plan** (drag and drop, or ☰ Menu > Import Floor Plan…): makes a room draft from a DXF or SVG file or a plan photo and shows it on top → **Accept** (or **Replace** / **Add** when a plan already exists) / **Cancel**. The four corners of the plan in a photo are found automatically; if they are wrong, use **Pick Corners**. A photo gives a draft, not a finished result, so tidy it up with boxes.
+- **Import floor plan** (drag and drop, or ☰ Menu > **Import floor plan…**): makes a room draft from a DXF or SVG file or a plan photo and shows it on top → **Accept** (or **Replace** / **Add** when a plan already exists) / **Cancel**. The four corners of the plan in a photo are found automatically; if they are wrong, use **Pick corners** (click the four corners, then **Apply corners**). A photo gives a draft, not a finished result, so tidy it up with boxes.
   **You do not need the real dimensions** — the size is set automatically (see "Size is automatic" below)
 - A photo (e.g. an emergency evacuation plan) is split into corridor and room areas to make a box draft: corridors (teal; L- and T-shapes become several boxes), rooms (purple), confidence % (orange below 60%), and doors.
-  Click a draft room to **Delete** it or switch **Make Room / Make Corridor**; **Delete Low Confidence** removes all low-confidence boxes.
-  Add missing rooms with **Room Wand (W)** (fills the inside of the walls; where a wall has a gap, draw the room yourself). Rooms you did not film can stay (the walls stage only uses rooms that have cameras in them).
-  The old method is "Legacy (binarize)" under "Advanced: Known Dimensions"
+  Click a draft room to **Delete** it or switch **Make it a room** / **Make it a corridor**; **Delete unsure rooms (n)** removes all low-confidence boxes.
+  Add missing rooms with **Room wand (W)** (fills the inside of the walls; where a wall has a gap, draw the room yourself). Rooms you did not film can stay (the walls stage only uses rooms that have cameras in them).
+  The old method is **Older detector (black and white)** under **Known size** in the draft bar (then **Detect again**)
 - Click the "plan" layer to see a **Checks** list in Properties (overlapping rooms, doors not on a wall, etc.; also shown in Notices). Click an item to select that room or door
 - Saved automatically → `floorplan\plan.json`
 
@@ -115,8 +115,8 @@ The floor plan (left tools, evacuation-plan photo). With a space, registration i
   It is written as `"estimated"` in `plan.json` `source.scale`. An SVG without a size is also estimated roughly, as `"default"`.
 - Refit from video: after registration, the **height from the floor to the camera** is measured and compared with the height you held the camera at (route `camera_height`, default 1.4 m) → the merge stage
   fixes the size of `merged\building.ply`. The log and report get one line such as "scale from video: … ×0.83 (±8%)". Details are in `merged\layout.json` `scale` and in each section's `colmap\register.json` `scale_cue`.
-- Accuracy depends on **how well you know the camera height**: if it was really 1.3 m and you leave 1.4, the result is about 7% too big. Enter a camera height that fits your height and posture in the route's Advanced properties (Camera Height (m)) for better accuracy (`project.yaml` `scale.camera_height_sigma`, default 0.12 m)
-- If you know the real dimensions (optional): in "Advanced: Known Dimensions" when importing, enter the plan width and height (Plan Width (m), Plan Height (m)) or px / m.
+- Accuracy depends on **how well you know the camera height**: if it was really 1.3 m and you leave 1.4, the result is about 7% too big. Enter a camera height that fits your height and posture under **Advanced** in the section's Properties (**Camera height (m)**) for better accuracy (`project.yaml` `scale.camera_height_sigma`, default 0.12 m)
+- If you know the real dimensions (optional): under **Known size** in the draft bar when importing, enter **Plan width (m)** and **Plan height (m)** (height needs the corners picked) or **Pixels per metre**, then **Detect again**.
   The scale is then `"measured"` → it is not changed from video (camera height is only recorded as a check)
 - To turn this off: `scale: {auto: false}` in `project.yaml`
 - **If you have tape-measured lengths (optional, most accurate)**: write them in `project.yaml`, and merge sets the size from them instead of camera height or the plan estimate.
@@ -135,14 +135,14 @@ The floor plan (left tools, evacuation-plan photo). With a space, registration i
 
 ## 6. Draw the route (optional)
 
-Pick a section in the Layers panel on the right → draw the path you walked with **Route (P)** → use the timeline at the bottom to pick scenes and place a **Checkpoint (M)** at every turn (red "Time needed"), and anywhere else you like, such as in front of doors → saved automatically.
+Pick a section in the Layers panel on the right → draw the path you walked with **Route (P)** → use the timeline at the bottom to pick scenes and place a **Checkpoint (M)** at every turn (red dashed ring), and anywhere else you like, such as in front of doors → saved automatically.
 Between checkpoints, IndoorGS assumes you walked at a steady speed and splits the positions along the line by time. If a turn of more than 45° has no checkpoint, the `prior` stage stops (turns are counted after simplifying the line to 0.5 m; turns within 1 m of each other count as one, like a U-turn).
 With both a space and a route, the expected position of each frame is given to COLMAP, so registration goes wrong less often on white walls and in dark corridors.
 If videos do not play in the app, see Troubleshooting below.
 
 ### Without a route: import an old registration · LingBot
-There are two cases where you do not need to draw a route. The section's Properties then show **"Imported registration (no route needed)"** or **"Route-free (LingBot)"**.
-Instead of a route, click **Set Captured Room** and click the room once (step 3 of the guide also asks for this instead of a route: "Set captured room per section").
+There are two cases where you do not need to draw a route. The section's Properties then show **"Imported registration: no route needed"** or **"Fast poses (LingBot): no route needed"**.
+Instead of a route, click **Set captured room** and click the room once (step 3 of the guide also asks for this instead of a route: "Captured room per section").
 1. **Import an old registration** — use a COLMAP result that is already well registered (e.g. rooms from an earlier capture) without registering again:
    ```yaml
    sections:
@@ -156,15 +156,15 @@ Instead of a route, click **Set Captured Room** and click the room once (step 3 
    Layout: copy an old layout file in the `layout_v4` format (per-section 4×4 matrices from an earlier Unity/Brush pipeline) to `merged\layout.json` and add `"section_keys": {"room3": "3", "room4": "4", "room5": "5", "room6": "6"}` at the top.
    merge converts y-down (old Brush/Unity) → z-up. If you set the **captured room** of each room section, the old building coordinates → plan coordinates are aligned at the room center, and then
    seam image alignment refines the fit against the neighboring corridor. Sections that are not in the layout file are placed roughly in their room once you set the captured room (room hint).
-   If it is off, use **Adjust Position**. Results: `merged\layout.json` `layout_input`, `sections.<section>.seam_image_align`, `room_hint`.
+   If it is off, use **Adjust position in the building**. Results: `merged\layout.json` `layout_input`, `sections.<section>.seam_image_align`, `room_hint`.
 2. **LingBot without a route** — with `register.mode: external` and no route (or no turn checkpoints), prior is skipped, the external poses are only leveled before registration,
    and merge places the section using the captured-room hint (experimental, checked on synthetic data only).
 
 ### Capture scope (rooms a section captured)
 There is one plan but one video per section, so one video may cover only one room or one corridor. For each section you set its **captured rooms**.
 - The default is **automatic**: the rooms that contain registered cameras (before registration, the rooms the route line passes through are shown as a preview).
-- To choose yourself: select the section → tools `⋯` > **Captured Rooms (S)** → click rooms to add or remove them (saved right away to `sections\<section>\scope.json`).
-  Filled = selected scope, dashed = the rooms auto would pick. **Reset Captured Rooms to Auto** in Properties clears your choice and goes back to automatic.
+- To choose yourself: select the section → tools `⋯` > **Captured rooms (S)** → click rooms to add or remove them (saved right away to `sections\<section>\scope.json`).
+  Filled = selected scope, dashed = the rooms auto would pick. **Back to auto** in Properties clears your choice and goes back to automatic.
 - You can also write it in `project.yaml` instead of the app: `- {name: corridor1, video: D:/capture/1.MP4, rooms: [corridor1]}`.
   Writing different values in both places is an error (use one place only). If it is set in project.yaml, you cannot change it in the app.
 - Used by: the walls stage (rooms to make planes for; `walls\planes.json` `rooms_source: manual|auto`) and merge room cropping (only when turned on).
@@ -175,7 +175,7 @@ There is one plan but one video per section, so one video may cover only one roo
 
 ## 7. Run
 
-Click **Build ▶** at the top (per-section runs and "stop after" are in ☰ Menu > Advanced > **Stages & Logs…**).
+Click **Build** at the top (per-section runs and **Stop after** are in ☰ Menu > **Stages and logs…**; one section only: `⋯` on its Layers row > **Build this section**).
 It first shows **what will run and roughly how long it takes** and asks you to confirm (e.g. "corridor2: registration from the start (2 h – 7 h)").
 A section whose registration stopped halfway **restarts registration from the beginning** (it does not resume). Cancel if you do not want that.
 Order: frame extraction → (route positions) → registration → diagnosis (drop teleporting photos) → (fit wall planes, plant initial points) → training → (snap to walls) → cleanup → fill (floor/ceiling holes) → short retraining → merge → report.
@@ -209,7 +209,7 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   If the model is upside down (camera up direction points down), diagnosis **fails** and does not write `data_clean` → register again with `register: {pair_verify: true}`
 - Post-training cleanup (`cleanup`, after snap and before repair): **default `enabled: auto` = on for Brush only, off for LichtFeld** (on a real LichtFeld result of test corridor 1,
   walls smeared starting from the cleanup stage. Synthetic: with a 4.9° mismatch between the registered model and the plan on white walls, the 'air' rule removed real wall splats, leaving 3% of wall cells as holes).
-  To turn it on or off regardless of trainer: `cleanup: {enabled: true}` / `false`. In the app (Post-Processing Settings…): Auto / On / Off.
+  To turn it on or off regardless of trainer: `cleanup: {enabled: true}` / `false`. In the app (☰ Menu > **Build settings…** > **Cleanup after training**): Auto / On / Off.
   When cleanup is off, fill and merge use the raw training output `splat.ply` (a fill made earlier from a cleaned file is treated as stale and rebuilt).
   When on, by default only floaters inside rooms are removed (`floaters`) →
   `splat_clean.ply`; open `removed_clean.ply` to see what was removed. Other steps (very large splats `huge`, needle splitting `needles`, SH color spikes `sh`) are turned on
@@ -254,7 +254,7 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   `candidates: strata` (optional): instead of "the 300 nearest", candidate pairs are thinned per distance band (all within `strata_near_m` + 1 in `strata_every` in farther bands). Keeps distant pairs from being lost in dense video.
   `mode: anchored` (experimental): uses the drawn route as strong pose information — poses are set first without incremental registration (assumes gimbal leveling), only pairs near the route are matched → triangulation with fixed poses → one final refinement.
   On a synthetic corridor registration became much faster. Not the default yet. If you use it, always check the diagnose results. Do not use it for hand-held tilted video
-  If a checkpoint time is wrong, part of the model can get the wrong scale, so this is checked with photos that saw the same wall from opposite directions. If the log or report shows **"route time may be wrong … suspect: checkpoint N (t=… -> about … s)"**,
+  If a checkpoint time is wrong, part of the model can get the wrong scale, so this is checked with photos that saw the same wall from opposite directions. If the log or report shows **"route timing may be wrong: route spacing vs. video travel distance differs up to …. suspect: anchors around spans … recheck those anchor times in the video"** (anchor = checkpoint),
   check that checkpoint time in the video again and fix path.json (register automatically re-splits the route and registers once more: turn off with `anchored_retime: false`; the check itself with `anchored_timing_warn: 0`)
   `mode: external` (experimental): uses camera poses from another program (currently a **LingBot-Map 2.0** output folder, or `poses.json`) as initial poses.
   `register: {mode: external, external_poses: "lingbot/{section}"}` (relative to the project folder; `{section}` = section name; default `sections\<section>\external`).
@@ -268,9 +268,9 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   Synthetic corridor: the default registration had 120 of 255 photos wrong by more than 1 m (folded). With self, seeds 0, 1 and 2 registered 246, 255 and 246 photos with 0 wrong by more than 1 m
   (including seed 0, which earlier had 109 wrong). The COLMAP mapper varies a little between runs, so results can vary;
   always check with diagnose and SuperSplat.
-  **Automatic LingBot run ("Fast Registration")**: if LingBot is installed separately (its venv, clone and weights), `register.mode: external` alone makes
+  **LingBot: automatic run ("Fast registration")**: if LingBot is installed separately (its venv, clone and weights), `register.mode: external` alone makes
   the `poses` stage (frame extraction → route → **poses** → registration) run LingBot and write to `sections\<section>\external\lingbot`, and registration reads it.
-  To turn it on: in the app, ☰ Menu > Advanced > Post-Processing Settings… > tick **Fast Registration (LingBot, non-commercial)**, or in project.yaml:
+  To turn it on: in the app, ☰ Menu > **Build settings…** > **Fast registration** card > tick **Use fast registration** (**Check that it runs** tests the LingBot install; non-commercial licence), or in project.yaml:
   ```yaml
   tools:
     lingbot_python: C:/3DGS/lingbot/.venv/Scripts/python.exe
@@ -291,7 +291,7 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   **Coverage map**: `python experiments\coverage\new_views.py --project <copy> --section <section> --out <new folder> [--extra-lingbot <LingBot output>]`
   → for each plane cell, the number of photos and viewpoints that saw it, a picture of likely hole spots (fewer than 3 photos), and the % of area newly covered by extra photos (e.g. 2,499 LingBot poses) (to judge "is it worth adding photos" without registering).
 - Finished stages are not run again. If you stop halfway, the next run continues where it left off
-- Logs: ☰ Menu > Advanced > **Stages & Logs…**; files are `logs\<section>_<stage>.log`
+- Logs: ☰ Menu > **Stages and logs…** (click a cell); files are `logs\<section>_<stage>.log`
 - Training time (RTX 3060 Ti, test corridor 1): Brush default about 36 min, LichtFeld default about 1.5 hours. Extraction and registration are extra
 - **Evaluation split off by default (`train: {eval_split: false}`)**: training that goes to merge and Unity uses all photos (on test corridor 1, holding out 1 in 8 photos = 118 photos
   even in the final result left holes). In that case no PSNR is reported (report "none (all photos trained)", eval.json `eval_split: false`).
@@ -339,7 +339,7 @@ If fewer than 90% of extracted photos are used for training, look at the reason 
 - **Revisit consistency in diagnosis**: pairs from revisited places are measured with the final poses (3D distance between the two visits of the same point + epipolar error); groups of 50 photos by number
   that are off by more than 8 cm or 5 px get a warning ("revisit consistency: … mismatched: #50~99 <-> #250~299 53 cm, 1.0 px … may be a double image").
   This can appear even with good PSNR — rotate that range in 3D and look. No photos are dropped. `diagnose.json` `revisit`. To turn off: `diagnose: {revisit_check: false}`
-- **View Result** = shows the result PLY in the center, reduced to points. ☰ Menu > Advanced > **Results & Report…** = `report.html`: frames per section, registered count, PSNR, semi-transparent ratio, wall see-through %, dropped photos (teleport, rotation jump, low observations, reprojection), transform to the plan, camera positions on the plan
+- **View result** = shows the result PLY in the center, reduced to points. ☰ Menu > **Results and report…** > **Report** = `report.html`: frames per section, registered count, PSNR, semi-transparent ratio, wall see-through %, dropped photos (teleport, rotation jump, low observations, reprojection), transform to the plan, camera positions on the plan
 - Section PLYs: `sections\<section>\train\<trainer>_<preset>\splat.ply` (snapped to walls `splat_walls.ply`, cleaned `splat_clean.ply`, repaired `splat_repaired.ply`), holes filled `sections\<section>\fill\holes_backdrop.ply`, retrained `...\train\<trainer>_<preset>\finetune\splat_ft.ply` (the final one used by merge)
 - Removing far-off splats (`merge.far_crop`, on by default): at merge time, splats are removed if they are outside the floor of the **captured rooms** (the union of section scopes; if unknown, all plan rooms) + 1 m (`far_margin`), outside floor −0.5 m to ceiling +0.5 m, or more than 8 m (`far_cam_m`) horizontally from every section camera. Splats floating where unfilmed rooms are on the evacuation plan are removed too. Splats just outside walls are kept. Per-section results get the same crop in `merged\parts\<section>.ply` (`merge.write_parts`). To turn off: `merge: {far_crop: false}`
 - Backdrop layer: on by default. Laid behind floor and ceiling holes that training did not cover, so nothing shows through. To turn off: `fill: {enabled: false}` (merge then uses the training result as-is). Walls: default `fill: {walls: fitted}` = discs with projected photo colors are laid **1.5 cm behind** the walls fitted by wall plane fitting (`walls/planes.json`), only on cells that training cameras saw but training splats did not cover (door openings excluded). If not in plan coordinates or no fitted planes, nothing is laid. To turn off, `walls: "off"`; the old plan-boundary walls (−2.4 dB on synthetic data) with `walls: legacy` or `holes_only: false`. If many walls are semi-transparent, compare `wall_min_cover: 0.9` (normal scenes −0.4 to −0.7 dB). Where to lay discs is judged not only from training views but also from rays from **novel views** (beside the route, up/down, turned) (`fill: {wall_judge: novel}` default; old behavior `train`), and the same discs go on fitted floors and ceilings (`wall_floor_ceiling: true` default)
@@ -350,30 +350,31 @@ If fewer than 90% of extracted photos are used for training, look at the reason 
   - **Seam alignment** (plan-coordinate sections, on by default): level the floor (`level_floor`, up to 3° tilt and 0.3 m height) → align wall directions to the plan (`seam_align`, up to 8°) →
     from the second section on, a horizontal shift against the previous section using the wall cross-section at the seam (up to 2.5 m; both axes when walls in two directions are visible, as at corners). Door ICP is horizontal only.
     The applied values are in the merge log and in `layout.json sections.<section>.level`, `seam` (be suspicious if `seam.shift.near_5cm` does not rise much after the shift).
-    If a seam is off by more than 2.5 m it may be aligned wrongly → check the route and plan first; if still off, use **Adjust Position** below.
+    If a seam is off by more than 2.5 m it may be aligned wrongly → check the route and plan first; if still off, use **Adjust position in the building** below (needs a floor plan).
   - **Seam image alignment** (`merge.seam_image_align`, on by default, needs COLMAP):
     when the cameras of two sections come within 3 m (`seam_image_dist`), seam photos (up to 40 per section) are attached to the previous section's model with COLMAP to get the later section's position, rotation and **scale**
     directly (this also fixes a ×1.1 scale caused by a wrong corridor width in the plan; synthetic seam error 65 cm → 2 cm). When it works, it replaces the wall-line alignment and door ICP above for that section.
     Log "seam image alignment -> corridor1 (inliers 34 of 34 B photos, residual 2.4 cm …)", `layout.json sections.<section>.seam_image_align`
     (`applied`, `resid_cm`, `vs_start` = difference from the starting layout). If it fails, `reason` gives why (too few photos, large residual, more than 3 m from the starting layout, etc.) and the old method is used.
-    The starting layout (plan, `layout.json` matrix, **Adjust Position**) is only used to pick seam photos, so roughly within 1 m is enough. Time: a few minutes per seam.
+    The starting layout (plan, `layout.json` matrix, **Adjust position in the building**) is only used to pick seam photos, so roughly within 1 m is enough. Time: a few minutes per seam.
     Temporary files in `merged\seam_work\` (can be deleted; with the same inputs, a re-run reuses them). To turn off: `merge: {seam_image_align: false}`.
     The seam split itself is still a hard cut (blending opacity in the overlap band doubled the overlapping walls and did not reduce semi-transparency, on synthetic data).
 
 ### Manual fixes
-Places to fix appear in plain words in the yellow bar at the bottom of the screen.
+Places to fix appear in plain words in a bar over the plan (and in **Notices**). Each has a button; ✕ hides it.
 
-1. **"corridor1: photos #64–#105 look misplaced → add one more checkpoint in that range"** (registration folded that range)
-   - **Show Range** → selects that section; the timeline at the bottom jumps to the video time of those photos (yellow band), and that part of the route on the plan is painted yellow
+1. **"corridor1: frames #64–#105 misaligned. Add a checkpoint there."** (registration folded that range; only with a floor plan and route)
+   - **Show the range** → selects that section; the timeline at the bottom jumps to the video time of those photos (yellow band), and that part of the route on the plan is painted yellow
    - Scrub the video inside that band to see the scene, and click where you were on the route (the Checkpoint tool is active). Turns and doorways are good spots
-   - Once saved, a **Re-align Section** button appears → click it to see what will run and how long, then start. Video features, pair matching and pass-1 registration are reused;
+   - Once saved, a **Re-align section** button appears → click it to see what will run and how long, then **Re-align**. Video features, pair matching and pass-1 registration are reused;
      it redoes from pair verification + pass-2 registration (real 1,100 photos 1–4 hours, versus 2.5–7 hours from scratch), then the later stages of that section (training etc.), and merge too if all other sections are done.
      The previous results are kept as `_prev_<time>`. Only works for sections made with two-pass registration (the default flow); otherwise the reason is shown
-   - Revisit mismatches from diagnosis ("photos #300–349 are the same place as #50–99 but do not line up") are fixed the same way
-2. **"room_r101: could not automatically align the seam with the previous section at merge"** (off by more than 2.5 m or 8°, etc.)
-   - **Adjust Position** (or select the section in Layers on the right and click **Adjust Position** in Properties): the section's camera path (line) and wall-height points of the 3D result are shown over the plan
-   - **Drag on the plan to move** (0.1 m steps), **rotate with the round ↻ handle** (1° steps). You can also type numbers. A rough fit is enough; automatic seam alignment refines the rest
-   - **Save** → `sections\<section>\manual_offset.json`. Click **Build ▶** at the top and only merge runs again (the previous `building.ply` is kept as `building_prev_<time>.ply`). **Reset** = back to 0
+   - Revisit mismatches from diagnosis (**"corridor1: frames #300–#349 do not match revisit #50–#99. Add a checkpoint near #300–#349."**) are fixed the same way
+2. **"room_r101: seam with previous section not auto-aligned. Use 'Adjust position in the building' if needed."** (off by more than 2.5 m or 8°, etc.; floor plan only)
+   - **Adjust position** in the bar (or `⋯` on the section's Layers row, or the section's Properties > **Adjust position in the building**): the section's camera path (line) and wall-height points of the 3D result are shown over the plan
+   - **Drag on the plan to move** (0.1 m steps), **drag the round handle to turn** (1° steps). You can also type **X (m)**, **Y (m)**, **Rotation (°)**. A rough fit is enough; automatic seam alignment refines the rest
+   - **Save position** → `sections\<section>\manual_offset.json`. Click **Build** at the top and only merge runs again (the previous `building.ply` is kept as `building_prev_<time>.ply`). **Reset** = back to 0, **Close** = done
+3. **Without a floor plan** there is no **Adjust position in the building** (the plan is the canvas it works on). A section reported as "only put beside the others" is moved in `merged\layout.json`: change that section's `matrix_4x4` (section → building, 4×4, z up; the last column is the x, y, z shift in metres; if the entry has `input_matrix_4x4`, that one is read first, so change it instead), set `"source": "manual"`, save, then `indoorgs run <project> --rerun merge`. Seam image alignment refines from there, so roughly within 1 m is enough
 - Viewing: drag the PLY onto [SuperSplat](https://superspl.at/editor) (in the browser, free). For VR, use Unity or another engine that reads 3DGS
 
 ## Troubleshooting

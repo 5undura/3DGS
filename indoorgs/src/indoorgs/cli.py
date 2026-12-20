@@ -678,7 +678,25 @@ def setup_streams(streams=None) -> None:
             pass
 
 
+def quiet_broken_pipe() -> int:
+    """`indoorgs check <p> | head`: the reader closed the pipe. Point stdout at devnull so the final flush at exit
+    cannot raise again (Python docs, "Note on SIGPIPE"), and exit 1 without a traceback or "unexpected error"."""
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+    except (OSError, ValueError, AttributeError):
+        pass
+    return 1
+
+
 def main(argv=None) -> int:
+    try:
+        return _main(argv)
+    except BrokenPipeError:
+        return quiet_broken_pipe()
+
+
+def _main(argv=None) -> int:
     setup_streams()
     from .videoprobe import quiet_opencv
     quiet_opencv()                                 # no FFmpeg "moov atom not found" lines from probing a bad video
@@ -744,6 +762,8 @@ def main(argv=None) -> int:
                 msg = f"{yml}: {msg}"
         print("error:", msg, file=sys.stderr)
         return 2
+    except BrokenPipeError:
+        return quiet_broken_pipe()
     except KeyboardInterrupt:
         print("stopped (Ctrl+C). Finished stages are kept; run the same command again to continue.", file=sys.stderr)
         return 130

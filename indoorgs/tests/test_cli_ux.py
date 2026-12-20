@@ -271,3 +271,29 @@ def test_section_name_message_is_ascii():
     with pytest.raises(config.ConfigError) as e:
         config.parse({"sections": [{"name": "a b", "video": "x"}]})
     assert str(e.value).isascii() and "letters, digits, _ and -" in str(e.value)
+
+
+def test_closed_pipe_exits_quietly(tmp_path):
+    """`indoorgs check <p> | head`: the reader is gone before the output is written. No traceback and no
+    "unexpected error: BrokenPipeError", exit 1 (Python docs recipe)."""
+    import subprocess
+    import sys
+    root = make_project(tmp_path / "p")
+    r_fd, w_fd = os.pipe()
+    os.close(r_fd)                                   # every write to stdout now fails with EPIPE
+    try:
+        r = subprocess.run([sys.executable, "-m", "indoorgs", "check", str(root)], stdout=w_fd,
+                           stderr=subprocess.PIPE, text=True, timeout=120)
+    finally:
+        os.close(w_fd)
+    assert "BrokenPipe" not in r.stderr and "Traceback" not in r.stderr and "unexpected error" not in r.stderr
+    assert r.returncode == 1
+
+
+def test_broken_pipe_in_a_command_is_not_unexpected(tmp_path, capsys, monkeypatch):
+    def boom(a):
+        raise BrokenPipeError(32, "Broken pipe")
+    monkeypatch.setattr(cli, "cmd_status", boom)
+    monkeypatch.setattr(cli, "quiet_broken_pipe", lambda: 1)   # keep pytest's own stdout
+    assert cli.main(["status", str(make_project(tmp_path / "p"))]) == 1
+    assert "unexpected error" not in capsys.readouterr().err

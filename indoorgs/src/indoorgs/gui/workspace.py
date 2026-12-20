@@ -569,7 +569,7 @@ def fix_notices(project) -> list[dict]:
         elif f["kind"] == "revisit":
             t = f"{n}: frames {f['range']} do not match revisit {f.get('other')}. Add a checkpoint near {f['range']}."
         else:
-            t = f"{n}: seam with previous section not auto-aligned. Use Adjust Position if needed."
+            t = f"{n}: seam with previous section not auto-aligned. Use 'Adjust position in the building' if needed."
         out.append({"level": "warn", "section": n, "text": t, "fix": f})
     return out
 

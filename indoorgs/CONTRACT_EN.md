@@ -130,7 +130,10 @@ Owners in parentheses: **A core·CLI, B space tools, C fill·merge, D GUI**. Bef
   (source `auto_images`; this section skips the later seam image alignment). If it attaches nowhere, it is placed beside another section (2 m apart in x) with source `auto_beside` + `warning`
   (layout.json notes, report). Working folder `merged/auto_place/<B>__<A>/`. `layout.json sections.<section>`: `frame` `{"images", "scale_from", "scale",
   "cam_height_model"?}`, `ref`, `seam` (align_pair record), `tried`.
-- merge manual position (GUI "adjust position"): `sections/<section>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
+  Fixing an `auto_beside` section by hand without a plan (the GUI "Adjust position in the building" needs a plan): in `merged/layout.json` change that section's `matrix_4x4`
+  (section -> building, 4x4, z up; the last column is the x, y, z shift) — or its `input_matrix_4x4` if it has one, which is read first — set `"source": "manual"`, then
+  `indoorgs run <project> --rerun merge` (merge does not notice an edited layout.json by itself; link and later stages rerun after it). Seam image alignment then refines from there.
+- merge manual position (GUI "Adjust position in the building", shown only with a floor plan): `sections/<section>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
   (floor plan coordinates, the GUI writes it rounded to 0.1 m·1°), if present, applies x' = R(yaw)(x - pivot) + pivot + (dx, dy) **after** the section transform (plan_align·layout.json) and **before**
   floor leveling and seam alignment (`merge.manual_matrix`). Not applied if all are 0. `layout.json sections.<section>.manual`, source gets `+manual`.
   If manual_offset.json is newer than building.ply, merge is not done (`Merge.is_done`); on rerun the previous building.ply becomes `building_prev_<time>.ply`.
@@ -464,6 +467,9 @@ Only in plan coordinates (`register.json` mapper = `pose_prior_mapper`) with `pr
   `"fit_scaled"` (`walls.scale_search`: a plane not fitted in the first pass is moved by the scale about the camera centers, then fitted with the same criteria within `search_m` = search + 0.05 x distance (max 1.5 m);
   `pred_shift_m`, `scale_used`, `shift_from_scaled_m`; discarded if cameras end up behind the fitted plane for more than 2 images and 1%),
   `"infer"` (only with `walls.trust_plan_dims`: shifted by as much as the fitted parallel plane `inferred_from` moved), `"plan"` (plan as-is, `reason`, second-pass failure reason `reason_scaled`).
+- `search_m`: the refit search distance, always in metres. `plan_units_per_m`: plan units per real metre when the plan size is estimated (`scale_cue.plan_for_section`; ceiling/door heights and the search
+  distance are multiplied by it to plan units, and snap/cleanup scale their metre thresholds the same way), `null` for a measured plan (1 unit = 1 m).
+- `source_identity` must match the current `data_clean` (else `data`) model; otherwise snap, repair and cleanup stop with `walls is out of date: rerun walls (walls/planes.json is from another model than the current data_clean)` (`stages/walls.STALE_MSG`) → `indoorgs run <project> --rerun walls`.
 - `scale_check`: for opposing plane pairs in the same room (wall-normal axis `x`, `y` or `<angle>deg`, floor-ceiling `z`) where both are `fit`/`fit_scaled`, `axes.<axis>.ratio` = fitted width/plan width,
   `scale` = Σ fit·plan / Σ plan², `warn` (more than 2% from 1), `message`, `used_for_search` (value measured from `fit` only = the scale used for the second-pass search). `scale_search`: second-pass attempt and adoption record.
 - `plan_align` (`walls/plan_align.py`): similarity transform from fitted planes (`fit`/`fit_scaled`) -> plan planes, `x_plan = M x_model`. `{"apply", "enabled", "matrix_4x4", "scale", "rot_deg",
@@ -518,6 +524,10 @@ merge uses `splat_ft.ply` only when the setting is on, the trainer supports it, 
 Decided by one function, `config.cleanup_on(cfg)` (Cleanup.applies, best_ply). Off for LichtFeld: on a real corridor, floaters removed splats that made up the wall color, causing smearing.
 In plan coordinates, the planes.json planes (for protection, unfitted planes too, at plan positions) and the plan are passed in. `clean.json`: `input`, `plan_coords`, per-step info, `quality_before/after` (including count — needle splitting increases it).
 `removed_clean.ply` holds only the removed splats (for human inspection).
+Safeguards: a floaters rule (`camera`, `detached`, `faint`, `big`, `through`, `air`) that would remove more than 20% of all splats (`walls/cleanup.MAX_RULE_FRAC = 0.2`) is not applied;
+the log says `warning: floaters: rule '<name>' would remove <n> of <N> splats (<p>% > 20%); not applied (wrong unit or settings?)`, and `clean.json` floaters info records it in
+`skipped_rules` `{rule: n}` and `warnings`. `huge` (`fix_huge`) splits a splat into at most `max_total_pieces` (64) pieces over all axes, and if the split would add more than
+`max_growth` (0.5) x the input count it halves the per-splat cap until it fits; `huge.growth_capped: true` and `huge.params` (`max_total_pieces`, `max_growth`) record it.
 
 ### train/<trainer>_<preset>/eval.json, stats.json (written by train)
 
@@ -627,7 +637,9 @@ have coverage < `wall_min_cover` (including cells seen only by novel views, colo
 - `joint/holdout.json` (joint.holdout_frac > 0): scores on held-out contiguous trajectory chunks (trainers/chunksplit.py)
 
 ### qa.json (written by qa)
-- `{"version":1, "ply", "health", "gates": {health, budget, translucent, holdout?, link?}, "door_fog"?, "holdout"?, "link_warnings"?, "warnings", "ok"}` — warnings only; results are left as they are
+- `{"version":1, "ply", "settings", "health", "gates": {health, budget, translucent, holdout?, registration?, placement?, link?}, "door_fog"?, "holdout"?, "partly_registered"?, "link_warnings"?, "warnings", "ok"}` — warnings only; results are left as they are
+- `settings`: the `qa` settings used (without `enabled`); qa reruns when they change. `placement` is false when a section is only `auto_beside` (put beside the others); `registration` is false when a section is only partly registered.
+- qa also reruns when the final PLY or `link/link.json`, `merged/layout.json`, `joint/holdout.json` or `floorplan/plan.json` is newer than qa.json (`stages/qa.qa_inputs`).
 
 ## 5. Function shapes
 

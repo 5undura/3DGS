@@ -153,7 +153,9 @@ def _placement(pr, res: dict) -> None:
     if beside:
         res["gates"]["placement"] = False
         res["warnings"].append(f"{', '.join(beside)}: only put beside the others (no overlapping images); place by hand "
-                               "(GUI 'Adjust Position') or film an overlap")
+                               "(with a floor plan: GUI 'Adjust position in the building'; without one: change its "
+                               "matrix_4x4 in merged/layout.json, set \"source\" to \"manual\" and run "
+                               "`indoorgs run <project> --rerun merge`) or film an overlap")
     scaled = bool((lay.get("scale") or {}).get("applied"))
     guess = sorted(n for n, e in secs.items() if isinstance(e, dict)
                    and str((e.get("frame") or {}).get("scale_from", "")).startswith(("camera step", "none")))

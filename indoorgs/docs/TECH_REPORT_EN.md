@@ -20,7 +20,7 @@ A pipeline that turns indoor video into one 3D Gaussian Splatting model (PLY) in
 |---|---|
 | Input | One video per section (tested with Osmo Pocket 3 4K). Optional: photo of an evacuation map or a DXF/SVG floor plan, a rough walking route, tape-measure values |
 | Output | `joint/building.ply` (one 3DGS for the whole building), `qa.json` (quality checks), `report.html` |
-| Run | One line, `indoorgs run <project>`, or "Build ▶" in the local web UI |
+| Run | One line, `indoorgs run <project>`, or "Build" in the local web UI |
 | Core structure | Per-section registration and training → merge → SfM-level linking and whole-building BA (link) → one training run over the whole building (joint) → quality checks (qa) |
 | Headline result (second capture, 5 sections, 7,192 images) | Automatic pipeline run PSNR 29.23 (cross-evaluation symmetric with the best manual result joint10c at 29.19, i.e. the same quality). The previously adopted merge41 scored 23.31 |
 | Generality | Applied to the first capture (6 sections) with no manual correction: held-out +0.69 dB vs. hand placement, +2.43 dB near doors |
@@ -92,7 +92,7 @@ This is the order of `all_stages()` in `stages/base.py`. Finished stages are ski
   - `gui`
 - **Local web UI** (FastAPI, 127.0.0.1): a single Photoshop-style screen.
   - Tools on the left (V R D P M H), plan / 3D / finished result in the middle, layers and properties on the right, video timeline at the bottom.
-  - Drag in the evacuation-map photo and videos, roughly draw the path you walked, then press Build ▶.
+  - Drag in the evacuation-map photo and videos, roughly draw the path you walked, then press Build.
   - Autosaves; Ctrl+Z undoes. A run can be stopped midway.
 - **Windows**: double-click `windows/install.bat` → `new_project.bat` → `IndoorGS.bat`.
 

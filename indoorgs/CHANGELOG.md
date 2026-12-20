@@ -5,7 +5,43 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
-### Review round 2 (12-20)
+### Docs and messages (12-20)
+- A section put beside the others without a floor plan: qa, merge and the docs no longer point to the GUI's
+  position tool (it needs a plan); they say to change that section's `matrix_4x4` in `merged/layout.json`, set
+  `"source": "manual"` and run `indoorgs run <project> --rerun merge`. With a plan the label is "Adjust position in
+  the building".
+- `indoorgs check <project> | head` no longer prints "unexpected error: BrokenPipeError"; it exits quietly with 1.
+- USAGE / USAGE_EN describe the redesigned GUI with its exact English labels; TROUBLESHOOTING quotes the real
+  messages (fold check, `FAILED at …`, link warnings, `walls is out of date`, the cleanup rule cap, all qa gates);
+  CONTRACT documents qa.json `settings` and the placement gate, planes.json `plan_units_per_m` and the cleanup caps.
+
+### Large-data performance (12-19)
+- Cached model identity, image-only model reads, sparse covisibility, streamed PLY merge, ownership growth limited to
+  a bounding box, vectorised lookups, lazy keypoints and a packed PLY health check: less memory and time on large
+  sections and buildings.
+
+### GUI review round 4 (12-19)
+- No lost edits during a save (a change made while saving is saved next); path.json values are escaped in the page
+  and checked on load; undo works after renaming a section; a tab left open on an older state shows a banner instead
+  of writing; save errors stay visible in narrow windows; the 3D preview loop stops while hidden; one shared message
+  for failed requests; keyboard and screen-reader (aria) fixes.
+
+### Walls and cleanup review (12-19)
+- Cleanup: one floaters rule may remove at most 20% of the splats (`walls/cleanup.MAX_RULE_FRAC`; otherwise it is
+  skipped with a warning and listed in `clean.json` `skipped_rules`); large splats and sections without a plan are
+  protected; metre thresholds are scaled by plan units when the plan size is estimated (`planes.json`
+  `plan_units_per_m`); `huge` splitting is capped (64 pieces per splat, at most +50% splats, `growth_capped`).
+- snap, repair and cleanup stop with `walls is out of date: rerun walls` when `planes.json` comes from another model;
+  the wall footprint keeps clear of the cameras; ceiling heights are rescaled with the plan; seed images are checked;
+  qa reruns when `link.json`, `layout.json`, `holdout.json` or `plan.json` change.
+
+### Windows robustness round 3 (12-19)
+- Junctions are detected on Python 3.10/3.11; a missing image source is a clear error; rename/replace retry while
+  another program (antivirus, indexer) holds the file; output is safe on cp949/cp1252 consoles; a trailing backslash
+  in a `.bat` argument works; a case-only section rename works; a race on the run lock is closed; walls reruns when
+  the registration model changed.
+
+### Review round 2 (12-19)
 - CLI messages: unknown settings suggest the closest name; `status` shows failed stages with reason and log path;
   `init` stops on a missing video or empty photo folder; `run` reports missing inputs with missing tools; a
   non-video file is caught by `check`; paths in hints are quoted; one exit code whatever `--debug`; exit codes in

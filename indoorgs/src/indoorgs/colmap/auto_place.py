@@ -13,7 +13,7 @@ got "sections without placement" at merge as soon as there were two sections.
            sampled with extra weight at both ends of each video (where consecutive captures usually overlap) and
            every A x B pair is matched. Placed sections are tried newest first. M_k = M_ref @ S.
 3 fallback A section that attaches to nothing is put beside the others (no overlap) and flagged: the result still
-           opens, and the GUI "Adjust Position" or merged/layout.json can fix it.
+           opens, and merged/layout.json (no plan: the GUI's "Adjust position in the building" needs one) can fix it.
 """
 from __future__ import annotations
 
@@ -151,8 +151,9 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             M = M0.copy()
             M[0, 3] += hi + GAP - lo
             out[n] = {"matrix": M, "source": "auto_beside", "frame": frec, "tried": tried,
-                      "warning": "no overlapping images with any placed section: put beside the others. Fix it with "
-                                 "the GUI 'Adjust Position' or merged/layout.json (set its \"source\" to \"manual\" so the next merge keeps "
-                                 "it), or film an overlap between videos"}
+                      "warning": "no overlapping images with any placed section: put beside the others. Fix it in "
+                                 "merged/layout.json: change the last column (x, y shift in metres) of its matrix_4x4, "
+                                 "set its \"source\" to \"manual\" so the next merge keeps it, then `indoorgs run "
+                                 "<project> --rerun merge`; or film an overlap between videos"}
             log(f"{n}: WARNING {out[n]['warning']}")
     return out

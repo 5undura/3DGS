@@ -130,7 +130,10 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   (source `auto_images`, 이 구간은 뒤 이음부 사진 맞춤을 건너뜀). 아무 데도 못 붙으면 다른 구간 옆(x 방향 2 m 띄움)에 두고 source `auto_beside` + `warning`
   (layout.json notes, report). 작업 폴더 `merged/auto_place/<B>__<A>/`. `layout.json sections.<구간>`: `frame` `{"images", "scale_from", "scale",
   "cam_height_model"?}`, `ref`, `seam` (align_pair 기록), `tried`.
-- merge 손 위치 (12-02, GUI "위치 손보기"): `sections/<구간>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
+  도면 없이 `auto_beside` 구간을 손으로 고치기 (GUI "Adjust position in the building" 은 도면이 있어야 나옴): `merged/layout.json` 의 그 구간 `matrix_4x4`
+  (구간 -> 건물, 4x4, z 위; 마지막 열이 x, y, z 이동) — `input_matrix_4x4` 가 있으면 그것이 먼저 읽히니 그것 — 를 고치고 `"source": "manual"` 로 바꾼 뒤
+  `indoorgs run <project> --rerun merge` (merge 는 layout.json 수정을 스스로 알아채지 못함; link 와 뒤 단계는 그 뒤에 다시 돔). 이음부 사진 맞춤이 거기서부터 다듬음.
+- merge 손 위치 (12-02, GUI "Adjust position in the building", 도면이 있을 때만 나옴): `sections/<구간>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
   (도면 좌표, GUI 가 0.1 m·1° 로 반올림해 씀) 이 있으면 구간 변환(plan_align·layout.json) **뒤**, 바닥 수평·이음부 맞춤 **앞**에
   x' = R(yaw)(x - pivot) + pivot + (dx, dy) 를 곱함 (`merge.manual_matrix`). 모두 0 이면 안 곱함. `layout.json sections.<구간>.manual`, source 에 `+manual`.
   manual_offset.json 이 building.ply 보다 새것이면 merge 가 안 끝난 것(`Merge.is_done`), 다시 돌 때 이전 building.ply 는 `building_prev_<시각>.ply`.
@@ -464,6 +467,9 @@ register.json `{"mode": "import", "mapper": "import", "pair_verify": null, "alig
   `"fit_scaled"`(`walls.scale_search`: 1차에 못 맞춘 면을 카메라 중심 기준 축척으로 옮긴 뒤 `search_m` = search + 0.05 x 거리(최대 1.5 m) 안에서 같은 기준으로 맞춤;
   `pred_shift_m`, `scale_used`, `shift_from_scaled_m`; 맞춘 면 뒤로 카메라가 2장·1% 넘게 나가면 버림),
   `"infer"`(`walls.trust_plan_dims` 켰을 때만: 맞춘 평행 면 `inferred_from` 이 옮긴 만큼 옮김), `"plan"`(도면 그대로, `reason`, 2차 실패 이유 `reason_scaled`).
+- `search_m`: 다시 맞출 때 찾는 거리, 늘 미터. `plan_units_per_m`: 도면 크기를 추정했을 때 실제 1 m 당 도면 단위 (`scale_cue.plan_for_section`; 천장·문 높이와 찾는 거리를
+  이것으로 곱해 도면 단위로 바꾸고, snap·cleanup 도 미터 기준값을 같은 식으로 바꿈), 잰 도면이면 `null` (1 단위 = 1 m).
+- `source_identity` 가 지금 `data_clean`(없으면 `data`) 모델과 같아야 함; 다르면 snap·repair·cleanup 이 `walls is out of date: rerun walls (walls/planes.json is from another model than the current data_clean)` (`stages/walls.STALE_MSG`) 로 멈춤 → `indoorgs run <project> --rerun walls`.
 - `scale_check`: 같은 방 마주 보는 면 쌍(벽 법선 방향 축 `x`·`y`·`<각>deg`, 바닥-천장 `z`)이 둘 다 `fit`/`fit_scaled` 일 때 `axes.<축>.ratio` = 맞춘 폭/도면 폭,
   `scale` = Σ fit·plan / Σ plan², `warn` (1 에서 2% 넘게), `message`, `used_for_search` (`fit` 만으로 잰 값 = 2차 탐색에 쓴 축척). `scale_search`: 2차 시도·채택 기록.
 - `plan_align` (`walls/plan_align.py`): 맞춘 면(`fit`/`fit_scaled`) -> 도면 면 닮음 변환 `x_도면 = M x_모델`. `{"apply", "enabled", "matrix_4x4", "scale", "rot_deg",
@@ -518,6 +524,10 @@ merge 는 `splat_ft.ply` 가 설정 켜짐·학습기 지원·`input`/`input_mti
 판정은 `config.cleanup_on(cfg)` 하나 (Cleanup.applies, best_ply). LichtFeld 는 끔: 실제 복도 1 에서 floaters 가 벽 색을 만들던 스플랫을 지워 번짐.
 도면 좌표면 planes.json 면(보호용이라 맞추지 못한 면도 도면 위치로)과 plan 을 넘긴다. `clean.json`: `input`, `plan_coords`, 단계별 정보, `quality_before/after`(count 포함 — 바늘 쪼개기로 수가 늘어남).
 `removed_clean.ply`는 지운 스플랫만 (사람이 확인용).
+안전장치: floaters 규칙(`camera`, `detached`, `faint`, `big`, `through`, `air`) 하나가 전체 스플랫의 20% 넘게 지우려 하면 (`walls/cleanup.MAX_RULE_FRAC = 0.2`) 적용 안 함;
+로그 `warning: floaters: rule '<name>' would remove <n> of <N> splats (<p>% > 20%); not applied (wrong unit or settings?)`, `clean.json` floaters 정보의
+`skipped_rules` `{규칙: 수}` 와 `warnings` 에 남김. `huge` (`fix_huge`) 는 한 스플랫을 모든 축 합쳐 최대 `max_total_pieces` (64) 조각으로 쪼개고, 쪼개서 늘어나는 수가
+입력의 `max_growth` (0.5) 배를 넘으면 스플랫당 상한을 반씩 줄임; `huge.growth_capped: true` 와 `huge.params` (`max_total_pieces`, `max_growth`) 에 남김.
 
 ### train/<trainer>_<preset>/eval.json, stats.json (train이 씀)
 
@@ -627,7 +637,9 @@ fitted 원판: `walls/planes.json` 맞춘 벽(seed 와 같은 source)의 면 뒤
 - `joint/holdout.json` (joint.holdout_frac > 0): 연속 궤적 덩어리 held-out (trainers/chunksplit.py) 점수
 
 ### qa.json (qa 가 씀, 12-12)
-- `{"version":1, "ply", "health", "gates": {health, budget, translucent, holdout?, link?}, "door_fog"?, "holdout"?, "link_warnings"?, "warnings", "ok"}` — 경고만, 결과는 그대로 둠
+- `{"version":1, "ply", "settings", "health", "gates": {health, budget, translucent, holdout?, registration?, placement?, link?}, "door_fog"?, "holdout"?, "partly_registered"?, "link_warnings"?, "warnings", "ok"}` — 경고만, 결과는 그대로 둠
+- `settings`: 쓴 `qa` 설정 (`enabled` 빼고), 바뀌면 qa 가 다시 돔. `placement` 는 어떤 구간이 `auto_beside`(다른 구간 옆에만 놓임)면 false, `registration` 은 어떤 구간이 일부만 정합되면 false.
+- 최종 PLY 나 `link/link.json`·`merged/layout.json`·`joint/holdout.json`·`floorplan/plan.json` 이 qa.json 보다 새것이어도 qa 가 다시 돔 (`stages/qa.qa_inputs`).
 
 ## 5. 함수 모양
 

@@ -1,6 +1,7 @@
 # IndoorGS 사용법 (Windows)
 
-**요약**: `windows\install.bat` 한 번 → `windows\new_project.bat` 로 프로젝트 만들기 → `windows\IndoorGS.bat` 로 화면 열기 → 대피도 사진·영상을 화면에 끌어다 놓기 → 걸어간 길 그리기 → **만들기 ▶** → **완성본 보기**.
+**요약**: `windows\install.bat` 한 번 → `windows\new_project.bat` 로 프로젝트 만들기 → `windows\IndoorGS.bat` 로 화면 열기 → 대피도 사진·영상을 화면에 끌어다 놓기 → 걸어간 길 그리기 → **Build**(만들기) → **View result**(완성본 보기).
+화면(GUI)은 영어로만 나옵니다. 이 문서는 화면에 보이는 영어 이름을 **굵게** 그대로 적고 뜻을 괄호에 붙입니다.
 터미널 없이 더블클릭만으로 됩니다 (COLMAP·Brush 받기도 `windows\get_tools.bat`). 실제 데이터 검증: 한 건물(두 번 촬영), Windows + RTX 5090/5070 (`docs/TECH_REPORT.md`). 영어 안내: [QUICKSTART.md](QUICKSTART.md), 이 문서의 영어판: [USAGE_EN.md](USAGE_EN.md).
 괄호 안의 `experiments/…/RESULTS*.md`·`docs/PC_CHECKLIST.md` 는 개발 저장소의 측정 기록이라 공개 저장소에는 없습니다 (근거 표시용).
 
@@ -40,14 +41,14 @@ sections:
 train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 ```
 저장하고 메모장을 닫으면 `indoorgs check` 결과가 나옵니다 (도구·영상 있음/없음, 자동으로 찾은 다른 후보).
-화면(아래 4절)에 영상 파일을 끌어다 놓아도 구간이 생깁니다 (영상은 프로젝트 `videos\` 에 복사, 원본은 그대로. 복사 없이 쓰려면 메뉴 > 고급 > 영상을 경로로 추가).
+화면(아래 4절)에 영상 파일을 끌어다 놓아도 구간이 생깁니다 (영상은 프로젝트 `videos\` 에 복사, 원본은 그대로. 복사 없이 쓰려면 ☰ **Menu** > **Add video or photo folder in place…**, 또는 Layers 아래 **Use in place**).
 
 **사진 폴더 (12-15)**: 영상 대신 `images: D:/capture/lobby_photos` (jpg/png, 걸은 순서 = 파일 이름 순). 크기·방향이 다른 사진은 빠짐 (전부 가로 또는 전부 세로로).
 `init --images` 는 사진 폴더(300장 이하)면 `register: {matcher: exhaustive}` 를 알아서 적음. 그보다 많고 순서 없이 찍은 사진이면 직접 `exhaustive` (느림). `video`·`images` 의 상대 경로는 프로젝트 폴더 기준.
 
 **도면 없이 (12-15, `merge.auto_place` 기본 켬)**: 구간마다 수평·바닥 z = 0·카메라 높이(기본 1.4 m, `register.route_free_camera_height`)로 크기를 맞추고,
 둘째 구간부터 앞 구간에 영상 처음·끝 부분 사진을 맞춰 붙임. 그래서 **다음 영상은 앞 영상이 끝난 곳에서 시작해 몇 m 겹치게** 찍으면 됨.
-못 붙은 구간은 옆에 두고 report 에 경고 (화면 "Adjust Position" 으로 옮기기). 실제 영상으로는 아직 시험 전 (합성 데이터만).
+못 붙은 구간은 옆에 두고 report 에 경고. 화면의 **Adjust position in the building**(건물 안 위치 손보기)은 도면이 있어야 나오므로, 도면이 없으면 `merged\layout.json` 에서 옮김: 그 구간 항목의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터, 대충이면 됨)를 고치고 `"source": "manual"` 로 바꾼 뒤 `indoorgs run <프로젝트> --rerun merge` (merge 는 수정을 스스로 알아채지 못함; link 와 뒤 단계는 그 뒤에 다시 돔). 실제 영상으로는 아직 시험 전 (합성 데이터만).
 
 학습기 옵션 덧붙이기 (`train.extra_args`, 이름은 `--help` 로 확인한 것만): 예 `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — 같은 이름 기본 옵션(`--bg-mode=modulation`)은 빠지고 이게 씀.
 
@@ -69,25 +70,25 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 `windows\IndoorGS.bat` 위에 프로젝트 폴더를 끌어다 놓기 (또는 더블클릭 후 폴더를 창에 끌어다 놓고 Enter).
 브라우저에 로컬 화면(`http://127.0.0.1:8765/?token=…`)이 열립니다. 끄려면 검은 창을 닫기.
 주소 끝의 token 은 같은 PC 의 다른 계정·프로그램이 화면을 조작하지 못하게 하는 열쇠(`~/.indoorgs/gui_token`). 한 번 열면 브라우저가 기억하므로 그 뒤엔 `http://127.0.0.1:8765/` 만으로 열림. 처음 여는 브라우저면 검은 창에 찍힌 주소를 그대로 붙여넣기. 한계: 브라우저 쿠키는 포트를 가리지 않아, 같은 브라우저로 연 다른 로컬 서버(127.0.0.1 의 다른 포트)도 이 쿠키를 받음 → 모르는 로컬 웹 프로그램은 다른 브라우저로.
-남이 만든 프로젝트 폴더(project.yaml 에 tools 경로가 적힌 것)를 처음 열면 위쪽 빨간 막대에 "이 프로젝트가 실행할 프로그램" 목록이 뜨고, Trust 를 누르기 전엔 빌드·LingBot 검사가 막힙니다(403). 이 PC 에서 `indoorgs init` 이나 GUI 새 프로젝트로 만든 폴더는 묻지 않음. 확인 기록은 프로젝트 밖 `~/.indoorgs/trusted.json`(폴더 + 경로 해시)이라 경로를 바꾸면 다시 묻습니다. 명령줄 `indoorgs run` 은 묻지 않음(직접 부른 것이므로).
+남이 만든 프로젝트 폴더(project.yaml 에 tools 경로가 적힌 것)를 처음 열면 위쪽 빨간 막대에 "This project runs these programs."(이 프로젝트가 실행할 프로그램) 목록이 뜨고, **Trust these programs** 를 누르기 전엔 빌드·LingBot 검사가 막힙니다(403). 이 PC 에서 `indoorgs init` 이나 GUI 새 프로젝트로 만든 폴더는 묻지 않음. 확인 기록은 프로젝트 밖 `~/.indoorgs/trusted.json`(폴더 + 경로 해시)이라 경로를 바꾸면 다시 묻습니다. 명령줄 `indoorgs run` 은 묻지 않음(직접 부른 것이므로).
 
-### 한 화면 (포토샵처럼, 11-29)
-탭 없이 한 화면입니다. 왼쪽 위 **할 일** 안내가 다음 할 일을 알려 주고, 하면 저절로 체크됩니다.
+### 한 화면 (포토샵처럼)
+탭 없이 한 화면입니다. 왼쪽 위 안내(**Next step · n of N**, 다음 할 일 n번째/전체 N)가 다음 할 일을 알려 주고, 하면 저절로 체크됩니다.
 
 | 자리 | 하는 일 |
 |---|---|
-| 위 | **☰ 메뉴** (대피도 사진 불러오기, 영상 추가, 저장, 되돌리기, 다른 프로젝트 열기/새로 만들기, 고급), **만들기 ▶** + 진행 막대("사진 위치 맞추는 중… 3/25단계"), 결과가 있으면 **완성본 보기** |
-| 왼쪽 도구 | 고르기·옮기기 `V` · 방 그리기 `R`(끌어서 네모) · 문 넣기 `D` · 걸어간 길 `P` · 체크포인트 `M` · 화면 이동 `H`(또는 Space 누른 채 끌기). `⋯` 안: 자동 방 찾기 `W` · 찍은 방 `S` · 확대 `Z` |
-| 가운데 | 큰 도면(사진 밑그림은 회색). 위 **도면 / 입체 / 완성본** 으로 같은 자리에서 2D·방 입체·결과 PLY(점으로 줄여 보기) |
-| 오른쪽 | **레이어**: 도면 + 영상(구간)마다 한 줄, 눈 = 보이기, 상태 표시(아직 · n/m · 만드는 중 · 완성 · 실패). 아래 **속성**: 고른 것(방·문·표시·구간)만 쉬운 말로, 나머지는 "고급" 안 |
-| 아래 | 고른 구간의 영상 시간 막대. 훑어서 장면을 고르고 도면 길 위를 누르면 체크포인트 (예전 이름: 여기 있었음·고정점) |
-| 오른쪽 위 | **알림**: 영상 없음, 실패한 단계("room_r101: 사진 뽑기 실패 — 영상 없음"), 도면 검사, 진단 요약 |
+| 위 | **☰ Menu** (File: **Open or new project…** 열기·새로 만들기, **Import floor plan…** 도면 불러오기, **Add video (copy into project)…** 영상 복사해 추가, **Add video or photo folder in place…** 복사 없이 추가, **Save**; Edit: **Undo**, **Redo**, **Fit plan to window** 전체 보기; Build: **Results and report…** 결과·보고서, **Stages and logs…** 단계별 실행·기록, **Build settings…** 만들기 설정; **Help and shortcuts** 도움말·단축키), **Build**(만들기, 도는 동안 **Stop**) + 진행 막대(예: "Registering frames · corridor1 (3 of 25)"), 결과가 있으면 **View result** |
+| 왼쪽 도구 | **Select and move** `V` 고르기·옮기기 · **Room** `R` 방(끌어서 네모) · **Door** `D` 문 · **Route** `P` 걸어간 길 · **Checkpoint** `M` 체크포인트 · **Pan** `H` 화면 이동(또는 Space 누른 채). `⋯`(More tools) 안: **Room wand** `W` 자동 방 찾기 · **Captured rooms** `S` 찍은 방 · **Zoom** `Z` 확대 |
+| 가운데 | 큰 도면(사진 밑그림은 회색). 위 **Plan / 3D / Result** 로 같은 자리에서 2D·방 입체·결과 PLY(점으로 줄여 보기) |
+| 오른쪽 | **Layers**: 도면 + 영상(구간)마다 한 줄, 눈 = 보이기, 상태 표시. 줄의 `⋯` = **Build this section**(이 구간만 만들기), **Show stages and logs**, **Adjust position in the building**(도면 있을 때만), **Rename…**, **Remove from project…**. **Add video** / **Use in place** 로 구간 추가. 아래 **Properties**(속성): 고른 것(방·문·체크포인트·구간)만 쉬운 말로, 잘 안 쓰는 칸은 **Advanced** 안 |
+| 아래 | 고른 구간의 영상 시간 막대. 훑어서 장면을 고르고 **Place checkpoint** 후 도면 길 위를 누름 |
+| 오른쪽 위 | **Notices**(알림): 영상 없음, 실패한 단계, 도면 검사, 진단 요약. 화면에서 고칠 수 있는 것은 도면 위 막대에도 뜸 ("손으로 고치기" 참고) |
 
-- **끌어다 놓기**: 대피도 사진(.jpg .png, .dxf .svg) → 도면 초안 자동(사진 속 도면 테두리 자동 찾기 + 반듯하게 펴기 + 크기 자동) → 위 막대에서 **이대로 쓰기**. 영상 → 구간 자동 생성(이름은 파일 이름에서 영문으로, 예: `1.MP4` → `video1`)
-- **걸어간 길**을 그리면 처음(0초)·끝(영상 끝)에 "자동" 체크포인트가 붙습니다 (`auto: true`, 끝은 만들 때 실제 영상 길이로 맞춤). **45° 넘게 꺾인 곳**마다 빨간 "시간 필요" 표시가 생기고, 그 근처(1 m 안)에 체크포인트를 찍어야 만들기가 됩니다. 문 앞 등에 더 찍어도 됨
-- 바꾸면 잠시 뒤 **자동 저장**(위에 "저장됨"). `Ctrl+Z` 되돌리기, `Ctrl+Shift+Z` 다시, `Delete` 지우기, `Ctrl+0` 전체 보기, `Space` 짧게 = 영상 재생/멈춤, `←/→` 0.5초
+- **끌어다 놓기**: 대피도 사진(.jpg .png, .dxf .svg) → 도면 초안 자동(사진 속 도면 테두리 자동 찾기 + 반듯하게 펴기 + 크기 자동) → 위 막대에서 **Accept**(이대로 쓰기). 영상 → 구간 자동 생성(이름은 파일 이름에서 영문으로, 예: `1.MP4` → `video1`)
+- (도면이 있을 때만; 없으면 길·체크포인트는 건너뜀) **Route** 를 그리면 처음(0초)·끝(영상 끝)에 "자동" 체크포인트가 붙습니다 (`auto: true`, 끝은 만들 때 실제 영상 길이로 맞춤). **45° 넘게 꺾인 곳**마다 빨간 점선 고리가 생기고, 그 근처(1 m 안)에 체크포인트를 찍어야 만들기가 됩니다 (속성에 "2 turns need one"). 문 앞 등에 더 찍어도 됨
+- 바꾸면 잠시 뒤 **자동 저장**(프로젝트 이름 옆에 저장 상태). `Ctrl+Z` 되돌리기, `Ctrl+Y` 다시, `Delete` 고른 것 지우기, `Ctrl+0` 전체 보기, `Ctrl+S` 바로 저장, `Esc` 고르기로 돌아가기, `Space` 짧게 = 영상 재생/멈춤, `←/→` 0.5초(Shift: 5초), `?` 도움말
 - 찍은 방(촬영 범위)은 기본 자동이라 안 건드려도 됨. 크기도 자동, 설정도 기본값(Brush 기준선)
-- 고급(메뉴 > 고급): 단계별 실행·기록(멈출 단계, 구간만), 후처리 설정, 결과 자세히(보고서·벽·면 텍스처), 영상 경로로 추가
+- ☰ **Menu** > Build: **Stages and logs…** (구간 × 단계 표, **Build all** 과 **Stop after**(멈출 단계), 칸을 누르면 그 기록), **Build settings…** (프레임·벽·정리·프로그램 경로·빠른 정합; `project.yaml` 에 저장, 다음 만들기부터), **Results and report…** (**Report**, **Walls and cleanup**, **Wall textures**)
 
 ![시작 화면](img/gui_1_start.png)
 ![도면·길](img/gui_2_plan_route.png)
@@ -96,15 +97,15 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 ## 5. 공간 만들기 (선택, 권장)
 
 도면(왼쪽 도구·대피도 사진). 공간이 있으면 정합을 도면 좌표에 맞추고, 구간 합치기도 변환 없이 됩니다.
-- **방 그리기(R)** → 끌어서 네모, 고르기(V)로 이동·크기·회전, **문 넣기(D)** → 벽 클릭. 단위는 미터
+- **Room (R)** → 끌어서 네모, **Select and move (V)** 로 이동·크기·회전, **Door (D)** → 벽 클릭. 단위는 미터
 - 도면 사진이 있으면 `floorplan\plan.png` 로 넣어 배경으로 깔고 그 위에 박스를 맞춤
-- **도면 불러오기**(끌어다 놓기 또는 메뉴): DXF·SVG 파일이나 도면 사진에서 방 초안을 만들어 겹쳐 보여 줌 → 이대로 쓰기(바꾸기) / 더하기 / 취소. 사진 속 도면 네 모서리는 자동으로 찾고, 틀리면 "사진이 비뚤면: 네 모서리 찍기". 사진은 완전 자동이 아니라 초안이니 박스로 다듬기.
+- **Import floor plan**(끌어다 놓기 또는 ☰ Menu > **Import floor plan…**): DXF·SVG 파일이나 도면 사진에서 방 초안을 만들어 겹쳐 보여 줌 → **Accept**(이대로 쓰기; 도면이 이미 있으면 **Replace** 바꾸기 / **Add** 더하기) / **Cancel**. 사진 속 도면 네 모서리는 자동으로 찾고, 틀리면 **Pick corners**(네 모서리 찍기) 후 **Apply corners**. 사진은 완전 자동이 아니라 초안이니 박스로 다듬기.
   **실제 길이는 몰라도 됩니다** — 크기는 자동으로 맞춥니다 (아래 "크기는 자동")
 - 사진(비상대피도 등)은 복도·방을 영역으로 나눠 박스 초안을 만듦: 복도(청록, ㄱ·T 자는 박스 여러 개)·방(보라)·믿음 %(60% 미만 주황)·문.
-  초안 방을 클릭해 **삭제**(Delete) / **Make Room·Make Corridor**(복도↔방) 바꾸기, **믿음 낮은 것 지우기**.
-  빠진 방은 **자동 방 찾기(W)**(벽 안쪽을 채움, 벽이 끊긴 곳은 직접 그리기). 촬영 안 한 방은 남겨도 됨(벽 단계는 카메라 있는 방만 씀).
-  예전 방식은 "Advanced: Known Dimensions" 안의 "Legacy (binarize)"
-- 레이어 "도면" 을 누르면 속성에 **검사** 목록(방 겹침, 벽 위에 없는 문 등, 알림에도 나옴). 누르면 그 방·문이 선택됨
+  초안 방을 클릭해 **Delete**(삭제) / **Make it a room**·**Make it a corridor**(복도↔방) 바꾸기, **Delete unsure rooms (n)**(믿음 낮은 것 지우기).
+  빠진 방은 **Room wand (W)**(자동 방 찾기)(벽 안쪽을 채움, 벽이 끊긴 곳은 직접 그리기). 촬영 안 한 방은 남겨도 됨(벽 단계는 카메라 있는 방만 씀).
+  예전 방식은 초안 막대의 **Known size** 안 **Older detector (black and white)** (그 뒤 **Detect again**)
+- Layers 의 도면 줄을 누르면 Properties 에 **Checks**(검사) 목록(방 겹침, 벽 위에 없는 문 등, 알림에도 나옴). 누르면 그 방·문이 선택됨
 - 자동 저장 → `floorplan\plan.json`
 
 ### 크기는 자동 (실제 길이 몰라도 됨)
@@ -112,8 +113,8 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   `plan.json` `source.scale` 에 `"estimated"` 로 적힘. SVG 도 크기를 안 넣으면 대충 잡고 `"default"`.
 - 영상으로 다시 맞춤: 정합 뒤 **바닥에서 카메라까지 높이**를 재서 들고 찍은 높이(동선 `camera_height`, 기본 1.4 m)와 비교 → 합치기(merge)에서
   `merged\building.ply` 크기를 고칩니다. 로그·report 에 "영상으로 크기 맞춤: … ×0.83 (±8%)" 처럼 한 줄. 자세한 값은 `merged\layout.json` `scale`, 구간 `colmap\register.json` `scale_cue`.
-- 정확도는 **들고 찍은 높이를 얼마나 잘 아느냐**에 달림: 실제 1.3 m 인데 1.4 로 두면 약 7% 크게. 키·자세에 맞게 동선 화면 카메라 높이를 넣으면 더 정확 (`project.yaml` `scale.camera_height_sigma` 기본 0.12 m)
-- 실제 길이를 알면 (선택): 불러오기의 "Advanced: Known Dimensions" 에서 도면 가로·세로(Plan Width (m), Plan Height (m)) 또는 px / m 를 넣는다.
+- 정확도는 **들고 찍은 높이를 얼마나 잘 아느냐**에 달림: 실제 1.3 m 인데 1.4 로 두면 약 7% 크게. 키·자세에 맞게 구간 Properties 의 **Advanced** > **Camera height (m)**(카메라 높이)를 넣으면 더 정확 (`project.yaml` `scale.camera_height_sigma` 기본 0.12 m)
+- 실제 길이를 알면 (선택): 불러오기 초안 막대의 **Known size** 에서 **Plan width (m)**(도면 가로)·**Plan height (m)**(세로, 모서리를 찍어야 함) 또는 **Pixels per metre** 를 넣고 **Detect again**.
   그러면 `"measured"` → 영상으로 고치지 않음 (예전 그대로, 카메라 높이는 확인용으로만 기록)
 - 끄기: `project.yaml` 에 `scale: {auto: false}`. 원리·숫자: `experiments/scale_auto/RESULTS.md`
 - **줄자로 잰 길이가 있으면 (선택, 가장 정확)**: `project.yaml` 에 적으면 합치기가 카메라 높이·도면 추정 대신 그것으로 크기를 맞춤.
@@ -132,14 +133,14 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 
 ## 6. 동선 그리기 (선택)
 
-오른쪽 레이어에서 구간 고르기 → **걸어간 길(P)** 로 걸은 길을 그림 → 아래 시간 막대로 장면을 골라 꺾인 곳(빨간 "시간 필요")마다, 원하면 문 앞 등에도 **체크포인트(M)** 를 찍음 → 자동 저장.
+오른쪽 Layers 에서 구간 고르기 → **Route (P)** 로 걸은 길을 그림 → 아래 시간 막대로 장면을 골라 꺾인 곳(빨간 점선 고리)마다, 원하면 문 앞 등에도 **Checkpoint (M)** 를 찍음 → 자동 저장.
 체크포인트 사이는 일정한 속도로 걸었다고 보고 시간 비율로 선 위 위치를 나눕니다. 45° 넘게 꺾인 곳에 체크포인트가 없으면 `prior` 단계가 멈춥니다 (꺾임은 선을 0.5 m 로 단순화한 뒤 셈, 1 m 안 꺾임은 유턴처럼 하나로).
 공간과 동선이 둘 다 있으면 프레임별 예상 위치를 COLMAP 에 함께 줘서 흰 벽·어두운 복도에서 정합이 덜 틀어집니다.
 영상이 화면에서 재생되지 않으면 아래 문제 해결 참고.
 
 ### 길 없이 진행 (12-05): 예전 정합 가져오기 · LingBot
-길을 안 그려도 되는 경우가 둘 있습니다. GUI 구간 속성에 **"가져온 정합으로 진행 (길 필요 없음)"** 또는 **"길 없이 진행 (LingBot)"** 이 보이고,
-길 대신 **"이 영상은 어느 방? (방 누르기)"** 로 방을 한 번 누르면 됩니다 (할 일 3단계도 길 대신 이것).
+길을 안 그려도 되는 경우가 둘 있습니다. GUI 구간 Properties 에 **"Imported registration: no route needed"**(가져온 정합, 길 필요 없음) 또는 **"Fast poses (LingBot): no route needed"** 가 보이고,
+길 대신 **Set captured room**(찍은 방 정하기)을 누르고 방을 한 번 누르면 됩니다 (안내 3단계도 길 대신 "Captured room per section").
 1. **예전 정합 가져오기** — 이미 잘 정합된 COLMAP 결과(예: 첫 촬영의 방 3~6)를 다시 정합하지 않고 씀:
    ```yaml
    sections:
@@ -153,15 +154,15 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
    배치: `tools\layout_v4.json` 을 `merged\layout.json` 으로 복사하고 맨 위에 `"section_keys": {"room3": "3", "room4": "4", "room5": "5", "room6": "6"}` 를 넣음.
    merge 가 y-down(예전 Brush·Unity) -> z-up 으로 바꾸고, 방마다 **찍은 방**을 눌러 두면 예전 건물 좌표 -> 도면 좌표를 방 중심으로 맞춘 뒤
    이음부 사진 맞춤이 옆 복도에 붙여 다듬음. layout_v4 에 없는 구간도 찍은 방만 누르면 그 방에 대충 놓음 (방 힌트).
-   어긋나면 "위치 손보기". 결과 `merged\layout.json` `layout_input`·`sections.<구간>.seam_image_align`·`room_hint`.
+   어긋나면 **Adjust position in the building**(위치 손보기). 결과 `merged\layout.json` `layout_input`·`sections.<구간>.seam_image_align`·`room_hint`.
 2. **LingBot 길 없이** — `register.mode: external` 인데 길(또는 꺾인 곳 체크포인트)이 없으면 prior 를 건너뛰고 바깥 자세를 수평만 맞춰 정합,
    merge 가 찍은 방 힌트로 놓음 (실험용, 합성만 확인).
 
 ### 촬영 범위 (구간이 찍은 방)
 도면은 하나, 영상은 구간마다 하나라서 영상 하나가 방 하나·복도 하나만 찍을 수 있습니다. 구간마다 **찍은 방**을 정합니다.
 - 기본은 **자동**: 정합된 카메라가 들어 있는 방 (정합 전에는 동선 선이 지나는 방을 미리 보여 줌).
-- 직접 고르기: 구간 고르기 → 도구 `⋯` > **찍은 방(S)** → 방 클릭으로 넣기·빼기 (바로 `sections\<구간>\scope.json` 에 저장).
-  채운 방 = 고른 범위, 점선 = 자동이면 고를 방. 속성의 **찍은 방을 자동으로** 는 고른 범위를 지우고 자동으로 돌아감.
+- 직접 고르기: 구간 고르기 → 도구 `⋯` > **Captured rooms (S)**(찍은 방) → 방 클릭으로 넣기·빼기 (바로 `sections\<구간>\scope.json` 에 저장).
+  채운 방 = 고른 범위, 점선 = 자동이면 고를 방. Properties 의 **Back to auto** 는 고른 범위를 지우고 자동으로 돌아감.
 - GUI 대신 `project.yaml` 에 적어도 됨: `- {name: corridor1, video: D:/capture/1.MP4, rooms: [corridor1]}`.
   두 곳에 다르게 적으면 오류 (한 곳만). project.yaml 에 적으면 GUI 로는 못 바꿈.
 - 쓰는 곳: 벽 단계(면을 만들 방, `walls\planes.json` `rooms_source: manual|auto`)와 합치기 방 자르기(켤 때만).
@@ -172,7 +173,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 
 ## 7. 실행
 
-위 **만들기 ▶** (구간별·"~까지" 멈추기는 메뉴 > 고급 > 단계별 실행·기록).
+위 **Build** (만들기. 멈출 단계 **Stop after** 는 ☰ Menu > **Stages and logs…**, 한 구간만은 Layers 줄 `⋯` > **Build this section**).
 누르면 먼저 **무엇을 돌릴지와 대략 시간**을 보여 주고 확인을 받음 (예: "corridor2: 사진 위치 맞추기 처음부터 다시 (2시간~7시간)").
 정합이 중간에 멈췄던 구간은 **정합을 처음부터 다시** 함 (이어 하지 않음). 원하지 않으면 취소.
 순서: 프레임 추출 → (동선 위치) → 정합 → 진단(순간이동 사진 빼기) → (벽 면 맞추기·초기 점 심기) → 학습 → (벽에 붙이기) → 정리 → 보강(바닥·천장 구멍) → 짧은 재학습 → 합치기 → 보고서.
@@ -206,7 +207,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   모델이 뒤집혀 있으면(카메라 위 방향이 아래) 진단이 **실패**하고 `data_clean` 을 만들지 않음 → `register: {pair_verify: true}` 로 다시 정합
 - 학습 후 정리(`cleanup`, snap 뒤·repair 앞): **기본 `enabled: auto` = Brush 만 켬, LichtFeld 는 끔** (12-01: 실제 복도 1 LichtFeld 결과에서
   정리 단계부터 벽이 번짐. 합성: 흰 벽에서 정합 모델과 도면이 4.9도 어긋나면 'air' 기준이 실제 벽 스플랫을 지워 벽 칸 3% 구멍,
-  `experiments/real_fixes/RESULTS_merge.md`). 학습기와 상관없이 켜고 끄려면 `cleanup: {enabled: true}` / `false`. GUI 설정은 자동·켬·끔.
+  `experiments/real_fixes/RESULTS_merge.md`). 학습기와 상관없이 켜고 끄려면 `cleanup: {enabled: true}` / `false`. GUI 는 ☰ Menu > **Build settings…** > **Cleanup after training** 에서 Auto·On·Off.
   정리가 꺼지면 보강(fill)·합치기는 학습 원본 `splat.ply` 를 씀 (예전에 정리한 것으로 만든 fill 은 낡은 것으로 보고 다시 만듦).
   켜져 있으면 기본은 방 안 부유물 지우기(`floaters`)만 →
   `splat_clean.ply`, 지운 것은 `removed_clean.ply` 로 열어 확인. 다른 단계(아주 큰 스플랫 `huge`, 바늘형 쪼개기 `needles`, SH 색 튐 `sh`)는
@@ -266,9 +267,9 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   합성 복도: 기본값은 255장 중 120장이 1 m 넘게 틀림(접힘). self 는 12-17 리뷰 수정 뒤 seed 0·1·2 모두 246·255·246장 등록·1 m 넘게 틀림 0
   (전에 109장 틀리던 seed 0 포함, FABLE_QUEUE P14-1·P25). COLMAP 매퍼가 실행마다 조금 달라 결과가 흔들릴 수 있으니
   diagnose·SuperSplat 으로 꼭 확인.
-  **LingBot 자동 실행 (12-04, "빠른 정합")**: LingBot 을 따로 설치해 두면(venv·클론·가중치, `experiments/lingbot/README.md` 3절) `register.mode: external` 만으로
+  **LingBot 자동 실행 (12-04, "Fast registration" 빠른 정합)**: LingBot 을 따로 설치해 두면(venv·클론·가중치, `experiments/lingbot/README.md` 3절) `register.mode: external` 만으로
   `poses` 단계(사진 뽑기 → 길 계산 → **poses** → 정합)가 LingBot 을 돌려 `sections\<구간>\external\lingbot` 에 쓰고 정합이 그것을 읽음.
-  켜는 법: GUI 메뉴 > 고급 > 후처리 설정 > **빠른 정합 (LingBot, 비상업용)** 체크, 또는 project.yaml:
+  켜는 법: GUI ☰ Menu > **Build settings…** > **Fast registration** 카드 > **Use fast registration** 체크 (**Check that it runs** 로 설치 확인; 비상업용 라이선스), 또는 project.yaml:
   ```yaml
   tools:
     lingbot_python: C:/3DGS/lingbot/.venv/Scripts/python.exe
@@ -289,7 +290,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   **덮임 지도 (12-05)**: `python experiments\coverage\new_views.py --project <사본> --section <구간> --out <새 폴더> [--extra-lingbot <LingBot 출력>]`
   → 면 칸마다 본 사진 수·시점 수, 구멍 예상 자리(3장 미만) 그림, 추가 사진(예: 2,499장 LingBot 자세)이 새로 덮는 면적 % (정합 없이 "사진을 늘릴 가치" 판단).
 - 끝난 단계는 다시 안 돌림. 중간에 꺼도 다음에 이어서 실행
-- 기록(로그)은 메뉴 > 고급 > 단계별 실행·기록, 파일은 `logs\<구간>_<단계>.log`
+- 기록(로그)은 ☰ Menu > **Stages and logs…** (칸 누르기), 파일은 `logs\<구간>_<단계>.log`
 - 학습 시간(3060 Ti, 복도 1): Brush default 약 36분, LichtFeld default 약 1.5시간. 추출·정합은 따로
 - **평가 나누기 기본 끔 (12-03, `train: {eval_split: false}`)**: 합치기·Unity 로 가는 학습은 모든 사진을 씀 (복도 1: 8장마다 1장 = 118장을
   최종에서까지 빼 구멍이 남음). 이때 PSNR 은 안 나옴 (보고서 "없음 (사진 전부 학습)", eval.json `eval_split: false`).
@@ -337,7 +338,7 @@ merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
 - **진단의 재방문 일관성 (12-01)**: 다시 찍은 곳의 짝을 최종 자세로 재서(같은 점의 두 방문 3D 거리 + 에피폴라 오차), 사진 번호 50장 묶음끼리
   8 cm 또는 5 px 넘게 어긋난 곳을 경고 ("재방문 일관성: … 어긋난 곳: #50~99 <-> #250~299 53 cm·1.0 px … 이중상일 수 있음").
   PSNR 이 좋아도 뜰 수 있음 — 그 구간을 3D 로 돌려 볼 것. 사진은 안 뺌. `diagnose.json` `revisit`. 끄려면 `diagnose: {revisit_check: false}`
-- **완성본 보기** = 결과 PLY 를 점으로 줄여 가운데에서 봄. 메뉴 > 고급 > 결과 자세히 = `report.html`: 구간별 프레임 수, 정합 장수, PSNR, 반투명 비율, 벽 비침 %, 뺀 사진(순간이동·회전 튐·관측 부족·재투영), 도면 기준 변환, 도면 위 카메라 위치
+- **View result**(완성본 보기) = 결과 PLY 를 점으로 줄여 가운데에서 봄. ☰ Menu > **Results and report…** > **Report** = `report.html`: 구간별 프레임 수, 정합 장수, PSNR, 반투명 비율, 벽 비침 %, 뺀 사진(순간이동·회전 튐·관측 부족·재투영), 도면 기준 변환, 도면 위 카메라 위치
 - 구간 PLY: `sections\<구간>\train\<학습기>_<프리셋>\splat.ply` (벽에 붙인 것 `splat_walls.ply`, 정리한 것 `splat_clean.ply`, 메운 것 `splat_repaired.ply`), 구멍 메운 것 `sections\<구간>\fill\holes_backdrop.ply`, 재학습한 것 `...\train\<학습기>_<프리셋>\finetune\splat_ft.ply` (합치기가 쓰는 최종)
 - 멀리 뜬 스플랫 빼기 (`merge.far_crop`, 기본 켬): 합칠 때 **찍은 방**(구간 촬영 범위의 합, 모르면 도면 모든 방) 바닥 + 1 m(`far_margin`) 밖, 바닥 −0.5 m ~ 천장 +0.5 m 밖, 또는 모든 구간 카메라에서 수평 8 m(`far_cam_m`) 넘게 먼 스플랫을 뺌. 대피도의 안 찍은 방 자리에 뜬 것도 빠짐. 벽 바로 바깥은 남김. 구간별 결과도 같은 자르기로 `merged\parts\<구간>.ply` (`merge.write_parts`). 끄기 `merge: {far_crop: false}`
 - 바탕층(backdrop): 기본 켬. 학습이 못 덮은 바닥·천장 구멍 뒤에 깔아 뒤가 비치지 않게 함. 끄려면 `fill: {enabled: false}` (merge 도 학습 결과를 그대로 씀). 벽: 기본 `fill: {walls: fitted}` (11-30) = 벽 면 맞추기(`walls/planes.json`)가 맞춘 벽 **뒤 1.5 cm** 에, 학습 카메라가 본 칸 중 학습 스플랫이 안 덮은 곳만 사진 투영 색 원판을 깜 (문 구멍 제외). 도면 좌표가 아니거나 맞춘 면이 없으면 저절로 안 깜. 끄려면 `walls: "off"`, 예전 도면 경계 벽(합성에서 −2.4 dB)은 `walls: legacy` 또는 `holes_only: false`. 반투명 벽이 많으면 `wall_min_cover: 0.9` 비교 (정상 장면 −0.4~−0.7 dB, 근거 `experiments/wall_backdrop/RESULTS.md`). 12-04: 원판을 깔 곳을 학습 시점만이 아니라 **새 시점**(동선 옆·위아래, 돌린 시점) 광선으로도 판정 (`fill: {wall_judge: novel}` 기본, 예전은 `train`), 맞춘 바닥·천장에도 같은 원판 (`wall_floor_ceiling: true` 기본). 근거 `experiments/seethrough/RESULTS.md`
@@ -348,30 +349,31 @@ merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
   - **이음부 맞춤** (도면 좌표 구간, 기본 켬): 바닥 수평(`level_floor`, 기울기 3도·높이 0.3 m 까지) → 벽 방향을 도면에(`seam_align`, 8도까지) →
     둘째 구간부터 앞 구간과 이음부 벽 단면으로 수평 이동(2.5 m 까지, 모서리처럼 두 방향 벽이 같이 보일 때 두 축 다). 문 ICP 는 수평만.
     적용한 값은 합치기 로그와 `layout.json sections.<구간>.level`, `seam` (`seam.shift.near_5cm` 이 옮긴 뒤 크게 오르지 않으면 의심).
-    이음부가 2.5 m 넘게 어긋나면 잘못 맞출 수 있음 → 동선·도면부터 확인, 그래도 어긋나면 아래 **위치 손보기**.
+    이음부가 2.5 m 넘게 어긋나면 잘못 맞출 수 있음 → 동선·도면부터 확인, 그래도 어긋나면 아래 **Adjust position in the building**(위치 손보기, 도면 필요).
   - **이음부 사진 맞춤** (12-04, `merge.seam_image_align` 기본 켬, COLMAP 필요, `experiments/real_fixes/RESULTS_seam_image.md`):
     두 구간 카메라가 3 m(`seam_image_dist`) 안으로 가까우면 이음부 사진(구간당 40장까지)을 앞 구간 모델에 COLMAP 으로 붙여 뒤 구간 위치·회전·**크기**를
     바로 구함 (도면 복도 폭이 틀려 생긴 축척 x1.1 도 고침. 합성 이음부 오차 65 cm → 2 cm). 되면 그 구간은 위 벽 선 맞춤·문 ICP 대신 이것.
     로그 "이음부 사진 맞춤 -> corridor1 (B 사진 34장 중 inlier 34, 잔차 2.4 cm …)", `layout.json sections.<구간>.seam_image_align`
     (`applied`, `resid_cm`, `vs_start` = 시작 배치와 차이). 안 되면 `reason` 에 이유 (사진 부족·잔차 큼·시작 배치와 3 m 넘게 다름 등) 쓰고 예전 방식.
-    시작 배치(도면·`layout.json` 행렬·**위치 손보기**)는 이음부 사진 고르기에만 쓰므로 대충 1 m 안이면 됨. 걸리는 시간: 이음부마다 수 분.
+    시작 배치(도면·`layout.json` 행렬·**Adjust position in the building**)는 이음부 사진 고르기에만 쓰므로 대충 1 m 안이면 됨. 걸리는 시간: 이음부마다 수 분.
     임시 파일 `merged\seam_work\` (지워도 됨, 다시 돌리면 같은 입력이면 그 결과를 씀). 끄기 `merge: {seam_image_align: false}`.
     이음부 나누기는 그대로 딱 자름 (겹침 띠에서 불투명도를 섞으면 겹친 벽이 2배로 늘고 반투명은 안 줄어듦, 합성).
 
 ### 사람이 고치기 (12-02)
-화면 아래쪽 노란 막대에 고칠 곳이 쉬운 말로 뜹니다.
+고칠 곳은 도면 위 막대(와 **Notices**)에 뜹니다. 화면은 영어라 아래에 실제 문구를 적고 뜻을 붙입니다. 막대마다 단추가 있고 ✕ 는 숨기기.
 
-1. **"corridor1: 사진 #64~#105 구간 위치가 이상해요 → 그 구간에 체크포인트 하나 더 찍어 주세요"** (정합이 그 구간을 접음)
-   - **그 구간 보기** → 그 구간을 고르고, 아래 시간 막대가 그 사진들의 영상 시간으로 가고(노란 띠), 도면 길 위 그 부분이 노랗게 칠해짐
+1. **"corridor1: frames #64–#105 misaligned. Add a checkpoint there."** (그 프레임 구간이 어긋남 → 거기 체크포인트를 더 찍기. 정합이 그 구간을 접음, 도면·길이 있을 때만)
+   - **Show the range**(그 구간 보기) → 그 구간을 고르고, 아래 시간 막대가 그 사진들의 영상 시간으로 가고(노란 띠), 도면 길 위 그 부분이 노랗게 칠해짐
    - 영상을 그 띠 안에서 훑어 장면을 보고, 그때 있던 곳을 길 위에서 누름 (체크포인트 도구가 켜져 있음). 꺾인 곳·문 앞이면 좋음
-   - 저장되면 **이 구간만 다시 맞추기** 단추가 생김 → 누르면 할 일·시간 확인 뒤 시작. 영상 특징점·짝 찾기·1차 정합은 그대로 쓰고
+   - 저장되면 **Re-align section**(이 구간만 다시 맞추기) 단추가 생김 → 누르면 할 일·시간 확인 뒤 **Re-align**. 영상 특징점·짝 찾기·1차 정합은 그대로 쓰고
      짝 검증 + 2차 정합부터 다시 (실제 1100장 1~4시간, 처음부터는 2.5~7시간), 그 구간 뒤 단계(학습 등)도 다시, 다른 구간이 다 끝났으면 합치기도.
      이전 결과는 `_prev_<시각>` 으로 남음. 두 번 맞추기(기본 흐름)로 만든 구간만 됨 (아니면 이유가 뜸)
-   - 진단의 재방문 어긋남("사진 #300~349 가 #50~99 와 같은 곳인데 어긋나요")도 같은 방법
-2. **"room_r101: 합칠 때 앞 구간과 이음부를 자동으로 못 맞췄어요"** (2.5 m·8도 넘게 어긋남 등)
-   - **위치 손보기** (또는 오른쪽 레이어에서 구간을 고르고 속성의 **위치 손보기**): 그 구간의 카메라 길(선)과 3D 결과의 벽 높이 점이 도면 위에 겹쳐 보임
-   - 도면 위를 **끌면 옮기기**(0.1 m 단위), 동그라미 **↻ 손잡이로 돌리기**(1° 단위). 숫자로 넣어도 됨. 대충 맞추면 나머지는 자동 이음부 맞춤이 다듬음
-   - **저장** → `sections\<구간>\manual_offset.json`. 위 **만들기 ▶** 를 누르면 합치기만 다시 함 (이전 `building.ply` 는 `building_prev_<시각>.ply`). **처음대로** = 0
+   - 진단의 재방문 어긋남(**"corridor1: frames #300–#349 do not match revisit #50–#99. Add a checkpoint near #300–#349."**)도 같은 방법
+2. **"room_r101: seam with previous section not auto-aligned. Use 'Adjust position in the building' if needed."** (합칠 때 앞 구간과 이음부를 자동으로 못 맞춤: 2.5 m·8도 넘게 어긋남 등, 도면 있을 때만)
+   - 막대의 **Adjust position** (또는 Layers 줄 `⋯`, 또는 구간 Properties 의 **Adjust position in the building**): 그 구간의 카메라 길(선)과 3D 결과의 벽 높이 점이 도면 위에 겹쳐 보임
+   - 도면 위를 **끌면 옮기기**(0.1 m 단위), 동그라미 **손잡이를 끌면 돌리기**(1° 단위). **X (m)**·**Y (m)**·**Rotation (°)** 에 숫자로 넣어도 됨. 대충 맞추면 나머지는 자동 이음부 맞춤이 다듬음
+   - **Save position** → `sections\<구간>\manual_offset.json`. 위 **Build** 를 누르면 합치기만 다시 함 (이전 `building.ply` 는 `building_prev_<시각>.ply`). **Reset** = 0, **Close** = 끝
+3. **도면이 없으면** **Adjust position in the building** 이 없음 (도면 위에서 움직이는 기능이라). "only put beside the others"(다른 구간 옆에만 놓임) 로 나온 구간은 `merged\layout.json` 에서 옮김: 그 구간의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터. 항목에 `input_matrix_4x4` 가 있으면 그것이 먼저 읽히니 그것을 고침)를 고치고 `"source": "manual"` 로 바꿔 저장한 뒤 `indoorgs run <프로젝트> --rerun merge`. 이음부 사진 맞춤이 거기서부터 다듬으니 대충 1 m 안이면 됨
 - 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity 등 3DGS 를 읽는 엔진에서
 
 ## 문제 해결

@@ -1,5 +1,5 @@
 """12-02 manual fix flow: folded frame range notice (time, range) -> checkpoint -> re-align this section only (realign.py, matches kept),
-seam off by more than 2.5 m -> Adjust Position (manual_offset.json, merge applies it before auto alignment)."""
+seam off by more than 2.5 m -> Adjust position in the building (manual_offset.json, merge applies it before auto alignment)."""
 import json
 import os
 import shutil
@@ -72,7 +72,7 @@ def test_revisit_and_seam_notices(tmp_path):
     rv = next(i for i in items if i["kind"] == "revisit")
     assert rv["range"] == "#40~#49" and rv["t0"] == 39.0 and rv["other"] == "#0~9"
     assert any(i["kind"] == "seam" and i["section"] == "s1" for i in items)
-    assert any("Adjust Position" in n["text"] for n in workspace.notices(pr))
+    assert any("Adjust position in the building" in n["text"] for n in workspace.notices(pr))
     workspace.write_offset(sp, {"dx": 1.0})                                       # after saving a manual offset, no notice until merge runs again
     t = pr.layout_json.stat().st_mtime + 5
     os.utime(sp.root / "manual_offset.json", (t, t))
@@ -194,7 +194,7 @@ def test_gui_realign_and_offset_api(tmp_path):
     assert cl.put("/api/sections/room_r101/offset", json={"dx": 99}).status_code == 400
 
 
-# ---------------- Adjust Position -> merge ----------------
+# ---------------- Adjust position in the building -> merge ----------------
 def test_manual_matrix(tmp_path):
     class P:
         root = tmp_path
