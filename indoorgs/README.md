@@ -25,7 +25,7 @@ this has so far been shown only when starting from a rough existing layout.
 It is built for the scenes that usually break photogrammetry: white walls, dark rooms and corridors that all look alike.
 The output is meant for VR (Unity) and web viewers.
 
-> **Status: alpha (0.2.0).** Each stage validated on real data from one building (two separate captures, 5–6 sections,
+> **Status: alpha (0.2.1).** Each stage validated on real data from one building (two separate captures, 5–6 sections,
 > ~7,200 images) on Windows with an RTX 5090; two sections were also run on an RTX 5070. Linux runs the test suite (fake tools) but has not done a
 > full real run. Phone video, photo folders and projects without a floor plan are supported but so far tested only
 > on synthetic data. Expect rough edges and please report them.

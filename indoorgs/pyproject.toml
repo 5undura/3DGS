@@ -1,6 +1,6 @@
 [project]
 name = "indoorgs"
-version = "0.2.0"
+version = "0.2.1"
 description = "Indoor walkthrough videos -> one building-wide 3D Gaussian Splatting PLY (COLMAP + Brush, section link + joint training)"
 readme = "README.md"
 license = "Apache-2.0 AND MIT"          # MIT: three.js shipped in gui/static/vendor (NOTICE)

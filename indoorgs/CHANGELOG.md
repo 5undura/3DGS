@@ -5,6 +5,8 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-20
+
 - Docs: corrected result claims to match the evidence (README, TECH_REPORT_EN.md, TECH_REPORT.md).
 
 ### Fixed: LingBot path (fast registration, 12-20 review)
