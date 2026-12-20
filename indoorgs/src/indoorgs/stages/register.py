@@ -849,7 +849,8 @@ class Register(Stage):
                 return StageResult(False, f"external poses for {have}/{len(frames)} images ({src}). check frames folder "
                                           f"and image names match (external_min_frac {rc.external_min_frac})")
             ctx.log(f"external poses {ext_poses.source}: {have}/{len(frames)} images ({src})"
-                    + (" — LingBot-Map 2.0 is CC BY-NC 4.0 (non-commercial)" if ext_poses.source == "lingbot" else ""))
+                    + ((" — LingBot-Map 1.0, Apache-2.0" if ext_poses.info.get("lingbot_version") == 1 else
+                        " — LingBot-Map 2.0 is CC BY-NC 4.0 (non-commercial)") if ext_poses.source == "lingbot" else ""))
             for note in xp.pose_notes(ext_poses):
                 ctx.log(note)
         verify = self.verify_mode(ctx) and not anch and not ext
@@ -2274,7 +2275,7 @@ class Register(Stage):
         st: dict = {"source": ep.source, "path": str(src), "poses": len(order), "frames": len(frames),
                     "input": {k: v for k, v in ep.info.items() if k in ("status", "input_wh", "image_wh", "aspect_cropped",
                                                                      "keyframe_interval", "scene_scale", "license",
-                                                                     "nonfinite_dropped", "invalid_dropped",
+                                                                     "lingbot_version", "nonfinite_dropped", "invalid_dropped",
                                                                      "bad_K_dropped")},
                     "teleports_in": tp["teleports"], "rot_jumps_in": tp["rot_jumps"],
                     # what the finished register was built from: is_done redoes it when these poses change

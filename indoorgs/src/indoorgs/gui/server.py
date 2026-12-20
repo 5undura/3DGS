@@ -1119,7 +1119,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         except post.SettingsError as e:
             raise HTTPException(400, str(e))
 
-    # ---------- fast registration (LingBot-Map 2.0, non-commercial) ----------
+    # ---------- fast registration (LingBot-Map 2.0 non-commercial, or 1.0 Apache-2.0) ----------
     lingbot_cache: dict = {}            # (project, python, repo, checkpoint, config) -> lingbot.check result (torch check takes seconds, so cached for the server's lifetime)
 
     def lingbot_check(p: Project, probe: bool) -> dict:
@@ -1127,9 +1127,11 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         check runs only from the 'Check torch/CUDA' button, a POST). A probed result is reused while it is cached."""
         from .. import lingbot as lb
         t = p.cfg.tools
-        key = (str(p.root), t.lingbot_python, t.lingbot_repo, t.lingbot_checkpoint, t.lingbot_config)
+        key = (str(p.root), t.lingbot_python, t.lingbot_repo, t.lingbot_checkpoint, t.lingbot_config,
+               t.lingbot1_python, t.lingbot1_repo, t.lingbot1_checkpoint, lb.version_setting(t))
         if probe:
-            why = lb.unsafe_python(t.lingbot_python, p.root)
+            ver = lb.select(t, p.root).get("version", 2)            # the python check() would probe
+            why = lb.unsafe_python(getattr(t, lb.python_field(ver)), p.root)
             if why:
                 raise HTTPException(400, why)
             lingbot_cache[key] = lb.check(t, run_probe=True, base=p.root)

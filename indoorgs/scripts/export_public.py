@@ -20,7 +20,7 @@ PKG = Path(__file__).resolve().parents[1]
 
 INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENSE", "NOTICE", "README.md",
            "CONTRACT.md", "CONTRACT_EN.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes", ".github"]
-DOCS = ["QUICKSTART.md", "SETTINGS.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "USAGE.md", "USAGE_EN.md", "TECH_REPORT.md", "TECH_REPORT_EN.md", "img"]
+DOCS = ["QUICKSTART.md", "SETTINGS.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "LINGBOT_V1.md", "USAGE.md", "USAGE_EN.md", "TECH_REPORT.md", "TECH_REPORT_EN.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
 # never published (review 12-17): this script lists the private patterns below. docs/img/gui_2_plan_route.png was the
 # real building's evacuation plan until 12-18; it is now re-captured on a synthetic plan (ROADMAP R7).

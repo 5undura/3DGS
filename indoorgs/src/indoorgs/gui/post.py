@@ -162,9 +162,13 @@ def post_settings(cfg) -> dict:
 
 
 def lingbot_settings(cfg, chk: dict | None) -> dict:
-    """GUI 'Fast registration (LingBot, non-commercial)': on = register.mode external. chk = lingbot.check result (unknown if absent)."""
+    """GUI 'Fast registration (LingBot)': on = register.mode external. chk = lingbot.check result (unknown if absent).
+    license / version: of the LingBot the poses stage would run (2.0 non-commercial, 1.0 Apache-2.0)."""
     from .. import lingbot as lb
-    return {"enabled": cfg.register.mode == "external", "mode": cfg.register.mode, "license": lb.LICENSE,
+    lic = (chk or {}).get("license") or lb.LICENSE
+    return {"enabled": cfg.register.mode == "external", "mode": cfg.register.mode, "license": lic,
+            "version": None if chk is None else chk.get("version"),
+            "fallback": None if chk is None else chk.get("fallback"),
             "user_poses": cfg.register.external_poses,
             "available": None if chk is None else bool(chk["ok"]),
             "configured": None if chk is None else bool(chk["configured"]),

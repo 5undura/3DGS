@@ -19,7 +19,7 @@ from pathlib import Path
 
 # fields of config.Tools that name something IndoorGS executes or loads as code
 TOOL_FIELDS = ("colmap", "brush", "lichtfeld", "python", "lingbot_python", "lingbot_repo", "lingbot_checkpoint",
-               "lingbot_config")
+               "lingbot_config", "lingbot1_python", "lingbot1_repo", "lingbot1_checkpoint")
 # argument lists passed to those programs: they can swap what is loaded (lingbot_args "--checkpoint other.pt" comes
 # after IndoorGS's own, and argparse keeps the last one), so they are part of what the user confirms (review)
 ARG_FIELDS = (("register", "extract_args"), ("register", "match_args"), ("register", "mapper_args"),

@@ -1,5 +1,6 @@
-"""LingBot-Map 2.0 (Robbyant) helpers: discovery, checks, run command.
-Used by stages/poses.py, cli init/check and the GUI.
+"""LingBot-Map (Robbyant) helpers: discovery, checks, run command, version choice (2.0 first, then 1.0).
+Used by stages/poses.py, cli init/check and the GUI. LingBot-Map 1.0 (Apache-2.0) specifics: lingbot_v1.py;
+tools.lingbot_version picks (auto = 2.0 if its files are there, else 1.0, else neither: register.mode two_pass/COLMAP).
 
 **CC BY-NC 4.0 (non-commercial)**: code and weights. LingBot is not vendored; a separate venv/clone/weights is used.
 Actual invocation (experiments/lingbot/README.md sections 3-4, Windows test PC 12-03, 12-04):
@@ -17,6 +18,7 @@ import re
 from pathlib import Path
 
 LICENSE = "CC BY-NC 4.0 (LingBot-Map 2.0, non-commercial)"
+VERSIONS = ("auto", "2", "1")        # tools.lingbot_version
 WEIGHTS = "model_weights.pt"
 CONFIG = "config.json"
 INFER = "infer.py"
@@ -84,7 +86,7 @@ def resolve(tools, base: Path | None = None) -> dict:
     ck = abs_path(getattr(tools, "lingbot_checkpoint", None), base)
     cf = abs_path(getattr(tools, "lingbot_config", None), base)
     if not (py or repo or ck):
-        return {"configured": False,
+        return {"configured": False, "version": 2,
                 "problems": ["not configured (tools.lingbot_python, lingbot_repo, lingbot_checkpoint)"]}
     if not py or not Path(py).is_file():
         probs.append(f"python not found: {py} (tools.lingbot_python)")
@@ -100,9 +102,61 @@ def resolve(tools, base: Path | None = None) -> dict:
     config = Path(cf) if cf else (weights.parent / CONFIG if weights is not None else None)
     if config is None or not config.is_file():
         probs.append(f"{CONFIG} not found: {config} (tools.lingbot_config or next to weights)")
-    return {"configured": True, "python": py, "repo": repo, "infer": str(infer) if infer else None,
+    return {"configured": True, "version": 2, "python": py, "repo": repo, "infer": str(infer) if infer else None,
             "weights": str(weights) if weights else None, "config": str(config) if config else None,
             "problems": probs}
+
+
+def version_setting(tools) -> str:
+    """tools.lingbot_version as "auto" | "2" | "1" (YAML may give an int)."""
+    v = getattr(tools, "lingbot_version", "auto")
+    return str(v) if v is not None else "auto"
+
+
+def select(tools, base: Path | None = None) -> dict:
+    """The install the poses stage runs: resolve() (2.0) or lingbot_v1.resolve() (1.0) result with "version".
+    tools.lingbot_version 2 / 1: only that one. auto: 2.0 if its files are all there, else 1.0 if its files are, else
+    the problems of what is configured (both when both are). "fallback" says why 1.0 was picked under auto. Files only:
+    a 2.0 that is installed but fails while running is not swapped for 1.0 (stages/poses.py says 1.0 is there)."""
+    from . import lingbot_v1 as v1
+    want = version_setting(tools)
+    r2 = resolve(tools, base)
+    if want == "2":
+        return r2
+    r1 = v1.resolve(tools, base)
+    if want == "1":
+        return r1
+    if r2["configured"] and not r2["problems"]:
+        return r2
+    if r1["configured"] and not r1["problems"]:
+        why = "; ".join(r2["problems"]) if r2["configured"] else "2.0 not configured"
+        return {**r1, "fallback": f"LingBot-Map 2.0 unavailable ({why}): using LingBot-Map 1.0"}
+    if r2["configured"] and r1["configured"]:
+        return {**r2, "problems": [f"2.0: {x}" for x in r2["problems"]] + [f"1.0: {x}" for x in r1["problems"]]}
+    if r1["configured"]:
+        return r1
+    if r2["configured"]:
+        return r2
+    return {"configured": False, "version": 2,
+            "problems": ["not configured (tools.lingbot_python, lingbot_repo, lingbot_checkpoint for LingBot-Map 2.0, "
+                         "or tools.lingbot1_python, lingbot1_repo, lingbot1_checkpoint for 1.0)"]}
+
+
+def other_installed(tools, base: Path | None, version: int) -> bool:
+    """Whether the other LingBot version's files are all there (for messages after a failed run)."""
+    from . import lingbot_v1 as v1
+    r = v1.resolve(tools, base) if version == 2 else resolve(tools, base)
+    return bool(r["configured"] and not r["problems"])
+
+
+def license_of(version: int) -> str:
+    from . import lingbot_v1 as v1
+    return v1.LICENSE if version == 1 else LICENSE
+
+
+def python_field(version: int) -> str:
+    """The tools key holding the python a version runs (GUI unsafe_python check)."""
+    return "lingbot1_python" if version == 1 else "lingbot_python"
 
 
 def default_compile(cfg_value: bool | None) -> bool:
@@ -147,10 +201,12 @@ def parse_probe(text: str) -> dict | None:
     return None
 
 
-def probe(python: str, shim: Path | None = None, timeout: float = PROBE_TIMEOUT) -> dict:
-    """Run PROBE_CODE with the LingBot python (runner.run; tests can fake it). {"error": ...} if unreadable."""
+def probe(python: str, shim: Path | None = None, timeout: float = PROBE_TIMEOUT, extra: str = "") -> dict:
+    """Run PROBE_CODE with the LingBot python (runner.run; tests can fake it). {"error": ...} if unreadable.
+    extra: more checks run before the result line (lingbot_v1.PROBE_EXTRA)."""
     from .colmap import runner
-    r = runner.run([python, "-c", PROBE_CODE], timeout=timeout, env=env_with(shim))
+    code = PROBE_CODE.replace('print("INDOORGS_PROBE "', extra + '\nprint("INDOORGS_PROBE "') if extra else PROBE_CODE
+    r = runner.run([python, "-c", code], timeout=timeout, env=env_with(shim))
     d = parse_probe(r.text)
     if d is None:
         last = " / ".join(x for x in r.tail[-3:] if x.strip())
@@ -194,10 +250,16 @@ def unsafe_python(python: str | None, project_root: Path | None) -> str | None:
 def check(tools, run_probe: bool = True, base: Path | None = None) -> dict:
     """For indoorgs check and the GUI. Returns {ok, configured, problems, warnings, probe, summary, license, ...}.
     ok = all files present and (with run_probe) torch+CUDA works and flashinfer (real or shim) is available.
-    base: project folder for relative tools.lingbot_* paths (resolve)."""
-    r = resolve(tools, base)
+    base: project folder for relative tools.lingbot_* paths (resolve). Checks the install select() picks (2.0 or 1.0):
+    version, license, and fallback (why 1.0 under tools.lingbot_version auto) are in the result."""
+    from . import lingbot_v1 as v1
+    r = select(tools, base)
+    ver = r.get("version", 2)
     out = {"ok": False, "configured": r["configured"], "problems": list(r["problems"]), "warnings": [],
-           "probe": None, "license": LICENSE, "paths": {k: r.get(k) for k in ("python", "repo", "weights", "config")}}
+           "probe": None, "license": license_of(ver), "version": ver, "setting": version_setting(tools),
+           "paths": {k: r.get(k) for k in ("python", "repo", "weights", "config") if k != "config" or ver == 2}}
+    if r.get("fallback"):
+        out["fallback"] = r["fallback"]
     if not r["configured"]:
         out["summary"] = "not configured"
         return out
@@ -205,12 +267,13 @@ def check(tools, run_probe: bool = True, base: Path | None = None) -> dict:
     if w and Path(w).is_file():
         size = Path(w).stat().st_size
         out["weights_gb"] = round(size / 1e9, 2)
-        if size < MIN_WEIGHTS_BYTES:
-            out["warnings"].append(f"weights are {size / 1e9:.2f} GB (expected ~4.4 GB): download may be incomplete")
-    shim = shim_dir()
+        if size < (v1.MIN_WEIGHTS_BYTES if ver == 1 else MIN_WEIGHTS_BYTES):
+            out["warnings"].append(f"weights are {size / 1e9:.2f} GB (expected ~{4.6 if ver == 1 else 4.4} GB): "
+                                   "download may be incomplete")
+    shim = shim_dir() if ver == 2 else None
     out["shim"] = str(shim) if shim else None
     if run_probe and r.get("python") and Path(r["python"]).is_file():
-        d = probe(r["python"], None)
+        d = probe(r["python"], None, extra=v1.PROBE_EXTRA if ver == 1 else "")
         out["probe"] = d
         if d.get("error"):
             out["problems"].append(d["error"])
@@ -220,10 +283,23 @@ def check(tools, run_probe: bool = True, base: Path | None = None) -> dict:
             elif not d.get("cuda"):
                 out["problems"].append(f"torch {d['torch']}: CUDA unavailable (need CUDA build, e.g. cu128)")
             real_fi = d.get("flashinfer") and d.get("flashinfer") != SHIM_VERSION
-            if not real_fi and shim is None:
-                out["problems"].append("neither flashinfer nor shim (indoorgs/_vendor/flashinfer_shim) found")
-            out["flashinfer"] = "real" if real_fi and os.name != "nt" else "shim"
-            if d.get("gpu_mem_gb") and d["gpu_mem_gb"] < 12:
+            if ver == 1:
+                if d.get("lingbot_map_error"):
+                    out["problems"].append("lingbot_map does not import in this python (pip install -e . in the "
+                                           f"lingbot-map clone): {d['lingbot_map_error']}")
+                if d.get("viser_error"):
+                    out["problems"].append("viser missing: batch_demo.py imports lingbot_map.vis (pip install -e "
+                                           "\".[vis]\" in the lingbot-map clone)")
+                out["flashinfer"] = "real" if real_fi and os.name != "nt" else "sdpa"
+            else:
+                if not real_fi and shim is None:
+                    out["problems"].append("neither flashinfer nor shim (indoorgs/_vendor/flashinfer_shim) found")
+                out["flashinfer"] = "real" if real_fi and os.name != "nt" else "shim"
+            if ver == 1 and d.get("gpu_mem_gb") and d["gpu_mem_gb"] < 12:
+                out["warnings"].append(f"GPU memory {d['gpu_mem_gb']} GB: LingBot-Map 1.0 memory use is not measured "
+                                       "by IndoorGS; if it runs out, add register.lingbot_args [--num_scale_frames, 2] "
+                                       "(its README, 'Running on Limited GPU Memory')")
+            elif d.get("gpu_mem_gb") and d["gpu_mem_gb"] < 12:
                 out["warnings"].append(f"GPU memory {d['gpu_mem_gb']} GB: may be short for 1,100 images "
                                        f"(~22 GB used on 5090, incl. training)")
     elif not run_probe:
@@ -239,7 +315,7 @@ def _summary(c: dict) -> str:
     if c["problems"]:
         return "unusable: " + "; ".join(c["problems"])
     d = c.get("probe") or {}
-    bits = []
+    bits = [f"LingBot-Map {'1.0' if c.get('version') == 1 else '2.0'}"]
     if d.get("torch"):
         bits.append(f"torch {d['torch']}")
     if d.get("gpu"):
@@ -280,6 +356,20 @@ def _is_repo(d: Path) -> bool:
     return (d / INFER).is_file() and ((d / "lingbot_map2").is_dir() or (d / "download_model.py").is_file())
 
 
+def _is_repo_v1(d: Path) -> bool:
+    from . import lingbot_v1 as v1
+    return v1.is_repo(d)
+
+
+def _other_clone_next_to(repo: Path, other) -> bool:
+    """Whether the folder holding this clone also holds a clone of the other LingBot version (then a venv in that
+    folder is not taken for either: it would be one install's venv given to the other)."""
+    try:
+        return any(d.is_dir() and d != repo and other(d) for d in repo.parent.iterdir())
+    except OSError:
+        return False
+
+
 def _weights_dir(d: Path) -> Path | None:
     """d/checkpoints/<name> holding model_weights.pt (base-streaming first). None if none."""
     ck = d / "checkpoints"
@@ -296,19 +386,32 @@ def _weights_dir(d: Path) -> Path | None:
 def _install(repo: Path) -> dict[str, str | None]:
     """One LingBot install anchored on a folder passing _is_repo: its venv and weights inside the clone first, then
     next to it (same parent folder). Nothing from any other folder."""
-    py = _venv_python(repo) or _venv_python(repo.parent)
+    py = _venv_python(repo) or (None if _other_clone_next_to(repo, _is_repo_v1) else _venv_python(repo.parent))
     ck = _weights_dir(repo) or _weights_dir(repo.parent)
     return {"lingbot_python": str(py) if py else None, "lingbot_repo": str(repo),
             "lingbot_checkpoint": str(ck) if ck else None}
 
 
-def discover(roots=(), env: dict | None = None) -> dict[str, str | None]:
+def _install_v1(repo: Path) -> dict[str, str | None]:
+    """A LingBot-Map 1.0 install anchored on its clone (same rules as _install): venv inside the clone, else next to
+    it unless a 2.0 clone shares that folder; weights lingbot-map.pt in the clone, its checkpoints/ or next to it."""
+    from . import lingbot_v1 as v1
+    py = _venv_python(repo) or (None if _other_clone_next_to(repo, _is_repo) else _venv_python(repo.parent))
+    ck = v1.weights_in(repo) or v1.weights_in(repo.parent)
+    return {"lingbot1_python": str(py) if py else None, "lingbot1_repo": str(repo),
+            "lingbot1_checkpoint": str(ck) if ck else None}
+
+
+def discover(roots=(), env: dict | None = None, version: int = 2) -> dict[str, str | None]:
     """{lingbot_python, lingbot_repo, lingbot_checkpoint} of one install (None where missing). roots are lingbot
     folders or their parents (lingbot* subfolders are checked too). Each clone found (a folder passing _is_repo, or
     one directly below a searched folder) is one candidate with its own venv and weights (_install); the first one
     that has all three wins, else the one with the most. Keys from different installs are never mixed, and a venv
-    that does not sit inside or next to a clone is not taken."""
-    found: dict[str, str | None] = {"lingbot_python": None, "lingbot_repo": None, "lingbot_checkpoint": None}
+    that does not sit inside or next to a clone is not taken. version 1: LingBot-Map 1.0 clones (lingbot_v1.is_repo),
+    keys lingbot1_python, lingbot1_repo, lingbot1_checkpoint."""
+    pre = "lingbot1_" if version == 1 else "lingbot_"
+    is_repo, install = (_is_repo_v1, _install_v1) if version == 1 else (_is_repo, _install)
+    found: dict[str, str | None] = {pre + "python": None, pre + "repo": None, pre + "checkpoint": None}
     cands: list[Path] = []
     for r in [*map(Path, roots), *default_roots(env)]:
         if not r.is_dir():
@@ -326,10 +429,10 @@ def discover(roots=(), env: dict | None = None) -> dict[str, str | None]:
             subs = [r]
         for d in subs:
             key = os.path.normcase(str(d.resolve())) if d.exists() else str(d)
-            if key in seen or not _is_repo(d):
+            if key in seen or not is_repo(d):
                 continue
             seen.add(key)
-            inst = _install(d)
+            inst = install(d)
             n = sum(1 for v in inst.values() if v)
             if n == 3:
                 return inst
@@ -345,7 +448,9 @@ def add_to_yaml(text: str, found: dict, anchor: str = "  lichtfeld:") -> str:
     add = [f"  {k}: {yaml_path(v)}" for k, v in found.items() if v]
     if not add:
         return text
-    add[0] += "   # LingBot-Map 2.0 (CC BY-NC 4.0 non-commercial). Used only with register.mode: external"
+    v1 = any(k.startswith("lingbot1_") for k in found)
+    add[0] += ("   # LingBot-Map 1.0 (Apache-2.0), used if 2.0 is missing. Only with register.mode: external" if v1 else
+               "   # LingBot-Map 2.0 (CC BY-NC 4.0 non-commercial). Used only with register.mode: external")
     lines = text.splitlines()
     i = next((k for k, ln in enumerate(lines) if ln.startswith(anchor)), None)
     if i is None:

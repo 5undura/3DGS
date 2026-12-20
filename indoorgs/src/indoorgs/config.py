@@ -27,6 +27,14 @@ class Tools:
     lingbot_repo: str | None = None        # lingbot-map-v2 clone (folder containing infer.py)
     lingbot_checkpoint: str | None = None  # weights folder (model_weights.pt + config.json) or model_weights.pt
     lingbot_config: str | None = None      # config.json (default: config.json next to the weights)
+    # LingBot-Map 1.0 (Apache-2.0 code and weights, docs/LINGBOT_V1.md): the fallback when 2.0 is not installed.
+    # Its own clone, venv and weights (never mixed with the 2.0 keys above); indoorgs init finds them too
+    lingbot1_python: str | None = None     # python of the LingBot-Map 1.0 venv (pip install -e ".[vis]" in the clone)
+    lingbot1_repo: str | None = None       # lingbot-map clone (folder containing demo_render/batch_demo.py)
+    lingbot1_checkpoint: str | None = None  # lingbot-map.pt (robbyant/lingbot-map) or the folder holding it
+    # which LingBot the poses stage runs: auto = 2.0 if its files are there, else 1.0, else none (poses stage fails;
+    # use register.mode two_pass for COLMAP only). 2 or 1 = only that version. `indoorgs check` shows the choice
+    lingbot_version: str | int = "auto"
 
 
 @dataclass
@@ -838,6 +846,7 @@ class ProjectConfig:
 
 _ENUMS = {
     ("gpu_profile",): {"auto", "4gb", "6gb", "8gb", "12gb", "16gb", "24gb", "32gb"},
+    ("tools", "lingbot_version"): {"auto", "1", "2"},
     ("register", "matcher"): {"sequential", "exhaustive"},
     ("register", "mapper"): {"incremental", "global"},
     ("register", "pass2_mapper"): {"incremental", "global"},
@@ -1003,6 +1012,9 @@ def parse(data: dict) -> ProjectConfig:
         joint=_build(JointCfg, data.get("joint"), "joint"),
         qa=_build(QaCfg, data.get("qa"), "qa"),
     )
+    if isinstance(cfg.tools.lingbot_version, (int, float)) and not isinstance(cfg.tools.lingbot_version, bool) \
+            and cfg.tools.lingbot_version in (1, 2):
+        cfg.tools.lingbot_version = str(int(cfg.tools.lingbot_version))   # YAML reads `lingbot_version: 2` as int
     for k in ("colmap", "brush", "lichtfeld"):   # bare name on PATH -> its absolute path (review 12-17: `colmap`
         v = getattr(cfg.tools, k)                 # on PATH counted as missing; never the current folder)
         if isinstance(v, str) and v and "/" not in v and "\\" not in v:

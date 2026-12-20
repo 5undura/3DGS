@@ -18,6 +18,10 @@ Two formats are read now (read_external picks automatically):
    - images are "cover" resized + center cropped (cover_resize): s = max(w/W, h/H), shrink to round(W s) x round(H s),
      then center w x h. 4K 16:9 -> 512x288 has no crop. Intrinsics are converted back to the original size (rescale_K)
    - public weights are an online model without loop correction (GCR) -> drift may remain on revisits
+   LingBot-Map 1.0 (github.com/Robbyant/lingbot-map, Apache-2.0 code and weights, docs/LINGBOT_V1.md) writes per-frame
+   npz files instead; lingbot_v1.convert turns them into this same layout with manifest "lingbot_version": 1 and
+   "resize": "width_crop14" (1.0 resizes to width 518, height rounded to a multiple of 14, then center-crops the
+   height to 518 if taller: cover_crop handles both)
 2) generic JSON (for other external poses, written by write_pose_json):
    {"version": 1, "source": "...", "frames": [{"image": "f_00001_000000.jpg", "c2w": 4x4, "K": 3x3 (optional, original
    size)}],
@@ -47,6 +51,11 @@ POSE_JSON = "poses.json"
 # depth digest written by the poses stage inside the LingBot output folder (every k images, float16)
 DEPTH_STORE = "indoorgs_depth.npz"
 _NPZ_RE = re.compile(r"^(\d{6})_(\d{6})\.npz$")
+RESIZE_COVER = "cover"            # LingBot-Map 2.0 load_fn.cover_resize (default when a manifest names none)
+RESIZE_V1 = "width_crop14"        # LingBot-Map 1.0 load_and_preprocess_images(mode="crop", patch_size=14)
+RESIZES = (RESIZE_COVER, RESIZE_V1)
+LICENSE_V2 = "CC BY-NC 4.0 (LingBot-Map 2.0, non-commercial)"
+LICENSE_V1 = "Apache-2.0 (LingBot-Map 1.0 code and weights)"
 
 
 class ExternalPoseError(ValueError):
@@ -89,7 +98,8 @@ class ExternalPoses:
         if self.K and self.image_wh != wh:
             in_wh = self.info.get("input_wh")
             if self.info.get("K_scaled") is False and in_wh and in_wh[0] > 0:
-                self.K = {n: rescale_K(k, wh, tuple(in_wh)) for n, k in self.K.items()}
+                rs = self.info.get("resize", RESIZE_COVER)
+                self.K = {n: rescale_K(k, wh, tuple(in_wh), rs) for n, k in self.K.items()}
             elif self.image_wh:
                 S = np.diag([wh[0] / self.image_wh[0], wh[1] / self.image_wh[1], 1.0])
                 self.K = {n: S @ k for n, k in self.K.items()}
@@ -101,6 +111,9 @@ class ExternalPoses:
         """Pose content fingerprint (for register's done marker: if external poses change, redo from pair
         candidates)."""
         h = hashlib.sha1(self.source.encode())
+        v = (self.info or {}).get("lingbot_version")
+        if v not in (None, 2):            # 1.0 vs 2.0 poses are different poses (2.0 fingerprints stay as before)
+            h.update(f"|lingbot_version={v}".encode())
         for n in sorted(self.c2w):
             h.update(n.encode())
             h.update(np.round(self.c2w[n], 6).astype("<f8").tobytes())
@@ -112,19 +125,30 @@ def basename(p: str) -> str:
     return re.split(r"[\\/]", str(p))[-1]
 
 
-def cover_crop(raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> tuple[float, float, int, int]:
+def cover_crop(raw_wh: tuple[int, int], out_wh: tuple[int, int],
+               resize: str = RESIZE_COVER) -> tuple[float, float, int, int]:
     """Same computation as LingBot load_fn.cover_resize: (sx, sy, left, top). sx = resized width / original width (sx,
-    sy differ slightly due to rounding)."""
+    sy differ slightly due to rounding). resize RESIZE_V1: LingBot-Map 1.0 crop mode (lingbot_map/utils/load_fn.py
+    load_and_preprocess_images): width -> w, height -> round(H w / W / 14) * 14, then the height center-cropped to w if
+    taller (portrait). If the processing height does not match that rule (other --patch_size), plain ratio scaling."""
     W, H = map(int, raw_wh)
     w, h = map(int, out_wh)
+    if resize == RESIZE_V1:
+        rh = int(round(H * (w / W) / 14) * 14)
+        if rh > w and h == w:
+            return w / W, rh / H, 0, (rh - w) // 2
+        if rh != h:
+            rh = h
+        return w / W, rh / H, 0, 0
     s = max(w / W, h / H)
     rw, rh = round(W * s), round(H * s)
     return rw / W, rh / H, (rw - w) // 2, (rh - h) // 2
 
 
-def crop_kept(raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> tuple[float, float]:
+def crop_kept(raw_wh: tuple[int, int], out_wh: tuple[int, int],
+              resize: str = RESIZE_COVER) -> tuple[float, float]:
     """Share of the original width and height LingBot sees after its cover resize + center crop (1, 1 = all)."""
-    sx, sy, _, _ = cover_crop(raw_wh, out_wh)
+    sx, sy, _, _ = cover_crop(raw_wh, out_wh, resize)
     W, H = map(int, raw_wh)
     w, h = map(int, out_wh)
     return min(1.0, w / (W * sx)), min(1.0, h / (H * sy))
@@ -164,10 +188,11 @@ def pose_notes(ep) -> list[str]:
     return out
 
 
-def rescale_K(K: np.ndarray, raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> np.ndarray:
+def rescale_K(K: np.ndarray, raw_wh: tuple[int, int], out_wh: tuple[int, int],
+              resize: str = RESIZE_COVER) -> np.ndarray:
     """K at processing size (out_wh) -> K at original size (raw_wh). Pixel-corner coordinates (same as COLMAP, principal
     point W/2 = center): original x = (processing x + left) / sx."""
-    sx, sy, left, top = cover_crop(raw_wh, out_wh)
+    sx, sy, left, top = cover_crop(raw_wh, out_wh, resize)
     K = np.asarray(K, float)
     out = np.eye(3)
     out[0, 0] = K[0, 0] / sx
@@ -247,6 +272,10 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
         dup = sorted({n for n in names if names.count(n) > 1})[:5]
         raise ExternalPoseError(f"Duplicate input image names {dup} (check whether multiple folders were mixed)")
     in_wh = tuple(int(v) for v in (man.get("input_wh") or (0, 0)))
+    version = man.get("lingbot_version", 2)
+    resize = man.get("resize", RESIZE_COVER)
+    if resize not in RESIZES:
+        raise ExternalPoseError(f"{mf}: resize {resize!r} is not one IndoorGS knows ({', '.join(RESIZES)})")
     files = man.get("completed_outputs") or sorted(p.name for p in d.glob("*.npz") if _NPZ_RE.match(p.name))
     c2w: dict[str, np.ndarray] = {}
     Kp: dict[str, np.ndarray] = {}
@@ -323,18 +352,18 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
     K: dict[str, np.ndarray] = {}
     scaled = False
     if Kp and wh and in_wh[0] > 0 and in_wh[1] > 0:
-        K = {n: rescale_K(k, wh, in_wh) for n, k in Kp.items()}
+        K = {n: rescale_K(k, wh, in_wh, resize) for n, k in Kp.items()}
         scaled = True
     elif Kp:
         K = Kp
-    sx, sy, left, top = cover_crop(wh, in_wh) if (wh and in_wh[0] > 0) else (None, None, None, None)
+    sx, sy, left, top = cover_crop(wh, in_wh, resize) if (wh and in_wh[0] > 0) else (None, None, None, None)
     info = {"dir": str(d), "status": status, "frames": len(names), "poses": len(c2w), "missing": len(missing),
             "input_wh": list(in_wh), "image_wh": list(wh) if wh else None, "K_scaled": scaled,
             "crop_px": [left, top] if left is not None else None,
             "aspect_cropped": bool(left or top) if left is not None else None,
             "scene_scale": man.get("scene_scale"), "keyframe_interval": man.get("keyframe_interval"),
             "persistent": len(man.get("persistent_raw_ids") or []),
-            "license": "CC BY-NC 4.0 (LingBot-Map 2.0, non-commercial)"}
+            "license": LICENSE_V1 if version == 1 else LICENSE_V2, "lingbot_version": version, "resize": resize}
     if bad:
         info["nonfinite_dropped"] = len(bad)
         info["nonfinite_examples"] = bad[:3]
@@ -344,7 +373,7 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
     if bad_K:
         info["bad_K_dropped"] = bad_K
     if wh and in_wh[0] > 0 and in_wh[1] > 0:
-        kept = crop_kept(wh, in_wh)
+        kept = crop_kept(wh, in_wh, resize)
         info["crop_kept"] = [round(kept[0], 3), round(kept[1], 3)]
     if sx is not None and abs(sx - sy) > 1e-3:
         info["axis_scale_diff"] = round(abs(sx - sy), 5)
@@ -519,6 +548,7 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
     paths = man.get("image_paths") or []
     names = [basename(p) for p in paths]
     in_wh = tuple(int(v) for v in (man.get("input_wh") or (0, 0)))
+    resize = man.get("resize", RESIZE_COVER)
     want = set(depth_order_pick(len(names), stride))
     files = man.get("completed_outputs") or sorted(p.name for p in d.glob("*.npz") if _NPZ_RE.match(p.name))
     got_n, got_d, got_c = [], [], []
@@ -566,7 +596,8 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
     if not np.isfinite(D.astype(np.float32)).all():
         D = np.where(np.isfinite(D), D, np.float16(0))
     info = {"dir": str(d), "stride": int(stride), "frames": len(names), "kept": len(got_n),
-            "order": names, "depth_wh": [int(D.shape[2]), int(D.shape[1])], "dtype": "float16"}
+            "order": names, "depth_wh": [int(D.shape[2]), int(D.shape[1])], "dtype": "float16", "resize": resize,
+            "lingbot_version": man.get("lingbot_version", 2)}
     if in_wh[0] > 0 and (D.shape[2], D.shape[1]) != in_wh:
         info["note"] = f"depth size {D.shape[2]}x{D.shape[1]} != input_wh {in_wh[0]}x{in_wh[1]} (scaled by ratio)"
     return DepthSet([got_n[i] for i in order], D, np.stack([got_c[i] for i in order]),
@@ -574,12 +605,13 @@ def read_lingbot_depth(out_dir: Path, stride: int = 1, image_wh: tuple[int, int]
 
 
 def depth_to_image_px(u, v, image_wh: tuple[int, int], input_wh: tuple[int, int],
-                      depth_wh: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray]:
+                      depth_wh: tuple[int, int] | None = None,
+                      resize: str = RESIZE_COVER) -> tuple[np.ndarray, np.ndarray]:
     """Depth pixel index (u, v) (processing size, integer = pixel) -> original image coordinates (COLMAP: pixel-corner
     origin, pixel center = i + 0.5). Undo cover resize + center crop: original x = (processing x + left) / sx,
     processing x = u + 0.5. (LingBot's own back-projection uses u as is with cx = W/2: half a processing pixel off
-    = about 3.75 px at 4K, under 0.1°)"""
-    sx, sy, left, top = cover_crop(image_wh, input_wh)
+    = about 3.75 px at 4K, under 0.1°). resize: DepthSet.info["resize"] (LingBot-Map 1.0: RESIZE_V1)"""
+    sx, sy, left, top = cover_crop(image_wh, input_wh, resize)
     u = np.asarray(u, float)
     v = np.asarray(v, float)
     if depth_wh and tuple(depth_wh) != tuple(input_wh):
@@ -589,10 +621,11 @@ def depth_to_image_px(u, v, image_wh: tuple[int, int], input_wh: tuple[int, int]
 
 
 def image_to_depth_px(x, y, image_wh: tuple[int, int], input_wh: tuple[int, int],
-                      depth_wh: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray]:
+                      depth_wh: tuple[int, int] | None = None,
+                      resize: str = RESIZE_COVER) -> tuple[np.ndarray, np.ndarray]:
     """Inverse of depth_to_image_px: original image coordinates -> depth pixel index (float, for bilinear
     interpolation)."""
-    sx, sy, left, top = cover_crop(image_wh, input_wh)
+    sx, sy, left, top = cover_crop(image_wh, input_wh, resize)
     u = np.asarray(x, float) * sx - left - 0.5
     v = np.asarray(y, float) * sy - top - 0.5
     if depth_wh and tuple(depth_wh) != tuple(input_wh):

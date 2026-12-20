@@ -1,4 +1,8 @@
-"""poses stage: generate external poses automatically with LingBot-Map 2.0 (register.mode external, 12-04).
+"""poses stage: generate external poses automatically with LingBot-Map 2.0, or 1.0 (register.mode external, 12-04).
+
+Which one: tools.lingbot_version (lingbot.select). auto = 2.0 if its files are there, else 1.0 (Apache-2.0,
+lingbot_v1.py: batch_demo.py run, then its per-frame output converted to the 2.0 layout read below), else fail. A 2.0
+run that fails is never retried with 1.0: the message says 1.0 is installed and how to choose it.
 
 Runs when register.mode == external and no user-supplied external poses exist (register.external_poses empty and
 no manifest.json / poses.json in sections/<s>/external). Output sections/<s>/external/lingbot (always a new folder;
@@ -19,7 +23,7 @@ LingBot refuses existing folders) -> register reads this folder by default (regi
      depth_seed). Original npz files are kept (with depth about 1.2 MB per image, 1.3 GB for 1,100 images). If depth
      cannot be read, warning only (poses still used)
 
-CC BY-NC 4.0 (non-commercial): do not use the outputs (PLY) commercially.
+LingBot-Map 2.0 is CC BY-NC 4.0 (non-commercial): do not use its outputs (PLY) commercially. 1.0 is Apache-2.0.
 """
 from __future__ import annotations
 
@@ -31,6 +35,7 @@ from pathlib import Path
 
 from .base import Stage, StageContext, StageResult
 from .. import lingbot as lb
+from .. import lingbot_v1 as lb1
 from .. import schemas
 
 OUT_NAME = "lingbot"                  # sections/<s>/external/<this name>
@@ -88,10 +93,14 @@ def settings(ctx: StageContext, r: dict | None = None) -> dict:
     """Settings stored in the done marker (notify on change). The python path is excluded (moving the venv gives the
     same result)."""
     rc = ctx.project.cfg.register
-    r = r or lb.resolve(ctx.project.cfg.tools, ctx.project.root)
-    return {"weights": r.get("weights"), "config": r.get("config"),
-            "compile": lb.default_compile(rc.lingbot_compile), "args": [str(a) for a in rc.lingbot_args],
-            "no_depth": not rc.lingbot_depth}
+    r = r or lb.select(ctx.project.cfg.tools, ctx.project.root)
+    v1 = r.get("version") == 1
+    d = {"weights": r.get("weights"), "config": r.get("config"),
+         "compile": bool(rc.lingbot_compile) if v1 else lb.default_compile(rc.lingbot_compile),
+         "args": [str(a) for a in rc.lingbot_args], "no_depth": not rc.lingbot_depth}
+    if v1:
+        d["version"] = 1                    # only for 1.0: done markers written by 2.0 runs stay equal
+    return d
 
 
 def check_order(man_names: list[str], frames: list[str]) -> str | None:
@@ -112,7 +121,7 @@ def check_order(man_names: list[str], frames: list[str]) -> str | None:
 KILLED_CODES = (-9, 137)
 
 
-def failure_message(res, rc, section: str, n_frames: int) -> str:
+def failure_message(res, rc, section: str, n_frames: int, also: str = "") -> str:
     """Why LingBot failed, with the next step. The timeout hint only when runner.run stopped it for
     register.lingbot_timeout_min; a SIGKILL from anything else (most often the out-of-memory killer) says so."""
     last = " / ".join(x for x in res.tail[-3:] if x.strip())
@@ -120,16 +129,20 @@ def failure_message(res, rc, section: str, n_frames: int) -> str:
     oom_line = any("out of memory" in x.lower() for x in res.tail[-20:])
     if getattr(res, "timed_out", False):
         return (f"LingBot failed (timeout after register.lingbot_timeout_min {rc.lingbot_timeout_min:g} min): "
-                f"{last[:400]} ({log}). Raise register.lingbot_timeout_min, or split the section")
+                f"{last[:400]} ({log}). Raise register.lingbot_timeout_min, or split the section{also}")
     if res.code in KILLED_CODES:
         return (f"LingBot failed (killed by the system, exit code {res.code}: most likely out of memory (RAM or GPU)): "
                 f"{last[:400]} ({log}). Try fewer images in this section (extract.max_frames or split the section, "
                 f"now {n_frames}), close other GPU programs"
-                + (", or turn off register.lingbot_depth" if rc.lingbot_depth else ""))
+                + (", or turn off register.lingbot_depth" if rc.lingbot_depth else "") + also)
     why = f"exit code {res.code}"
     hint = (". Out of GPU memory: try fewer images (extract.max_frames or split the section)"
             + (", or register.lingbot_depth: false" if rc.lingbot_depth else "")) if oom_line else ""
-    return f"LingBot failed ({why}): {last[:400]} ({log}){hint}"
+    return f"LingBot failed ({why}): {last[:400]} ({log}){hint}{also}"
+
+
+ALSO_V1 = (". LingBot-Map 1.0 is installed too but was not tried after this 2.0 failure; to use it set "
+           "tools.lingbot_version: 1")
 
 
 class Poses(Stage):
@@ -179,7 +192,10 @@ class Poses(Stage):
         ncam = photo_camera_groups(p)
         if ncam > 1:                   # register would refuse these poses after the LingBot run: say so first
             return StageResult(False, multi_camera_message(ncam, rc.mode))
-        r = lb.resolve(ctx.project.cfg.tools, ctx.project.root)
+        r = lb.select(ctx.project.cfg.tools, ctx.project.root)
+        v1 = r.get("version") == 1
+        if r.get("fallback"):
+            ctx.log(r["fallback"])
         if r["problems"]:
             return StageResult(False, "LingBot unavailable: " + "; ".join(r["problems"])
                                + ". Check with `indoorgs check`. To use a manual run, set register.external_poses")
@@ -188,9 +204,14 @@ class Poses(Stage):
         if out.exists() and not self.outputs(ctx)[0].exists():
             # leftover folder: accept a completed manual run, else (interrupted / failed run) move aside
             try:
+                if v1 and not (out / xp.LINGBOT_MANIFEST).is_file() and lb1.raw_dir(out, p.frames).is_dir():
+                    lb1.convert(out, p.frames, depth=bool(rc.lingbot_depth))   # 1.0 run that stopped before converting
                 ep = xp.read_lingbot(out, frames_dir=p.frames)
                 why = check_order(ep.names, names)
-            except xp.ExternalPoseError as e:
+                if why is None and (ep.info.get("lingbot_version", 2) == 1) != v1:
+                    why = (f"made by LingBot-Map {ep.info.get('lingbot_version', 2)}.0, but "
+                           f"{'1.0' if v1 else '2.0'} is selected now")
+            except (xp.ExternalPoseError, lb1.ConvertError) as e:
                 ep, why = None, str(e)
             if ep is not None and why is None:
                 ctx.log(f"using existing LingBot output ({out}, {len(ep)} images)")
@@ -205,6 +226,8 @@ class Poses(Stage):
             new = runner.move_aside(out, "prev")
             ctx.log(f"previous LingBot output -> {new.name if new else '?'}")
         out.parent.mkdir(parents=True, exist_ok=True)
+        if v1:
+            return self._run_v1(ctx, r, frames, names, out, st)
         shim = None
         if lb.needs_shim(r["python"]):
             shim = lb.shim_dir()
@@ -212,7 +235,7 @@ class Poses(Stage):
                 return StageResult(False, "flashinfer missing and stub (indoorgs/_vendor/flashinfer_shim) not found "
                                           "(was IndoorGS installed with pip install -e?)")
             ctx.log(f"using flashinfer stub: {shim}")
-        cmd = lb.command(r, p.frames, out, st["compile"], rc.lingbot_args, depth=bool(rc.lingbot_depth))
+        cmd = lb.command(r, p.frames, out, st["compile"], rc.lingbot_args, depth=bool(rc.lingbot_depth))  # 2.0
         ctx.log(f"LingBot-Map 2.0 ({lb.LICENSE}): {len(frames)} images -> {out}")
         t0 = time.time()
         res = runner.run(cmd, log_file=ctx.project.logs / f"{ctx.section.name}_poses_lingbot.log",
@@ -221,8 +244,39 @@ class Poses(Stage):
         if res.cancelled:
             return StageResult(False, "cancelled")
         if not res.ok:
-            last = " / ".join(x for x in res.tail[-3:] if x.strip())
+            also = ALSO_V1 if (lb.version_setting(ctx.project.cfg.tools) == "auto"
+                               and lb.other_installed(ctx.project.cfg.tools, ctx.project.root, 2)) else ""
+            return StageResult(False, failure_message(res, rc, ctx.section.name, len(frames), also))
+        return self._finish(ctx, out, frames, names, st, sec)
+
+    def _run_v1(self, ctx: StageContext, r: dict, frames: list[Path], names: list[str], out: Path,
+                st: dict) -> StageResult:
+        """LingBot-Map 1.0: batch_demo.py into out/raw, then lingbot_v1.convert to the 2.0 layout in out."""
+        from ..colmap import runner
+        p, rc = ctx.paths, ctx.project.cfg.register
+        out.mkdir(parents=True, exist_ok=True)
+        use_sdpa = lb.needs_shim(r["python"])          # no real flashinfer (always on Windows): 1.0's own SDPA path
+        cmd = lb1.command(r, p.frames, out, len(lb1.image_list(p.frames)), use_sdpa, st["compile"], rc.lingbot_args)
+        ctx.log(f"LingBot-Map 1.0 ({lb1.LICENSE}): {len(frames)} images -> {out}"
+                + (" (SDPA attention, no flashinfer)" if use_sdpa else ""))
+        t0 = time.time()
+        res = runner.run(cmd, log_file=ctx.project.logs / f"{ctx.section.name}_poses_lingbot.log",
+                         timeout=float(rc.lingbot_timeout_min) * 60, env=lb1.env_with(), cwd=Path(r["repo"]))
+        sec = time.time() - t0
+        if res.cancelled:
+            return StageResult(False, "cancelled")
+        if not res.ok:
             return StageResult(False, failure_message(res, rc, ctx.section.name, len(frames)))
+        try:
+            lb1.convert(out, p.frames, depth=bool(rc.lingbot_depth))
+        except lb1.ConvertError as e:
+            return StageResult(False, f"cannot read LingBot-Map 1.0 output: {e}")
+        return self._finish(ctx, out, frames, names, st, sec)
+
+    def _finish(self, ctx: StageContext, out: Path, frames: list[Path], names: list[str], st: dict,
+                sec: float) -> StageResult:
+        from ..colmap import external_poses as xp
+        p = ctx.paths
         try:
             ep = xp.read_lingbot(out, frames_dir=p.frames)
         except xp.ExternalPoseError as e:
@@ -262,7 +316,10 @@ class Poses(Stage):
     @staticmethod
     def _mark(out: Path, frames: list[Path], st: dict, ep, sec: float, adopted: bool = False) -> None:
         d = {"version": 1, "source": "lingbot", "frames": len(frames), "frames_fp": _fp(frames), "settings": st,
-             "poses": len(ep), "input_wh": ep.info.get("input_wh"), "seconds": round(sec, 1), "license": lb.LICENSE}
+             "poses": len(ep), "input_wh": ep.info.get("input_wh"), "seconds": round(sec, 1),
+             "license": lb.license_of(ep.info.get("lingbot_version", 2))}
+        if ep.info.get("lingbot_version", 2) != 2:
+            d["lingbot_version"] = ep.info["lingbot_version"]
         if adopted:
             d["adopted"] = True
         schemas.write_json(out / DONE, d)

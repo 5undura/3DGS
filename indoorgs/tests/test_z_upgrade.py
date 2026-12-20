@@ -308,7 +308,7 @@ def test_changelog_upgrade_notes():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     un = text.index("## [Unreleased]")
     rel = text.index("## [0.2.1] - 2026-12-20")
-    assert text[un + len("## [Unreleased]"):rel].strip() == ""          # folded into 0.2.1
+    assert "### Upgrading from 0.2.0" not in text[un:rel]               # 0.2.1 notes folded into 0.2.1
     body = text[rel:text.index("## [", rel + 5)]
     up = body.index("### Upgrading from 0.2.0")
     assert up < body.index("### ", up + 5)                               # first subsection of 0.2.1

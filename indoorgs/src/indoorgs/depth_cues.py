@@ -97,6 +97,11 @@ def _image_size(cam: cmodel.Camera, ds: xp.DepthSet) -> tuple[int, int]:
     return (int(cam.width), int(cam.height)) if cam.width else tuple(ds.image_wh)
 
 
+def _resize(ds: xp.DepthSet) -> str:
+    """How LingBot resized the images for this depth (2.0 cover resize, 1.0 width crop: external_poses.cover_crop)."""
+    return (getattr(ds, "info", None) or {}).get("resize", xp.RESIZE_COVER)
+
+
 # ---------------------------------------------------------------- scale
 class PointTable:
     """3D point id -> xyz lookup as a sorted id array (np.searchsorted per frame, not a dict lookup per keypoint)."""
@@ -132,7 +137,8 @@ def frame_scale(im: cmodel.Image, cam: cmodel.Camera, depth: np.ndarray, conf: n
     X = pts.xyz[rows]
     xy = np.asarray(im.xy, float)[sel]
     z = (X @ im.R.T + np.asarray(im.t, float))[:, 2]
-    u, v = xp.image_to_depth_px(xy[:, 0], xy[:, 1], _image_size(cam, ds), ds.input_wh, ds.depth_wh)
+    u, v = xp.image_to_depth_px(xy[:, 0], xy[:, 1], _image_size(cam, ds), ds.input_wh, ds.depth_wh,
+                                 _resize(ds))
     d, ok = _sample_nearest(depth, u, v)
     c, _ = _sample_nearest(conf, u, v)
     ok &= (d > 1e-6) & (c >= conf_thr) & (z > 0.05)
@@ -337,7 +343,7 @@ def build_depth_points(model: cmodel.Model, ds: xp.DepthSet, cfg: DepthCfg | Non
         im = by_name[n]
         cam = model.cameras[im.camera_id]
         if im.camera_id not in rays_cache:
-            x, y = xp.depth_to_image_px(U, V, _image_size(cam, ds), ds.input_wh, ds.depth_wh)
+            x, y = xp.depth_to_image_px(U, V, _image_size(cam, ds), ds.input_wh, ds.depth_wh, _resize(ds))
             rays_cache[im.camera_id] = cam_normalized(cam, x, y)
         xn, yn = rays_cache[im.camera_id]
         i = di[n]
@@ -370,7 +376,8 @@ def build_depth_points(model: cmodel.Model, ds: xp.DepthSet, cfg: DepthCfg | Non
         if frames_dir is not None:
             img, f = _read_rgb(Path(frames_dir) / n, wh)
             if img is not None:
-                x, y = xp.depth_to_image_px(U.ravel()[idx], V.ravel()[idx], wh, ds.input_wh, ds.depth_wh)
+                x, y = xp.depth_to_image_px(U.ravel()[idx], V.ravel()[idx], wh, ds.input_wh, ds.depth_wh,
+                                                   _resize(ds))
                 xi = np.clip((x * f).astype(int), 0, img.shape[1] - 1)
                 yi = np.clip((y * f).astype(int), 0, img.shape[0] - 1)
                 rgb = img[yi, xi].astype(np.uint8)

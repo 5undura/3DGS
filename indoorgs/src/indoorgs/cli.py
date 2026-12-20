@@ -245,12 +245,13 @@ def cmd_init(a) -> int:
             text = td.set_tool_line(text, name, found[name])
         why = "optional" if name == "lichtfeld" else missing_tool_hint(name)
         print(f"{name:9}: {'found ' + found[name] if found[name] else f'not found ({why})'}")
-    from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial): C:/3DGS/lingbot, C:/tools/lingbot, ~/lingbot etc. + --search
-    lbf = lb.discover(getattr(a, "search", None) or [])
-    text = lb.add_to_yaml(text, lbf)
-    if any(lbf.values()):
-        print(f"LingBot  : found {', '.join(f'{k}={v}' for k, v in lbf.items() if v)} "
-              f"({lb.LICENSE}, register.mode: external only)")
+    from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial) and 1.0 (Apache-2.0): C:/3DGS/lingbot, C:/tools/lingbot, ~/lingbot etc. + --search
+    for ver in (1, 2):                # 1.0 first: add_to_yaml inserts right after lichtfeld, so 2.0 ends up above it
+        lbf = lb.discover(getattr(a, "search", None) or [], version=ver)
+        text = lb.add_to_yaml(text, lbf)
+        if any(lbf.values()):
+            print(f"LingBot  : found {ver}.0 {', '.join(f'{k}={v}' for k, v in lbf.items() if v)} "
+                  f"({lb.license_of(ver)}, register.mode: external only)")
     cfg.write_text(text, encoding="utf-8")
     from . import trust               # made here by this user: the GUI need not ask about these tool paths (P18-2)
     trust.mark_quiet(root)
@@ -491,7 +492,7 @@ def outside_inputs(p: Project) -> list[str]:
 
 
 def check_lingbot(p: Project, out=print, run_probe: bool = True) -> int:
-    """LingBot-Map 2.0 check lines. Returns problem count
+    """LingBot-Map check lines (the version the poses stage would run, lingbot.select). Returns problem count
     (counted only if register.mode is external and the poses stage must run LingBot)."""
     from . import lingbot as lb
     from .stages.base import StageContext
@@ -500,9 +501,16 @@ def check_lingbot(p: Project, out=print, run_probe: bool = True) -> int:
         Poses().applies(StageContext(p, s, sp, lambda m: None)) for s, sp in p.sections())
     c = lb.check(p.cfg.tools, run_probe=run_probe, base=p.root)
     if not c["configured"] and not needed:
-        out(f"LingBot  : not configured (optional: fast registration, register.mode external, {lb.LICENSE})")
+        out(f"LingBot  : not configured (optional: fast registration, register.mode external; LingBot-Map 2.0 "
+            f"{lb.LICENSE}, or 1.0 {lb.license_of(1)})")
         return 0
-    out(f"LingBot  : {c['summary']}  [{lb.LICENSE}: research/testing only, no commercial use of results]")
+    ver = c.get("version", 2)
+    note = ("research/testing only, no commercial use of results" if ver == 2 else
+            "commercial use allowed under Apache-2.0 terms, see docs/LINGBOT_V1.md")
+    out(f"LingBot  : {c['summary']}  [{c['license']}: {note}]")
+    if c["configured"]:
+        out(f"  version : {ver}.0 will be used (tools.lingbot_version: {c.get('setting', 'auto')})"
+            + (f"; {c['fallback']}" if c.get("fallback") else ""))
     for k, v in c["paths"].items():
         if v:
             out(f"  {k:8}: {v}")

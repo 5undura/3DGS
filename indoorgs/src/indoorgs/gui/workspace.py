@@ -398,7 +398,8 @@ def new_project(folder: Path) -> Path:
             if found.get(name):
                 text = td.set_tool_line(text, name, found[name])
         from .. import lingbot as lb
-        text = lb.add_to_yaml(text, lb.discover())
+        for ver in (1, 2):             # 2.0 ends up above 1.0 (same as cli init)
+            text = lb.add_to_yaml(text, lb.discover(version=ver))
     except Exception:  # noqa: BLE001  (defaults if not found)
         pass
     cfg.write_text(text, encoding="utf-8")

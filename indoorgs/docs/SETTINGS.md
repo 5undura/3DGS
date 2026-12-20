@@ -40,6 +40,10 @@ are the development repository's measurement notes; they are not in the public r
 | `lingbot_repo` | `null` |  | lingbot-map-v2 clone (folder containing infer.py) |
 | `lingbot_checkpoint` | `null` |  | weights folder (model_weights.pt + config.json) or model_weights.pt |
 | `lingbot_config` | `null` |  | config.json (default: config.json next to the weights) |
+| `lingbot1_python` | `null` |  | LingBot-Map 1.0 (Apache-2.0 code and weights, docs/LINGBOT_V1.md): the fallback when 2.0 is not installed. Its own clone, venv and weights (never mixed with the 2.0 keys above); indoorgs init finds them too python of the LingBot-Map 1.0 venv (pip install -e ".[vis]" in the clone) |
+| `lingbot1_repo` | `null` |  | lingbot-map clone (folder containing demo_render/batch_demo.py) |
+| `lingbot1_checkpoint` | `null` |  | lingbot-map.pt (robbyant/lingbot-map) or the folder holding it |
+| `lingbot_version` | `auto` | 1 / 2 / auto | which LingBot the poses stage runs: auto = 2.0 if its files are there, else 1.0, else none (poses stage fails; use register.mode two_pass for COLMAP only). 2 or 1 = only that version. `indoorgs check` shows the choice |
 
 ## `gpu_profile`
 

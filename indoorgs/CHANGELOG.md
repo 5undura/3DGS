@@ -6,6 +6,22 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Added: LingBot-Map 1.0 fallback for fast registration
+- With `register.mode: external`, the poses stage uses LingBot-Map 2.0 when it is installed and otherwise
+  LingBot-Map 1.0, whose code and weights are Apache-2.0, so commercial users get learned poses too.
+  `tools.lingbot_version: auto | 2 | 1` (default `auto`) picks the version. 1.0 has its own
+  `tools.lingbot1_python`, `lingbot1_repo` and `lingbot1_checkpoint` keys. `indoorgs init` and the GUI's
+  New Project find a 1.0 clone separately from a 2.0 clone and never mix their keys.
+- 1.0 runs `demo_render/batch_demo.py --no_render --save_predictions`. Its per-frame predictions are converted to
+  the 2.0 output layout, with 1.0's own resize and crop rule used for intrinsics and depth. Depth
+  (`register.lingbot_depth`) works with 1.0 too. Its raw output is kept under `external/lingbot/raw`.
+- `indoorgs check` and the GUI show which version will be used and its licence. A 2.0 run that fails is not
+  retried with 1.0: the message says 1.0 is installed and how to select it.
+- The pose fingerprint includes the version, so switching between 1.0 and 2.0 makes register run again. 2.0
+  fingerprints are unchanged.
+- The 1.0 path is tested with a fake `batch_demo.py` only; a real GPU run is still to be done. See
+  `docs/LINGBOT_V1.md` for sources, licences and what to verify.
+
 ## [0.2.1] - 2026-12-20
 
 ### Upgrading from 0.2.0

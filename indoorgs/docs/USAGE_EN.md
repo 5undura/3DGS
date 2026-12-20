@@ -299,6 +299,22 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   ```
   Then `indoorgs init` (or the paths above in `tools:`) and `indoorgs check <project>`. On Linux, use `.venv/bin/python` and install the real `flashinfer-python` if you can; otherwise the shim is used.
   Behind a TLS-inspecting network, pip needs `--use-feature=truststore`. Relative `tools.lingbot_*` paths are read from the project folder.
+  **LingBot-Map 1.0 fallback (Apache-2.0 code and weights, [LINGBOT_V1.md](LINGBOT_V1.md), real runs not yet verified)**: if 2.0 is not installed, the poses stage uses 1.0 (`tools.lingbot_version: auto`; `2` or `1` forces one; `indoorgs check` prints which and its licence). A 2.0 run that fails is never retried with 1.0. Install in its own venv:
+  ```
+  git clone https://github.com/Robbyant/lingbot-map C:\3DGS\lingbot\lingbot-map
+  py -3.10 -m venv C:\3DGS\lingbot\lingbot-map\.venv
+  C:\3DGS\lingbot\lingbot-map\.venv\Scripts\python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
+  cd C:\3DGS\lingbot\lingbot-map
+  .venv\Scripts\python -m pip install -e ".[vis]"     # batch_demo.py imports viser
+  .venv\Scripts\huggingface-cli download robbyant/lingbot-map lingbot-map.pt --local-dir checkpoints   # 4.6 GB (newer huggingface_hub: `hf download ...`)
+  ```
+  ```yaml
+  tools:
+    lingbot1_python: C:/3DGS/lingbot/lingbot-map/.venv/Scripts/python.exe
+    lingbot1_repo: C:/3DGS/lingbot/lingbot-map           # clone that contains demo_render/batch_demo.py
+    lingbot1_checkpoint: C:/3DGS/lingbot/lingbot-map/checkpoints/lingbot-map.pt
+  ```
+  `indoorgs init` finds it too. It runs `demo_render/batch_demo.py --no_render --save_predictions` (SDPA attention without flashinfer, `--compile` only with `register.lingbot_compile: true`) and keeps its raw output in `external\lingbot\raw` (about 5 MB per frame).
   **The default is still `two_pass`** (license and validation still open). To use poses you computed yourself, use `external_poses` as before (then the poses stage does not run).
   To re-run: `--rerun poses` (the previous output is kept as `lingbot_prev_<time>`). Time limit `register.lingbot_timeout_min: 180`; an 8 GB GPU may run out of memory
   **LingBot depth (experimental, off by default)**: with `register: {mode: external, lingbot_depth: true}`, LingBot runs

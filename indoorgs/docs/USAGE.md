@@ -296,6 +296,9 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   ```
   그다음 `indoorgs init` (또는 위 경로를 `tools:` 에) 과 `indoorgs check <프로젝트>`. Linux 는 `.venv/bin/python`, 되면 진짜 `flashinfer-python` 설치, 아니면 shim 을 씀.
   학교망처럼 TLS 를 들여다보는 망에서는 pip 에 `--use-feature=truststore`. 상대 경로 `tools.lingbot_*` 는 프로젝트 폴더 기준.
+  **LingBot-Map 1.0 대체 (코드·가중치 Apache-2.0, [LINGBOT_V1.md](LINGBOT_V1.md), 실제 실행은 아직 검증 안 됨)**: 2.0 이 없으면 poses 단계가 1.0 을 씀 (`tools.lingbot_version: auto`; `2`·`1` 로 고정; `indoorgs check` 가 어느 버전·라이선스인지 보여 줌). 2.0 이 돌다 실패하면 1.0 으로 다시 돌리지 않음.
+  설치: `git clone https://github.com/Robbyant/lingbot-map`, 전용 venv 에 torch 2.8.0 cu128 + `pip install -e ".[vis]"`, `huggingface-cli download robbyant/lingbot-map lingbot-map.pt --local-dir checkpoints` (4.6 GB).
+  `tools: {lingbot1_python: <venv python>, lingbot1_repo: <lingbot-map 클론, demo_render/batch_demo.py 있는 폴더>, lingbot1_checkpoint: <lingbot-map.pt>}` (`indoorgs init` 도 찾아 줌). 원본 출력은 `external\lingbot\raw` 에 남음 (프레임당 약 5 MB).
   **기본값은 여전히 `two_pass`** (라이선스·검증 남음). 직접 돌린 결과를 쓰려면 예전처럼 `external_poses`(그러면 poses 단계는 안 돎).
   다시 돌리기: `--rerun poses` (이전 출력은 `lingbot_prev_<시각>`). 시간 제한 `register.lingbot_timeout_min: 180`, 8 GB GPU 는 메모리가 모자랄 수 있음
   **LingBot 깊이 (12-05, 실험용, 기본 끔, `experiments/lingbot/RESULTS_depth.md`)**: `register: {mode: external, lingbot_depth: true}` 면 LingBot 을

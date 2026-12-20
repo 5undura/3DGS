@@ -70,11 +70,11 @@ export function initSettings(app = {}) {
             `<label for="pt-${k}" title="${esc(tip)}">${n}</label><input type="text" id="pt-${k}" data-tool="${k}" spellcheck="false" placeholder="Not set" value="${esc(t[k] || '')}">`).join('')}
         </div></div>`);
     box.insertAdjacentHTML('afterbegin', `
-      <div class="card" id="lb-card"><h4>Fast registration <span class="tag">experimental</span></h4><p class="help">LingBot-Map 2.0 guesses the camera path first, then COLMAP refines it. Non-commercial licence (CC BY-NC 4.0).</p>
+      <div class="card" id="lb-card"><h4>Fast registration <span class="tag">experimental</span></h4><p class="help">LingBot-Map guesses the camera path first, then COLMAP refines it. Uses 2.0 (non-commercial licence, CC BY-NC 4.0) if installed, else 1.0 (Apache-2.0).</p>
         <label class="chk" title="register.mode: external"><input type="checkbox" id="lb-on" ${lb && lb.enabled ? 'checked' : ''}> Use fast registration</label>
         <p class="small muted" id="lb-state">${lbText()}</p>
         <button id="lb-probe" title="Runs LingBot's Python once to check torch, CUDA and flashinfer">Check that it runs</button>
-        <p class="help">Cuts registration from hours to under an hour. Results made with it are for non-commercial use only. Applies from the next registration.</p></div>`);
+        <p class="help">Cuts registration from hours to under an hour. Results made with 2.0 are for non-commercial use only. Applies from the next registration.</p></div>`);
     box.prepend($('#pt-card'));     // programs first: without them nothing builds
     $('#lb-on').onchange = e => toggleLingbot(e.target);
     $('#lb-probe').onclick = probeLingbot;
@@ -90,6 +90,7 @@ export function initSettings(app = {}) {
     const mode = lb.enabled ? 'On' : 'Off';
     let av = lb.available ? `Ready: ${lb.summary}` : `Not set up on this PC (${lb.summary}). See "LingBot" in docs/USAGE_EN.md to set it up.`;
     if (lb.user_poses) av = `Using external poses: ${lb.user_poses}`;
+    else if (lb.version) av += ` · LingBot-Map ${lb.version}.0, licence ${lb.license}` + (lb.fallback ? ` (${lb.fallback})` : '');
     return esc(`${mode} · ${av}`) + (lb.warnings.length ? `<br>${esc(lb.warnings.join(' / '))}` : '');
   }
   function showLb() { const e = $('#lb-state'); if (e) e.innerHTML = lbText(); const c = $('#lb-on'); if (c && lb) c.checked = lb.enabled; }
