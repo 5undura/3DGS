@@ -52,10 +52,10 @@ def test_report_with_results(tmp_path):
 
     html = write_report(Project(root)).read_text(encoding="utf-8")
     assert "1,540" in html and "1,072" in html and "26.79" in html
-    assert "86.9%" in html and "may see through in VR" in html
-    assert "49.4%" in html and html.count("may see through in VR") == 1
+    assert "86.9%" in html and "above 80%</span>" in html        # section caution (the final-file gate is qa's 92%)
+    assert "49.4%" in html and html.count("above 80%</span>") == 1
     assert "lichtfeld_quality" in html and "_failed_" not in html
-    assert 'fill="#dc2626"' in html                     # excluded image red dot
+    assert 'class="bad"><title>f_00002_000024.jpg' in html  # excluded image dot (colour from a CSS variable)
     assert "sections: 1" in html
 
 

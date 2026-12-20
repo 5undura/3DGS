@@ -20,6 +20,8 @@ plan.json source.scale (CONTRACT section 4):
   {"source": "estimated" | "measured" | "default", "basis": "doors" | "corridors+doors" | ... , "px_per_m": estimate,
    "rel_sigma": 0.25, "range": [lo, hi] (real/estimated ratio ±2σ), "n_doors": k, "n_corridors": k}
   If missing (older plans, box/DXF/SVG), treated as measured = as before (no video scale correction).
+  DXF: missing when $INSUNITS is explicit and plausible; {"source": "default", "basis": "dxf_unit_guess"} when the
+  unit was guessed; {"source": "measured", "basis": "user"} when the user gave the scale.
 """
 from __future__ import annotations
 
@@ -173,9 +175,14 @@ SEARCH_WEAK = 1.0
 
 
 def plan_trust(source: dict | None) -> str:
-    """'exact' only for a 1:1 CAD drawing (dxf import). Everything else (plan photo, clicked boxes, svg) is drawn
-    by hand or not to scale: 'weak' = rough position and room adjacency only; walls and sizes come from the data."""
-    return "exact" if (source or {}).get("kind") == "dxf" else "weak"
+    """'exact' only for a 1:1 CAD drawing (dxf import) with a known unit (explicit plausible $INSUNITS or a scale the
+    user gave). A DXF whose unit was guessed (source.scale.source "default") is 'weak' like everything else (plan
+    photo, clicked boxes, svg: drawn by hand or not to scale): rough position and room adjacency only; walls and sizes
+    come from the data. Older dxf plan.json files have no scale record and stay 'exact'."""
+    src = source or {}
+    if src.get("kind") != "dxf":
+        return "weak"
+    return "exact" if plan_scale_info(src)["source"] == "measured" else "weak"
 
 
 def is_estimated(source: dict | None) -> bool:

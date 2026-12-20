@@ -103,6 +103,13 @@ The floor plan (left tools, evacuation-plan photo). With a space, registration i
 - If you have a plan image, put it in as `floorplan\plan.png` as a background and fit the boxes on top of it
 - **Import floor plan** (drag and drop, or ☰ Menu > **Import floor plan…**): makes a room draft from a DXF or SVG file or a plan photo and shows it on top → **Accept** (or **Replace** / **Add** when a plan already exists) / **Cancel**. The four corners of the plan in a photo are found automatically; if they are wrong, use **Pick corners** (click the four corners, then **Apply corners**). A photo gives a draft, not a finished result, so tidy it up with boxes.
   **You do not need the real dimensions** — the size is set automatically (see "Size is automatic" below)
+  The draft bar shows the plan size ("about 24 x 16 m"): if it is 10 or 1000 times off, the file's unit is wrong.
+  DXF: blocks (INSERT) and arcs/circles are read; frozen or switched-off layers are skipped; door gaps in a wall line up to
+  1.2 m are closed and become doors. If the unit in the file is missing or implausible it is guessed (warning; such a plan
+  is then treated as rough, like a photo); set **Metres per unit** under **Known size** to fix it. A file with several
+  floors (different heights) imports the lowest one; pick another with **Floor level**.
+  Photos: transparent backgrounds and light-on-dark plans (blueprints) work; images over 400 MP are refused and
+  images over 16 MP are reduced for detection.
 - A photo (e.g. an emergency evacuation plan) is split into corridor and room areas to make a box draft: corridors (teal; L- and T-shapes become several boxes), rooms (purple), confidence % (orange below 60%), and doors.
   Click a draft room to **Delete** it or switch **Make it a room** / **Make it a corridor**; **Delete unsure rooms (n)** removes all low-confidence boxes.
   Add missing rooms with **Room wand (W)** (fills the inside of the walls; where a wall has a gap, draw the room yourself). Rooms you did not film can stay (the walls stage only uses rooms that have cameras in them).

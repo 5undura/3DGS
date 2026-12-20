@@ -78,9 +78,105 @@ def qa_inputs(pr) -> list[Path]:
     return [pr.link_json, pr.layout_json, pr.joint / "holdout.json", pr.plan_json]
 
 
+# Plain name, one-line meaning and the fix for each gate (report, `indoorgs status`, GUI notices). The keys in
+# qa.json "gates" stay the same; evaluate adds "gate_info" {key: {title, meaning, hint, value, limit}}.
+GATES = {
+    "health": ("File health", "Every splat has valid numbers. Broken rows (NaN / inf) can crash a viewer.",
+               "Train again: `indoorgs run {f} --rerun {stage}`."),
+    "budget": ("Splat count", "The final file fits the VR splat budget, so the headset keeps its frame rate.",
+               "Lower joint.max_splats in project.yaml (or raise qa.max_splats if your headset handles more), "
+               "then `indoorgs run {f} --rerun {stage}`."),
+    "translucent": ("Solid surfaces", "Share of splats that are less than half opaque. A very high share makes "
+                    "walls look see-through up close.",
+                    "Brush results are often around 85%. Above the limit, train again "
+                    "(`indoorgs run {f} --rerun {stage}`) or try train.trainer: lichtfeld in project.yaml."),
+    "holdout": ("Held-out image score", "PSNR on stretches of video left out of training: how well the result "
+                "holds up away from the training images.",
+                "Film more overlap where it is low, or lower qa.min_holdout_psnr in project.yaml. "
+                "Details: joint/holdout.json."),
+    "registration": ("All images placed", "Every section's images ended up in one camera model. Otherwise part "
+                     "of the section is missing.",
+                     "Set register: {{matcher: exhaustive}} in project.yaml or film with more overlap, then "
+                     "`indoorgs run {f} --section <name> --rerun register`."),
+    "placement": ("Section placement", "Every section was placed from overlapping images or the floor plan, "
+                  "not just put beside the others.",
+                  "Place it by hand (GUI: Adjust position in the building) or film an overlap, then "
+                  "`indoorgs run {f} --rerun merge`."),
+    "link": ("Section links", "Sections tie together without large moves or weak ties.",
+             "Read the link warnings below; docs/TROUBLESHOOTING.md lists the fixes."),
+}
+
+
+def rel_path(pr, p) -> str:
+    """A path inside the project as project-relative posix text (a moved or zipped project keeps it valid);
+    outside the project, the absolute path."""
+    p = Path(p)
+    try:
+        return p.resolve().relative_to(Path(pr.root).resolve()).as_posix()
+    except (ValueError, OSError):
+        return str(p)
+
+
+def same_ply(pr, recorded, ply: Path) -> bool:
+    """qa.json "ply" names this file. Relative (new) = project-relative. Absolute (old qa.json): inside the project
+    compare the relative path; outside (project moved / zipped) compare the trailing parts of the project-relative
+    path, else the file name."""
+    if not recorded:
+        return True
+    want = rel_path(pr, ply)
+    r = str(recorded).replace("\\", "/")
+    drive = len(r) > 2 and r[1] == ":" and r[2] == "/"        # a Windows path read on any OS
+    if not (Path(r).is_absolute() or drive):
+        return Path(r).as_posix() == want
+    if not drive:
+        inside = rel_path(pr, r)
+        if not Path(inside).is_absolute():
+            return inside == want
+    return r.endswith("/" + want) or r.rsplit("/", 1)[-1] == want
+
+
+def gate_info(pr, rec: dict, folder: str | None = None) -> dict:
+    """{gate key: {title, meaning, hint, value, limit}} for a qa.json record (also for one written before gate_info
+    existed). Hints name the project as `folder` (default: its folder name, as run from the folder that holds it;
+    qa.json and report.html travel with the project, so they carry no absolute path)."""
+    from ..cli import shell_path
+    qc = pr.cfg.qa
+    f = folder or shell_path(Path(pr.root).name)
+    try:
+        stage = "joint" if Path(pr.final_ply()) == Path(pr.joint_ply) else "train"
+    except Exception:  # noqa: BLE001
+        stage = "train"
+    H = rec.get("health") or {}
+    ho = rec.get("holdout") or {}
+    num = lambda v: f"{v:,}" if isinstance(v, (int, float)) and not isinstance(v, bool) else "-"  # noqa: E731
+    pct = lambda v: f"{100 * v:.1f}%" if isinstance(v, (int, float)) else "-"  # noqa: E731
+    vals = {
+        "health": (f"{num(H.get('nan_rows'))} NaN / {num(H.get('inf_rows'))} inf rows" if H else "-", "0 broken rows"),
+        "budget": (f"{num(H.get('count'))} splats" if H else "-", f"at most {qc.max_splats:,}"),
+        "translucent": (pct(H.get("translucent_ratio")), f"at most {100 * qc.max_translucent:.0f}%"),
+        "holdout": (f"{ho['psnr']:.2f} dB" if isinstance(ho.get("psnr"), (int, float)) else "-",
+                    f"at least {qc.min_holdout_psnr} dB" if qc.min_holdout_psnr is not None else "off"),
+        "registration": (", ".join(rec.get("partly_registered") or []) or "-",
+                         f"at least {100 * pr.cfg.register.min_registered_frac:.0f}% of each section's images"),
+        "placement": (", ".join(rec.get("placed_beside") or []) or "-", "no section only put beside the others"),
+        "link": (f"{len(rec.get('link_warnings') or [])} warning(s)", "no warnings"),
+    }
+    out = {}
+    for k in (rec.get("gates") or {}):
+        t, m, h = GATES.get(k, (k, "", "See qa.json warnings."))
+        v, lim = vals.get(k, ("-", "-"))
+        hint = h.format(f=f, stage=stage)
+        if k == "registration" and rec.get("partly_registered"):
+            hint = hint.replace("<name>", shell_path(rec["partly_registered"][0]))
+        out[k] = {"title": t, "meaning": m, "hint": hint, "value": v, "limit": lim}
+    return out
+
+
 def evaluate(pr, ply: Path) -> dict:
     qc = pr.cfg.qa
-    res: dict = {"version": 1, "ply": str(ply), "settings": qa_settings(pr), "gates": {}, "warnings": []}
+    from ..cli import shell_path
+    folder = shell_path(Path(pr.root).name)          # qa.json travels with the project: no absolute path
+    res: dict = {"version": 1, "ply": rel_path(pr, ply), "settings": qa_settings(pr), "gates": {}, "warnings": []}
     H = ply_health(ply)
     res["health"] = H
     g = res["gates"]
@@ -88,14 +184,17 @@ def evaluate(pr, ply: Path) -> dict:
     if not H["count"]:
         res["warnings"].append("no splats in the result")
     elif not g["health"]:
-        res["warnings"].append(f"{H['nan_rows']:,} NaN / {H['inf_rows']:,} inf rows (viewer may crash; retrain)")
+        res["warnings"].append(f"{H['nan_rows']:,} splats with NaN and {H['inf_rows']:,} with inf numbers: a viewer "
+                               "may crash, train again")
     g["budget"] = H["count"] <= qc.max_splats
     if not g["budget"]:
-        res["warnings"].append(f"{H['count']:,} splats > VR budget {qc.max_splats:,}")
+        res["warnings"].append(f"{H['count']:,} splats, more than the VR budget of {qc.max_splats:,} "
+                               "(qa.max_splats): the headset may drop frames")
     g["translucent"] = H["translucent_ratio"] <= qc.max_translucent
     if not g["translucent"]:
-        res["warnings"].append(f"semi-transparent {100 * H['translucent_ratio']:.1f}% > {100 * qc.max_translucent:.0f}% "
-                               "(see-through / shimmer risk up close)")
+        res["warnings"].append(f"{100 * H['translucent_ratio']:.1f}% of splats are semi-transparent (limit "
+                               f"{100 * qc.max_translucent:.0f}%, qa.max_translucent): walls may look see-through "
+                               "or shimmer up close")
     if pr.has_space:
         from .link import plan_doors
         try:
@@ -113,7 +212,8 @@ def evaluate(pr, ply: Path) -> dict:
         if qc.min_holdout_psnr is not None and ho.get("psnr") is not None:
             g["holdout"] = ho["psnr"] >= qc.min_holdout_psnr
             if not g["holdout"]:
-                res["warnings"].append(f"held-out PSNR {ho['psnr']} < {qc.min_holdout_psnr}")
+                res["warnings"].append(f"held-out image score {ho['psnr']} dB is below qa.min_holdout_psnr "
+                                       f"{qc.min_holdout_psnr} dB")
     part = []
     for sec, paths in pr.sections():
         info_p = paths.colmap / "register.json"
@@ -124,9 +224,12 @@ def evaluate(pr, ply: Path) -> dict:
         from .register import partly_registered
         if partly_registered(cov, pr.cfg.register.min_registered_frac):
             part.append(sec.name)
+            n_mod = len(cov.get("pieces") or [])
             res["warnings"].append(f"{sec.name}: only {cov['images']}/{cov['frames']} images registered "
-                                   f"({100 * cov['frac']:.0f}%, models {cov.get('pieces', [])[:5]}); the section is "
-                                   "partly missing (register.matcher exhaustive, more overlap, --rerun register)")
+                                   f"({100 * cov['frac']:.0f}%" + (f", split into {n_mod} pieces" if n_mod > 1 else "")
+                                   + "), so part of the section is missing. Set register: {matcher: exhaustive} in "
+                                   "project.yaml or film with more overlap, then "
+                                   f"`indoorgs run {folder} --section {sec.name} --rerun register`")
     if part:
         g["registration"] = False
         res["partly_registered"] = part
@@ -137,7 +240,27 @@ def evaluate(pr, ply: Path) -> dict:
         g["link"] = not lw
         res["warnings"] += [f"link: {w}" for w in lw]
     res["ok"] = all(g.values())
+    res["gate_info"] = gate_info(pr, res)
     return res
+
+
+def qa_state(pr) -> dict:
+    """What the report / status / GUI show about qa: {state, rec, ok, failed, matches}.
+    state: off (qa.enabled false) | none (no qa.json) | stale (Qa.is_done is False: the final PLY, its inputs or
+    the qa settings changed since) | current."""
+    from .base import StageContext
+    if not pr.cfg.qa.enabled:
+        return {"state": "off", "rec": None, "failed": [], "ok": None, "matches": True}
+    try:
+        rec = schemas.read_json(pr.qa_json) if pr.qa_json.exists() else None
+    except Exception:  # noqa: BLE001
+        rec = None
+    if not isinstance(rec, dict):
+        return {"state": "none", "rec": None, "failed": [], "ok": None, "matches": True}
+    fresh = Qa().is_done(StageContext(pr, None, None, lambda m: None))
+    gates = rec.get("gates") if isinstance(rec.get("gates"), dict) else {}
+    return {"state": "current" if fresh else "stale", "rec": rec, "ok": bool(rec.get("ok")),
+            "failed": [k for k, v in gates.items() if not v], "matches": same_ply(pr, rec.get("ply"), pr.final_ply())}
 
 
 def _placement(pr, res: dict) -> None:
@@ -151,11 +274,13 @@ def _placement(pr, res: dict) -> None:
     secs = lay.get("sections") if isinstance(lay.get("sections"), dict) else {}
     beside = sorted(n for n, e in secs.items() if isinstance(e, dict) and e.get("source") == "auto_beside")
     if beside:
+        from ..cli import shell_path
         res["gates"]["placement"] = False
+        res["placed_beside"] = beside
         res["warnings"].append(f"{', '.join(beside)}: only put beside the others (no overlapping images); place by hand "
                                "(with a floor plan: GUI 'Adjust position in the building'; without one: change its "
                                "matrix_4x4 in merged/layout.json, set \"source\" to \"manual\" and run "
-                               "`indoorgs run <project> --rerun merge`) or film an overlap")
+                               f"`indoorgs run {shell_path(Path(pr.root).name)} --rerun merge`) or film an overlap")
     scaled = bool((lay.get("scale") or {}).get("applied"))
     guess = sorted(n for n, e in secs.items() if isinstance(e, dict)
                    and str((e.get("frame") or {}).get("scale_from", "")).startswith(("camera step", "none")))

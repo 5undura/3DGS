@@ -469,7 +469,34 @@ def notices(project) -> list[dict]:
                     out.append({"level": "warn", "section": s.name, "text": f"{s.name}: {w}"})
             except Exception:  # noqa: BLE001
                 pass
+    out += qa_notices(project)
     out += fix_notices(project)
+    return out
+
+
+def qa_notices(project) -> list[dict]:
+    """Quality check of the final file in plain words: one notice per failed check with its fix, or one that the
+    check is out of date (same rule as the qa stage, Qa.is_done)."""
+    from ..cli import shell_path
+    from ..stages.qa import gate_info, qa_state
+    try:
+        q = qa_state(project)
+    except Exception:  # noqa: BLE001
+        return []
+    folder = shell_path(project.root)
+    if q["state"] == "stale":
+        return [{"level": "warn", "section": "project", "kind": "qa",
+                 "text": f"Quality check is out of date (the final file changed since). Run `indoorgs run {folder}` "
+                         "or Build to re-check."}]
+    if q["state"] != "current":
+        return []
+    info = gate_info(project, q["rec"], folder)
+    out = []
+    for k in q["failed"]:
+        i = info.get(k) or {}
+        out.append({"level": "warn", "section": "project", "kind": "qa", "gate": k,
+                    "text": f"Quality check failed: {i.get('title', k)} ({i.get('value', '-')}, needs "
+                            f"{i.get('limit', '-')}). {i.get('hint', '')}"})
     return out
 
 
@@ -624,10 +651,16 @@ def write_offset(sp, data: dict) -> dict:
 
 # ---------- result PLYs ----------
 def result_plys(project) -> list[dict]:
-    """Viewable result PLYs: the merged one first, then per section the most refined file in the latest training folder."""
+    """Viewable result PLYs: the final one first (project.final_ply(): joint/building.ply when joint applies and is
+    current, else merged/building.ply), the merged one next if it is not the final one, then per section the most
+    refined file in the latest training folder."""
     out = []
-    if project.building_ply.is_file():
-        out.append({"id": "building", "label": "Merged (all)", "path": "merged/building.ply"})
+    final = project.final_ply()
+    if final.is_file():
+        rel = final.relative_to(project.root).as_posix()
+        out.append({"id": "final", "label": "Final (whole building)", "path": rel, "final": True})
+    if project.building_ply.is_file() and project.building_ply != final:
+        out.append({"id": "building", "label": "Merged (all, before joint training)", "path": "merged/building.ply"})
     from . import post
     for s, sp in project.sections():
         runs = post.train_runs(sp)

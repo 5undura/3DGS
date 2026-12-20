@@ -22,7 +22,20 @@ class SchemaError(ValueError):
 def _xy(v, where) -> tuple[float, float]:
     if not (isinstance(v, (list, tuple)) and len(v) == 2):
         raise SchemaError(f"{where}: must be two numbers [x, y]")
-    return float(v[0]), float(v[1])
+    return _num(v[0], where), _num(v[1], where)
+
+
+def _num(v, where) -> float:
+    """Finite number (bools and NaN/Inf refused)."""
+    if isinstance(v, bool):
+        raise SchemaError(f"{where}: must be a number")
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise SchemaError(f"{where}: must be a number") from None
+    if not math.isfinite(x):
+        raise SchemaError(f"{where}: must be a finite number (got {v!r})")
+    return x
 
 
 def _check_version(d: dict, name: str):
@@ -109,9 +122,15 @@ def parse_plan(d: dict) -> Plan:
     if d.get("units", "m") != "m":
         raise SchemaError("plan.json: only units m is supported")
     rooms, ids = [], set()
+    if not isinstance(d.get("rooms") or [], list):
+        raise SchemaError("plan.json: rooms must be a list")
     for i, r in enumerate(d.get("rooms") or []):
         where = f"plan.json rooms[{i}]"
+        if not isinstance(r, dict):
+            raise SchemaError(f"{where}: must be an object")
         rid = r.get("id")
+        if not isinstance(rid, str):
+            raise SchemaError(f"{where}: id must be a string")
         if not rid or rid in ids:
             raise SchemaError(f"{where}: missing or duplicate id")
         ids.add(rid)
@@ -120,10 +139,15 @@ def parse_plan(d: dict) -> Plan:
         box = None
         if "box" in r:
             b = r["box"]
+            if not isinstance(b, dict):
+                raise SchemaError(f"{where}.box: must be an object")
             box = {"center": _xy(b.get("center"), where + ".box.center"),
-                   "size": _xy(b.get("size"), where + ".box.size"), "yaw_deg": float(b.get("yaw_deg", 0))}
+                   "size": _xy(b.get("size"), where + ".box.size"),
+                   "yaw_deg": _num(b.get("yaw_deg", 0), where + ".box.yaw_deg")}
             floor = box_to_floor(box["center"], box["size"], box["yaw_deg"])
         else:
+            if not isinstance(r["floor"], list):
+                raise SchemaError(f"{where}.floor: must be a list of [x, y]")
             floor = [_xy(p, f"{where}.floor") for p in r["floor"]]
             if len(floor) < 3:
                 raise SchemaError(f"{where}: floor needs at least 3 points")
@@ -131,8 +155,10 @@ def parse_plan(d: dict) -> Plan:
                         for k in range(len(floor)))
             if area2 < 0:
                 floor = floor[::-1]  # clockwise -> counter-clockwise
-        fz = float(r.get("floor_z", 0.0))
+        fz = _num(r.get("floor_z", 0.0), where + ".floor_z")
         cz = r.get("ceiling_z")
+        if cz is not None:
+            cz = _num(cz, where + ".ceiling_z")
         if cz is not None and float(cz) <= fz:
             raise SchemaError(f"{where}: ceiling_z must be greater than floor_z")
         rooms.append(Room(rid, floor, fz, None if cz is None else float(cz), r.get("name", ""), box))
@@ -141,11 +167,17 @@ def parse_plan(d: dict) -> Plan:
     doors = []
     for i, dr in enumerate(d.get("doors") or []):
         where = f"plan.json doors[{i}]"
+        if not isinstance(dr, dict):
+            raise SchemaError(f"{where}: must be an object")
+        if not isinstance(dr.get("rooms", []), list):
+            raise SchemaError(f"{where}: rooms must be a list of room ids")
         for rid in dr.get("rooms", []):
             if rid not in ids:
                 raise SchemaError(f"{where}: unknown room {rid}")
-        doors.append(Door(dr["id"], list(dr.get("rooms", [])), _xy(dr.get("center"), where + ".center"),
-                          float(dr["width"]), float(dr.get("height", 2.1))))
+        w, h = _num(dr["width"], where + ".width"), _num(dr.get("height", 2.1), where + ".height")
+        if w <= 0 or h <= 0:
+            raise SchemaError(f"{where}: width and height must be positive")
+        doors.append(Door(dr["id"], list(dr.get("rooms", [])), _xy(dr.get("center"), where + ".center"), w, h))
     return Plan(rooms, doors, d.get("source") or {"kind": "boxes"})
 
 

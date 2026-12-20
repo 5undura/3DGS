@@ -19,12 +19,20 @@ class DraftOptions:
     min_area: float = 1.0           # drop smaller polygons (m²): columns, text, symbols
     max_area: float | None = None   # drop larger polygons (m²)
     min_thickness: float = 0.4      # drop if area/(perimeter/2) is below this (wall thickness) (m)
-    drop_outer: bool = True         # drop polygons containing 2+ other candidates (building outline)
+    drop_outer: bool = True         # drop polygons containing 2+ other candidates (building outline), or one room
+                                    # that fills it up to a wall thickness (OUTER_FILL, OUTER_WALL_M)
+    door_gap: float = 1.2           # bridge collinear wall gaps up to this (m) and record a door there (0 = off)
+    door_gap_min: float = 0.5       # smaller gaps are not doors (left to snap_tol)
     boxes: bool = True              # near-rectangles become box rooms
     box_ratio: float = 0.92
     ceiling_z: float = DEFAULT_CEILING
     recenter: bool = False          # move overall lower-left to (0, 0)
     id_prefix: str = "room"
+
+
+MAX_SEGMENTS = 50000      # loose line segments: above this the file is refused (hatching, text exploded to lines)
+OUTER_FILL = 0.6          # one room filling at least this share of the outline...
+OUTER_WALL_M = 0.6        # ...with every outline corner within this of the room = building outline
 
 
 @dataclass
@@ -54,8 +62,14 @@ def build_draft(polygons: list[list[Pt]], segments: list[Seg], opts: DraftOption
         p = geom.simplify_collinear(geom.ccw(p))
         if len(p) >= 3 and geom.area(p) > 1e-9:
             cands.append(p)
+    if len(segments) > MAX_SEGMENTS:
+        raise ValueError(f"too many line segments ({len(segments)} > {MAX_SEGMENTS}): hide hatching, text and "
+                         "furniture layers in CAD, or import only the wall layers")
+    bridges: list[Seg] = []
+    if segments and opts.door_gap > 0:
+        bridges = geom.bridge_gaps(segments, opts.snap_tol, opts.door_gap_min, opts.door_gap)
     if segments:
-        faces = geom.faces_from_segments(segments, opts.snap_tol)
+        faces = geom.faces_from_segments(segments + bridges, opts.snap_tol)
         for f in faces:
             if not any(_same_poly(f, c, opts.snap_tol) for c in cands):
                 cands.append(f)
@@ -80,6 +94,21 @@ def build_draft(polygons: list[list[Pt]], segments: list[Seg], opts: DraftOption
         for i in outer:
             dropped.append(("outer", keep[i]))
         keep = [p for i, p in enumerate(keep) if i not in outer]
+    if opts.drop_outer and len(keep) >= 2:
+        # one room inside an outline that hugs it (single-room building drawn with an outer wall line)
+        outer = []
+        for i, p in enumerate(keep):
+            inside = [q for j, q in enumerate(keep)
+                      if j != i and geom.area(q) < geom.area(p) and geom.point_in_poly(geom.centroid(q), p)]
+            if len(inside) != 1:
+                continue
+            q = inside[0]
+            if geom.area(q) >= OUTER_FILL * geom.area(p) and \
+                    all(geom.dist_to_boundary(v, q) <= OUTER_WALL_M for v in p):
+                outer.append(i)
+        for i in outer:
+            dropped.append(("outer", keep[i]))
+        keep = [p for i, p in enumerate(keep) if i not in outer]
     # If remaining candidates contain each other (inner columns etc.), warn on the larger one
     for i, p in enumerate(keep):
         for j, q in enumerate(keep):
@@ -91,6 +120,18 @@ def build_draft(polygons: list[list[Pt]], segments: list[Seg], opts: DraftOption
         rid = m.add_polygon_room(p, id=f"{opts.id_prefix}{k}", ceiling_z=opts.ceiling_z)
         if opts.boxes:
             m.box_from_polygon(rid, opts.box_ratio)
+    n_doors = 0
+    for a, b in bridges:                 # a bridged gap between two rooms (or a room and outside) = door
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if not m.rooms or not m.walls_near(mid, 0.3):
+            continue
+        try:
+            m.add_door(mid, width=round(math.dist(a, b), 3), snap=True)
+            n_doors += 1
+        except ValueError:
+            pass
+    if n_doors:
+        warnings.append(f"closed {n_doors} wall gaps up to {opts.door_gap}m as doors")
     if not keep:
         warnings.append("no room candidates; check units, scale, min area")
     n_small = sum(1 for r, _ in dropped if r == "small")

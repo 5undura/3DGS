@@ -63,6 +63,23 @@ def point_in_poly(p: Pt, poly: list[Pt]) -> bool:
     return inside
 
 
+def self_intersects(poly: list[Pt]) -> bool:
+    """Whether two non-adjacent edges of the polygon cross or touch (bow-tie outlines)."""
+    n = len(poly)
+    if n < 4:
+        return False
+    E = edges(poly)
+    for i in range(n):
+        a, b = E[i]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue                      # adjacent through the closing vertex
+            c, d = E[j]
+            if _intersect(a, b, c, d) is not None:
+                return True
+    return False
+
+
 def closest_on_segment(p: Pt, a: Pt, b: Pt) -> tuple[Pt, float, float]:
     """(nearest point, distance, fraction u along the segment)."""
     dx, dy = b[0] - a[0], b[1] - a[1]
@@ -221,29 +238,116 @@ def _snap_points(segs: list[Seg], tol: float) -> tuple[list[Pt], list[tuple[int,
     return pts, sorted(set(idx))
 
 
+def _split_one(a: Pt, b: Pt, others, tol: float, out: list[Seg]) -> None:
+    L = math.dist(a, b)
+    if L < 1e-9:
+        return
+    cuts = [0.0, 1.0]
+    for c, d in others:
+        for p in (c, d):
+            _, dist, u = closest_on_segment(p, a, b)
+            if dist <= tol and tol / L < u < 1 - tol / L:
+                cuts.append(u)
+        x = _intersect(a, b, c, d)
+        if x is not None and tol / L < x < 1 - tol / L:
+            cuts.append(x)
+    cuts = sorted(set(round(u, 9) for u in cuts))
+    for u0, u1 in zip(cuts, cuts[1:]):
+        if (u1 - u0) * L > tol:
+            out.append(((a[0] + u0 * (b[0] - a[0]), a[1] + u0 * (b[1] - a[1])),
+                        (a[0] + u1 * (b[0] - a[0]), a[1] + u1 * (b[1] - a[1]))))
+
+
+MAX_CELLS_PER_SEG = 4096     # longer segments (relative to the grid) are checked against every segment
+
+
 def split_at_touches(segs: list[Seg], tol: float) -> list[Seg]:
-    """Split a segment where another segment's endpoint touches its middle (T). Crossings (X) are split too."""
-    out = []
-    for i, (a, b) in enumerate(segs):
-        L = math.dist(a, b)
-        if L < 1e-9:
+    """Split a segment where another segment's endpoint touches its middle (T). Crossings (X) are split too.
+    Candidates come from a uniform grid over segment bounding boxes (grown by tol): a segment that touches or crosses
+    another always shares a cell with it, so the result equals the all-pairs check (kept as the reference in tests)."""
+    n = len(segs)
+    out: list[Seg] = []
+    if n == 0:
+        return out
+    boxes = [(min(a[0], b[0]) - tol, min(a[1], b[1]) - tol, max(a[0], b[0]) + tol, max(a[1], b[1]) + tol)
+             for a, b in segs]
+    x0, y0 = min(bx[0] for bx in boxes), min(bx[1] for bx in boxes)
+    x1, y1 = max(bx[2] for bx in boxes), max(bx[3] for bx in boxes)
+    lens = sorted(math.dist(a, b) for a, b in segs)
+    span = max(x1 - x0, y1 - y0, 1e-9)
+    size = max(lens[len(lens) // 2], 2 * tol, span / 2048, 1e-9)
+    grid: dict[tuple[int, int], list[int]] = defaultdict(list)
+    big: list[int] = []
+    cells: list[tuple[int, int, int, int] | None] = []
+    for i, (bx0, by0, bx1, by1) in enumerate(boxes):
+        c = (int((bx0 - x0) // size), int((by0 - y0) // size), int((bx1 - x0) // size), int((by1 - y0) // size))
+        if (c[2] - c[0] + 1) * (c[3] - c[1] + 1) > MAX_CELLS_PER_SEG:
+            big.append(i)
+            cells.append(None)
             continue
-        cuts = [0.0, 1.0]
-        for j, (c, d) in enumerate(segs):
-            if i == j:
-                continue
-            for p in (c, d):
-                _, dist, u = closest_on_segment(p, a, b)
-                if dist <= tol and tol / L < u < 1 - tol / L:
-                    cuts.append(u)
-            x = _intersect(a, b, c, d)
-            if x is not None and tol / L < x < 1 - tol / L:
-                cuts.append(x)
-        cuts = sorted(set(round(u, 9) for u in cuts))
-        for u0, u1 in zip(cuts, cuts[1:]):
-            if (u1 - u0) * L > tol:
-                out.append(((a[0] + u0 * (b[0] - a[0]), a[1] + u0 * (b[1] - a[1])),
-                            (a[0] + u1 * (b[0] - a[0]), a[1] + u1 * (b[1] - a[1]))))
+        cells.append(c)
+        for gx in range(c[0], c[2] + 1):
+            for gy in range(c[1], c[3] + 1):
+                grid[(gx, gy)].append(i)
+    for i, (a, b) in enumerate(segs):
+        c = cells[i]
+        if c is None:
+            cand = set(range(n))
+        else:
+            cand = set(big)
+            for gx in range(c[0], c[2] + 1):
+                for gy in range(c[1], c[3] + 1):
+                    cand.update(grid.get((gx, gy), ()))
+        cand.discard(i)
+        _split_one(a, b, (segs[j] for j in sorted(cand)), tol, out)
+    return out
+
+
+def bridge_gaps(segs: list[Seg], tol: float, min_gap: float, max_gap: float, angle_deg: float = 5.0) -> list[Seg]:
+    """Door openings drawn as a gap in a wall line: pairs of dead ends (one connection after snapping by tol) whose
+    segments are collinear (within angle_deg) and face each other across min_gap..max_gap. Returns the bridging
+    segments (closest pairs first, each end used once)."""
+    if not segs or max_gap <= 0 or max_gap < min_gap:
+        return []
+    pts, idx = _snap_points(split_at_touches(segs, tol), tol)
+    adj: dict[int, list[int]] = defaultdict(list)
+    for i, j in idx:
+        adj[i].append(j)
+        adj[j].append(i)
+    ends = []
+    for k, nb in adj.items():
+        if len(nb) == 1:
+            p, q = pts[k], pts[nb[0]]
+            L = math.dist(p, q)
+            if L > 1e-9:
+                ends.append((k, ((p[0] - q[0]) / L, (p[1] - q[1]) / L)))
+    cos_t = math.cos(math.radians(angle_deg))
+    cell: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for e, (k, _) in enumerate(ends):
+        cell[(int(math.floor(pts[k][0] / max_gap)), int(math.floor(pts[k][1] / max_gap)))].append(e)
+    pairs = []
+    for e, (k, d) in enumerate(ends):
+        gx, gy = int(math.floor(pts[k][0] / max_gap)), int(math.floor(pts[k][1] / max_gap))
+        for ix in (gx - 1, gx, gx + 1):
+            for iy in (gy - 1, gy, gy + 1):
+                for f in cell.get((ix, iy), ()):
+                    if f <= e:
+                        continue
+                    k2, d2 = ends[f]
+                    v = (pts[k2][0] - pts[k][0], pts[k2][1] - pts[k][1])
+                    g = math.hypot(*v)
+                    if not (min_gap <= g <= max_gap):
+                        continue
+                    u = (v[0] / g, v[1] / g)
+                    if d[0] * u[0] + d[1] * u[1] >= cos_t and -(d2[0] * u[0] + d2[1] * u[1]) >= cos_t:
+                        pairs.append((g, k, k2))
+    used: set[int] = set()
+    out: list[Seg] = []
+    for g, k, k2 in sorted(pairs):
+        if k in used or k2 in used:
+            continue
+        used.update((k, k2))
+        out.append((pts[k], pts[k2]))
     return out
 
 

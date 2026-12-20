@@ -29,7 +29,11 @@ export function createImporter(app) {
   }
   async function make(msg) {
     app.busy(msg);
-    try { start(await post({ ...cur.opt, save_png: false })); }
+    try {
+      const j = await post({ ...cur.opt, save_png: false });
+      start(j);
+      if (j.size_note) toast(`Draft: ${j.n_rooms} rooms, ${j.size_note}. Check the size looks right.`, 'ok');
+    }
     catch (e) { toast(e.message, true); }
     finally { app.busy(null); }
   }
@@ -112,7 +116,7 @@ export function createImporter(app) {
     const has = E.model.rooms.length > 0, it = r && P.items[r.id];
     const sc = P.j.plan.source.scale, sig = Number.isFinite(sc?.rel_sigma) && sc.rel_sigma > 0 ? sc.rel_sigma : 0.2;
     const none = !P.rooms.length;
-    bar.innerHTML = `<div class="row1"><b>Floor plan draft</b><span class="small">${none ? '<span class="warn">No rooms found.</span>' : `${P.rooms.length} rooms · ${P.doors.length} doors`}
+    bar.innerHTML = `<div class="row1"><b>Floor plan draft</b><span class="small">${none ? '<span class="warn">No rooms found.</span>' : `${P.rooms.length} rooms · ${P.doors.length} doors${P.j.size_note ? ` · ${esc(P.j.size_note)}` : ''}`}
         ${P.j.auto_corners ? '<span class="muted">(perspective corrected)</span>' : ''}</span>
         <span class="grow"></span>
         ${none ? (cur.kind === 'image' ? '<button class="primary" id="ib-corners2">Pick corners</button><button id="ib-bgonly" title="Keep the image under the plan and draw rooms yourself">Use as background</button>' : '')
@@ -132,7 +136,8 @@ export function createImporter(app) {
           <label>Pixels per metre</label><input type="number" step="1" id="ib-ppm" placeholder="auto">
           <label></label><label class="chk"><input type="checkbox" id="ib-old" ${cur.opt.method === 'binary' ? 'checked' : ''}> Older detector (black and white)</label>`
           : cur.kind === 'svg' ? '<label>Pixels per metre</label><input type="number" step="1" id="ib-ppm" placeholder="auto">'
-          : '<label>Metres per unit</label><input type="number" step="0.001" id="ib-scale" placeholder="from the file">'}</div>
+          : '<label>Metres per unit</label><input type="number" step="0.001" id="ib-scale" placeholder="from the file">'
+            + (P.j.level ? `<label>Floor level</label><input type="number" min="0" max="${P.j.level.levels_z_m.length - 1}" step="1" id="ib-level" value="${P.j.level.index}" title="0 = lowest; levels at z = ${P.j.level.levels_z_m.join(', ')} m">` : '')}</div>
         <div class="btnrow"><button id="ib-redo">Detect again</button></div></details>`;
     const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
     on('#ib-replace', () => apply(true));
@@ -157,7 +162,10 @@ export function createImporter(app) {
         if (p) o.px_per_m = p; else delete o.px_per_m;
         o.method = $('#ib-old').checked ? 'binary' : 'segment';
       } else if (cur.kind === 'svg') { const p = pos(n('#ib-ppm')); if (p) o.px_per_m = p; else delete o.px_per_m; }
-      else { const v = n('#ib-scale'); if (v > 0) o.scale_m = v; else delete o.scale_m; }
+      else {
+        const v = n('#ib-scale'); if (v > 0) o.scale_m = v; else delete o.scale_m;
+        const lv = parseInt($('#ib-level')?.value, 10); if (lv >= 0) o.level = lv; else delete o.level;
+      }
       endPreview(); make('Rebuilding…');
     });
   }

@@ -16,17 +16,9 @@ export function initResults(state) {
   const R = { view: 'report', sec: null, run: null, data: null, tex: null, imgs: null };
 
   document.querySelectorAll('#result-views button').forEach(b => b.onclick = () => setView(b.dataset.view));
-  // the report file stays light; a dark theme is overlaid only inside the GUI
-  $('#report-frame').addEventListener('load', e => {
-    const d = e.target.contentDocument; if (!d?.head) return;
-    const st = d.createElement('style');
-    st.textContent = `body{background:${T.bg};color:${T.text};font-size:13px}a{color:${T.acc}}
-      h1,h2{color:${T.textHi}}.sub,th,.legend{color:${T.mute}}.none{color:${T.dim}}.warn{color:${T.bad}}
-      th,td{border-bottom-color:${T.line}}th{background:${T.panel}}.lbl{fill:${T.label}}
-      .map{border-color:${T.line};background:${T.bg}}.map polygon{fill:${T.roomFill};stroke:${T.room}}.map line{stroke:${T.scale}}`;
-    d.head.appendChild(st);
-  });
-  $('#report-rebuild').onclick = () => { $('#report-frame').src = '/api/report?rebuild=1&_=' + Date.now(); };
+  // the report is sandboxed (no script, no same-origin access), so the GUI cannot style it: ?theme=dark makes the
+  // server mark it data-theme=dark and the report's own CSS switches (opened on its own it follows the system)
+  $('#report-rebuild').onclick = () => { $('#report-frame').src = '/api/report?rebuild=1&theme=dark&_=' + Date.now(); };
   // the section list follows the project (sections added, renamed, removed since the page loaded); placeholders have no results
   function syncSections() {
     const secs = state.sectionNames ? state.sectionNames() : state.project.sections.filter(s => !s.placeholder).map(s => s.name);
@@ -52,7 +44,7 @@ export function initResults(state) {
     $('#result-report-tools').classList.toggle('hidden', v !== 'report');
     $('#result-sec-tools').classList.toggle('hidden', v === 'report');
     $('#walls-run').classList.toggle('hidden', v !== 'walls');
-    if (v === 'report' && !$('#report-frame').src) $('#report-frame').src = '/api/report?rebuild=1';
+    if (v === 'report' && !$('#report-frame').src) $('#report-frame').src = '/api/report?rebuild=1&theme=dark';
     if (v !== 'report') load();
   }
 

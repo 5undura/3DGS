@@ -457,8 +457,9 @@ class WallsCfg:
     # see-through -> off by default)
     remove_behind: bool = False
     # find the real plane from registered points within this distance (m) of the floor plan plane.
-    # None = by plan trust (space/plan_scale.plan_trust): exact CAD (dxf) 0.30, any other plan (photo, clicked boxes,
-    # svg) is weak information -> 1.0 (12-08: photo plan corridor walls were 56~60 cm off, 0.30 missed them all)
+    # None = by plan trust (space/plan_scale.plan_trust): exact CAD (dxf with known units) 0.30, any other plan (photo,
+    # clicked boxes, svg, dxf with guessed units) is weak information -> 1.0 (12-08: photo plan corridor walls were
+    # 56~60 cm off, 0.30 missed them all)
     search: float | None = None
     # trust tape-measured floor plan dimensions: estimate walls lacking
     # points from a fitted parallel wall + floor plan width ("infer"). Only used with an exact CAD plan (ignored and

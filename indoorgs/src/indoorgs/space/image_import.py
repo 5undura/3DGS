@@ -22,13 +22,173 @@ from .draft import DraftOptions, DraftResult, build_draft
 from .geom import Pt, Seg
 
 
-def read_image(path: str | Path) -> np.ndarray:
-    """imdecode so non-ASCII paths work."""
-    data = np.fromfile(str(path), dtype=np.uint8)
-    img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+MAX_IMAGE_PX = 400e6      # refused above this (decoding alone would need several GB)
+WORK_MAX_PX = 16e6        # larger images are reduced to this before detection: a 96 MP plan took 150 s and
+                          # 5.8 GB at 40 MP, 38 s and 2 GB at 12 MP (4000 px still gives >= 40 px/m for 100 m)
+DARK_MEDIAN = 90          # border and overall median below this = light lines on a dark background -> inverted
+
+
+def image_header_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from the file header without decoding (PNG, JPEG, BMP, GIF, WebP, TIFF), or None."""
+    import struct
+    b = bytes(data[:65536]) if not isinstance(data, bytes) else data
+    try:
+        if b[:8] == b"\x89PNG\r\n\x1a\n" and b[12:16] == b"IHDR":
+            return struct.unpack(">II", b[16:24])
+        if b[:2] == b"BM":
+            w, h = struct.unpack("<ii", b[18:26])
+            return abs(w), abs(h)
+        if b[:6] in (b"GIF87a", b"GIF89a"):
+            return struct.unpack("<HH", b[6:10])
+        if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+            c = b[12:16]
+            if c == b"VP8X":
+                return 1 + int.from_bytes(b[24:27], "little"), 1 + int.from_bytes(b[27:30], "little")
+            if c == b"VP8L":
+                v = int.from_bytes(b[21:25], "little")
+                return 1 + (v & 0x3FFF), 1 + ((v >> 14) & 0x3FFF)
+            if c == b"VP8 ":
+                w, h = struct.unpack("<HH", b[26:30])
+                return w & 0x3FFF, h & 0x3FFF
+            return None
+        if b[:2] == b"\xff\xd8":
+            i = 2
+            while i + 9 < len(b):
+                if b[i] != 0xFF:
+                    i += 1
+                    continue
+                mk = b[i + 1]
+                if mk in (0xD8, 0x01) or 0xD0 <= mk <= 0xD7 or mk == 0xFF:
+                    i += 1 if mk == 0xFF else 2
+                    continue
+                seg = struct.unpack(">H", b[i + 2:i + 4])[0]
+                if 0xC0 <= mk <= 0xCF and mk not in (0xC4, 0xC8, 0xCC):
+                    h, w = struct.unpack(">HH", b[i + 5:i + 9])
+                    return w, h
+                i += 2 + seg
+            return None
+        if b[:4] in (b"II*\x00", b"MM\x00*"):
+            e = "<" if b[:2] == b"II" else ">"
+            off = struct.unpack(e + "I", b[4:8])[0]
+            n = struct.unpack(e + "H", b[off:off + 2])[0]
+            w = h = None
+            for k in range(n):
+                tag, typ, _, val = struct.unpack(e + "HHI4s", b[off + 2 + 12 * k:off + 14 + 12 * k])
+                v = struct.unpack(e + ("H" if typ == 3 else "I"), val[:2 if typ == 3 else 4])[0]
+                if tag == 256:
+                    w = v
+                elif tag == 257:
+                    h = v
+            return (w, h) if w and h else None
+    except (struct.error, IndexError, ValueError):
+        return None
+    return None
+
+
+def check_image_size(data: bytes, max_px: float | None = None) -> tuple[int, int] | None:
+    """Header size; ValueError with a clear message above max_px (default MAX_IMAGE_PX)."""
+    max_px = MAX_IMAGE_PX if max_px is None else max_px
+    wh = image_header_size(data)
+    if wh and wh[0] * wh[1] > max_px:
+        raise ValueError(f"image is {wh[0]} x {wh[1]} px ({wh[0] * wh[1] / 1e6:.0f} MP); the limit is "
+                         f"{max_px / 1e6:.0f} MP. Save it smaller (about 8000 px on the long side is plenty)")
+    return wh
+
+
+def _to_bgr8(img: np.ndarray) -> tuple[np.ndarray, bool]:
+    """Any decoded image (8/16-bit, float, gray, gray+alpha, BGR, BGRA) -> 8-bit BGR; alpha composited on white."""
+    if img.dtype == np.uint16:
+        img = (img >> 8).astype(np.uint8)
+    elif img.dtype != np.uint8:
+        f = img.astype(np.float32)
+        hi = float(np.nanmax(f)) if f.size else 1.0
+        img = np.clip(np.nan_to_num(f) * (255.0 if hi <= 1.0 else 1.0), 0, 255).astype(np.uint8)
+    alpha = False
+    if img.ndim == 3 and img.shape[2] in (2, 4):
+        a = img[..., -1:].astype(np.float32) / 255.0
+        col = img[..., :-1]
+        if a.min() < 1.0:
+            alpha = True
+            col = (col.astype(np.float32) * a + 255.0 * (1.0 - a)).astype(np.uint8)
+        img = col
+    if img.ndim == 2 or img.shape[2] == 1:
+        img = cv2.cvtColor(img.reshape(img.shape[:2]), cv2.COLOR_GRAY2BGR)
+    return np.ascontiguousarray(img), alpha
+
+
+def _dark_background(img: np.ndarray) -> bool:
+    g = img.max(axis=2) if img.ndim == 3 else img
+    h, w = g.shape
+    k = max(1, min(h, w) // 50)
+    border = np.concatenate([g[:k].ravel(), g[-k:].ravel(), g[:, :k].ravel(), g[:, -k:].ravel()])
+    step = max(1, g.size // 1_000_000)
+    return float(np.median(border)) < DARK_MEDIAN and float(np.median(g.ravel()[::step])) < DARK_MEDIAN
+
+
+_DEFAULT = -1.0
+
+
+def load_image(src, work_max_px: float | None = _DEFAULT, max_px: float | None = None) -> tuple[np.ndarray, dict]:
+    """Floor plan image file (path or bytes) -> (8-bit BGR image, info). imdecode so non-ASCII paths work.
+    Transparent backgrounds are composited on white; light-on-dark plans (blueprints) are inverted; images over
+    work_max_px are reduced (info["scale"] = working px / file px, < 1). Refuses files over max_px (ValueError).
+    info: size (file w, h), scale, alpha, inverted."""
+    work_max_px = WORK_MAX_PX if work_max_px == _DEFAULT else work_max_px
+    max_px = MAX_IMAGE_PX if max_px is None else max_px
+    data = src if isinstance(src, (bytes, bytearray)) else np.fromfile(str(src), dtype=np.uint8).tobytes()
+    if not data:
+        raise ValueError("empty image file")
+    wh = check_image_size(data, max_px)
+    buf = np.frombuffer(data, np.uint8)
+    f = 1.0
+    if wh and work_max_px and wh[0] * wh[1] > work_max_px:
+        f = math.sqrt(work_max_px / (wh[0] * wh[1]))
+    jpeg = data[:2] == b"\xff\xd8"
+    img = None
+    if jpeg and f < 1:
+        # JPEG decodes directly at 1/2, 1/4 or 1/8 size (no full-size buffer); EXIF rotation is applied
+        for d, flag in ((8, cv2.IMREAD_REDUCED_COLOR_8), (4, cv2.IMREAD_REDUCED_COLOR_4),
+                        (2, cv2.IMREAD_REDUCED_COLOR_2)):
+            if f <= 1.0 / d:
+                img = cv2.imdecode(buf, flag)
+                break
     if img is None:
-        raise ValueError(f"cannot read image: {path}")
-    return img
+        # JPEG: IMREAD_COLOR applies EXIF rotation (phone photos). Others: keep alpha and 16-bit, converted below
+        img = cv2.imdecode(buf, cv2.IMREAD_COLOR if jpeg else cv2.IMREAD_UNCHANGED)
+    if img is None:
+        raise ValueError(f"cannot read image: {src if not isinstance(src, (bytes, bytearray)) else '(data)'}")
+    if img.shape[0] * img.shape[1] > max_px:
+        raise ValueError(f"image is {img.shape[1]} x {img.shape[0]} px; the limit is {max_px / 1e6:.0f} MP")
+    img, alpha = _to_bgr8(img)
+    H0, W0 = (wh[1], wh[0]) if wh else img.shape[:2]
+    if work_max_px and img.shape[0] * img.shape[1] > work_max_px * 1.0001:
+        k = math.sqrt(work_max_px / (img.shape[0] * img.shape[1]))
+        img = cv2.resize(img, (max(1, int(img.shape[1] * k)), max(1, int(img.shape[0] * k))),
+                         interpolation=cv2.INTER_AREA)
+    scale = img.shape[1] / W0 if W0 else 1.0
+    if abs(scale - 1.0) < 1e-9:
+        scale = 1.0
+    inverted = img.shape[0] >= 8 and img.shape[1] >= 8 and _dark_background(img)
+    if inverted:
+        img = 255 - img
+    return img, {"size": [int(W0), int(H0)], "scale": scale, "alpha": alpha, "inverted": inverted}
+
+
+def read_image(path: str | Path) -> np.ndarray:
+    """Floor plan image as 8-bit BGR (see load_image: alpha on white, dark plans inverted, large ones reduced)."""
+    return load_image(path)[0]
+
+
+def image_notes(info: dict) -> list[str]:
+    out = []
+    if info.get("alpha"):
+        out.append("transparent background shown as white")
+    if info.get("inverted"):
+        out.append("light lines on a dark background: colours inverted for detection")
+    if info.get("scale", 1.0) < 1.0:
+        w, h = info["size"]
+        out.append(f"large image ({w} x {h} px) reduced to {info['scale'] * 100:.0f}% for detection")
+    return out
 
 
 def order_corners(pts) -> np.ndarray:
@@ -233,8 +393,21 @@ def import_image(image, opts: DraftOptions | None = None, *, corners=None, size_
     if method not in ("segment", "binary"):
         raise ValueError(f"unknown method: {method}")
     opts = opts or DraftOptions(boxes=True)
-    img = read_image(image) if isinstance(image, (str, Path)) else image
     warnings: list[str] = []
+    f_img = 1.0
+    corners_file = corners
+    if isinstance(image, (str, Path)):
+        img, info = load_image(image)
+        f_img = info["scale"]
+        warnings += image_notes(info)
+        if f_img != 1.0:
+            # corners and a given px/m refer to the file's pixels; detection runs on the reduced image
+            if corners is not None:
+                corners = (np.asarray(corners, dtype=np.float64).reshape(4, 2) * f_img).tolist()
+            if px_per_m is not None and corners is None:
+                px_per_m = float(px_per_m) * f_img
+    else:
+        img = image
     Hm = None
     so = seg_opts
     if method == "segment" and so is None:
@@ -252,8 +425,8 @@ def import_image(image, opts: DraftOptions | None = None, *, corners=None, size_
         est, scale = plan_scale.estimate_ppm(native, so if method == "segment" else None)
         size_m = (wpx / est, hpx / est)
         px_per_m = max(est, plan_scale.MIN_SEG_PPM)
-        if size_m[0] * size_m[1] * px_per_m ** 2 > 40e6:
-            px_per_m = math.sqrt(40e6 / (size_m[0] * size_m[1]))
+        if size_m[0] * size_m[1] * px_per_m ** 2 > WORK_MAX_PX:
+            px_per_m = math.sqrt(WORK_MAX_PX / (size_m[0] * size_m[1]))
         img, Hm = rectify(img, corners, size_m, px_per_m)
         scale.update({"aspect": how, "px_per_m": px_per_m})
     elif px_per_m is not None:
@@ -265,8 +438,10 @@ def import_image(image, opts: DraftOptions | None = None, *, corners=None, size_
     if scale["source"] != "measured":
         warnings.append(plan_scale.human_message(scale))
     if method == "segment":
-        res = _import_segment(img, Hm, opts, corners, size_m, px_per_m, so, min_len_m)
+        res = _import_segment(img, Hm, opts, corners_file, size_m, px_per_m, so, min_len_m)
         res.model.source["scale"] = scale
+        if f_img != 1.0:
+            res.model.source["image_scale"] = round(f_img, 6)
         res.warnings[:0] = warnings
         res.extra["scale"] = scale
         return res
@@ -280,8 +455,10 @@ def import_image(image, opts: DraftOptions | None = None, *, corners=None, size_
         warnings.append("no wall segments found (check threshold/scale)")
     warnings.append("image draft: room sizes are inner wall dimensions; text/symbols may be detected as walls, check")
     source = {"kind": "image", "px_per_m": px_per_m, "scale": scale}
+    if f_img != 1.0:
+        source["image_scale"] = round(f_img, 6)
     if corners is not None:
-        source["corners"] = [[float(x), float(y)] for x, y in order_corners(corners)]
+        source["corners"] = [[float(x), float(y)] for x, y in order_corners(corners_file)]
         source["size_m"] = [float(size_m[0]), float(size_m[1])]
     # Rooms come out as closed polygons from empty-space blobs. Segments are returned only for the underlay/editing
     draft_opts = DraftOptions(**{**opts.__dict__, "drop_outer": False, "recenter": False})
@@ -367,7 +544,8 @@ def _import_segment(img, Hm, opts, corners, size_m, px_per_m, seg_opts, min_len_
     if low:
         warnings.append(f"low confidence (check): {', '.join(low)}")
     if not meta:
-        warnings.append("no regions found: check the four points and scale (px/m), or use 'click to add region'")
+        warnings.append("no rooms found. The plan may be faint, very small or cropped: pick the four plan corners, "
+                        "enter a known plan width, try the older detector, or add rooms with the room wand")
     # Underlay segments from the closed ink (same line detection as the legacy method)
     segs = detect_segments(img, px_per_m, min_len_m=min_len_m, mask=(prep.ink * 255).astype(np.uint8))
     res = DraftResult(m, warnings, segs, [])

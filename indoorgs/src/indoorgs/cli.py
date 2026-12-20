@@ -563,7 +563,37 @@ def cmd_status(a) -> int:
         else:
             print(f"  to redo: indoorgs run {folder} --section {sec} --rerun {st}   (also redoes its later stages; "
                   f"then indoorgs run {folder} to rebuild the building)")
+    for line in qa_status_lines(p):
+        print(line)
     return 0
+
+
+def qa_status_lines(p: Project) -> list[str]:
+    """Last lines of `indoorgs status`: one-line qa verdict (same freshness rule as the qa stage), the failed checks
+    in plain words with their fix, and where the report is."""
+    from .stages.qa import gate_info, qa_state
+    folder = shell_path(p.root)
+    q = qa_state(p)
+    st, rec = q["state"], q["rec"]
+    out = []
+    if st == "off":
+        out.append("qa: off (project.yaml qa.enabled: false)")
+    elif st == "none":
+        out.append("qa: not run yet (it runs at the end of `indoorgs run`)")
+    elif st == "stale":
+        out.append(f"qa: out of date (the final PLY, its inputs or the qa settings changed since) - run "
+                   f"`indoorgs run {folder}` to re-check")
+    else:
+        note = _qa_note(p)
+        out.append("qa: " + (note.removeprefix(" - qa: ") if note else f"all {len(rec.get('gates') or {})} checks passed"))
+        info = gate_info(p, rec, folder)
+        for k in q["failed"]:
+            i = info.get(k) or {}
+            out.append(f"  failed: {i.get('title', k)} ({k}): {i.get('value', '-')}, needs {i.get('limit', '-')}. "
+                       f"{i.get('hint', '')}")
+    if p.report.exists():
+        out.append(f"report: {p.report}")
+    return out
 
 
 def _todo(p: Project, section: str | None, until: str | None) -> list[tuple[str, str]]:

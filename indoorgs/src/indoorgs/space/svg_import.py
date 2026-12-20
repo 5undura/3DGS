@@ -1,7 +1,9 @@
 """SVG floor plan -> draft space.
 
 Elements read: <line>, <polyline>, <polygon>, <rect>, <path> (M/L/H/V/Z, either case). Curve commands (C/S/Q/T/A)
-become straight lines to their endpoints, with a warning. transform (translate/scale/rotate/matrix) applies through groups.
+become straight lines to their endpoints, with a warning. transform (translate/scale/rotate/skewX/skewY/matrix)
+applies through groups; malformed transforms are skipped with a warning. <use href="#id"> copies are drawn.
+Files are parsed from bytes, so UTF-16 and other declared encodings work.
 Scale: px_per_m or scale_points=((x1, y1), (x2, y2), real distance m) (SVG coords). SVG y grows downward, so
 flip to plan coords (y up): y_m = (H - y) / px_per_m, H = viewBox height (if none, 0 -> sign flip only).
 """
@@ -30,26 +32,34 @@ def _apply(m: Mat, p: Pt) -> Pt:
     return m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]
 
 
-def parse_transform(s: str | None) -> Mat:
+def parse_transform(s: str | None, unknown: list | None = None) -> Mat:
+    """SVG transform list -> matrix. Malformed or unknown entries are skipped (named in unknown, if given)."""
     m = I
     if not s:
         return m
-    for name, args in re.findall(r"(\w+)\s*\(([^)]*)\)", s):
+    for name, args in re.findall(r"([A-Za-z]+)\s*\(([^)]*)\)", s):
         v = [float(x) for x in re.findall(_NUM, args)]
+        t = None
         if name == "matrix" and len(v) == 6:
             t = tuple(v)
-        elif name == "translate":
+        elif name == "translate" and len(v) in (1, 2):
             t = (1, 0, 0, 1, v[0], v[1] if len(v) > 1 else 0)
-        elif name == "scale":
+        elif name == "scale" and len(v) in (1, 2):
             t = (v[0], 0, 0, v[1] if len(v) > 1 else v[0], 0, 0)
-        elif name == "rotate":
+        elif name == "rotate" and len(v) in (1, 3):
             a = math.radians(v[0])
             r = (math.cos(a), math.sin(a), -math.sin(a), math.cos(a), 0, 0)
             if len(v) == 3:
                 t = _mul(_mul((1, 0, 0, 1, v[1], v[2]), r), (1, 0, 0, 1, -v[1], -v[2]))
             else:
                 t = r
-        else:
+        elif name == "skewX" and len(v) == 1:
+            t = (1, 0, math.tan(math.radians(v[0])), 1, 0, 0)
+        elif name == "skewY" and len(v) == 1:
+            t = (1, math.tan(math.radians(v[0])), 0, 1, 0, 0)
+        if t is None:
+            if unknown is not None:
+                unknown.append(f"{name}({args.strip()})")
             continue
         m = _mul(m, t)
     return m
@@ -134,12 +144,19 @@ def import_svg(path_or_text: str | Path, opts: DraftOptions | None = None, *, px
                scale_points: tuple[Pt, Pt, float] | None = None, flip_y: bool = True) -> DraftResult:
     """SVG file path or SVG text -> DraftResult. Needs px_per_m or scale_points."""
     opts = opts or DraftOptions()
-    text = str(path_or_text)
     name = ""
-    if not text.lstrip().startswith("<"):
-        name = Path(text).name
-        text = Path(text).read_text(encoding="utf-8")
-    root = ET.fromstring(text)
+    if isinstance(path_or_text, bytes):
+        data = path_or_text
+    elif isinstance(path_or_text, Path) or not str(path_or_text).lstrip().startswith("<"):
+        name = Path(path_or_text).name
+        data = Path(path_or_text).read_bytes()         # the XML parser reads the encoding (UTF-8/UTF-16, BOM)
+    else:
+        data = str(path_or_text).encode("utf-8")
+        data = re.sub(rb"^\s*<\?xml[^>]*\?>", b"", data)   # declared encoding no longer applies to str input
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as e:
+        raise ValueError(f"not a readable SVG (XML error: {e})") from e
     warnings: list[str] = []
     if scale_points is not None:
         (x1, y1), (x2, y2), dist_m = scale_points
@@ -156,16 +173,17 @@ def import_svg(path_or_text: str | Path, opts: DraftOptions | None = None, *, px
     raw_polys: list[list[Pt]] = []
     raw_segs: list[Seg] = []
     curves = 0
+    bad_tf: list[str] = []
+    n_use = n_use_missing = 0
 
     def tag(el):
-        return el.tag.rsplit("}", 1)[-1]
+        return el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
 
-    def walk(el, mat: Mat):
+    by_id = {el.get("id"): el for el in root.iter() if el.get("id")}
+    XLINK = "{http://www.w3.org/1999/xlink}href"
+
+    def shape(el, t, mat: Mat):
         nonlocal curves
-        mat = _mul(mat, parse_transform(el.get("transform")))
-        t = tag(el)
-        if t in ("defs", "clipPath", "mask", "symbol", "text", "style", "title", "desc"):
-            return
         if t == "line":
             a = (_length(el.get("x1")), _length(el.get("y1")))
             b = (_length(el.get("x2")), _length(el.get("y2")))
@@ -193,12 +211,40 @@ def import_svg(path_or_text: str | Path, opts: DraftOptions | None = None, *, px
                     raw_polys.append(pts)
                 else:
                     raw_segs.extend(zip(pts, pts[1:]))
-        for ch in el:
-            walk(ch, mat)
+
+    SKIP = ("defs", "clipPath", "mask", "symbol", "text", "style", "title", "desc", "metadata")
+
+    def walk(start, mat0: Mat):
+        """Iterative depth-first walk (deeply nested groups would overflow the Python stack)."""
+        nonlocal n_use, n_use_missing
+        stack = [(start, mat0, (), False)]
+        while stack:
+            el, mat, chain, via_use = stack.pop()
+            mat = _mul(mat, parse_transform(el.get("transform"), bad_tf))
+            t = tag(el)
+            if t in SKIP and not (via_use and t == "symbol"):
+                continue
+            if t == "use":
+                n_use += 1
+                href = (el.get(XLINK) or el.get("href") or "").strip()
+                ref = by_id.get(href[1:]) if href.startswith("#") else None
+                if ref is None or href in chain or len(chain) >= 16:
+                    n_use_missing += 1
+                    continue
+                m2 = _mul(mat, (1, 0, 0, 1, _length(el.get("x")), _length(el.get("y"))))
+                stack.append((ref, m2, chain + (href,), True))
+                continue
+            shape(el, t, mat)
+            for ch in reversed(list(el)):
+                stack.append((ch, mat, chain, False))
 
     walk(root, I)
     if curves:
         warnings.append(f"straightened {curves} path curve commands")
+    if bad_tf:
+        warnings.append(f"ignored {len(bad_tf)} malformed or unknown transforms (e.g. {bad_tf[0][:40]})")
+    if n_use_missing:
+        warnings.append(f"skipped {n_use_missing} of {n_use} <use> references (target missing or circular)")
 
     def m(p: Pt) -> Pt:
         y = (H - p[1]) if (flip_y and H) else (-p[1] if flip_y else p[1])

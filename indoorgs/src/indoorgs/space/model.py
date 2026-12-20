@@ -74,9 +74,17 @@ class SpaceDoor:
 @dataclass
 class Issue:
     level: str             # "error" | "warn"
-    kind: str              # overlap | door_off_wall | door_rooms | door_too_wide | small_room | no_ceiling
+    kind: str              # overlap | door_off_wall | door_rooms | door_too_wide | small_room | no_ceiling |
+                           # self_intersect
     message: str
     ids: list[str] = field(default_factory=list)
+
+
+def _z_overlap(a, b) -> bool:
+    """Whether two rooms' height ranges overlap. A missing ceiling counts as DEFAULT_CEILING above the floor."""
+    ta = a.ceiling_z if a.ceiling_z is not None else a.floor_z + DEFAULT_CEILING
+    tb = b.ceiling_z if b.ceiling_z is not None else b.floor_z + DEFAULT_CEILING
+    return max(a.floor_z, b.floor_z) < min(ta, tb) - 1e-6
 
 
 class SpaceModel:
@@ -353,8 +361,12 @@ class SpaceModel:
                 issues.append(Issue("warn", "small_room", f"{r.id}: area {r.area:.2f}m² too small", [r.id]))
             if r.ceiling_z is None:
                 issues.append(Issue("warn", "no_ceiling", f"{r.id}: no ceiling height", [r.id]))
+            if geom.self_intersects(r.floor):
+                issues.append(Issue("error", "self_intersect", f"{r.id}: floor outline crosses itself", [r.id]))
         for i, a in enumerate(self.rooms):
             for b in self.rooms[i + 1:]:
+                if not _z_overlap(a, b):          # different floors (floor_z/ceiling_z ranges apart)
+                    continue
                 ov = geom.overlap_area(a.floor, b.floor)
                 if ov > overlap_tol_m2:
                     issues.append(Issue("error", "overlap", f"{a.id} and {b.id} overlap by {ov:.2f}m²", [a.id, b.id]))

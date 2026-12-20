@@ -78,25 +78,81 @@ def _seg_json(segs) -> list:
     return [[[round(a[0], 4), round(a[1], 4)], [round(b[0], 4), round(b[1], 4)]] for a, b in segs[:MAX_SEGMENTS]]
 
 
-def _pos(v: float | None, name: str) -> float | None:
+PPM_RANGE = (2.0, 2000.0)     # px_per_m accepted from the user (photo / SVG)
+
+
+def _pos(v: float | None, name: str, lo: float | None = None, hi: float | None = None) -> float | None:
     if v is None:
         return None
-    if not (isinstance(v, (int, float)) and math.isfinite(v) and v > 0):
-        raise ImportError_(f"{name} must be positive")
+    if isinstance(v, bool) or not (isinstance(v, (int, float)) and math.isfinite(v) and v > 0):
+        raise ImportError_(f"{name} must be a positive number")
+    if (lo is not None and v < lo) or (hi is not None and v > hi):
+        raise ImportError_(f"{name} must be between {lo:g} and {hi:g} (got {v:g})")
     return float(v)
+
+
+def _flag(opt: dict, key: str, default: bool) -> bool:
+    v = opt.get(key)
+    if v is None:
+        return default
+    if not isinstance(v, bool):
+        raise ImportError_(f"{key} must be true or false")
+    return v
+
+
+def _num(v, name: str) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ImportError_(f"{name} must be a finite number")
+    return float(v)
+
+
+def _points(v, n: int, name: str) -> list[list[float]]:
+    if not (isinstance(v, (list, tuple)) and len(v) == n
+            and all(isinstance(p, (list, tuple)) and len(p) == 2 for p in v)):
+        raise ImportError_(f"{name} must be {n} points [x, y]")
+    return [[_num(p[0], name), _num(p[1], name)] for p in v]
+
+
+def _scale_points(sp):
+    """[[x1, y1], [x2, y2], metres] -> ((x1, y1), (x2, y2), m)."""
+    if not (isinstance(sp, (list, tuple)) and len(sp) == 3):
+        raise ImportError_("scale_points must be [[x1, y1], [x2, y2], distance in m]")
+    a, b = _points(sp[:2], 2, "scale_points")
+    m = _pos(sp[2], "scale_points distance")
+    if math.dist(a, b) <= 0:
+        raise ImportError_("two-point measurement: the points are identical or the distance is 0")
+    return (a[0], a[1]), (b[0], b[1]), m
+
+
+def _size_note(bounds) -> str | None:
+    if not bounds:
+        return None
+    w, h = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    return f"about {w:.3g} x {h:.3g} m"
 
 
 def run_import(floorplan: Path, filename: str, data: bytes, opt: dict[str, Any]) -> dict:
     """opt: px_per_m, scale_m(DXF m/unit), scale_points [[x1,y1],[x2,y2],m], corners [[x,y]x4], size_m [w,h],
-    save_png, recenter, min_area, snap_tol, auto_corners(photo: without four points, find and use the floor plan border, out["auto_corners"]). For photos without size_m/px_per_m the scale is estimated automatically (out["scale"]). Returns: plan, warnings, segments, kind, source_file, ..."""
+    save_png, recenter, min_area, snap_tol, door_gap (m, 0 = off), auto_corners(photo: without four points, find and use the floor plan border, out["auto_corners"]),
+    DXF: level (0 = lowest floor), layers [names], include_hidden_layers. Booleans must be true/false; px_per_m 2-2000.
+    For photos without size_m/px_per_m the scale is estimated automatically (out["scale"]).
+    Returns: plan, warnings, segments, kind, source_file, n_rooms, bounds, size_m [w, h], size_note, DXF: layers, level, ignored, ..."""
     kind = kind_of(filename)
     if not data:
         raise ImportError_("empty file")
-    dopt = DraftOptions(recenter=bool(opt.get("recenter", kind != "image")))
+    if kind == "image":
+        from ..space import image_import
+        try:
+            image_import.check_image_size(data)
+        except ValueError as e:
+            raise ImportError_(str(e)) from e
+    dopt = DraftOptions(recenter=_flag(opt, "recenter", kind != "image"))
     if opt.get("min_area") is not None:
-        dopt.min_area = float(opt["min_area"])
+        dopt.min_area = _pos(opt["min_area"], "min_area", 0.01, 1000.0)
     if opt.get("snap_tol") is not None:
-        dopt.snap_tol = float(opt["snap_tol"])
+        dopt.snap_tol = _pos(opt["snap_tol"], "snap_tol", 1e-4, 1.0)
+    if opt.get("door_gap") is not None:
+        dopt.door_gap = 0.0 if opt["door_gap"] == 0 else _pos(opt["door_gap"], "door_gap", 0.5, 3.0)
     src, created = keep_source(floorplan / "source", filename, data)
     out: dict[str, Any] = {"kind": kind, "source_file": f"floorplan/source/{src.name}"}
     try:
@@ -113,8 +169,14 @@ def run_import(floorplan: Path, filename: str, data: bytes, opt: dict[str, Any])
     plan = res.model.to_json()
     if "image_align" in out:
         plan["source"]["image_align"] = out["image_align"]
+    bounds = list(res.model.bounds()) if res.model.rooms else None
     out.update({"plan": plan, "warnings": list(res.warnings), "segments": _seg_json(res.segments),
-                "n_rooms": len(res.model.rooms), "bounds": list(res.model.bounds()) if res.model.rooms else None})
+                "n_rooms": len(res.model.rooms), "bounds": bounds,
+                "size_m": [round(bounds[2] - bounds[0], 3), round(bounds[3] - bounds[1], 3)] if bounds else None,
+                "size_note": _size_note(bounds)})
+    for k in ("layers", "level", "ignored"):
+        if k in res.extra:
+            out[k] = res.extra[k]
     if len(res.segments) > MAX_SEGMENTS:
         out["warnings"].append(f"sent only {MAX_SEGMENTS} of {len(res.segments)} line segments (underlay)")
     return out
@@ -124,11 +186,8 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
     from .. import space
     sp = opt.get("scale_points")
     if kind == "svg":
-        ppm = _pos(opt.get("px_per_m"), "px_per_m")
-        pts = None
-        if sp:
-            (x1, y1), (x2, y2), m = sp
-            pts = ((float(x1), float(y1)), (float(x2), float(y2)), float(m))
+        ppm = _pos(opt.get("px_per_m"), "px_per_m", *PPM_RANGE)
+        pts = _scale_points(sp) if sp is not None else None
         guess = ppm is None and pts is None
         if guess:
             ppm = SVG_GUESS_PPM            # unknown: rough guess, re-fit from video later (source.scale = default)
@@ -142,32 +201,49 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
             res.warnings.insert(0, "Size will be fitted automatically from the video.")
         return res
     if kind == "dxf":
-        scale = _pos(opt.get("scale_m"), "scale_m")
-        if sp:
-            (x1, y1), (x2, y2), m = sp
-            d = math.dist((float(x1), float(y1)), (float(x2), float(y2)))
-            if d <= 0 or float(m) <= 0:
-                raise ImportError_("two-point measurement: the points are identical or the distance is 0")
-            scale = float(m) / d
-        return space.import_dxf(src, dopt, scale=scale)
+        scale = _pos(opt.get("scale_m"), "scale_m", 1e-6, 1e3)
+        if sp is not None:
+            a, b, m = _scale_points(sp)
+            scale = m / math.dist(a, b)
+        level = opt.get("level")
+        if level is not None and (isinstance(level, bool) or not isinstance(level, int) or level < 0):
+            raise ImportError_("level must be a whole number (0 = lowest)")
+        layers = opt.get("layers")
+        if layers is not None and not (isinstance(layers, list) and all(isinstance(x, str) for x in layers)):
+            raise ImportError_("layers must be a list of layer names")
+        try:
+            return space.import_dxf(src, dopt, scale=scale, level=level, layers=layers or None,
+                                    include_hidden_layers=_flag(opt, "include_hidden_layers", False))
+        except ValueError as e:
+            if type(e) is not ValueError:          # parser errors (ezdxf) keep the generic wording
+                raise
+            raise ImportError_(str(e)) from e
     # photo. Real size (size_m) and px_per_m are optional: scale estimated automatically if absent (space/plan_scale.py)
     import cv2
-    ppm = _pos(opt.get("px_per_m"), "px_per_m")
+    ppm = _pos(opt.get("px_per_m"), "px_per_m", *PPM_RANGE)
     corners, size_m = opt.get("corners"), opt.get("size_m")
-    if corners is not None and len(corners) != 4:
-        raise ImportError_("photo: the four corner points of the floor plan are required")
+    if corners is not None:
+        try:
+            corners = _points(corners, 4, "corners")
+        except ImportError_:
+            raise ImportError_("photo: the four corner points of the floor plan are required") from None
+        from ..space import geom, image_import
+        if geom.area([tuple(map(float, p)) for p in image_import.order_corners(corners)]) < 100.0:
+            raise ImportError_("photo: the four corner points are too close together or in a line")
     if size_m is not None and corners is None:
         size_m = None                         # size without four points = useless (old GUI default [10, 10])
     if size_m is not None:
-        if len(size_m) != 2:
+        if not (isinstance(size_m, (list, tuple)) and len(size_m) == 2):
             raise ImportError_("real size takes two values (width, height in m)")
-        size_m = (_pos(float(size_m[0]), "width"), _pos(float(size_m[1]), "height"))
+        size_m = (_pos(size_m[0], "width", 0.1, 5000.0), _pos(size_m[1], "height", 0.1, 5000.0))
         if size_m[0] * (ppm or 50.0) * size_m[1] * (ppm or 50.0) > 40e6:
             raise ImportError_("corrected image is too large (reduce px_per_m)")
     auto = None
-    if corners is None and opt.get("auto_corners"):
-        auto = auto_corners(image_import_read(src))
+    if corners is None and _flag(opt, "auto_corners", False):
+        img0, f0 = image_import_read(src)
+        auto = auto_corners(img0)
         if auto is not None:
+            auto = [[round(x / f0, 1), round(y / f0, 1)] for x, y in auto]     # file pixels (the GUI's photo)
             corners = auto
             out["auto_corners"] = auto
     method = opt.get("method", "segment")
@@ -195,7 +271,7 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
     # corrected image pixel -> floor plan: x = (px - ox)/ppm, y = (oy - py)/ppm. image_import has (0, 0) at bottom left
     out["image_align"] = {"px_per_m": ppm, "origin_px": [0.0, float(h)], "flip_y": True}
     out["image_size"] = [int(img.shape[1]), h]
-    if opt.get("save_png"):
+    if _flag(opt, "save_png", False):
         png = src.parent.parent / "plan.png"
         moved = move_aside(png)
         png.write_bytes(buf.tobytes())
@@ -208,8 +284,10 @@ def _import(kind: str, src: Path, dopt: DraftOptions, opt: dict, out: dict):
 
 # ---------- auto-detect the four floor plan corners in a photo ----------
 def image_import_read(src: Path):
+    """-> (working image, working px / file px)."""
     from ..space import image_import
-    return image_import.read_image(src)
+    img, info = image_import.load_image(src)
+    return img, info["scale"]
 
 
 def _ang(p, q) -> float:
@@ -299,9 +377,10 @@ def run_wand(floorplan: Path, opt: dict[str, Any]) -> dict:
     if k in _CACHE:
         img, prep = _CACHE[k]
     else:
-        img = image_import.read_image(src)
+        img, f0 = image_import_read(src)
         if corners is not None:
-            img, _ = image_import.rectify(img, corners, (float(size_m[0]), float(size_m[1])), ppm)
+            c = [[float(x) * f0, float(y) * f0] for x, y in corners]       # file px -> working px
+            img, _ = image_import.rectify(img, c, (float(size_m[0]), float(size_m[1])), ppm)
         prep = ps.prepare(img, ppm)
         _remember(src, corners, size_m, ppm, img, prep)
     h = img.shape[0]

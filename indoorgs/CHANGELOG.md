@@ -5,6 +5,64 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Fixed: floor plan import (DXF, SVG, photos, plan.json, 12-20)
+- DXF: entity coordinates are converted from OCS to WCS (mirrored entities with extrusion 0,0,-1 no longer import
+  mirrored); blocks (INSERT) are exploded recursively (depth 8); ARC, CIRCLE, ELLIPSE and SPLINE are approximated
+  with short lines; ignored entities are counted by type in the warning.
+- DXF units: the drawing extent is checked (2–2000 m). A missing, unitless or implausible `$INSUNITS` is guessed
+  (mm / cm / m, or inch first when `$MEASUREMENT` is imperial) with a warning, and recorded as
+  `source.scale = {"source": "default", "basis": "dxf_unit_guess"}`: `plan_trust` is then "weak" (wall search
+  1.0 m, scale fitted from the video). Explicit plausible units or a scale the user gave stay "exact"; older dxf
+  plan.json files (no scale record) keep "exact".
+- DXF floors: entities more than 1.5 m apart in elevation are separate levels; the lowest is imported with a warning
+  listing all levels, and the new `level` option (GUI: **Floor level** under Known size) picks another.
+- DXF layers: frozen or switched-off layers are skipped (`include_hidden_layers` to keep them); the import result
+  lists the layers (`layers`), and a `layers` option imports only the named ones.
+- Door gaps: collinear gaps of 0.5–1.2 m between wall-line ends (`door_gap`, 0 = off) are bridged and recorded as
+  doors, so a plan with door openings is no longer 0 rooms. Closed plans are unchanged.
+- An outline containing exactly one room that fills it up to a wall thickness is dropped as the building outline.
+- Speed: T-junction splitting uses a grid (same output; 4000 random segments 13.7 s → 0.1 s); more than 50,000
+  loose segments are refused with a clear message; the GUI import runs in a worker thread so other requests keep
+  answering.
+- Photos: the size is read from the file header first; images over 400 MP are refused before decoding, images over
+  16 MP are reduced for detection (corners, auto corners and px/m stay in file pixels; `source.image_scale`).
+  Transparent backgrounds are composited on white, 16-bit images converted, light-on-dark plans inverted. A clearer
+  message when no rooms are found.
+- SVG: `translate()` without numbers and other malformed transforms are skipped with a warning; skewX/skewY are
+  applied; `<use>` references are drawn; files are parsed from bytes (UTF-16 works); deeply nested groups no longer
+  hit the recursion limit; XML errors give a plain message.
+- Import options are validated: booleans must be true/false, `px_per_m` 2–2000, finite `snap_tol` / `min_area`,
+  well-formed corners and scale points (no more 500s or silent garbage).
+- plan.json: NaN/Inf, booleans as numbers, non-object rooms/doors and non-string ids are schema errors (400, not
+  500); door width/height must be positive; checks report a self-intersecting floor outline (`self_intersect`,
+  error); rooms on different floors (non-overlapping floor_z..ceiling_z) are not reported as overlapping.
+- The import result has `size_m` / `size_note` and the draft bar and toast show "about W x H m" to sanity-check scale.
+
+### Changed: result outputs (report, qa, status, GUI, 12-20)
+- report.html starts with a result card: verdict (Good / Needs attention / Failed / Not finished / Not checked),
+  final file (project-relative) and size, splat count, semi-transparent share against `qa.max_translucent`,
+  held-out score, and a table of every quality check with its plain name, value, limit, meaning and fix.
+- A qa.json older than the final PLY or its inputs (the qa stage's own `is_done` rule) is shown as
+  "QA is out of date — run `indoorgs run <project>` to re-check", with the old checks greyed, not as current.
+- qa.json stores the checked PLY project-relative (an older absolute path still compares correctly after the project
+  is moved or unzipped) and adds `gate_info` (title, meaning, hint, value, limit); the `gates` keys are unchanged.
+  qa warnings are reworded in plain words with the real fix command. The report header names the project folder
+  only; no absolute paths.
+- Per-section semi-transparent column reads "caution above 80%" and explains that the final-file check allows
+  `qa.max_translucent` (92%); the two no longer contradict each other.
+- Columns and units: "Registered (final)" / "Registered (first pass)", "Training run", "PSNR (dB)" with what it means
+  and the 23–29 dB measured on real captures, reprojection error in px, "(1 in every N)" from `eval_every`. A stage
+  turned off shows "off (project.yaml <key>)" instead of "not yet".
+- Light and dark (prefers-color-scheme), print styles, tables scroll sideways on phones, map colours from CSS
+  variables, room labels shortened with the full name as a tooltip, at most 300 camera dots per section (excluded
+  ones first). Accessibility: `<main>`, captions, `th scope`, SVG `role="img"` with a title, ⚠ / ✓ / ✗ marks next
+  to colour, muted text at 4.5:1 or more. Hand-edited json values are escaped / guarded.
+- `indoorgs status` ends with a one-line qa verdict, the failed checks with their fix, and the report path.
+- GUI: notices list failed quality checks in plain words (or that the check is out of date), the Done guide step
+  repeats them, View result lists the final PLY first ("Final (whole building)", joint/building.ply when joint
+  training applies). The dead dark-style injection into the sandboxed report frame is removed; the report follows the
+  GUI's dark colour scheme by itself.
+
 ### Fixed: building assembly (merge / link, 12-20)
 - merged/layout.json: only hand placements (`"source": "manual"`) and user-written / older `layout.json*` entries
   are read back. `auto_*`, `room_hint`, `floorplan*` and `single` entries are recomputed on every merge, also when

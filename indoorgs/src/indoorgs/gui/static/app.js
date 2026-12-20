@@ -306,7 +306,7 @@ app.refreshGuide = () => {
   $('#guide-x').setAttribute('aria-expanded', String(!hidden));
   $('#guide-title').textContent = now < 0 ? 'Done' : `Next step · ${now + 1} of ${steps.length}`;
   el.innerHTML = now < 0
-    ? `<ol><li class="now"><span class="ck">${icon('check', '')}</span><span><span class="t">The building is built.</span><span class="sub">Open it with View result, or rebuild after changes.</span>
+    ? `<ol><li class="now"><span class="ck">${icon('check', '')}</span><span><span class="t">The building is built.</span><span class="sub">${qaLine()}</span>
         <span class="acts"><button class="primary" data-res>View result</button></span></span></li></ol>`
     : `<ol>${steps.map((s, i) => `<li class="${s.done ? 'done' : i === now ? 'now' : ''}"><span class="ck">${s.done ? icon('check', '') : i + 1}</span>
       <span><span class="t">${s.t}${s.skipped ? ' · skipped' : s.opt ? ' <span class="muted small">(optional)</span>' : ''}</span>${i === now && s.sub ? `<span class="sub">${esc(s.sub)}</span>` : ''}
@@ -321,6 +321,13 @@ app.refreshGuide = () => {
   $('#timeline').classList.toggle('none', !app.sectionNames().length);
   renderBuildButtons(made, hasRes);
 };
+// quality check of the final file, in plain words (notices of kind 'qa' from /api/notices)
+function qaLine() {
+  const q = (app.notices || []).filter(x => x.kind === 'qa');
+  if (!q.length) return 'Open it with View result, or rebuild after changes.';
+  if (!q.some(x => x.gate)) return esc(q[0].text);
+  return `${q.length} quality ${q.length === 1 ? 'check' : 'checks'} failed: ${q.map(x => esc(x.text.replace(/^Quality check failed: /, ''))).join(' ')} Details: Results and report.`;
+}
 function isMade() {
   const st = app.status?.rows || [];
   return !!(app.project.has_building || (st.length && st.filter(r => r.section !== '*').every(r => r.state === 'done' || r.state === 'skip')));
@@ -372,6 +379,7 @@ app.renderNotices = () => {
       ${x.level === 'error' && !x.text.startsWith('Floor plan:') ? `<button data-log="${i}">Show log</button>` : ''}</div>`).join('') : '<div class="n">No notices</div>';
   $('#notes-list').querySelectorAll('[data-log]').forEach(b => b.onclick = () => openLogFor(list[+b.dataset.log].text));
   renderFixBar();
+  app.refreshGuide?.();
 };
 // a failure notice names the section and stage ("hall: Registration failed: ..."): open that log
 function openLogFor(text) {

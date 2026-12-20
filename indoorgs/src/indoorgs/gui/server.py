@@ -672,7 +672,8 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     @app.post("/api/plan/import")
     async def import_plan(file: UploadFile = File(...), options: str = Form("{}")):
-        """options(JSON): px_per_m, scale_m, scale_points, corners, size_m, save_png, recenter, min_area, snap_tol"""
+        """options(JSON): px_per_m, scale_m, scale_points, corners, size_m, save_png, recenter, min_area, snap_tol,
+        door_gap, DXF level / layers / include_hidden_layers (gui/plan_import.run_import)"""
         try:
             opt = json.loads(options or "{}")
             if not isinstance(opt, dict):
@@ -682,8 +683,10 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
         if busy():
             raise HTTPException(409, "cannot replace the floor plan while running")
         data = await file.read()
-        try:
-            return plan_import.run_import(proj().plan_json.parent, file.filename or "plan", data, opt)
+        from starlette.concurrency import run_in_threadpool
+        try:      # worker thread: a large plan takes seconds and must not block other requests
+            return await run_in_threadpool(plan_import.run_import, proj().plan_json.parent,
+                                           file.filename or "plan", data, opt)
         except plan_import.ImportError_ as e:
             raise HTTPException(400, str(e))
         except (TypeError, ValueError) as e:
@@ -895,13 +898,16 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
 
     # ---------- results ----------
     @app.get("/api/report", response_class=HTMLResponse)
-    def get_report(rebuild: int = 0):
+    def get_report(rebuild: int = 0, theme: str = ""):
         p = proj()
         if rebuild or not p.report.exists():
             from ..stages.report import write_report
             write_report(p)
+        text = p.report.read_text(encoding="utf-8")
+        if theme in ("dark", "light"):      # the sandboxed frame cannot be styled from the GUI: the report picks it
+            text = text.replace('<html lang="en">', f'<html lang="en" data-theme="{theme}">', 1)
         # no script in the report: a tampered diagnose/register json must not run code on this origin (12-17 review)
-        return HTMLResponse(p.report.read_text(encoding="utf-8"),
+        return HTMLResponse(text,
                             headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox"})
 
     @app.get("/api/walls/{name}")
