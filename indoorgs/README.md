@@ -20,12 +20,13 @@
 
 Walk through a building with a phone or a gimbal camera, one clip per corridor or room. IndoorGS registers each clip,
 places the pieces in one coordinate frame, joins them at the doorways and trains **one 3D Gaussian Splatting PLY of
-the whole floor**. No floor plan, special camera or capture rig is required, and nothing has to be placed by hand.
+the whole floor**. It is designed to need no floor plan, special camera, capture rig or hand placement; on real data
+this has so far been shown only when starting from a rough existing layout.
 It is built for the scenes that usually break photogrammetry: white walls, dark rooms and corridors that all look alike.
 The output is meant for VR (Unity) and web viewers.
 
-> **Status: alpha (0.2.0).** Validated end to end on one building (two separate captures, 5–6 sections,
-> ~7,200 images) on Windows with an RTX 5090 / 5070. Linux runs the test suite (fake tools) but has not done a
+> **Status: alpha (0.2.0).** Each stage validated on real data from one building (two separate captures, 5–6 sections,
+> ~7,200 images) on Windows with an RTX 5090; two sections were also run on an RTX 5070. Linux runs the test suite (fake tools) but has not done a
 > full real run. Phone video, photo folders and projects without a floor plan are supported but so far tested only
 > on synthetic data. Expect rough edges and please report them.
 
@@ -38,7 +39,7 @@ The output is meant for VR (Unity) and web viewers.
 
 | | |
 |---|---|
-| **No floor plan needed** | Each section is levelled, put on the floor and scaled from camera height. A plan or walking route, if you have one, is used only as a weak hint. |
+| **Designed to work without a floor plan** | Each section is levelled, put on the floor and scaled from camera height. A plan or walking route, if you have one, is used only as a weak hint. On real data this has so far been shown only from a rough existing layout. |
 | **Automatic assembly** | Sections are matched where they meet (doorways), aligned with a checked similarity transform and refined in one bundle adjustment over all images. |
 | **Whole-building training** | Every image is trained in building coordinates at once, which removes the door "curtains" and see-through walls that appear when separately trained pieces are merged. |
 | **Robust on white walls** | Two-pass COLMAP with pair verification, fold detection, revisit refinement and recovery of dropped frames. |
@@ -62,11 +63,19 @@ flowchart LR
 
 Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TECH_REPORT_EN.md)):
 
-| | held-out PSNR | note |
+| | PSNR on 720 fixed views (also used in training) | note |
 |---|---|---|
 | per-section training + merge (best tuned) | 27.99 | manual placement |
-| IndoorGS (link + joint, automatic) | 29.23 | same quality as the best hand-built result (29.19) |
-| second capture, no manual placement | +0.69 dB vs hand layout | +2.43 dB near doors |
+| link + joint stages (see below) | 29.23 | same as the best hand-run result (29.19) |
+| held-out: the 720 views left out of training | 26.45 vs 26.09 (+0.36 dB, 3 seeds vs 2) | link placement vs hand placement, same training |
+| first capture, link instead of hand layout | +0.69 dB held-out | preliminary, see below |
+
+- The 29.23 run used only the link, joint, qa and report stages, on a copy of a hand-tuned project: its section
+  splats were trained with LichtFeld, `link.plan_doors` was set to `false` (not the default), and qa reported
+  `ok: false` (two weak contacts). No full real run on the default COLMAP + Brush path has been measured yet.
+- The +0.69 dB result is preliminary: one seed; the starting PLYs had been trained on the held-out images too; the
+  whole gain is in the door chunks (+2.43 dB there, −0.18 dB along the path); the start was the hand layout minus
+  one correction; and it was run with an experiment script, not the pipeline.
 
 ## Requirements
 
@@ -93,8 +102,10 @@ Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TE
 - Time, a whole floor (RTX 5090, 5 sections / 7,200 images): registration 3–4 h per 1,000 images, section training
   ~20 min each, link ~8 h in all (~1.1 h per 1,000 images; COLMAP's bundle adjustment runs on the CPU), joint ~30 min.
 
-Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map 2.0 (CC BY-NC 4.0 — non-commercial only,
-3.5–4.7× faster registration).
+Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map 2.0 (CC BY-NC 4.0 — non-commercial only;
+registration was 3.5–4.7× faster on two corridor sections). LingBot-Map 1.0 (Apache-2.0,
+[github.com/Robbyant/lingbot-map](https://github.com/Robbyant/lingbot-map)) may be a commercially usable alternative
+but is untested.
 
 ## Quick start
 
@@ -121,7 +132,8 @@ How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[do
 
 - One validated building so far. Glass, mirrors, stairs and multiple floors are untested.
 - Sections must overlap at doorways (film through each door from both sides).
-- 82–88% of splats stay semi-transparent (Brush has no opacity regularization); visible fog near doors remains.
+- 82–88% of splats stay semi-transparent (Brush has no option that makes surfaces more opaque; its
+  `--opac-loss-weight` only pushes opacity down); visible fog near doors remains.
 - Scale comes from an assumed hand-held camera height (1.4 m) unless you give one measured length
   (`scale.known_length`).
 - Not yet checked on a VR headset for frame rate at 15M splats.
@@ -143,7 +155,7 @@ IndoorGS is made by [@5undura](https://github.com/5undura),
 
 ```
 pip install -e ".[all,dev]"                # ".[all,dev-full]" also runs the few tests that need pycolmap
-python -m pytest -q                         # ~1,000 tests with fake COLMAP / Brush, a few minutes
+python -m pytest -q                         # ~1,250 tests with fake COLMAP / Brush, a few minutes
 ```
 File formats and stage contracts: [CONTRACT_EN.md](CONTRACT_EN.md) (한국어 [CONTRACT.md](CONTRACT.md)). How to report problems and send changes:
 [CONTRIBUTING.md](CONTRIBUTING.md). Release notes: [CHANGELOG.md](CHANGELOG.md).

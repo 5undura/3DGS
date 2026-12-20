@@ -22,10 +22,10 @@ A pipeline that turns indoor video into one 3D Gaussian Splatting model (PLY) in
 | Output | `joint/building.ply` (one 3DGS for the whole building), `qa.json` (quality checks), `report.html` |
 | Run | One line, `indoorgs run <project>`, or "Build" in the local web UI |
 | Core structure | Per-section registration and training → merge → SfM-level linking and whole-building BA (link) → one training run over the whole building (joint) → quality checks (qa) |
-| Headline result (second capture, 5 sections, 7,192 images) | Automatic pipeline run PSNR 29.23 (cross-evaluation symmetric with the best manual result joint10c at 29.19, i.e. the same quality). The previously adopted merge41 scored 23.31 |
-| Generality | Applied to the first capture (6 sections) with no manual correction: held-out +0.69 dB vs. hand placement, +2.43 dB near doors |
-| Code size | About 32,000 lines of Python, 744 tests (including fake COLMAP/Brush, Linux) at the time of writing |
-| Commercial use | The default path uses only COLMAP (BSD) and Brush (Apache 2.0). Non-commercial tools (LingBot, Difix) and GPL (LichtFeld) are optional |
+| Headline result (second capture, 5 sections, 7,192 images) | link + joint stages PSNR 29.23 on 720 fixed views that were also used in training (best manual result joint10c: 29.19, cross-evaluation symmetric, i.e. the same quality; the previously adopted merge41: 23.31). This run (pipe3) ran only link, joint, qa and report on a copy of a hand-tuned project (LichtFeld section splats, non-default `link.plan_doors: false`, qa `ok: false`). True held-out (720 views left out of training): 26.45 (link placement) vs 26.09 (hand placement), see 4-1 |
+| Generality | Preliminary, first capture (6 sections), experiment script: held-out +0.69 dB vs. hand placement, all of it in the door chunks (+2.43 dB); one seed, start PLYs trained on the held-out images, start = hand layout minus one correction (see 4-3) |
+| Code size | About 42,000 lines of Python and about 1,250 tests (including fake COLMAP/Brush, Linux), counted 2026-12-20 |
+| Commercial use | The default path uses only COLMAP (BSD) and Brush (Apache 2.0). Non-commercial tools (LingBot, Difix) and GPL (LichtFeld) are optional. No full real run on the default COLMAP + Brush path has been measured yet |
 
 ---
 
@@ -108,11 +108,11 @@ Validation level of each feature is marked as:
 ### 3-1. Spatial input (floor plan, route)
 - **Floor plan import**:
   - Converts DXF/SVG wall lines to room polygons [synthetic].
-  - Finds the border of an evacuation-map photo automatically and drafts rooms, corridors and doors [real]. On a real evacuation map it found 21 rooms and 4 doors; 16 of 19 numbered rooms were correct.
+  - Finds the border of an evacuation-map photo automatically and drafts rooms, corridors and doors [real]. On a real evacuation map it found 1 corridor, 22 rooms and 9 doors; 16 of 19 numbered rooms got a correct box.
 - **Box editing**: add, move, resize and rotate rooms, plus door openings. Moving a room moves the doors on its walls. A check list on the right reports problems.
 - **Route**: roughly draw the path you walked. It is used only as a ±0.5 m hint per image, and designed so that drawing it 2.5 m off does not break the result [synthetic].
 - **Automatic scale**:
-  - Rough scale from the door width on the evacuation map, corrected with the "camera height above the floor" in the video (1.4 m assumed). In synthetic tests, with the plan scale off by 0.4–1.4×, the final error stayed within 6% [synthetic].
+  - Rough scale from the door width on the evacuation map, corrected with the "camera height above the floor" in the video (1.4 m assumed). In synthetic tests, with the plan scale off by 0.4–1.4×, the final scale error was −6.3% to −0.6% [synthetic].
   - If a tape-measure value (`scale.known_length`) is given, only that is used [optional].
 - **Capture scope**: the rooms captured in each video are detected automatically. They can be corrected by clicking in the UI.
 - Floor plan and route are both **optional**. Without them, the pipeline runs on COLMAP alone plus layout.
@@ -121,13 +121,13 @@ Validation level of each feature is marked as:
 | Feature | Description | Effect |
 |---|---|---|
 | Two-pass registration + pair verification | Delete image pairs inconsistent with the first-pass poses, then register again | Fake pairs 4,960 → 87, wrong images 178 → 0 [synthetic] |
-| Plan-prior registration | With priors, COLMAP `pose_prior_mapper` | Corridor 1 PSNR 22.86 → 24.98 (with floor plan and route) [real] |
+| Plan-prior registration | With priors, COLMAP `pose_prior_mapper` | Corridor 1 PSNR 22.86 → 24.98 (with floor plan and route) [real]. Single run, different image sets (942 vs 1,086), registration flagged as folded: indicative only |
 | Fold check + problem range report | Threshold matched to route error. Reports the image-number range | False alarms 22/22 → 0/22, real folds 21/21 caught [synthetic] |
 | Levelling | Fix corridor axis tilt using the gimbal's level | Max 175° → within 0.1° [synthetic] |
 | Revisit refinement | With the second-pass model, re-pick distant pairs, re-triangulate and refine 5 times | Double image 20 cm → 0.2 cm [synthetic] |
 | Recovery from neighbouring frames | Predict dropped or jumped images from good neighbouring frames and register them again | Training images 214 → 265, 0 wrong images let in [synthetic] |
 | Near-prediction re-registration guard | Images re-attached at the end are accepted only within 0.3 m / 10° of the prediction | Block drift 3.4 m → 2 cm [synthetic] |
-| External initial poses (LingBot) | `register.mode: external` | Corridors 1 and 2 registered 3.5–4.7× faster, same or better result [real, optional, non-commercial] |
+| External initial poses (LingBot) | `register.mode: external` | On two corridor sections (1 and 2), registration was 3.5–4.7× faster with the same or better result [real, optional, non-commercial] |
 | Avoiding COLMAP traps | sequential `quadratic_overlap 0`, thinning to 1,100 images | Fixed a 10-hour stall matching 3,333 images [real] |
 
 ### 3-3. Diagnosis (diagnose)
@@ -152,7 +152,7 @@ Validation level of each feature is marked as:
 - **Brush 0.3.0** (default, Apache 2.0)
   - Baseline: 1920, 3 million, SH2, 30,000 iterations. Kept as is.
 - **LichtFeld** (optional, GPL)
-  - On the same data, +0.9 dB over Brush, translucency 84 → 45% [real].
+  - On the same data, +0.9 dB over Brush, translucency 84 → 45% [real]. One section, one run; training took 46 vs 24 min.
 - **Final training uses all images** (`eval_split: false`)
   - `eval_split: true` only when measuring PSNR separately.
 - **Fixed evaluation images** (`eval_list: auto`)
@@ -165,7 +165,7 @@ Validation level of each feature is marked as:
   - Alignment by matching seam images to each other (`seam_image_align`). 61 cm → 1.7 cm [synthetic].
   - If it snaps to a similar but different door and leaves the room, that alignment is discarded.
 - Automatic room orientation: when there is no door, candidates where the start/end of the video enter the corridor are preferred. All 4 rooms in the second capture were correct [real].
-- Overlap split: each splat is assigned to the section whose walking path is closer. Blurry overlap 11,000 → 0 [real].
+- Overlap split: each splat is assigned to the section whose walking path is closer. Blurry overlap 11,000 → 0 [synthetic].
 - Far-floating splats: only those outside floor-plan rooms + 3 m are handled.
   - The default `far_action: keep` leaves the background shell as is. This shell hides what is behind semi-transparent surfaces.
   - `pull` pulls them in and shrinks them; `drop` deletes them.
@@ -193,7 +193,7 @@ Per-section registration gives each section its own coordinates. link ties them 
 Real results [real]:
 - On the second capture, the placement of four rooms was recovered with no manual correction.
 - room3, previously wrong at −46° / ×0.607, became +0.13° / ×0.988. The manual step2 is +0.06° / ×0.987.
-- +0.49 dB in a comparison that changes only the placement.
+- With the adopted start (section splats), the link placement is +0.36 dB held-out over hand placement (3 seeds, see 4-1). With an SfM-point start, changing only the placement gave +0.49 dB.
 
 ### 3-8. Whole-building training (joint)
 - All section images are gathered into one folder as `<section>__<name>` hard links, and Brush is trained once with the link model.
@@ -227,7 +227,7 @@ Real results [real]:
 - **Resume**: completion is judged per stage. Only the failed section stops; other sections keep running.
 - **Preservation**: `--rerun` creates a new numbered folder and keeps the old result as `_prev_`. Source data is never overwritten.
 - **Automatic tool discovery and checks** (`init --search`, `check`): also checks the LingBot install state.
-- **Tests**: 744 at the time of writing. Fake COLMAP/Brush test link recovery (true placement sim(1.05, 30°), starting 8° / 0.5 m off), joint starting-point move, the retry ladder, fallback paths, and more.
+- **Tests**: about 1,250 (counted 2026-12-20). Fake COLMAP/Brush test link recovery (true placement sim(1.05, 30°), starting 8° / 0.5 m off), joint starting-point move, the retry ladder, fallback paths, and more.
 
 ---
 
@@ -241,9 +241,11 @@ Real results [real]:
 | joint10 | SfM link | SfM points | 26.37 (98.7% translucent) |
 | **joint10b** | **SfM link** | **section splats** | **26.45** (3 seeds, 26.43–26.48) |
 
-- Placement effect +0.49 dB. joint10b − joint9h = +0.36 dB, 6–7× the seed noise (≤ 0.05).
+- Placement effect with the adopted start (section splats): joint10b − joint9h = +0.36 dB, 6–7× the seed noise (≤ 0.05). With an SfM-point start (joint10 − joint10r): +0.49 dB.
 
 ### 4-2. Final candidates (trained on all images)
+PSNR here is on the same 720 fixed views, which were also used in training, so it is not a held-out score.
+
 | run | PSNR | Fog at 7 doors | Translucent | Splats |
 |---|---|---|---|---|
 | merge41 (previously adopted) | 23.31 | 759,829 | 63.1% | 13.18M |
@@ -251,15 +253,17 @@ Real results [real]:
 | joint10c | 29.19 | 697,106 | 87.4% | 15.00M |
 | joint10c_p | 28.60 | 407,453 | 82.5% | 10.78M |
 | joint10c_gp | 28.43 | 467,851 | 82.3% | 10.90M |
-| **pipe3 (automatic pipeline)** | **29.23** | 642,607 | 88.1% | 15.00M |
+| **pipe3 (link + joint stages)** | **29.23** | 642,607 | 88.1% | 15.00M |
 | pipe3_p (pruned) | 28.63 | 377,424 | 83.3% | 10.67M |
 | pipe6 (fallback path without parts) | 29.46 | 748,863 | 87.3% | 15.00M |
 
-- The automatic pipeline result (pipe3) is the same quality as the best manual result (joint10c). Cross-evaluation is symmetric at 26.87 / 26.85.
+- pipe3 is the same quality as the best manual result (joint10c). Cross-evaluation is symmetric at 26.87 / 26.85.
+- pipe3 was not a full run from video: only link, joint, qa and report ran, on a copy of a hand-tuned project whose section splats were trained with LichtFeld. It used `link.plan_doors: false` (the default is true), and qa reported `ok: false` (two weak contacts). No full real run on the default COLMAP + Brush path has been measured yet.
 - pipe6 uses different link cameras (reference room5), so its +0.23 PSNR is weak evidence of being better. Door fog is +8–32% higher than pipe3 at all 7 doors. So pipe3 is kept, and pipe6 serves to validate the fallback path.
 
-### 4-3. Generality (first capture, 6 sections, no manual correction)
+### 4-3. Generality (first capture, 6 sections, preliminary)
 - Held-out +0.69 dB vs. hand placement, +2.43 dB near doors. Yaw difference from hand placement is within about 1°.
+- Preliminary: one seed. The starting PLYs were trained on all images, held-out ones included. The whole gain is in the door chunks (path chunks −0.18 dB). The start was the hand layout with one hand correction removed. It was run with an experiment script, not the pipeline.
 
 ### 4-4. Time (RTX 5090)
 | Stage | Time |
@@ -309,13 +313,13 @@ License files are in `licenses/` and `NOTICE`. Tool versions: [TOOLS_PIN.md](TOO
 1. **Not yet checked on a VR headset**: fps of 15M splats and shimmer seen up close have not been checked. The final PLY will be chosen after a headset comparison.
 2. **link is slow**: the Ceres in this COLMAP build has no CUDA, so BA runs on the CPU. 7,200 images take about 8 hours.
 3. **Section training is still needed**: training straight from SfM points gives over 98% translucency. So total time is "section training + joint".
-4. **Translucent fraction itself is high** (82–88%): visible see-through was reduced with the background shell and joint, but there is no way to raise surface opacity directly. Brush has no option for it.
+4. **Translucent fraction itself is high** (82–88%): visible see-through was reduced with the background shell and joint, but there is no way to raise surface opacity directly. Brush has no option that makes surfaces more opaque (its `--opac-loss-weight` only pushes opacity down).
 5. **Recovery from a badly wrong starting placement**: both captures started from a roughly correct placement. A badly wrong start is covered only by the whole-sample retry and has not been confirmed on real data.
 6. **Door fog on the fallback path**: starting without merged/parts (pipe6) gives equal quality but about 17% more door fog than pipe3. The cause (difference in cut bounds near doors) needs to be confirmed by a direct comparison with the same link cameras.
 7. **No exposure correction**: brightness differences between sections are absorbed by training. (Since this was written, an optional per-image exposure gain was added: `train.exposure` / `joint.exposure`, off by default.)
 8. **Scale**: without a tape-measure value, scale depends on the assumed 1.4 m camera height. A ±10 cm difference in handheld height changes scale by ±7%.
 9. **Data coverage**: real validation is a single building (captured twice). Glass, mirrors, stairs and multiple floors have not been tested.
-10. **Windows-centred**: real runs were done only on Windows + RTX 5090. On Linux only the tests were run.
+10. **Windows-centred**: real runs were done only on Windows: the full set on an RTX 5090, two sections on an RTX 5070. On Linux only the tests were run.
 
 ---
 
@@ -333,7 +337,7 @@ License files are in `licenses/` and `NOTICE`. Tool versions: [TOOLS_PIN.md](TOO
 ### 8-2. Speed
 3. **GPU BA**: use COLMAP built with CUDA Ceres, or GLOMAP / another BA engine. The goal is to cut link from 8 hours to under 1 hour.
 4. **Narrow the BA scope in link**: sections are already registered internally. So try a local BA that frees only images near contacts and fixes the rest.
-5. **Review replacing the default registration engine**: the LingBot initial-pose approach is 3.5–4.7× faster. But it is non-commercial, so a commercially usable learned pose model is needed.
+5. **Review replacing the default registration engine**: the LingBot initial-pose approach was 3.5–4.7× faster on two corridor sections. But LingBot-Map 2.0 is non-commercial, so a commercially usable learned pose model is needed. LingBot-Map 1.0 (Apache-2.0, github.com/Robbyant/lingbot-map) is an untested candidate.
 6. **Lighter revisit refinement**: it takes half of the external registration time.
 
 ### 8-3. Quality

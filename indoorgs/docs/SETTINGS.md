@@ -328,7 +328,7 @@ Automatic real-world scale (colmap/scale_cue.py, space/plan_scale.py). Only when
 
 ## `link`
 
-SfM-level link + whole-building bundle adjustment (stages/link.py, colmap/sfm_link.py). Runs after merge with merge's placement as the start (2+ sections, tools.colmap). 5th scan (5 sections, 7,192 images): found every room placement without manual offsets (a room auto-placed 90 deg wrong included), +0.49 dB held-out PSNR over the hand-tuned layout. Slow: bundle adjustment ran on the CPU (COLMAP 4.2.1 Windows build, no CUDA Ceres): the whole link took ~8 h for 7,200 images.
+SfM-level link + whole-building bundle adjustment (stages/link.py, colmap/sfm_link.py). Runs after merge with merge's placement as the start (2+ sections, tools.colmap). 5th scan (5 sections, 7,192 images): found every room placement without manual offsets (a room auto-placed 90 deg wrong included), +0.36 dB held-out PSNR over the hand-tuned layout (3 seeds; +0.49 dB from an SfM-point start). Slow: bundle adjustment ran on the CPU (COLMAP 4.2.1 Windows build, no CUDA Ceres): the whole link took ~8 h for 7,200 images.
 
 | key | default | values | notes |
 |---|---|---|---|

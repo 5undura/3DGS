@@ -5,6 +5,8 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+- Docs: corrected result claims to match the evidence (README, TECH_REPORT_EN.md, TECH_REPORT.md).
+
 ### Fixed: LingBot path (fast registration, 12-20 review)
 - A finished `register.mode: external` result is no longer kept on old poses: `register.json` `external` records
   the pose fingerprint (plus a cheap file id), and register runs again (old results moved aside) when the LingBot
