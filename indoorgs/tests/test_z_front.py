@@ -402,3 +402,20 @@ def test_poses_refuses_multi_camera_before_lingbot(tmp_path, monkeypatch):
     monkeypatch.setattr(poses.lb, "resolve", lambda tools: pytest.fail("LingBot looked up"))
     res = poses.Poses().run(ctx)
     assert not res.ok and "2 cameras/lenses" in res.message and "two_pass" in res.message
+
+
+def test_gui_frame_time_uses_recorded_timestamps(tmp_path):
+    """GUI fix bar times (checkpoint at a frame) follow done.json times_s like the pipeline, for VFR video."""
+    from types import SimpleNamespace
+    from indoorgs import schemas as _s
+    from indoorgs.gui.workspace import frame_time
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    (frames / "f_00002_000060.jpg").write_bytes(b"")
+    sp = SimpleNamespace(frames=frames, frames_done=frames / "done.json")
+    _s.write_json(sp.frames_done, {"fps": 21.05, "times_s": {"f_00002_000060.jpg": 2.0}})
+    assert frame_time(sp, seq=2) == 2.0
+    _s.write_json(sp.frames_done, {"fps": 30.0})
+    assert frame_time(sp, name="f_00002_000060.jpg") == 2.0
+    _s.write_json(sp.frames_done, {})
+    assert frame_time(sp, name="f_00002_000060.jpg") is None

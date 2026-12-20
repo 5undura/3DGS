@@ -477,28 +477,35 @@ def notices(project) -> list[dict]:
 RANGE = re.compile(r"#?(\d+)\s*~\s*#?(\d+)")
 
 
-def _fps(sp) -> float | None:
+def _done(sp) -> dict:
     try:
-        return float(schemas.read_json(sp.frames_done)["fps"]) or None
+        d = schemas.read_json(sp.frames_done)
+        return d if isinstance(d, dict) else {}
     except Exception:  # noqa: BLE001
-        return None
+        return {}
 
 
 def frame_time(sp, name: str | None = None, seq: int | None = None) -> float | None:
-    """Frame -> video time (s). Name f_<5-digit index>_<6-digit source frame number>.jpg (stages/extract.py), time = source number / fps.
+    """Frame -> video time (s), the same rule the pipeline uses (pathing.frame_time): the recorded timestamp
+    (frames/done.json "times_s", variable frame rate safe), else source frame number / fps.
     Without a name, look it up in frames/ by index (#)."""
-    fps = _fps(sp)
-    if not fps:
+    from ..pathing import done_times, frame_time as path_time
+    d = _done(sp)
+    try:
+        fps = float(d.get("fps") or 0)
+    except (TypeError, ValueError):
+        fps = 0.0
+    times = done_times(d)
+    if not fps and not times:
         return None
     if not name and seq is not None and sp.frames.is_dir():
         hit = sorted(sp.frames.glob(f"f_{int(seq):05d}_*.jpg"))
         name = hit[0].name if hit else None
     if not name:
         return None
-    a = Path(str(name)).stem.split("_")
     try:
-        return round(int(a[2]) / fps, 2)
-    except (IndexError, ValueError):
+        return round(path_time(Path(str(name)).name, fps, times), 2)
+    except ValueError:
         return None
 
 
