@@ -126,9 +126,10 @@ def same_ply(pr, recorded, ply: Path) -> bool:
     want = rel_path(pr, ply)
     r = str(recorded).replace("\\", "/")
     drive = len(r) > 2 and r[1] == ":" and r[2] == "/"        # a Windows path read on any OS
-    if not (Path(r).is_absolute() or drive):
+    posix_abs = r.startswith("/")                              # a POSIX path read on Windows (no drive there)
+    if not (Path(r).is_absolute() or drive or posix_abs):
         return Path(r).as_posix() == want
-    if not drive:
+    if not drive and Path(r).is_absolute():
         inside = rel_path(pr, r)
         if not Path(inside).is_absolute():
             return inside == want
