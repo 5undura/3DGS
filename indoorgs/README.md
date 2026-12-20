@@ -150,6 +150,7 @@ redistributed; download it yourself from Hugging Face after accepting its terms,
 
 IndoorGS is made by [@5undura](https://github.com/5undura),
 [@sungjae127](https://github.com/sungjae127) and [@wwoo7](https://github.com/wwoo7).
+
 Dept. of Art & Technology, Chung-Ang University.
 
 ## Development
