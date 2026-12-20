@@ -28,6 +28,7 @@ RATES = {
 }
 MARGIN = 1.15                        # ask for 15% more than the estimate
 REF_MP = 3840 * 2160 / 1e6           # rates were measured on 4K frames
+PIX_MAX = 8.0                         # time scale cap for very large frames (48 MP photos = 5.8 x 4K)
 GPU_STAGES = {"train", "finetune", "joint"}
 DISK_BY_PIXELS = {"extract", "register", "register_external", "train", "fill", "finetune", "link", "link_keep", "joint"}
 
@@ -147,7 +148,7 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
                                          int(getattr(cfg.extract, "max_photos", 0) or 0)) for s, sp in project.sections()}
     total = sum(imgs.values())
     mp = {s.name: frame_megapixels(s, sp, project.root) for s, sp in project.sections()}
-    pix = {k: min(1.0, max(0.05, (v or REF_MP) / REF_MP)) for k, v in mp.items()}
+    pix = {k: min(PIX_MAX, max(0.05, (v or REF_MP) / REF_MP)) for k, v in mp.items()}
     pix_all = (sum(pix[k] * imgs[k] for k in imgs) / total) if total else 1.0
     from . import gpu
     vram = gpu.detect_vram_gb()

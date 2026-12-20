@@ -290,8 +290,10 @@ def test_register_pair_verify_small_reference_uses_pass1(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "run", fake)
     seen = _patch_verify(monkeypatch, names, fake, n_ref=10)          # 10 of 30 images < half
     assert Register().run(ctx).ok
+    # pass 1 saw every 3rd image only (pass1_stride default 3): all images are mapped on db.db (no verification)
     assert fake.names() == ["feature_extractor", "sequential_matcher", "pose_prior_mapper", "spatial_matcher",
-                            "image_undistorter"]
+                            "pose_prior_mapper", "image_undistorter"]
+    assert "--Mapper.image_list_path" not in fake.calls[4] and arg(fake.calls[4], "--database_path").endswith("db.db")
     assert "verify_db" not in seen and not (ctx.paths.colmap / "db_verified.db").exists()
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
     assert info["pair_verify"]["skipped"] and info["aligned"] is True

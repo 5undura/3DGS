@@ -76,6 +76,9 @@ class RegisterCfg:
     # below this share of frames in the model used (or with 2+ models of >= 10 images) the register log, report and qa
     # say the section is only partly registered (white walls / unordered photos can split the model)
     min_registered_frac: float = 0.7
+    # below this share of frames in the model used, register fails (a model of a small part of the section is no
+    # usable result); 0 = never fail. Applies to new registrations, a finished one is not re-judged
+    min_registered: float = 0.3
     camera_model: str = "OPENCV"
     # Extra COLMAP options appended as-is for features·matching (e.g. testing learned features ALIKED·LightGlue; only
     # names confirmed with -h on the PC). extract_args -> feature_extractor, match_args -> all *_matcher and
@@ -1109,6 +1112,9 @@ def parse(data: dict) -> ProjectConfig:
     mrf = cfg.register.min_registered_frac
     if isinstance(mrf, bool) or not isinstance(mrf, (int, float)) or not 0 <= mrf <= 1:
         raise ConfigError(f"register.min_registered_frac = {mrf!r}: number 0..1 (0 = never warn)")
+    mr = cfg.register.min_registered
+    if isinstance(mr, bool) or not isinstance(mr, (int, float)) or not 0 <= mr <= 1:
+        raise ConfigError(f"register.min_registered = {mr!r}: number 0..1 (0 = never fail)")
     fr = cfg.register.fold_retries
     if fr is not None and (isinstance(fr, bool) or not isinstance(fr, int) or fr < 0):
         raise ConfigError(f"register.fold_retries = {fr!r}: integer >= 0 or null (auto)")

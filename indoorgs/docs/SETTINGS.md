@@ -62,7 +62,8 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 8gb / auto. auto (nvidia-smi
 | `mapper` | `incremental` | global / incremental | incremental \| global  (corridor 1 test: global is unusable) |
 | `use_floorplan_prior` | `true` |  | only meaningful when plan.json + path.json exist |
 | `min_registered_frac` | `0.7` |  | below this share of frames in the model used (or with 2+ models of >= 10 images) the register log, report and qa say the section is only partly registered (white walls / unordered photos can split the model) |
-| `camera_model` | `OPENCV` |  | see `min_registered_frac` |
+| `min_registered` | `0.3` |  | below this share of frames in the model used, register fails (a model of a small part of the section is no usable result); 0 = never fail. Applies to new registrations, a finished one is not re-judged |
+| `camera_model` | `OPENCV` |  | see `min_registered` |
 | `extract_args` | `[]` |  | Extra COLMAP options appended as-is for features·matching (e.g. testing learned features ALIKED·LightGlue; only names confirmed with -h on the PC). extract_args -> feature_extractor, match_args -> all *_matcher and matches_importer. Changing them redoes features from scratch (db.db is moved aside) |
 | `match_args` | `[]` |  | see `extract_args` |
 | `mapper_args` | `[]` |  | Extra options for the pass-2 incremental mapper (mapper / pose_prior_mapper only, not global_mapper), e.g. ["--Mapper.ba_global_frames_ratio", 1.3] to run fewer global BAs. Empty = COLMAP defaults (as before) |

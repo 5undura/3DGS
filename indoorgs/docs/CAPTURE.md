@@ -86,9 +86,13 @@ read; after `indoorgs run <project> --until extract`, look at a few images in `s
   on the OpenCV build: untested.
 - **Rotation**: IndoorGS does not read the rotation tag itself; it uses the frames as OpenCV returns them. Untested:
   check that the extracted frames are upright. Keep one orientation for the whole clip.
-- **Frame rate**: frame times are frame number / the video's nominal fps. With variable frame rate (common on phones)
-  every frame is still read, but times in the timeline and for route checkpoints can drift. Use a fixed frame rate
-  if the camera app offers it. Untested.
+- **Frame rate**: new extractions record each kept frame's timestamp from the video (frames/done.json `times_s`),
+  and route priors use it, so variable frame rate (common on phones) no longer shifts route checkpoint times.
+  Frames extracted by an older version keep frame number / nominal fps until `--rerun extract`. Frame thinning
+  (extract.max_frames) still spaces frames by frame number. A video reporting no usable frame rate (0, NaN,
+  over 1000 fps) is refused; re-save it at constant frame rate. Use a fixed frame rate if the camera app offers it.
 - **Stabilization**: see above (cropping / warping modes off if possible). The effect of phone stabilization on
   registration is untested.
-- **HDR**: IndoorGS does no HDR conversion. Film SDR (turn HDR / Dolby Vision video off). HDR clips are untested.
+- **HDR**: IndoorGS does no HDR conversion (no tone mapping). When ffprobe is installed, extract warns about HLG
+  or PQ (HDR10) video: its colors can look washed out. Film SDR (turn HDR / Dolby Vision video off), or convert to
+  SDR first. HDR clips are otherwise untested.

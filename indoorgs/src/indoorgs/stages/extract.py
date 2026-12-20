@@ -19,7 +19,9 @@ u spacing first). Same input -> same output
 """
 from __future__ import annotations
 
+import math
 import os
+import re
 import statistics
 import time
 from collections import deque
@@ -197,6 +199,56 @@ def _floor(video: str, pct: float, sharp_res: int) -> float:
     return float(np.percentile(np.array(vals), pct))
 
 
+MAX_FPS = 1000.0
+
+
+def check_fps(fps, video="") -> float:
+    """Frame rate from the video header; refuse values no real video has (frame times would be wrong)."""
+    try:
+        f = float(fps)
+    except (TypeError, ValueError):
+        f = float("nan")
+    if not math.isfinite(f) or f <= 0 or f > MAX_FPS:
+        raise ValueError(f"the video reports a frame rate of {fps!r} fps{f' ({video})' if video else ''}, which "
+                         "cannot be right: frame times would be wrong. Re-save the video as constant frame rate "
+                         "(e.g. ffmpeg -i in.mp4 -fps_mode cfr -c:a copy out.mp4) and point the section at it")
+    return f
+
+
+def _pos_s(cap, idx: int, fps: float) -> float:
+    """Presentation time (s) of the frame just read (CAP_PROP_POS_MSEC); index / fps when the backend gives none."""
+    import cv2
+    try:
+        ms = float(cap.get(cv2.CAP_PROP_POS_MSEC))
+    except (TypeError, ValueError):
+        ms = float("nan")
+    if not math.isfinite(ms) or ms < 0 or (idx > 0 and ms == 0):
+        return idx / fps
+    return ms / 1000.0
+
+
+def _monotonic(ts: list[float]) -> list[float]:
+    """Frame times never go back (a stray backend timestamp would reorder the route)."""
+    out, last = [], -1.0
+    for t in ts:
+        last = max(t, last)
+        out.append(round(last, 4))
+    return out
+
+
+def kept_times(names: list[str], times: list[float]) -> dict:
+    """done.json "times_s" {frame name: seconds} from the per-source-frame times of _scan."""
+    out = {}
+    for n in names:
+        try:
+            i = int(n.rsplit("_", 1)[1].split(".")[0])
+        except (IndexError, ValueError):
+            continue
+        if 0 <= i < len(times):
+            out[n] = times[i]
+    return out
+
+
 def truncated_note(total: int, header: int) -> str | None:
     """Frames read well below the video header's count: the file is likely cut short (copy stopped, broken
     recording) and only its start was extracted."""
@@ -222,7 +274,11 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
     import cv2
     import numpy as np
     cap = _open(video)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    try:
+        fps = check_fps(cap.get(cv2.CAP_PROP_FPS), video)
+    except ValueError:
+        cap.release()
+        raise
     header = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     max_gap = max(1, int(round(a.max_gap * fps)))
     hist: deque = deque(maxlen=max(1, int(2 * fps)))
@@ -232,6 +288,7 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
     cand = None   # (sharpness, index, frame, thumbnail): sharpest since the last kept frame
     idx = kept = forced = 0
     motion: list[float] = []
+    times: list[float] = []     # presentation time (s) of each frame read: variable frame rate safe (phones)
     t0 = time.time()
     from ..colmap.runner import check_cancel
     while True:
@@ -244,6 +301,7 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
         ok, frame = cap.read()
         if not ok:
             break
+        times.append(_pos_s(cap, idx, fps))
         sharp, gray = _sharpness(frame, a.sharp_res)
         hist.append(sharp)
         thumb = cv2.resize(gray, (160, int(160 * gray.shape[0] / gray.shape[1])),
@@ -276,24 +334,27 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
     if note:
         log(note)
     return {"fps": fps, "total": idx, "header": header, "kept": kept, "forced": forced,
-            "motion": motion, "seconds": time.time() - t0}
+            "motion": motion, "times": _monotonic(times), "seconds": time.time() - t0}
 
 
 def _writer(out_dir: Path, a: PickArgs):
     import cv2
-    state = {"n": 0}
+    state = {"n": 0, "names": []}
 
     def save(frame, i):
         state["n"] += 1
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, a.jpeg_quality])
         if not ok:
             raise RuntimeError(f"JPEG encoding failed (frame {i})")
-        buf.tofile(str(out_dir / f"f_{state['n']:05d}_{i:06d}.jpg"))
+        name = f"f_{state['n']:05d}_{i:06d}.jpg"
+        buf.tofile(str(out_dir / name))
+        state["names"].append(name)
     return save, state
 
 
-def _save_selected(video: str, out_dir: Path, a: PickArgs, keep: list[int], log: Callable[[str], None]) -> int:
-    """Pass 2: save only frames whose source index is in keep (grab the rest)."""
+def _save_selected(video: str, out_dir: Path, a: PickArgs, keep: list[int], log: Callable[[str], None],
+                   names: list | None = None) -> int:
+    """Pass 2: save only frames whose source index is in keep (grab the rest). names: filled with the saved names."""
     want = set(keep)
     last = max(keep)
     save, st = _writer(out_dir, a)
@@ -321,7 +382,29 @@ def _save_selected(video: str, out_dir: Path, a: PickArgs, keep: list[int], log:
     cap.release()
     if st["n"] != len(want):
         raise RuntimeError(f"pass 2: not enough frames ({st['n']}/{len(want)}, ended at frame {idx})")
+    if names is not None:
+        names.extend(st["names"])
     return st["n"]
+
+
+VFR_DRIFT_FRAMES = 2.0           # timestamps drift from index / fps by more than this many frames -> "vfr" true
+
+
+def _time_fields(r: dict, names: list[str]) -> dict:
+    """done.json "times_s" (frame name -> seconds from the video timestamps), "duration_s" and "vfr"."""
+    ts = r.get("times") or []
+    if not ts:
+        return {}
+    fps = float(r["fps"])
+    drift = max(abs(t - i / fps) for i, t in enumerate(ts)) * fps
+    vfr = drift > VFR_DRIFT_FRAMES
+    last = ts[-1] - ts[-2] if len(ts) > 1 and ts[-1] > ts[-2] else 1.0 / fps     # the last frame's own length
+    return {"times_s": kept_times(names, ts), "duration_s": round(ts[-1] + last, 4), "vfr": bool(vfr)}
+
+
+def _vfr_note(r: dict, log) -> None:
+    if _time_fields(r, []).get("vfr"):
+        log("note: variable frame rate video: frame times come from the video timestamps (done.json times_s)")
 
 
 def pick_frames(video: str, out_dir: Path, a: PickArgs,
@@ -333,8 +416,9 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
     out_dir.mkdir(parents=True, exist_ok=True)
     t_start = time.time()
     if a.max_frames <= 0:
-        save, _ = _writer(out_dir, a)
+        save, wst = _writer(out_dir, a)
         r = _scan(video, a, log, lambda fr, i, f, s: save(fr, i))
+        _vfr_note(r, log)
         log(f"{video}: {r['fps']:.3f} fps, {r['total']} frames")
         log(f"done: {r['kept']} frames (forced to fill gaps {r['forced']}), {time.time() - t_start:.0f}s")
         if r["kept"] > 3000:
@@ -342,11 +426,12 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
         elif r["kept"] < 800:
             log(min_diff_note(a))
         return {"version": schemas.VERSION, "video": str(video), "fps": r["fps"], "total_frames": r["total"], "header_frames": r["header"],
-                "count": r["kept"], "forced": r["forced"], "args": asdict(a)}
+                "count": r["kept"], "forced": r["forced"], **_time_fields(r, wst["names"]), "args": asdict(a)}
 
     cands: list[tuple[int, float, bool]] = []
     r = _scan(video, a, log, lambda fr, i, f, s: cands.append((i, float(s), bool(f))))
     fps = r["fps"]
+    _vfr_note(r, log)
     log(f"{video}: {fps:.3f} fps, {r['total']} frames. {len(cands)} candidates (forced {r['forced']}), "
         f"pass 1 {r['seconds']:.0f}s")
     if not cands:
@@ -368,7 +453,8 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
                 "extract.max_frames")
     else:
         log(f"{len(cands)} candidates <= max {a.max_frames}, all kept")
-    n = _save_selected(video, out_dir, a, keep, log)
+    saved: list[str] = []
+    n = _save_selected(video, out_dir, a, keep, log, saved)
     forced_kept = info["forced_kept"]
     log(f"done: {n} frames (forced to fill gaps {forced_kept}), {time.time() - t_start:.0f}s")
     if n < 800:
@@ -377,17 +463,26 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
     thin["read_seconds"] = round(r["seconds"], 1)
     return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"], "header_frames": r["header"],
             "count": n, "forced": forced_kept, "candidates": len(cands), "forced_candidates": r["forced"],
-            "thin": thin, "args": asdict(a)}
+            "thin": thin, **_time_fields(r, saved), "args": asdict(a)}
 
 
 PHOTO_EXT = (".jpg", ".jpeg", ".png")
 
 
+def natural_key(name: str) -> list:
+    """Sort key: digit runs compare as numbers, the rest case-insensitively (IMG_2 < IMG_10). Ties fall back to the
+    plain lower-case name, so the order is total."""
+    parts = re.split(r"(\d+)", name.lower())
+    return [int(t) if k % 2 else t for k, t in enumerate(parts)] + [name.lower(), name]
+
+
 def list_photos(folder: Path) -> list[Path]:
-    """Photos in a folder (not recursive), in file name order."""
+    """Photos in a folder (not recursive), in natural file name order (IMG_2 before IMG_10; capture order on cameras
+    and phones). EXIF capture time is not used. Folders extracted before this used plain name order; their frames
+    and done.json "names" keep that order until extract is rerun."""
     return sorted((f for f in folder.iterdir()
                    if not f.name.startswith(".") and f.suffix.lower() in PHOTO_EXT and f.is_file()),
-                  key=lambda f: f.name.lower())
+                  key=lambda f: natural_key(f.name))
 
 
 SKIPPED_EXT = {".heic": "HEIC", ".heif": "HEIC", ".avif": "AVIF", ".dng": "RAW", ".cr2": "RAW", ".cr3": "RAW",
@@ -505,9 +600,9 @@ each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly
     orient = {f: int(sizes[f] != main) for f in keep}
     other = len(files) - len(keep) - len(bad)
     if bad:
-        log(f"photos not readable, left out: {len(bad)} (e.g. {bad[0]})")
+        log(f"warning: photos not readable, left out: {len(bad)} (e.g. {bad[0]})")
     if other:
-        log(f"photos with another size than {main[1]}x{main[0]} (either way up) left out: {other} "
+        log(f"warning: photos with another size than {main[1]}x{main[0]} (either way up) left out: {other} "
             "(put them in their own section)")
     cams = camera_groups(keep)
     cam_out = 0
@@ -572,7 +667,45 @@ each group its own COLMAP camera (colmap/database.split_cameras). Thinned evenly
             "cameras": cameras,
             "camera_focal35": focal35,
             **({"camera_of": camera_of} if camera_of else {}),
-            "names": [keep[i].name for i in idx], "args": {"max_frames": max_frames}}
+            "names": [keep[i].name for i in idx], "order": "natural", "args": {"max_frames": max_frames}}
+
+
+def disk_full(ex: BaseException) -> bool:
+    """No space left on the drive (ENOSPC; Windows ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL)."""
+    import errno
+    while ex is not None:
+        if isinstance(ex, OSError) and (ex.errno == errno.ENOSPC or getattr(ex, "winerror", None) in (39, 112)):
+            return True
+        if "no space left on device" in str(ex).lower():
+            return True
+        ex = ex.__cause__ or ex.__context__
+    return False
+
+
+def _disk_full_result(frames: Path, ex: BaseException) -> StageResult:
+    """Disk full while writing frames: delete this failed run's partial frames (moving them aside, as for other
+    failures, would fill the drive further on every retry) and say so."""
+    import shutil
+    shutil.rmtree(frames, ignore_errors=True)
+    try:
+        free = shutil.disk_usage(frames.parent).free / 1e9
+        where = f" ({free:.1f} GB free on the drive of {frames.parent})"
+    except OSError:
+        where = ""
+    return StageResult(False, f"the drive is full{where}: {ex}. The partial frames of this run were deleted. Free "
+                              "some space (old frames_failed_* / frames_prev_* folders you no longer need), or lower "
+                              "extract.max_frames, then run extract again")
+
+
+def _write_done(path: Path, done: dict, frames: Path) -> StageResult | None:
+    """Write frames/done.json; a failure is a clean StageResult (next run redoes the frames) instead of a crash."""
+    try:
+        schemas.write_json(path, done)
+    except OSError as ex:
+        if disk_full(ex):
+            return _disk_full_result(frames, ex)
+        return StageResult(False, f"could not write {path}: {ex}. Run extract again")
+    return None
 
 
 class Extract(Stage):
@@ -661,11 +794,17 @@ class Extract(Stage):
         if frames.exists() and any(frames.iterdir()):
             old = move_aside(frames)
             ctx.log(f"unfinished frames -> moved to {old.name}, retrying")
+        from ..videoprobe import hdr_note
+        hdr = hdr_note(video)
+        if hdr:
+            ctx.log(hdr)
         e = ctx.project.cfg.extract
         args = PickArgs(min_diff=e.min_diff, sharp_ratio=e.sharp_ratio, max_frames=e.max_frames)
         try:
             done = pick_frames(video, frames, args, ctx.log)
         except Exception as ex:  # noqa: BLE001
+            if disk_full(ex):
+                return _disk_full_result(frames, ex)
             old = move_aside(frames)
             return StageResult(False, f"could not read frames from the video: {ex}{kept_note(old)}")
         if done["count"] == 0:
@@ -679,7 +818,11 @@ class Extract(Stage):
         note = truncated_note(int(done.get("total_frames") or 0), int(done.get("header_frames") or 0))
         if note:
             done["truncated"] = note
-        schemas.write_json(ctx.paths.frames_done, done)
+        if hdr:
+            done["hdr"] = hdr
+        bad = _write_done(ctx.paths.frames_done, done, frames)
+        if bad:
+            return bad
         return StageResult(True, f"{done['count']} kept / {done['total_frames']} frames ({done['fps']:.3f} fps)"
                                  + (f". {note}" if note else ""), [ctx.paths.frames_done])
 
@@ -702,7 +845,11 @@ class Extract(Stage):
             done = pick_photos(folder, frames, ctx.project.cfg.extract.max_photos, ctx.log,
                                mixed_cameras=ctx.project.cfg.extract.mixed_cameras, other_sections=others)
         except Exception as ex:  # noqa: BLE001
+            if disk_full(ex):
+                return _disk_full_result(frames, ex)
             old = move_aside(frames) if frames.exists() else None
             return StageResult(False, f"could not import the photos: {ex}{kept_note(old)}")
-        schemas.write_json(ctx.paths.frames_done, done)
+        bad = _write_done(ctx.paths.frames_done, done, frames)
+        if bad:
+            return bad
         return StageResult(True, f"{done['count']} photos kept / {done['total_frames']}", [ctx.paths.frames_done])

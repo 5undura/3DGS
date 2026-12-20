@@ -150,6 +150,10 @@ class Poses(Stage):
             return StageResult(False, "no images in frames/")
         names = [f.name for f in frames]
         rc = ctx.project.cfg.register
+        from .register import multi_camera_message, photo_camera_groups
+        ncam = photo_camera_groups(p)
+        if ncam > 1:                   # register would refuse these poses after the LingBot run: say so first
+            return StageResult(False, multi_camera_message(ncam, rc.mode))
         r = lb.resolve(ctx.project.cfg.tools)
         if r["problems"]:
             return StageResult(False, "LingBot unavailable: " + "; ".join(r["problems"])
@@ -201,6 +205,8 @@ class Poses(Stage):
         why = check_order(ep.names, names)
         if why:
             return StageResult(False, why)
+        for note in xp.pose_notes(ep):
+            ctx.log(note)
         extra = len(ep.names) - len(names)
         if extra > 0:
             ctx.log(f"warning: {extra} images in frames/ other than f_*.jpg were included in LingBot input")

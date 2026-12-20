@@ -140,6 +140,8 @@ import hashlib
 import json
 import math
 import shutil
+import sqlite3
+import struct
 import time
 from pathlib import Path
 
@@ -268,25 +270,37 @@ SPARSE_RECOVERED = "sparse_recovered"  # neighbor re-registration result (input 
 SPARSE_PERIOD_FIX = "sparse_period_fix"  # register.period_repair result (colmap/period_repair.py)
 # if reference poses cover less than this fraction of images, skip verification and use pass 1
 MIN_REF_FRAC = 0.5
+LOW_REG_FIXES = ("Try register.matcher exhaustive (unordered photos), splitting the walk into shorter sections, "
+                 "a lower extract.min_diff (more frames), or recapturing slower with more overlap and light; then "
+                 "--rerun register (register.min_registered 0 keeps a partial model)")
 
 
 def colmap_exe(ctx: StageContext) -> str | None:
     return ctx.project.cfg.tools.colmap
 
 
+MODEL_READ_ERRORS = (FileNotFoundError, OSError, ValueError, EOFError, struct.error)
+
+
 def best_model(sparse: Path) -> tuple[Path | None, int]:
     """sparse/<n> with the most registered images (counts images.bin directly instead of model_analyzer)."""
-    best, n_best = None, -1
     if not sparse.is_dir():
         return None, 0
+    found = []
     for d in sorted(p for p in sparse.iterdir() if p.is_dir()):
         try:
-            n = cmodel.count_images(d)
-        except (FileNotFoundError, OSError, ValueError):
+            found.append((cmodel.count_images(d), d))
+        except MODEL_READ_ERRORS:
             continue
-        if n > n_best:
-            best, n_best = d, n
-    return best, max(n_best, 0)
+    # largest first (ties: first folder); the header count alone is not trusted: a truncated images.bin (crash or
+    # full disk while COLMAP wrote it) is skipped for the next largest
+    for n, d in sorted(found, key=lambda t: -t[0]):
+        try:
+            cmodel.check_images(d)
+        except MODEL_READ_ERRORS:
+            continue
+        return d, n
+    return None, 0
 
 
 def photo_camera_groups(p) -> int:
@@ -300,6 +314,12 @@ def photo_camera_groups(p) -> int:
     return max(1, len(set(camera_of.values()))) if isinstance(camera_of, dict) and camera_of else 1
 
 
+def multi_camera_message(ncam: int, mode: str) -> str:
+    """register.mode external / self (and the poses stage before them) on a photo folder with several cameras."""
+    return (f"this photo folder keeps {ncam} cameras/lenses (extract.mixed_cameras), which register.mode {mode} "
+            "does not support yet. Use register.mode two_pass, or extract.mixed_cameras: largest")
+
+
 def split_photo_cameras(p, db, log) -> dict | None:
     """Photo folder with more than one camera/lens kept (frames/done.json camera_of, stages/extract.pick_photos): give
     each group its own COLMAP camera right after feature_extractor (P14-4). Video frames: nothing to do."""
@@ -309,6 +329,15 @@ def split_photo_cameras(p, db, log) -> dict | None:
         return None
     camera_of = done.get("camera_of")
     if not isinstance(camera_of, dict) or len(set(camera_of.values())) < 2:
+        # one camera: its EXIF 35 mm focal still sets the prior focal when COLMAP had none (first photo re-saved
+        # upright, so its EXIF was lost). Video frames have no camera_focal35: unchanged
+        f35 = (done.get("camera_focal35") or [None])[0] if done.get("source") == "images" else None
+        if f35:
+            try:
+                if database.set_prior_focal(Path(db), float(f35)):
+                    log(f"prior focal length from EXIF: {float(f35):g} mm (35 mm equiv.)")
+            except (sqlite3.Error, TypeError, ValueError) as e:
+                log(f"warning: could not set the EXIF focal length ({e})")
         return None
     out = database.split_cameras(Path(db), camera_of, done.get("camera_focal35"))
     cams = done.get("cameras") or []
@@ -327,7 +356,7 @@ def registered_cover(sparse: Path, n_used: int, n_frames: int) -> dict:
         for d in sorted(q for q in sparse.iterdir() if q.is_dir()):
             try:
                 pieces.append(int(cmodel.count_images(d)))
-            except (FileNotFoundError, OSError, ValueError):
+            except MODEL_READ_ERRORS:
                 continue
     pieces.sort(reverse=True)
     return {"images": int(n_used), "frames": int(n_frames), "frac": round(n_used / n_frames, 4) if n_frames else 0.0,
@@ -341,6 +370,14 @@ def partly_registered(cover: dict | None, min_frac: float) -> bool:
     if not cover or not min_frac:
         return False
     return cover.get("frac", 1.0) < min_frac or bool(cover.get("split"))
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Write via a temp file and replace (a crash leaves the old file or none, never half a file)."""
+    from ..fsutil import replace_retry
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    replace_retry(tmp, path)
 
 
 def _has_models(sparse: Path) -> bool:
@@ -677,9 +714,7 @@ class Register(Stage):
         if ext and ncam > 1:                      # anchored already falls back to the default flow above
             # the external flows build one shared camera (read_db) and would hand COLMAP images whose camera is
             # missing: stop with the way out instead
-            return StageResult(False, f"this photo folder keeps {ncam} cameras/lenses (extract.mixed_cameras), "
-                                      f"which register.mode {rc.mode} does not support yet. Use register.mode "
-                                      "two_pass, or extract.mixed_cameras: largest")
+            return StageResult(False, multi_camera_message(ncam, rc.mode))
         ext_poses = None
         if ext and not selfm:                     # read before hours of features·matching
             from ..colmap import external_poses as xp
@@ -694,6 +729,8 @@ class Register(Stage):
                                           f"and image names match (external_min_frac {rc.external_min_frac})")
             ctx.log(f"external poses {ext_poses.source}: {have}/{len(frames)} images ({src})"
                     + (" — LingBot-Map 2.0 is CC BY-NC 4.0 (non-commercial)" if ext_poses.source == "lingbot" else ""))
+            for note in xp.pose_notes(ext_poses):
+                ctx.log(note)
         verify = self.verify_mode(ctx) and not anch and not ext
         mode = "self" if selfm else "external" if ext else "anchored" if anch else "pair_verify" if verify else "plain"
         if rc.extract_args or rc.match_args:      # feature·matching options changed -> redo from matching
@@ -876,6 +913,7 @@ class Register(Stage):
 
         # 2) registration
         info: dict = {}
+        fresh = not mapper_done.exists()          # mapped in this run (a finished registration is not re-judged)
         if mapper_done.exists():
             info = schemas.read_json(col / INFO) if (col / INFO).exists() else {}
         else:
@@ -918,7 +956,7 @@ class Register(Stage):
             best = col / info["model"]
             try:
                 n = cmodel.count_images(best)
-            except (FileNotFoundError, OSError, ValueError):
+            except MODEL_READ_ERRORS:
                 return fail(f"no model in {info['model']}")
         else:
             best, n = best_model(sparse)
@@ -939,7 +977,14 @@ class Register(Stage):
             schemas.write_json(col / INFO, {**reg_info, "registered": cover})
         except Exception:  # noqa: BLE001
             pass
+        low = None
+        min_reg = float(getattr(ctx.project.cfg.register, "min_registered", 0) or 0)
+        if fresh and min_reg and cover["frac"] < min_reg:
+            mapper_done.unlink(missing_ok=True)   # next run maps again (this sparse/ is moved aside then)
+            return fail(f"only {n}/{len(frames)} images ({cover['frac']:.0%}) registered, under "
+                        f"register.min_registered {min_reg:g}; models: {cover['pieces'][:5]}. " + LOW_REG_FIXES)
         if partly_registered(cover, ctx.project.cfg.register.min_registered_frac):
+            low = f"only {n}/{len(frames)} images ({cover['frac']:.0%}) registered"
             ctx.log(f"warning: only {n}/{len(frames)} images ({cover['frac']:.0%}) are in the model used; "
                     f"models: {cover['pieces'][:5]}. The result covers part of the section. Try register.matcher "
                     "exhaustive (unordered photos), more overlap or splitting into sections, then --rerun register")
@@ -968,7 +1013,9 @@ class Register(Stage):
         dpl = info.get("depth_planes") or {}
         if dpl.get("ceiling_height_model"):
             extra += f", depth ceiling height {dpl['ceiling_height_model']:.2f}"
-        return StageResult(True, f"{n}/{len(frames)} images registered ({used}{extra})", [p.data_model])
+        return StageResult(True, f"{n}/{len(frames)} images registered ({used}{extra})"
+                           + (f". warning: {low}, the result covers part of the section" if low else ""),
+                           [p.data_model])
 
     def _run_import(self, ctx) -> StageResult:
         """Old registration import (sections[].import_model): build data/ without re-registering. register.json mode
@@ -1051,7 +1098,7 @@ class Register(Stage):
         for d in sorted(q for q in (sd / "sparse").iterdir() if q.is_dir()):
             try:
                 mm = cmodel.read_model(d)
-            except (FileNotFoundError, OSError, ValueError):
+            except MODEL_READ_ERRORS:
                 continue
             if len(mm.images) >= 3:
                 models.append(mm)
@@ -1249,19 +1296,29 @@ class Register(Stage):
             schemas.write_json(col / CAND_INFO, cinfo)
             mk[CAND_DONE].write_text(_cand_tag(rc), encoding="utf-8")
 
-        # 4) verify pairs on the copy
-        if not mk[VERIFY_DONE].exists():
+        # 4) verify pairs on the copy (verify.done written atomically; an unreadable one is redone, not skipped)
+        stats = None
+        if mk[VERIFY_DONE].exists():
+            try:
+                stats = json.loads(mk[VERIFY_DONE].read_text(encoding="utf-8"))
+                if not isinstance(stats, dict):
+                    raise ValueError("not a JSON object")
+            except (ValueError, OSError) as e:
+                ctx.log(f"warning: {VERIFY_DONE} unreadable ({e}) -> redo pair verification")
+                mk[VERIFY_DONE].unlink(missing_ok=True)
+                stats = None
+        if stats is None:
             stats = self._verify(ctx, priors, [f.name for f in frames])
             stats["settings"] = _verify_settings(rc)
-            mk[VERIFY_DONE].write_text(json.dumps(stats, ensure_ascii=False), encoding="utf-8")
-        try:
-            stats = json.loads(mk[VERIFY_DONE].read_text(encoding="utf-8"))
-        except ValueError:
-            stats = {"skipped": "cannot read verify.done"}
+            _write_text_atomic(mk[VERIFY_DONE], json.dumps(stats, ensure_ascii=False))
 
         # 5) pass 2 (on the verified copy; skipped when the pass-1 result is
         # used as-is) + 6) leveling·prior fit + fold check·retry
         if stats.get("skipped"):
+            if rc.pass1_stride > 1:
+                # pass 1 saw only every pass1_stride-th image: its model is no final result. Map all images on
+                # db.db (no pair verification), like the "pass 1 failed" branch
+                return self._map_unverified(ctx, colmap, priors, stats, pass1_dir)
             best, n = best_model(pass1_dir)
             out = {"mapper": CMD_PRIOR_MAPPER, "pair_verify": stats, "aligned": False,
                    "model": str(best.relative_to(col).as_posix()), **self._pass2_tags(rc)}
@@ -1273,6 +1330,35 @@ class Register(Stage):
             except Exception:  # noqa: BLE001
                 pass
         return out
+
+    def _map_unverified(self, ctx, colmap, priors: dict, stats: dict, pass1_dir: Path) -> dict | StageResult:
+        """Pair verification skipped after a strided pass 1: map every image on db.db (pose_prior_mapper, then
+        mapper), no verification. Only if both fail is the pass-1 model (every pass1_stride-th image) used, with a
+        warning."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        col, db, sparse = p.colmap, p.db, p.sparse
+        ctx.log(f"warning: pair verification skipped ({stats.get('skipped')}); pass 1 used every {rc.pass1_stride} "
+                f"images -> mapping all images on db.db without pair verification")
+        for cmd, extra in ((CMD_PRIOR_MAPPER, PRIOR_MAPPER_EXTRA), (CMD_MAPPER, [])):
+            if sparse.exists():
+                move_aside(sparse)
+            sparse.mkdir(parents=True, exist_ok=True)
+            r = colmap(cmd, "--database_path", db, "--image_path", p.frames, "--output_path", sparse,
+                       *extra, *map(str, rc.mapper_args))
+            best, n = best_model(sparse)
+            if r.ok and best is not None:
+                out = {"mapper": cmd, "pair_verify": stats, "aligned": False,
+                       "model": str(best.relative_to(col).as_posix()), **self._pass2_tags(rc)}
+                return self._align(ctx, best, priors, cmd, out)
+            ctx.log(f"warning: {cmd} on all images failed (code {r.code})")
+        old = move_aside(sparse)
+        best, n = best_model(pass1_dir)
+        if best is None:
+            return StageResult(False, f"COLMAP could not build a model{kept_note(old)}. {NO_MODEL_NEXT}")
+        ctx.log(f"warning: using the pass-1 model ({n} images, every {rc.pass1_stride}th image only)")
+        out = {"mapper": CMD_PRIOR_MAPPER, "pair_verify": stats, "aligned": False,
+               "model": str(best.relative_to(col).as_posix()), **self._pass2_tags(rc)}
+        return self._align(ctx, best, priors, CMD_PRIOR_MAPPER, out)
 
     @staticmethod
     def _pass2_tags(rc) -> dict:
@@ -2666,7 +2752,7 @@ class Register(Stage):
         are moved to work/pass1_*. On failure, revert to pass 1 and return None."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col, sparse = p.colmap, p.sparse
-        from ..pathing import build_priors
+        from ..pathing import build_priors, done_times
         from ..schemas import Anchor, CameraPath
         t0 = time.time()
         from .prior import section_path
@@ -2674,8 +2760,8 @@ class Register(Stage):
         anc = sorted(path.anchors, key=lambda a: a.t)
         new = CameraPath([Anchor(a.t, a.point, s) for a, s in zip(anc, tc["retime_s"])], path.stroke,
                          path.camera_height, path.sigma_xy, path.sigma_z)
-        fps = float(schemas.read_json(p.frames_done)["fps"])
-        pri2, _ = build_priors(new, names, fps)
+        done = schemas.read_json(p.frames_done)
+        pri2, _ = build_priors(new, names, float(done["fps"]), done_times(done))
         schemas.write_json(col / PRIORS_RETIMED, pri2)
         # db_anchored.db is written by _anchored_pass (db.db priors keep the original route)
         n2 = len(pri2["frames"])

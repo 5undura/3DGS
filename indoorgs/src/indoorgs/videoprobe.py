@@ -36,3 +36,31 @@ def frame_count(path: str | Path) -> int:
 
 
 NOT_A_VIDEO = "not a readable video (no frames could be read; check that the file plays)"
+
+
+HDR_TRANSFERS = {"arib-std-b67": "HLG", "smpte2084": "PQ / HDR10"}
+HDR_NOTE = ("warning: HDR video ({kind}): colors may look washed out in the frames and the splat (no tone mapping "
+            "is done). Record in SDR, or convert to SDR first (e.g. ffmpeg with zscale/tonemap)")
+
+
+def color_transfer(path: str | Path, ffprobe: str | None = None) -> str | None:
+    """color_transfer of the first video stream via ffprobe (None if ffprobe is missing or says nothing)."""
+    import shutil
+    import subprocess
+    exe = ffprobe or shutil.which("ffprobe")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer",
+                            "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    v = (r.stdout or "").strip().splitlines()
+    return v[0].strip() if r.returncode == 0 and v and v[0].strip() else None
+
+
+def hdr_note(path: str | Path, ffprobe: str | None = None) -> str | None:
+    """Warning line for HLG / PQ (HDR) video, else None."""
+    kind = HDR_TRANSFERS.get((color_transfer(path, ffprobe) or "").lower())
+    return HDR_NOTE.format(kind=kind) if kind else None

@@ -110,23 +110,40 @@ class PathModel:
         return x, y, self.path.camera_height
 
 
-def frame_time(filename: str, fps: float) -> float:
-    """f_<index>_<source frame number>.jpg -> seconds."""
+def frame_time(filename: str, fps: float, times: dict | None = None) -> float:
+    """f_<index>_<source frame number>.jpg -> seconds. times: frames/done.json "times_s" (video timestamps, variable
+    frame rate safe; extractions before it have none and keep source frame number / fps)."""
     m = FRAME_RE.match(Path(filename).name)
     if not m:
         raise ValueError(f"bad frame name: {filename} (expected f_00001_000123.jpg)")
-    if fps <= 0:
-        raise ValueError("fps <= 0")
+    if times:
+        t = times.get(Path(filename).name)
+        if t is not None:
+            return float(t)
+    if not fps > 0:
+        raise ValueError(f"fps {fps!r} is not > 0")
     return int(m.group(2)) / fps
 
 
-def build_priors(path: CameraPath, frame_names: list[str], fps: float) -> tuple[dict, list[str]]:
-    """priors.json content and warning list."""
+def done_times(done: dict | None) -> dict | None:
+    """frames/done.json "times_s" when present and well formed, else None (old extractions: index / fps)."""
+    ts = (done or {}).get("times_s")
+    if not isinstance(ts, dict) or not ts:
+        return None
+    try:
+        return {str(k): float(v) for k, v in ts.items()}
+    except (TypeError, ValueError):
+        return None
+
+
+def build_priors(path: CameraPath, frame_names: list[str], fps: float,
+                 times: dict | None = None) -> tuple[dict, list[str]]:
+    """priors.json content and warning list. times: see frame_time."""
     model = PathModel(path)
     t_end = model.ts[-1]
     frames, late = [], 0
     for name in sorted(frame_names):
-        t = frame_time(name, fps)
+        t = frame_time(name, fps, times)
         if t > t_end + 1.0:
             late += 1
         x, y, z = model.position(t)

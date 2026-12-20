@@ -226,12 +226,54 @@ def read_cameras(folder: Path) -> dict[int, Camera]:
 
 
 def count_images(folder: Path) -> int:
-    """Number of registered images (reads only the first 8 bytes of images.bin)."""
+    """Number of registered images (reads only the first 8 bytes of images.bin). A file shorter than its header
+    (0 bytes: a crash while writing) raises ValueError."""
     d, ext = find_model(folder)
     if ext == "bin":
         with (d / "images.bin").open("rb") as f:
-            return struct.unpack("<Q", f.read(8))[0]
+            head = f.read(8)
+        if len(head) < 8:
+            raise ValueError(f"{d / 'images.bin'}: {len(head)} bytes, shorter than its header (truncated)")
+        return struct.unpack("<Q", head)[0]
     return len(_read_txt(d)[1])
+
+
+def check_images(folder: Path) -> int:
+    """Walk images.bin record by record without loading the 2D points (seeks past them) and check that it holds the
+    count its header says; returns that count. Raises ValueError for a truncated or damaged file
+    (a model whose header looks fine but whose images cannot be read). Text models are parsed."""
+    d, ext = find_model(folder)
+    if ext != "bin":
+        return len(_read_txt(d)[1])
+    p = d / "images.bin"
+    size = p.stat().st_size
+    try:
+        with p.open("rb") as f:
+            n, = struct.unpack("<Q", f.read(8))
+            for _ in range(n):
+                head = f.read(64)
+                if len(head) < 64:
+                    raise ValueError("truncated image record")
+                name = bytearray()
+                while True:
+                    ch = f.read(64)
+                    if not ch:
+                        raise ValueError("truncated image name")
+                    k = ch.find(b"\0")
+                    if k >= 0:
+                        name += ch[:k]
+                        f.seek(k + 1 - len(ch), 1)
+                        break
+                    name += ch
+                npt, = struct.unpack("<Q", f.read(8))
+                if f.tell() + 24 * npt > size:
+                    raise ValueError("truncated 2D points")
+                f.seek(24 * npt, 1)
+    except struct.error as e:
+        raise ValueError(f"{p}: truncated or damaged ({e})") from e
+    except ValueError as e:
+        raise ValueError(f"{p}: truncated or damaged ({e})") from e
+    return int(n)
 
 
 # ---------------- write (bin) ----------------

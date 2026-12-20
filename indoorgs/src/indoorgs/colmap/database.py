@@ -169,3 +169,26 @@ def split_cameras(db: Path, camera_of: dict[str, int], focal35: list | None = No
                             c.execute("DELETE FROM rig_sensors WHERE rig_id=?", (rid,))
             c.execute("DELETE FROM cameras WHERE camera_id=?", (cid,))
     return {"cameras": len(cam_of_group), "images": counts}
+
+
+def set_prior_focal(db: Path, focal35: float) -> int:
+    """Single-camera photo folder: give cameras whose focal length COLMAP only guessed (prior_focal_length 0, e.g.
+    the first image was re-saved upright and lost its EXIF) f = focal35 / 43.27 x the image diagonal with
+    prior_focal_length 1, the value split_cameras gives each group. Cameras COLMAP already read from EXIF are left
+    as they are. Returns the number of cameras changed."""
+    if not focal35 or float(focal35) <= 0:
+        return 0
+    n = 0
+    with closing(sqlite3.connect(str(db))) as c, c:
+        for cid, model, w, h, params, prior in c.execute(
+                "SELECT camera_id, model, width, height, params, prior_focal_length FROM cameras").fetchall():
+            if prior or int(model) in NO_FOCAL_MODELS:
+                continue
+            p = np.frombuffer(params, np.float64).copy()
+            f = float(focal35) / 43.27 * math.hypot(int(w), int(h))
+            p[0] = f
+            if int(model) in TWO_FOCAL_MODELS:
+                p[1] = f
+            c.execute("UPDATE cameras SET params=?, prior_focal_length=1 WHERE camera_id=?", (p.tobytes(), cid))
+            n += 1
+    return n

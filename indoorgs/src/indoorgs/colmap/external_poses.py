@@ -32,12 +32,15 @@ import hashlib
 import json
 import math
 import re
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 LINGBOT_MANIFEST = "manifest.json"
+# np.load of a truncated / damaged npz (zip): BadZipFile, EOFError, OSError, ValueError (bad header), KeyError
+NPZ_ERRORS = (zipfile.BadZipFile, EOFError, OSError, ValueError, KeyError)
 POSE_JSON = "poses.json"
 # depth digest written by the poses stage inside the LingBot output folder (every k images, float16)
 DEPTH_STORE = "indoorgs_depth.npz"
@@ -114,6 +117,41 @@ def cover_crop(raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> tuple[float,
     s = max(w / W, h / H)
     rw, rh = round(W * s), round(H * s)
     return rw / W, rh / H, (rw - w) // 2, (rh - h) // 2
+
+
+def crop_kept(raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> tuple[float, float]:
+    """Share of the original width and height LingBot sees after its cover resize + center crop (1, 1 = all)."""
+    sx, sy, _, _ = cover_crop(raw_wh, out_wh)
+    W, H = map(int, raw_wh)
+    w, h = map(int, out_wh)
+    return min(1.0, w / (W * sx)), min(1.0, h / (H * sy))
+
+
+CROP_WARN = 0.6     # LingBot keeps less than this share of the width or height (portrait video into 512x288)
+
+
+def crop_note(ep) -> str | None:
+    """Warning when LingBot saw only a band of each image (portrait video: ~32% of the height). None if fine."""
+    kept = (ep.info or {}).get("crop_kept")
+    if not kept or min(kept) >= CROP_WARN:
+        return None
+    side = "height" if kept[1] < kept[0] else "width"
+    return (f"warning: LingBot saw only {min(kept):.0%} of the image {side} (input {ep.info.get('image_wh')} cropped "
+            f"to {ep.info.get('input_wh')}, e.g. portrait video): its poses rest on a narrow band of each frame. "
+            "Prefer register.mode two_pass or self for this section")
+
+
+def pose_notes(ep) -> list[str]:
+    """Warnings worth logging after reading external poses: narrow crop, frames dropped for nan/inf poses."""
+    out = []
+    note = crop_note(ep)
+    if note:
+        out.append(note)
+    nb = (ep.info or {}).get("nonfinite_dropped")
+    if nb:
+        out.append(f"warning: {nb} LingBot poses with nan/inf left out (e.g. {ep.info.get('nonfinite_examples')}); "
+                   "those images get no external pose")
+    return out
 
 
 def rescale_K(K: np.ndarray, raw_wh: tuple[int, int], out_wh: tuple[int, int]) -> np.ndarray:
@@ -202,34 +240,45 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
     files = man.get("completed_outputs") or sorted(p.name for p in d.glob("*.npz") if _NPZ_RE.match(p.name))
     c2w: dict[str, np.ndarray] = {}
     Kp: dict[str, np.ndarray] = {}
+    bad: list[str] = []                       # frames whose pose has nan/inf: dropped, not fatal
     for fn in files:
         p = d / fn
         if not p.is_file():
             raise ExternalPoseError(f"{fn} listed in manifest is missing (lost when moving the output folder?)")
-        with np.load(p, allow_pickle=False) as z:
-            if "poses_c2w" not in z.files:
-                raise ExternalPoseError(f"{fn}: no poses_c2w")
-            P = np.asarray(z["poses_c2w"], float)
-            Ks = np.asarray(z["intrinsics"], float) if "intrinsics" in z.files else None
-            if "raw_indices" in z.files:
-                idx = np.asarray(z["raw_indices"], int).reshape(-1)
-            else:
-                m = _NPZ_RE.match(fn)
-                if not m:
-                    raise ExternalPoseError(f"{fn}: no raw_indices and name is not <start>_<end>.npz")
-                idx = np.arange(int(m.group(1)), int(m.group(2)))
+        try:
+            with np.load(p, allow_pickle=False) as z:
+                if "poses_c2w" not in z.files:
+                    raise ExternalPoseError(f"{fn}: no poses_c2w")
+                P = np.asarray(z["poses_c2w"], float)
+                Ks = np.asarray(z["intrinsics"], float) if "intrinsics" in z.files else None
+                if "raw_indices" in z.files:
+                    idx = np.asarray(z["raw_indices"], int).reshape(-1)
+                else:
+                    m = _NPZ_RE.match(fn)
+                    if not m:
+                        raise ExternalPoseError(f"{fn}: no raw_indices and name is not <start>_<end>.npz")
+                    idx = np.arange(int(m.group(1)), int(m.group(2)))
+        except ExternalPoseError:
+            raise
+        except NPZ_ERRORS as e:
+            raise ExternalPoseError(f"{fn}: cannot read ({type(e).__name__}: {e}); the file is truncated or damaged "
+                                    "(copy interrupted, disk full?). Run LingBot again") from None
         if P.ndim != 3 or len(P) != len(idx):
             raise ExternalPoseError(f"{fn}: poses_c2w {P.shape} does not match {len(idx)} indices")
         for k, i in enumerate(idx):
             if not 0 <= i < len(names):
                 raise ExternalPoseError(f"{fn}: index {i} is outside input image count {len(names)}")
             nm = names[i]
+            if P[k].shape in ((4, 4), (3, 4)) and not np.all(np.isfinite(P[k])):
+                bad.append(nm)                 # one diverged frame must not throw away the whole run
+                continue
             c2w[nm] = _check_pose(P[k], f"{fn} #{i} ({nm})")
             if Ks is not None:
                 Kp[nm] = np.asarray(Ks[k], float).reshape(3, 3)
     if not c2w:
         raise ExternalPoseError(f"{d}: no npz containing poses")
-    missing = [n for n in names if n not in c2w]
+    bad_set = set(bad)
+    missing = [n for n in names if n not in c2w and n not in bad_set]
     if missing and not allow_incomplete:
         raise ExternalPoseError(f"{len(missing)} images without poses (e.g. {missing[:3]}). Output is incomplete")
     # original image size
@@ -254,6 +303,12 @@ def read_lingbot(out_dir: Path, image_wh: tuple[int, int] | None = None, frames_
             "scene_scale": man.get("scene_scale"), "keyframe_interval": man.get("keyframe_interval"),
             "persistent": len(man.get("persistent_raw_ids") or []),
             "license": "CC BY-NC 4.0 (LingBot-Map 2.0, non-commercial)"}
+    if bad:
+        info["nonfinite_dropped"] = len(bad)
+        info["nonfinite_examples"] = bad[:3]
+    if wh and in_wh[0] > 0 and in_wh[1] > 0:
+        kept = crop_kept(wh, in_wh)
+        info["crop_kept"] = [round(kept[0], 3), round(kept[1], 3)]
     if sx is not None and abs(sx - sy) > 1e-3:
         info["axis_scale_diff"] = round(abs(sx - sy), 5)
     return ExternalPoses("lingbot", names, c2w, K, wh, info)

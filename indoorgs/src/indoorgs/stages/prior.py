@@ -5,15 +5,18 @@ Runs only when both the space (floorplan/plan.json) and the route (sections/<nam
 from pathlib import Path
 
 from .. import schemas
-from ..pathing import (BEND_ANGLE, build_priors, check_duration, fit_end_to_video, missing_bend_checkpoints,
-                       outside_segments)
+from ..pathing import (BEND_ANGLE, build_priors, check_duration, done_times, fit_end_to_video,
+                       missing_bend_checkpoints, outside_segments)
 from .base import Stage, StageContext, StageResult
 
 
 def video_duration(paths) -> float | None:
-    """Video length (s) from frames/done.json. None if missing."""
+    """Video length (s) from frames/done.json ("duration_s" from the video timestamps when recorded, else
+    total_frames / fps). None if missing."""
     try:
         done = schemas.read_json(paths.frames_done)
+        if done.get("duration_s"):
+            return float(done["duration_s"])
         return float(done["total_frames"]) / float(done["fps"]) if done.get("total_frames") else None
     except (OSError, KeyError, ValueError, TypeError, ZeroDivisionError):
         return None
@@ -50,7 +53,8 @@ class Prior(Stage):
         p = ctx.paths
         if not p.frames_done.exists():
             return StageResult(False, "no frames/done.json (run extract first)")
-        fps = float(schemas.read_json(p.frames_done)["fps"])
+        done = schemas.read_json(p.frames_done)
+        fps, times = float(done["fps"]), done_times(done)
         frames = sorted(f.name for f in p.frames.glob("f_*.jpg"))
         if not frames:
             return StageResult(False, "no images in frames/")
@@ -64,7 +68,7 @@ class Prior(Stage):
                 ctx.log(f"missing bend checkpoint: s={b['s']}m at {b['point']} ({b['angle']}° bend)")
             return StageResult(False, f"{len(missing)} bends over {BEND_ANGLE:.0f}° have no checkpoint time. "
                                       "In the GUI route tab, set a video time at each bend (red marker)")
-        priors, warnings = build_priors(cam, frames, fps)
+        priors, warnings = build_priors(cam, frames, fps, times)
         # fixes made while reading path.json (e.g. both point and s)
         warnings = fixed + list(cam.notes) + list(warnings)
         outside = [f["image"] for f in priors["frames"] if plan.room_at(f["xyz"][0], f["xyz"][1]) is None]
