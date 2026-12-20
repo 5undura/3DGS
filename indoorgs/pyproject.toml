@@ -31,7 +31,10 @@ gui = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]   # multipa
 space = ["ezdxf>=1.1"]          # DXF floor plan import (space/dxf_import.py)
 fill = []                       # scipy is now a core dependency (kept for old install commands)
 all = ["indoorgs[gui,space,fill]"]
-dev = ["pytest>=8", "httpx>=0.27", "pillow>=10"]   # httpx: FastAPI TestClient (GUI tests), pillow: corridor_match tests
+# httpx: FastAPI TestClient (GUI tests); Starlette >= 1.x prefers httpx2 and warns with httpx alone (httpx2 needs 3.11+)
+# pillow: corridor_match tests
+dev = ["pytest>=8", "httpx>=0.27", "httpx2; python_version >= '3.11'", "pillow>=10"]
+dev-full = ["indoorgs[dev]", "pycolmap"]           # + the tests that read COLMAP files with pycolmap (skipped without it)
 
 [project.urls]
 Homepage = "https://github.com/5undura/3DGS"

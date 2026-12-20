@@ -3,7 +3,7 @@
 usage: python scripts/skip_cap.py junit.xml MAX_SKIPPED [MIN_PASSED]
 
 A module-level importorskip counts as ONE skip for a whole file in junit, so MIN_PASSED is the guard that catches a
-dependency silently dropping a file of tests (12-18 Fable).
+dependency silently dropping a file of tests (review 12-18).
 """
 from __future__ import annotations
 

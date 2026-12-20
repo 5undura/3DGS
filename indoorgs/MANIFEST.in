@@ -1,0 +1,11 @@
+# Source distribution: the package (found by setuptools) plus what the tests read, so `pytest` runs from an
+# unpacked sdist. experiments/: only the scripts (the research copy also has data and logs there).
+include CHANGELOG.md CONTRACT.md CONTRACT_EN.md CONTRIBUTING.md MANIFEST.in .gitattributes .gitignore
+graft docs
+graft examples
+graft scripts
+graft tests
+graft windows
+graft .github
+recursive-include experiments *.py README.md
+global-exclude __pycache__ *.py[cod] .pytest_cache

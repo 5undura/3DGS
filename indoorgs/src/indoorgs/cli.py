@@ -245,7 +245,7 @@ def cmd_init(a) -> int:
             text = td.set_tool_line(text, name, found[name])
         why = "optional" if name == "lichtfeld" else missing_tool_hint(name)
         print(f"{name:9}: {'found ' + found[name] if found[name] else f'not found ({why})'}")
-    from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial): C:/3DGS/lingbot etc. + --search
+    from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial): C:/3DGS/lingbot, C:/tools/lingbot, ~/lingbot etc. + --search
     lbf = lb.discover(getattr(a, "search", None) or [])
     text = lb.add_to_yaml(text, lbf)
     if any(lbf.values()):

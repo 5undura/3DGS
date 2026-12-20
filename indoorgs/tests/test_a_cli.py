@@ -104,7 +104,7 @@ def _tmp_model(tmp_path, n):
 
 
 def test_result_line_mentions_failed_qa_gates(tmp_path):
-    """FABLE_QUEUE P19: qa ok false but run printed only 'result: ok' -> the line names the failed gates."""
+    """Review P19: qa ok false but run printed only 'result: ok' -> the line names the failed gates."""
     import json
     from indoorgs import cli
     from indoorgs.project import Project

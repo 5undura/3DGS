@@ -1,5 +1,7 @@
 name: tests
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     strategy:
@@ -36,3 +38,23 @@ jobs:
       # MAINTAINERS: keep the minimum ~20 below the current count (raise it when you add tests)
       - name: skipped tests stay under the cap
         run: python scripts/skip_cap.py junit.xml 14 1290
+
+  wheel:
+    # a wheel installed in a fresh venv (not editable): command, init, GUI page and bundled three.js from package data
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build --outdir "$RUNNER_TEMP/dist" .
+      - name: install into a fresh venv
+        run: |
+          python -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/python" -m pip install "$(ls "$RUNNER_TEMP"/dist/*.whl)[gui]" httpx
+      - name: smoke test from outside the source tree
+        run: |
+          cp scripts/wheel_smoke.py "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/v/bin:$PATH" "$RUNNER_TEMP/v/bin/python" wheel_smoke.py

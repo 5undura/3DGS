@@ -21,7 +21,7 @@ class Tools:
     python: str = "python"            # Python used for helper scripts
     # LingBot-Map 2.0 (CC BY-NC 4.0 non-commercial, poses stage of register.mode external. src/indoorgs/lingbot.py).
     # With python·repo·checkpoint set, external poses are made automatically.
-    # indoorgs init finds and fills them (e.g. C:/3DGS/lingbot)
+    # indoorgs init finds and fills them (e.g. C:/tools/lingbot, ~/lingbot)
     # python of the LingBot-only venv (e.g. C:/3DGS/lingbot/.venv/Scripts/python.exe)
     lingbot_python: str | None = None
     lingbot_repo: str | None = None        # lingbot-map-v2 clone (folder containing infer.py)
@@ -288,7 +288,7 @@ class RegisterCfg:
     depth_conf_q: float = 0.5
     depth_px_step: int = 4             # one point every this many depth pixels
     depth_max_dist: float = 8.0        # drop depth points farther than this (model units) from the camera
-    # anchored BA on Ceres GPU (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA build only
+    # anchored BA on Ceres GPU (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). Needs a CUDA COLMAP build (not verified on one yet)
     ba_use_gpu: bool = False
     # Re-register from neighbor frames (12-03, colmap/recover.py, experiments/real_fixes/RESULTS_recover.md). After
     # pass 2·revisit refinement: unregistered frames + frames with wrong poses from teleports·rotation jumps are predicted

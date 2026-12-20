@@ -528,7 +528,7 @@ def initial_model(dbd: DbData, order: list[str], R_wc: np.ndarray, C: np.ndarray
     """COLMAP model without points (cameras + images, DB image_id/camera_id unchanged). If focal is given, set the
     camera focal length and principal point (center) with zero distortion (point_triangulator uses this camera).
     frames.bin/rigs.bin are not written (4.2.1 creates a frame per image if missing: checked by reading with pycolmap
-    4.2.1 Reconstruction. TODO(PC): verify with COLMAP.bat point_triangulator)."""
+    4.2.1 Reconstruction. not yet verified with the Windows COLMAP.bat point_triangulator)."""
     cid, mdl, w, h, params = dbd.camera
     params = np.array(params, float)
     if focal:

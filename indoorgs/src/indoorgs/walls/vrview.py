@@ -1,4 +1,4 @@
-"""VR-view see-through (12-04 N1, docs/REVIEW_LINGBOT_FABLE.md 2-2). Whether planes (walls, floor, ceiling) look
+"""VR-view see-through (12-04 N1, design review 2-2). Whether planes (walls, floor, ceiling) look
 see-through to a standing VR user looking around.
 
 Fixes two problems of the old metric (repair.novel_seethrough):

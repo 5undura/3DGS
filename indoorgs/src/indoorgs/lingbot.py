@@ -234,12 +234,14 @@ def _summary(c: dict) -> str:
 
 # ---------------- discovery (indoorgs init, GUI new project) ----------------
 def default_roots(env: dict | None = None) -> list[Path]:
-    """Common install locations searched for LingBot-Map: <system drive>/3DGS/lingbot, ~/lingbot, ~/3DGS/lingbot."""
+    """Common install locations searched for LingBot-Map: <system drive>/3DGS/lingbot and <system drive>/tools/lingbot
+    (Windows), ~/lingbot, ~/3DGS/lingbot. The 3DGS ones are kept for existing installs."""
     explicit = env is not None   # a given env is used as is (tests pass {"PATH": ""}: no real C:/tools)
     env = os.environ if env is None else env
     out = []
     if env.get("SystemDrive") or (os.name == "nt" and not explicit):
-        out.append(Path(env.get("SystemDrive", "C:") + "/3DGS/lingbot"))
+        drive = env.get("SystemDrive", "C:")
+        out += [Path(drive + "/3DGS/lingbot"), Path(drive + "/tools/lingbot")]
     home = env.get("USERPROFILE") or env.get("HOME")
     if home:
         out += [Path(home) / "lingbot", Path(home) / "3DGS" / "lingbot"]

@@ -1,5 +1,5 @@
 """Final scale from tape-measured lengths + cross-section scale consistency check (12-04 N5,
-docs/REVIEW_LINGBOT_FABLE.md 2-3).
+design review 2-3).
 
 scale.known_length (project.yaml, optional. Without it, merge works as before = camera-height cue / floor-plan
 estimate):

@@ -15,7 +15,8 @@ walls: {detect: auto}
 ```
 
 The notes below are the developers' comments from the code. Dates (12-05) and names (corridor 1, 4th scan) refer to
-the test building the defaults were measured on.
+the test building the defaults were measured on. Paths they cite under `experiments/`, `docs/RESULT_*.md` and similar
+are the development repository's measurement notes; they are not in the public repo.
 
 ## `sections[]`
 
@@ -35,7 +36,7 @@ the test building the defaults were measured on.
 | `brush` | `null` |  | brush_app.exe (default trainer) |
 | `lichtfeld` | `null` |  | LichtFeld-Studio.exe (high-quality option if present) |
 | `python` | `python` |  | Python used for helper scripts |
-| `lingbot_python` | `null` |  | LingBot-Map 2.0 (CC BY-NC 4.0 non-commercial, poses stage of register.mode external. src/indoorgs/lingbot.py). With python·repo·checkpoint set, external poses are made automatically. indoorgs init finds and fills them (e.g. C:/3DGS/lingbot) python of the LingBot-only venv (e.g. C:/3DGS/lingbot/.venv/Scripts/python.exe) |
+| `lingbot_python` | `null` |  | LingBot-Map 2.0 (CC BY-NC 4.0 non-commercial, poses stage of register.mode external. src/indoorgs/lingbot.py). With python·repo·checkpoint set, external poses are made automatically. indoorgs init finds and fills them (e.g. C:/tools/lingbot, ~/lingbot) python of the LingBot-only venv (e.g. C:/3DGS/lingbot/.venv/Scripts/python.exe) |
 | `lingbot_repo` | `null` |  | lingbot-map-v2 clone (folder containing infer.py) |
 | `lingbot_checkpoint` | `null` |  | weights folder (model_weights.pt + config.json) or model_weights.pt |
 | `lingbot_config` | `null` |  | config.json (default: config.json next to the weights) |
@@ -141,7 +142,7 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 4gb / 6gb / 8gb / auto. auto
 | `depth_conf_q` | `0.5` |  | only pixels at or above this in-frame confidence quantile (LingBot conf has no absolute scale, so percentile) |
 | `depth_px_step` | `4` |  | one point every this many depth pixels |
 | `depth_max_dist` | `8.0` |  | drop depth points farther than this (model units) from the camera |
-| `ba_use_gpu` | `false` |  | anchored BA on Ceres GPU (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). TODO(PC): CUDA build only |
+| `ba_use_gpu` | `false` |  | anchored BA on Ceres GPU (--Mapper.ba_use_gpu / --BundleAdjustmentCeres.use_gpu). Needs a CUDA COLMAP build (not verified on one yet) |
 | `recover_neighbors` | `true` |  | Re-register from neighbor frames (12-03, colmap/recover.py, experiments/real_fixes/RESULTS_recover.md). After pass 2·revisit refinement: unregistered frames + frames with wrong poses from teleports·rotation jumps are predicted from good neighbor poses (slerp·linear), pairs limited to recover_window neighbors + within recover_near_m of the predicted position in a DB copy, image_registrator -> accepted only if within recover_pos_tol_m· recover_rot_tol_deg of the prediction with acceptable observations·reprojection error -> point_triangulator -> bundle_adjuster. Floor-plan-coordinate models only |
 | `recover_max_gap` | `12` |  | interpolate only if the index gap of good neighbors on both sides is <= this (same as verify_loose_gap) |
 | `recover_extrap` | `3` |  | with only one side, extrapolate within this many frames |

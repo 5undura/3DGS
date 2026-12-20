@@ -37,7 +37,8 @@ walls: {detect: auto}
 ```
 
 The notes below are the developers' comments from the code. Dates (12-05) and names (corridor 1, 4th scan) refer to
-the test building the defaults were measured on.
+the test building the defaults were measured on. Paths they cite under `experiments/`, `docs/RESULT_*.md` and similar
+are the development repository's measurement notes; they are not in the public repo.
 """
 
 

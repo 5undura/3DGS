@@ -3,7 +3,7 @@ licenses. Experiment logs and internal notes are left out; the few experiment sc
 (experiments/<dir>/*.py only, no data or logs). Personal strings
 (local paths, names) are listed, not changed: decide what to keep before pushing.
 
-    python scripts/export_public.py <empty target folder> [--with-history-docs] [--repo-url URL]
+    python scripts/export_public.py <empty target folder> [--with-history-docs] [--repo-url URL] [--strict]
 
 Then, in the target folder: git init, run the tests (python -m pytest -q), review the listed hits,
 commit and push to the new repository.
@@ -19,10 +19,10 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parents[1]
 
 INCLUDE = ["src", "tests", "examples", "windows", "licenses", "scripts", "LICENSE", "NOTICE", "README.md",
-           "CONTRACT.md", "CONTRACT_EN.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", ".gitignore", ".gitattributes", ".github"]
+           "CONTRACT.md", "CONTRACT_EN.md", "CHANGELOG.md", "CONTRIBUTING.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes", ".github"]
 DOCS = ["QUICKSTART.md", "SETTINGS.md", "CAPTURE.md", "TROUBLESHOOTING.md", "TOOLS_PIN.md", "USAGE.md", "USAGE_EN.md", "TECH_REPORT.md", "TECH_REPORT_EN.md", "img"]
 HISTORY_DOCS = ["RND_HISTORY.md"]           # development history: names the validation building
-# never published (12-17 Fable): this script lists the private patterns below. docs/img/gui_2_plan_route.png was the
+# never published (review 12-17): this script lists the private patterns below. docs/img/gui_2_plan_route.png was the
 # real building's evacuation plan until 12-18; it is now re-captured on a synthetic plan (ROADMAP R7).
 EXCLUDE = {"scripts/export_public.py", "tests/test_export_public.py"}   # gui_2_plan_route.png is now a synthetic plan (plan_synth "hall")
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "venv"}
@@ -34,6 +34,23 @@ PERSONAL = [r"[A-Z]:\\\\?Sample", r"[A-Z]:[\\/]3DGS(?![\\/]lingbot)", r"[A-Z]:[\
             r"중앙대", r"학생회관", r"@naver\.com", r"@gmail\.com", r"[45]차", r"33B1[0-9]{2}",
             r"teammate", r"lab (RTX 5090 )?PC", r"실습실", r"커밋 작성자", r"\bb117\b|room_b117",
             r"\bAVT\b", r"student[-_ ](union|hall)", r"5undura/3DGS", r"cd 3DGS/indoorgs"]
+# internal review traces and machine-specific to-dos (release hygiene, 12-20): reviewer/model names, the review queue,
+# the private review notes, "TODO(PC)" (= check on the owner's Windows PC)
+INTERNAL = [r"\bFable\b", r"FABLE_QUEUE", r"REVIEW_LINGBOT", r"TODO\(PC\)"]
+# TEMPORARY (12-20): files another session was editing when --strict was added; their known hits are reported but do
+# not fail --strict. Remove an entry as soon as the file is fixed (paths in the research tree; "scan" = PERSONAL or
+# INTERNAL hit, "ref" = path to a file the export leaves out).
+TEMP_ALLOW = {
+    ("src/indoorgs/colmap/sfm_link.py", "scan"): "TODO(PC) note on the Windows exit code",
+    ("docs/USAGE.md", "scan"): "FABLE_QUEUE P14-1 citation",
+    ("CONTRACT.md", "ref"): "research layout and experiments/ citations",
+    ("CONTRACT_EN.md", "ref"): "research layout and tools/ citations",
+}
+# Markdown files that say, once, that the research paths they cite are not published: their references are listed
+# but do not fail --strict (code comments are covered by the same note in CONTRIBUTING.md)
+ACK = re.compile(r"not in the public repo|are not published|공개 저장소에는 없")
+REF_ROOTS = "docs|experiments|tools|3_train|scripts|tests|examples|windows"
+REF_SUFFIX = {".md", ".py", ".toml", ".yml", ".yaml", ".bat", ".ps1", ".txt", ".cfg", ".in"}
 # research-repo install lines -> the public repository (review 12-17: the export still sent users to this repo, and
 # `cd 3DGS/indoorgs` does not exist there; the package is at the root)
 CLONE = [("git clone -b indoorgs https://github.com/5undura/3DGS.git && cd 3DGS/indoorgs   "
@@ -114,7 +131,7 @@ def copy_tree(src: Path, dst: Path, refs: set[Path]) -> None:
 
 
 def scan(dst: Path) -> list[tuple[str, int, str]]:
-    pat = re.compile("|".join(PERSONAL))
+    pat = re.compile("|".join(PERSONAL + INTERNAL))
     hits = []
     for f in sorted(dst.rglob("*")):
         if not f.is_file() or f.suffix in (".png", ".jpg", ".txt") and f.parent.name == "licenses":
@@ -154,7 +171,7 @@ def rewrite_clone(dst: Path, url: str) -> None:
             f.write_text(new, encoding="utf-8")
 
 
-# public name (ROADMAP R1, FABLE_QUEUE P39): the research repo keeps `indoorgs`; the copy is renamed here, byte for byte
+# public name (ROADMAP R1, review P39): the research repo keeps `indoorgs`; the copy is renamed here, byte for byte
 # (keeps the CRLF of the .bat files). The other "IndoorGS" (CVPR 2025 paper) is cited, not renamed. legacy.py spells
 # the old names split ("indoor" + "gs") so this pass leaves them and old projects stay readable.
 CITED = rb"IndoorGS(?=,? \(?CVPR)"
@@ -227,6 +244,46 @@ def dead_links(dst: Path) -> list[tuple[str, str]]:
     return out
 
 
+def dead_refs(dst: Path, name: str = "indoorgs") -> list[tuple[str, int, str]]:
+    """Plain-text paths (not markdown links) to repository files the export left out, e.g. `docs/RESULT_X.md` or
+    `tools/fill/x.py` in a comment or a doc. A path counts as present when it exists, or is the tail of an exported
+    path (`examples/jsm/...` inside the vendored three.js), or a glob that matches something."""
+    rx = re.compile(r"(?<![\w./~-])((?:" + REF_ROOTS + "|src/" + re.escape(name) + r")/[\w./*-]*[\w*])")
+    files = [f for f in sorted(dst.rglob("*")) if f.is_file() and (f.suffix in REF_SUFFIX or f.name == "NOTICE")]
+    have = {f.relative_to(dst).as_posix() for f in dst.rglob("*")}
+    out = []
+    for f in files:
+        try:
+            lines = f.read_text(encoding="utf-8").splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for i, line in enumerate(lines, 1):
+            for m in rx.finditer(line):
+                r = m.group(1).rstrip(".")
+                if "*" in r:
+                    ok = any(dst.glob(r))
+                else:
+                    ok = r in have or any(h.endswith("/" + r) or ("/" + r + "/") in h for h in have)
+                if not ok:
+                    out.append((f.relative_to(dst).as_posix(), i, r))
+    return out
+
+
+def allowed(rel: str, kind: str, name: str) -> bool:
+    """True for a TEMP_ALLOW entry (research path mapped to the exported name)."""
+    return any(k == kind and p.replace("indoorgs", name) == rel for p, k in TEMP_ALLOW)
+
+
+def blocking(dst: Path, name: str = "indoorgs") -> dict[str, list]:
+    """What --strict fails on: scan hits, dead markdown links, and dead plain references in Markdown files that do not
+    say the research notes are unpublished (TEMP_ALLOW entries excepted)."""
+    acked = {f.relative_to(dst).as_posix() for f in dst.rglob("*.md") if ACK.search(f.read_text(encoding="utf-8"))}
+    return {"scan": [h for h in scan(dst) if not allowed(h[0], "scan", name)],
+            "links": dead_links(dst),
+            "refs": [r for r in dead_refs(dst, name) if r[0].endswith(".md") and r[0] not in acked
+                     and not allowed(r[0], "ref", name)]}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("target")
@@ -236,6 +293,9 @@ def main(argv=None) -> int:
     ap.add_argument("--repo-url", default=PUBLIC_URL,
                     help=f"public repository URL written into the install lines of README and docs (default {PUBLIC_URL}); "
                          "the clone folder (`cd`) is its last part, case kept")
+    ap.add_argument("--strict", action="store_true",
+                    help="exit 2 when personal/internal strings, dead links, or unexplained references to files that "
+                         "are not exported remain (CI uses this; see TEMP_ALLOW for the temporary exceptions)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):     # Korean Windows console (cp949) cannot print every hit line
         sys.stdout.reconfigure(errors="replace")
@@ -302,6 +362,28 @@ def main(argv=None) -> int:
     print(f"{len(dead)} relative links to files that were not exported:")
     for f, target in dead:
         print(f"  {f}: {target}")
+    refs = dead_refs(dst, a.name)
+    docs_refs = [r for r in refs if r[0].endswith(".md")]
+    print(f"{len(refs)} plain-text paths to files that were not exported ({len(docs_refs)} in Markdown; code comments "
+          "cite research notes, see CONTRIBUTING.md):")
+    for f, i, r in docs_refs:
+        print(f"  {f}:{i}: {r}")
+    code = sorted({r for f, _, r in refs if not f.endswith(".md")})
+    if code:
+        print(f"  in code ({len(refs) - len(docs_refs)} lines): " + ", ".join(code))
+    if a.strict:
+        block = blocking(dst, a.name)
+        n_block = sum(len(v) for v in block.values())
+        if TEMP_ALLOW:
+            print(f"--strict: {len(TEMP_ALLOW)} temporary exceptions (TEMP_ALLOW): "
+                  + "; ".join(f"{p} [{k}]" for p, k in TEMP_ALLOW))
+        if n_block:
+            print(f"--strict: {n_block} problems block publishing:", file=sys.stderr)
+            for kind, items in block.items():
+                for it in items:
+                    print(f"  [{kind}] " + ":".join(str(x) for x in it), file=sys.stderr)
+            return 2
+        print("--strict: nothing blocks publishing")
     return 0
 
 

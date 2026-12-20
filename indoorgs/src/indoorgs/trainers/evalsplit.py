@@ -1,4 +1,4 @@
-"""Pinned evaluation images (12-04 N5, docs/REVIEW_LINGBOT_FABLE.md 2-1 "most PSNR comparisons are not like-for-like").
+"""Pinned evaluation images (12-04 N5, design review 2-1: "most PSNR comparisons are not like-for-like").
 
 Problem: Brush (--eval-split-every N) and LichtFeld (--eval --test-every N) hold out i % N == 0, where i is the index
 of registered images sorted by name (verified in source: Brush v0.3.0 crates/brush-dataset/src/formats/colmap.rs =

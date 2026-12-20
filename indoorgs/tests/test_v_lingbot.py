@@ -369,3 +369,10 @@ def test_unsafe_lingbot_python(tmp_path):
     assert "inside the project" in lb.unsafe_python(str(root / "tools" / "python.exe"), root)
     assert lb.unsafe_python(str(tmp_path / "lingbot" / "python.exe"), root) is None
     assert lb.unsafe_python(None, root) is None
+
+
+def test_default_roots_keep_old_and_add_common_folders():
+    """Release hygiene 12-20: C:/tools/lingbot and ~/lingbot are searched; the 3DGS folders stay for existing installs."""
+    roots = [p.as_posix() for p in lb.default_roots({"SystemDrive": "D:", "HOME": "/h"})]
+    assert roots == ["D:/3DGS/lingbot", "D:/tools/lingbot", "/h/lingbot", "/h/3DGS/lingbot"]
+    assert [p.as_posix() for p in lb.default_roots({"HOME": "/h"})] == ["/h/lingbot", "/h/3DGS/lingbot"]

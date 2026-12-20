@@ -380,7 +380,7 @@ def test_merge_uses_walls_detect_frame_for_the_same_model(tmp_path, monkeypatch)
 
 
 def test_hand_placed_section_keeps_the_auto_ones(tmp_path, monkeypatch):
-    """Fable 12-17 on 3147a4b: auto_* entries are recomputed, but auto_place only runs with no hand placement; one
+    """Review 12-17 on 3147a4b: auto_* entries are recomputed, but auto_place only runs with no hand placement; one
     section set to "manual" must not leave the other (auto) section without a placement."""
     from indoorgs.stages import merge as mg
     from indoorgs.stages.base import StageContext
@@ -394,7 +394,9 @@ def test_hand_placed_section_keeps_the_auto_ones(tmp_path, monkeypatch):
     res = mg.Merge().run(StageContext(pr, None, None, lambda m: None))
     assert res.ok, res.message
     lay = schemas.read_json(pr.layout_json)["sections"]
-    assert lay["a"]["source"] == "layout.json" and lay["b"]["source"] == "layout.json"
+    # review 12-20: the auto one is recomputed (same frame), the hand one keeps its own source
+    assert lay["a"]["source"] == "auto_frame" and lay["b"]["source"] == "manual"
+    assert np.allclose(lay["a"]["matrix_4x4"], d["sections"]["a"]["matrix_4x4"])
 
 
 def test_walls_frame_recentres_cameras_with_yaw():

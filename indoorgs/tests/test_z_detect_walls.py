@@ -506,7 +506,7 @@ def test_thin_partition_pair_guard():
 
 @pytest.mark.parametrize("order", [0, 1])
 def test_thin_pair_guard_any_order(order):
-    """Fable 12-17: a 1 m face 20 cm behind a 10 m wall, seen from nowhere, is dropped whichever comes first."""
+    """Review 12-17: a 1 m face 20 cm behind a 10 m wall, seen from nowhere, is dropped whichever comes first."""
     from indoorgs.walls.planes import Plane
     U, V = np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
     long_ = Plane("auto:w0", "wall", "auto", np.array([0, -1.0, 0]), -2.0, np.array([0, 2.0, 0]), U, V, (10.0, 2.5))
@@ -528,7 +528,7 @@ def test_walls_detect_yaml_bools(val, want):
 
 
 def test_new_defaults_reach_brush_with_flat_seed(tmp_path, monkeypatch):
-    """Fable 12-17 (P20-1): with no settings (detect auto + flat_seed default) detected seeds go through prep for real:
+    """Review 12-17 (P20-1): with no settings (detect auto + flat_seed default) detected seeds go through prep for real:
     Brush gets data_prep with init.ply, seeds sized in model units (0.08 m / m_per_unit)."""
     from indoorgs.colmap import runner
     from indoorgs.stages import train as train_stage
@@ -596,7 +596,7 @@ def test_thin_pair_drop_is_wired_into_the_stage(tmp_path, monkeypatch):
 
 
 def test_changed_seed_settings_rebuild_data_seed(tmp_path, monkeypatch):
-    """Fable 12-17: changing walls.seed_skip_near / seed_spacing must not reuse the old data_seed silently."""
+    """Review 12-17: changing walls.seed_skip_near / seed_spacing must not reuse the old data_seed silently."""
     _, ctx, logs = _setup(tmp_path)
 
     def fake_seed(planes, model, image_dir, spacing=0.08, **kw):
@@ -638,7 +638,7 @@ def u_corridor_thin(rng, t=0.06):
 
 @pytest.mark.parametrize("t", [0.06, 0.1])
 def test_thin_partition_faces_not_seen_from_behind(t):
-    """P10-7 (Fable worry: a <= 10 cm partition would be rejected on both faces as 'seen from behind'): not so for 6
+    """P10-7 (review worry: a <= 10 cm partition would be rejected on both faces as 'seen from behind'): not so for 6
     and 10 cm, both faces are walls. Kept as a regression test. (2-4 cm boards are lost earlier, at the normals.)"""
     rng = np.random.default_rng(5)
     parts, path, truth = u_corridor_thin(rng, t)

@@ -73,7 +73,9 @@ Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TE
 - Windows 10/11 (validated). Linux is experimental: tests pass, no full real run yet. On Linux COLMAP 4.2.1 has to be
   **built from source** (no Linux release; recipe in [docs/TOOLS_PIN.md](docs/TOOLS_PIN.md#linux)); `get-tools`
   fetches Brush only there
-- Python 3.10+ (tested on 3.10–3.13)
+- Python 3.10+ (tested on 3.10–3.13). The `opencv-python` dependency is only used as `cv2` (no windows), so
+  `opencv-python-headless` (servers, containers) works as well; pip still adds `opencv-python` when installing, so
+  keep one of them: `pip uninstall -y opencv-python opencv-python-headless && pip install opencv-python-headless`
 - NVIDIA GPU. Per-section training fits in 8 GB; the whole-building splat budget scales with memory
   (`gpu_profile: auto`, 32 GB → 15M splats measured; smaller budgets are estimates).
 - Without an NVIDIA GPU: frame extraction and the web UI's editor need no GPU. Brush runs on wgpu (WebGPU), not
@@ -140,7 +142,7 @@ IndoorGS is made by [@5undura](https://github.com/5undura),
 ## Development
 
 ```
-pip install -e ".[all,dev]"
+pip install -e ".[all,dev]"                # ".[all,dev-full]" also runs the few tests that need pycolmap
 python -m pytest -q                         # ~1,000 tests with fake COLMAP / Brush, a few minutes
 ```
 File formats and stage contracts: [CONTRACT_EN.md](CONTRACT_EN.md) (한국어 [CONTRACT.md](CONTRACT.md)). How to report problems and send changes:
@@ -148,5 +150,6 @@ File formats and stage contracts: [CONTRACT_EN.md](CONTRACT_EN.md) (한국어 [C
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). COLMAP, Brush and the optional tools are separate
-programs under their own licenses; IndoorGS calls them and ships none of their code.
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). The local web UI bundles three.js 0.160.0 (MIT,
+[licenses/three.js-MIT.txt](licenses/three.js-MIT.txt)), unmodified. COLMAP, Brush and the optional tools are
+separate programs under their own licenses; IndoorGS calls them and ships none of their code.

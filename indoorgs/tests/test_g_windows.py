@@ -85,7 +85,7 @@ def test_bat_commands_exist_in_cli(monkeypatch):
 
 
 def test_version_single_value():
-    """pyproject version and indoorgs.__version__ agree (12-17 Fable packaging review)."""
+    """pyproject version and indoorgs.__version__ agree (12-17 packaging review)."""
     import re
     from pathlib import Path
 
