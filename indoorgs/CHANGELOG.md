@@ -23,6 +23,22 @@ versions may change the project.yaml format (the changes are listed here).
   allocation.
 - `check` warns about inputs that resolve outside the project folder.
 
+### Newcomer feedback (Linux, no GPU) (12-20)
+- `indoorgs run` refused for a missing COLMAP now adds that the stages before register (extract, prior, poses) do
+  not need it: `indoorgs run <project> --until extract`. The GUI's Build block says the same.
+- `get-tools` next hint: init finds tools in the default folder by itself; after `--dest` it shows
+  `init <project> --search <dest>`.
+- GUI: the help and the Build step no longer say a route and checkpoints are required (optional, with a floor plan
+  only) or "30–60 min per section"; times now match the README (one 199-photo room ~12 min, registration
+  3–4 h per 1,000 images, RTX 5090). Stage counts are labelled: "N of 11 stages done (8 in sections + 3
+  building-wide)" in the header, "N of 8 section stages" on a section row.
+- `examples/demo` has a `DEMO` file: the GUI shows one "Example project: the videos are intentionally absent" banner
+  instead of a "video not found" notice per section and a missing-program block.
+- README requirements: COLMAP is built from source on Linux; what works without an NVIDIA GPU (Brush uses wgpu,
+  LichtFeld needs CUDA, CPU-only COLMAP untested, `extract_args` for `--FeatureExtraction.use_gpu 0`); "tested on
+  Python 3.10–3.13". QUICKSTART: Linux/macOS path and venv equivalents, no-GPU note. CAPTURE: one clip vs several
+  for a small home, phone video (HEVC, rotation, variable frame rate, stabilization, HDR; untested items marked).
+
 ### Docs and messages (12-20)
 - A section put beside the others without a floor plan: qa, merge and the docs no longer point to the GUI's
   position tool (it needs a plan); they say to change that section's `matrix_4x4` in `merged/layout.json`, set

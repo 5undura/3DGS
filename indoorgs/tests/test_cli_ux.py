@@ -149,6 +149,34 @@ def test_run_reports_missing_input_and_tools_together(tmp_path, capsys):
     assert "sections: in project.yaml" in out and "tools: in project.yaml" in out
 
 
+def test_missing_colmap_hint_points_to_extract_only(tmp_path, capsys):
+    """Extraction does not need COLMAP: the refusal says how to run the stages before register now."""
+    import shutil
+    root = make_project(tmp_path / "p", colmap=False)
+    shutil.rmtree(root / "sections" / "s1" / "frames")
+    fake_video(root / "v.mp4")
+    assert cli.main(["run", str(root)]) == 2
+    out = capsys.readouterr().out
+    assert "COLMAP not found" in out and f"indoorgs run {cli.shell_path(str(root))} --until extract" in out
+    from indoorgs.stages.base import all_stages
+    names = [st.name for st in all_stages()]
+    assert names[:names.index("register")] == list(cli.NO_COLMAP_STAGES)    # the hint names every stage before it
+    assert not (set(cli.NO_COLMAP_STAGES) & cli.COLMAP_STAGES)
+    assert cli.colmap_free_hint(["brush not found (x)"], [("s1", "extract")], "p") == ""
+    assert cli.colmap_free_hint(["COLMAP not found (x)"], [("s1", "register")], "p") == ""
+
+
+def test_get_tools_next_hint_explains_search(tmp_path, capsys, monkeypatch):
+    import indoorgs.get_tools as gt
+    monkeypatch.setattr(gt, "get_tools", lambda dest, only=None: {"brush": "/x/brush_app"})
+    assert cli.main(["get-tools"]) == 0
+    out = capsys.readouterr().out
+    assert "init finds tools in the default folder by itself" in out and "--search" not in out
+    assert cli.main(["get-tools", "--dest", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert f"--search {cli.shell_path(str(tmp_path))}" in out and "you used --dest" in out
+
+
 def test_run_refuses_trainer_with_missing_options(tmp_path, capsys, monkeypatch):
     from indoorgs.trainers import REGISTRY
     from indoorgs.trainers.base import TrainerInfo

@@ -413,7 +413,7 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
                 "has_report": p.report.exists(), "has_building": p.building_ply.exists(),
                 "trusted": trusted(p), "programs": trust.program_paths(c, p.root),
                 "trust_fp": trust.fingerprint(p.root, c), "shipped": trust.shipped_programs(c, p.root),
-                "run_block": run_blockers(p, None, None),
+                "run_block": run_blockers(p, None, None), "demo": workspace.is_demo(p),
                 "scale": vars(c.scale) if hasattr(c, "scale") else {}}
 
     @app.post("/api/project/switch")
@@ -1073,7 +1073,9 @@ def run_blockers(p, section: str | None, until: str | None, no_disk_check: bool 
         return ""
     miss = cli.missing_tools(p, {st for _, st in todo})
     if miss:
-        return "cannot run: " + "; ".join(miss) + ". Set the program paths in Menu > Build settings > Programs (project.yaml tools:)"
+        hint = cli.colmap_free_hint(miss, todo, cli.shell_path(str(p.root)))
+        return ("cannot run: " + "; ".join(miss) + ". Set the program paths in Menu > Build settings > Programs "
+                "(project.yaml tools:)" + (f". Meanwhile {hint}" if hint else ""))
     try:
         est = preflight.estimate(p, todo)
     except Exception:  # noqa: BLE001  (estimate is advice only)

@@ -34,6 +34,7 @@ window.indoorgs = app;          // for tests/debugging
 app.sectionNames = () => (app.project?.sections || []).filter(s => !s.placeholder).map(s => s.name);
 const realSections = () => (app.project?.sections || []).filter(s => !s.placeholder);
 const inputOk = s => !!(s.images || s.import_model || s.video_exists);
+const demoGap = s => !!(app.project?.demo && !inputOk(s));     // example project: the video is absent on purpose
 // narrow windows hide #save-state: a failed save is then also a toast (once per distinct message)
 let lastSaveErr = '';
 app.saveState = (msg, bad) => {
@@ -107,8 +108,18 @@ app.runError = async e => {
   if (e.status !== 403 || !/not confirmed/.test(e.message)) return;
   try { app.project = await api('/api/project'); renderTrustBar(); } catch { /* the toast already says why */ }
 };
+// example project (examples/demo has a DEMO file): say once, at the top, that its videos are missing on purpose
+let demoHidden = false;
+function renderDemoBar() {
+  const p = app.project, bar = $('#demo-bar'), on = !!(p && p.demo && p.trusted !== false && !demoHidden);
+  bar.classList.toggle('hidden', !on);
+  bar.innerHTML = on ? `<div class="fx"><span><b>Example project.</b> The videos are intentionally absent: explore the
+    editor. To build, add your own video.</span><button class="ghost" id="demo-x" title="Hide this" aria-label="Hide this notice">${icon('x')}</button></div>` : '';
+  if (on) $('#demo-x').onclick = () => { demoHidden = true; renderDemoBar(); };
+}
 function renderTrustBar() {
   const p = app.project, bar = $('#trust-bar');
+  renderDemoBar();
   bar.classList.toggle('hidden', !p || p.trusted !== false);
   if (!p || p.trusted !== false) { bar.innerHTML = ''; return; }
   const rows = Object.entries(p.programs || {}).map(([k, v]) => `<code title="${esc(k)}">${esc(v)}</code>`).join('');
@@ -137,7 +148,7 @@ function secBadge(name) {
   if (rows.some(r => r.state === 'fail')) return '<span class="badge fail">Failed</span>';
   const act = rows.filter(r => r.state !== 'skip'), done = act.filter(r => r.state === 'done').length;
   if (act.length && done === act.length) return '<span class="badge done">Built</span>';
-  if (done) return `<span class="badge todo" title="${done} of ${act.length} stages done">${done} of ${act.length} stages</span>`;
+  if (done) return `<span class="badge todo" title="${done} of this section's ${act.length} stages done">${done} of ${act.length} section stages</span>`;
   if (plyOf(name)) return '<span class="badge done" title="A result exists for this section">Built</span>';
   return '';
 }
@@ -153,7 +164,8 @@ app.renderLayers = () => {
     </div>`;
   h += secs.map(s => {
     const vis = E.vis.secs[s.name] !== false, sel = E.sec === s.name && !selPlan, d = E.paths[s.name];
-    const sub = !inputOk(s) ? `<small class="miss">${s.images ? 'Photo folder missing' : 'Video missing'}</small>`
+    const sub = demoGap(s) ? '<small>Example: no video</small>'
+      : !inputOk(s) ? `<small class="miss">${s.images ? 'Photo folder missing' : 'Video missing'}</small>`
       : `<small>${s.images ? 'Photo folder' : s.import_model ? 'Imported registration' : d?.stroke ? 'Route drawn' : s.route_free ? 'No route needed' : 'No route yet'}</small>`;
     return `<div class="layer ${sel ? 'sel' : ''}" data-layer="${esc(s.name)}" role="button" tabindex="0" aria-pressed="${sel}" aria-label="Section ${esc(s.name)}">
       <button class="eye ${vis ? '' : 'off'}" data-eye="${esc(s.name)}" title="${vis ? 'Hide' : 'Show'} this route" aria-label="${vis ? 'Hide' : 'Show'} route of ${esc(s.name)}">${vis ? EYE : EYE_OFF}</button>
@@ -274,7 +286,8 @@ app.refreshGuide = () => {
       sub: app.importer?.active() ? 'Check the draft on the plan, then press Accept.' : 'Drop a plan image, or draw rooms with the Room tool (R). It places your videos in one building.',
       acts: [['Choose image…', () => $('#file-plan').click(), true], ['Skip, no plan', () => { lsSet(skipKey(), true); app.refreshGuide(); }]] },
     { done: hasVideo, t: 'Add videos',
-      sub: missing.length ? `${missing.map(s => s.name).join(', ')}: the ${missing.length > 1 ? 'files are' : 'file is'} missing. Re-add, or remove the section from its row menu.` : 'One video per walk. Each becomes a section.',
+      sub: missing.length && missing.every(demoGap) ? 'Example project: the videos are intentionally absent. Add your own video to build.'
+        : missing.length ? `${missing.map(s => s.name).join(', ')}: the ${missing.length > 1 ? 'files are' : 'file is'} missing. Re-add, or remove the section from its row menu.` : 'One video per walk. Each becomes a section.',
       acts: [['Add video…', () => $('#file-video').click(), true], ['Use in place…', () => act('add-video-path')]] },
     { done: hasVideo && (skipPlan || (routes === secs.length && !needBends)), opt: true,
       t: secs.length && secs.every(free) ? 'Captured room per section' : 'Route and checkpoints',
@@ -282,7 +295,7 @@ app.refreshGuide = () => {
         : `${needBends} sharp ${needBends === 1 ? 'turn needs' : 'turns need'} a time: pick the frame, then click the dashed ring.`,
       acts: !secs.length ? [] : routes < secs.length ? [['Draw route', () => E.setTool('path'), true]] : [['Place checkpoint', () => E.setTool('mark'), true]] },
     { done: made, t: 'Build',
-      sub: running ? 'Building. You can close this tab; keep the terminal open.' : buildBlock() || 'About 30–60 min per section. Finished stages are skipped.',
+      sub: running ? 'Building. You can close this tab; keep the terminal open.' : buildBlock() || 'Time grows with the image count (one 199-photo room: about 12 min on an RTX 5090). Finished stages are skipped.',
       acts: running ? [] : !buildBlock() ? [['Build', () => startMake(), true]]
         : /not found/.test(app.project.run_block || '') ? [['Set program paths…', () => openPrograms(), true]] : [] },
   ];
@@ -321,6 +334,7 @@ function buildBlock() {
   const secs = realSections();
   if (!secs.length) return 'Add a video first.';
   const miss = secs.filter(s => !inputOk(s));
+  if (miss.length && miss.every(demoGap)) return 'Example project: add your own video to build.';
   if (miss.length) return `Missing input for ${miss.map(s => s.name).join(', ')}.`;
   if (app.project.trusted === false) return 'Confirm the program paths in the bar on the plan first.';
   if (app.project.run_block) return sentence(app.project.run_block) + '.';
@@ -345,7 +359,9 @@ app.renderNotices = () => {
   const list = [...app.notices];
   for (const x of E?.issues || []) list.push({ level: x.level === 'error' ? 'error' : 'warn', text: `Floor plan: ${x.message}` });
   const rb = app.project?.run_block;
-  if (rb && !list.some(x => x.text === rb)) list.unshift({ level: 'warn', text: rb });
+  // example project without its videos: the demo banner and the Build button already say what to do
+  const demoOnly = app.project?.demo && realSections().some(demoGap);
+  if (rb && !demoOnly && !list.some(x => x.text === rb)) list.unshift({ level: 'warn', text: rb });
   const rs = app.runState;
   if (rs && rs.finished && rs.ok === false && !app.notices.some(x => x.text.includes(' failed: '))) list.unshift({ level: 'error', text: `Build stopped${rs.error ? ': ' + rs.error : ''}.` });
   const n = list.filter(x => x.level !== 'info').length;
@@ -622,6 +638,12 @@ async function pollStatus() {
   pollT = setTimeout(pollStatus, app.runState?.running ? 2000 : 8000);
 }
 const ago = iso => { const t = Date.parse(iso); if (!t) return ''; const m = (Date.now() - t) / 60000; return m < 1 ? 'just started' : `${fmtMinutes(m)} elapsed`; };
+// ' (8 in sections + 3 building-wide)': the header counts every section's stages and the project ones (section '*'),
+// while a section row counts only its own, so say what the total is made of
+function stageSplit(rows) {
+  const b = rows.filter(r => r.section === '*').length, s = rows.length - b;
+  return s && b ? ` (${s} in sections + ${b} building-wide)` : '';
+}
 function renderRun() {
   const st = app.status, rs = app.runState;
   const rows = st.rows.filter(r => r.state !== 'skip'), done = rows.filter(r => r.state === 'done').length;
@@ -642,8 +664,8 @@ function renderRun() {
   } else {
     if (!app.sectionNames().length) msg = '';
     else if (rows.length && done === rows.length) msg = 'Built';
-    else if (st.rows.some(r => r.state === 'fail')) msg = `Stopped at ${done} of ${rows.length} stages · Build resumes`;
-    else msg = done ? `${done} of ${rows.length} stages done · Build resumes` : 'Ready';
+    else if (st.rows.some(r => r.state === 'fail')) msg = `Stopped at ${done} of ${rows.length} stages${stageSplit(rows)} · Build resumes`;
+    else msg = done ? `${done} of ${rows.length} stages done${stageSplit(rows)} · Build resumes` : 'Ready';
     document.title = `${app.project.name} · IndoorGS`;
   }
   $('#run-msg').textContent = msg;

@@ -412,9 +412,19 @@ STAGE_KO = {"extract": "Extract Frames", "prior": "Route Prior", "poses": "Fast 
             "joint": "Joint Training", "qa": "Quality Check", "report": "Report"}
 
 
+DEMO_MARKER = "DEMO"      # file in a shipped example project (examples/demo): its videos are absent on purpose
+
+
+def is_demo(project) -> bool:
+    """An example project whose videos are left out on purpose (a DEMO file next to project.yaml). The GUI shows one
+    banner instead of a "video not found" notice per section."""
+    return (Path(project.root) / DEMO_MARKER).is_file()
+
+
 def notices(project) -> list[dict]:
     """Plain-language notice list: {level: info|warn|error, text, section?}."""
     out = [{"level": "warn", "text": w} for w in project.warnings()]
+    demo = is_demo(project)
     from ..runlog import failed_stages            # same rule as `indoorgs status`
     for f in failed_stages(project, list(STAGE_KO)):
         who = "All" if f.section == "*" else f.section
@@ -435,7 +445,7 @@ def notices(project) -> list[dict]:
             v = Path(s.video)
             if not v.is_absolute():
                 v = project.root / v
-            if not v.is_file():
+            if not v.is_file() and not demo:
                 out.append({"level": "error", "section": s.name, "text": f"{s.name}: video not found ({s.video})"})
         pw = sp.colmap / "priors_warnings.json"
         if pw.is_file():

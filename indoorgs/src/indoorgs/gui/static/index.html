@@ -77,6 +77,8 @@
     <div id="fix-bar" class="fixbar hidden"></div>
     <!-- project made elsewhere: confirm the program paths it will run (P18-2) -->
     <div id="trust-bar" class="fixbar trustbar hidden"></div>
+    <!-- shipped example project (DEMO file in its folder): its videos are absent on purpose -->
+    <div id="demo-bar" class="fixbar demobar hidden"></div>
     <!-- imported floor plan draft review -->
     <div id="import-bar" class="importbar hidden"></div>
     <!-- photo corner picking -->
@@ -166,8 +168,8 @@
       <h3>The three steps</h3>
       <ol>
         <li><b>Floor plan</b> (optional): drop a plan image or draw rooms with the Room tool. It places sections in one building frame.</li>
-        <li><b>Walk</b>: each video is a <i>section</i>. Draw the route you walked (Route tool), then at each sharp turn place a <i>checkpoint</i>: pick the video frame on the timeline and click where you stood.</li>
-        <li><b>Build</b>: about 30–60 minutes per section on a good GPU. You can close this tab; keep the terminal window open.</li>
+        <li><b>Walk</b>: each video is a <i>section</i>. Nothing has to be placed by hand. <i>Optional, with a floor plan only</i>: draw the route you walked (Route tool) to guide registration on white walls and look-alike corridors; once a route is drawn, each sharp turn needs a <i>checkpoint</i> (pick the video frame on the timeline and click where you stood).</li>
+        <li><b>Build</b>: the time grows with the number of images. On an RTX 5090, one room of 199 photos took about 12 minutes; registration of a long walk takes about 3–4 hours per 1,000 images. You can close this tab; keep the terminal window open.</li>
       </ol>
       <h3>How to film</h3>
       <ul>

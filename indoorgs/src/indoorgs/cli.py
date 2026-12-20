@@ -656,6 +656,9 @@ def cmd_run(a) -> int:
             print("  -> fix the video / photo folder path under sections: in project.yaml")
         if miss:
             print("  -> install it (docs/QUICKSTART.md) and set the path under tools: in project.yaml")
+        hint = colmap_free_hint(miss, todo, shell_path(a.folder))
+        if hint:
+            print("  -> " + hint)
         print(f"  then `indoorgs check {shell_path(a.folder)}`")
         return 2
     if getattr(a, "rerun", None) is None:
@@ -729,6 +732,15 @@ def trainer_problems(p: Project, stages: set[str]) -> list[str]:
 
 COLMAP_STAGES = {"register", "link"}
 TRAIN_STAGES = {"train", "finetune", "joint"}
+NO_COLMAP_STAGES = ("extract", "prior", "poses")     # the stages before register (all_stages order)
+
+
+def colmap_free_hint(miss: list[str], todo: list[tuple[str, str]], folder: str) -> str:
+    """When COLMAP is what is missing and frame extraction is still to do: say that it can run without COLMAP."""
+    if not any(m.startswith("COLMAP not found") for m in miss) or not any(st == "extract" for _, st in todo):
+        return ""
+    return (f"the stages before register ({', '.join(NO_COLMAP_STAGES)}) do not need COLMAP: "
+            f"`indoorgs run {folder} --until extract` extracts the frames now")
 
 
 def missing_tools(p: Project, stages: set[str]) -> list[str]:
@@ -759,8 +771,11 @@ def cmd_get_tools(a) -> int:
         return 130
     for t, exe in got.items():
         print(f"{t:9}: {exe}")
-    print("next: indoorgs init <project> (finds these by itself"
-          + (f"; add --search {shell_path(a.dest)}" if a.dest else "") + ")")
+    if a.dest:
+        print(f"next: indoorgs init <project> --search {shell_path(a.dest)} (init finds tools in the default folder "
+              f"by itself; you used --dest, so add --search with that folder)")
+    else:
+        print("next: indoorgs init <project> (init finds tools in the default folder by itself)")
     return 0
 
 

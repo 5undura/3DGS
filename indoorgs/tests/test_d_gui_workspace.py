@@ -103,8 +103,20 @@ def test_switch_missing_is_404(client, tmp_path):
 
 
 def test_notices(client, proj):
+    (proj / workspace.DEMO_MARKER).unlink()          # a real project made from the example
     n = client.get("/api/notices").json()["notices"]
     assert any("video not found" in x["text"] for x in n)
+    assert client.get("/api/project").json()["demo"] is False
+
+
+def test_demo_project_is_honest(client, proj):
+    """The shipped example has no videos on purpose: the GUI gets demo: true (one banner, app.js) and no 'video not
+    found' notice per section. Building is still refused (missing programs) until real videos are added."""
+    assert (DEMO / workspace.DEMO_MARKER).is_file()
+    pj = client.get("/api/project").json()
+    assert pj["demo"] is True and "not found" in pj["run_block"]
+    n = client.get("/api/notices").json()["notices"]
+    assert not any("video not found" in x["text"] for x in n)
 
 
 def _write_ply(path, xyz, dc, op):

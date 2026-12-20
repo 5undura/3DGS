@@ -1,0 +1,4 @@
+Example project: the videos named in project.yaml are intentionally absent.
+`indoorgs gui examples/demo` shows the floor-plan editor with this banner instead of "video not found" notices.
+To build, add your own video (Add video in the GUI, or `video:` in project.yaml). Delete this file in a copy that you
+turn into a real project.

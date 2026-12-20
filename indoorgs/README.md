@@ -70,10 +70,18 @@ Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TE
 
 ## Requirements
 
-- Windows 10/11 (validated). Linux is experimental: tests pass, no full real run yet, COLMAP must be built with CUDA
-- Python 3.10+
+- Windows 10/11 (validated). Linux is experimental: tests pass, no full real run yet. On Linux COLMAP 4.2.1 has to be
+  **built from source** (no Linux release; recipe in [docs/TOOLS_PIN.md](docs/TOOLS_PIN.md#linux)); `get-tools`
+  fetches Brush only there
+- Python 3.10+ (tested on 3.10–3.13)
 - NVIDIA GPU. Per-section training fits in 8 GB; the whole-building splat budget scales with memory
   (`gpu_profile: auto`, 32 GB → 15M splats measured; smaller budgets are estimates).
+- Without an NVIDIA GPU: frame extraction and the web UI's editor need no GPU. Brush runs on wgpu (WebGPU), not
+  CUDA, but IndoorGS has only run it on NVIDIA GPUs; AMD, Intel and Apple GPUs are untested. LichtFeld needs CUDA.
+  A COLMAP build without CUDA is untested: `register` passes no GPU option to feature extraction (COLMAP's own
+  default applies; `register.extract_args` / `match_args` can add `--FeatureExtraction.use_gpu 0` /
+  `--FeatureMatching.use_gpu 0`), while `link` always asks for GPU features (2+ sections). Bundle adjustment ran on
+  the CPU even on the validated CUDA build
 - [COLMAP](https://github.com/colmap/colmap) **4.2.1** (BSD) — the verified version
 - [Brush](https://github.com/ArthurBrussee/brush) **0.3.0** (Apache 2.0) — the default trainer
 - Disk, per 1,000 4K images: about 9 GB for the per-section stages plus about 6 GB for link and joint (about 14 GB
@@ -101,7 +109,9 @@ indoorgs gui D:/scan/my_building --open    # or use the local web UI
 ```
 
 Example project files: [examples/first_run](examples/first_run/project.yaml) (a typical project.yaml, commented) and
-[examples/demo](examples/demo) (a drawn floor plan; `indoorgs gui examples/demo` shows the editor without any video or GPU).
+[examples/demo](examples/demo) (a drawn floor plan with two sections whose videos are intentionally left out:
+`indoorgs gui examples/demo` opens the editor without any video or GPU and says so in a banner; to build, add your own
+video).
 
 How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)**.
 

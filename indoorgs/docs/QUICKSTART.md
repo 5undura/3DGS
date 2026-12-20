@@ -2,6 +2,17 @@
 
 From videos to one building PLY. Every project.yaml setting: [SETTINGS.md](SETTINGS.md). Step-by-step Windows GUI guide: [USAGE_EN.md](USAGE_EN.md) (Korean: [USAGE.md](USAGE.md)).
 
+**Linux / macOS**: the examples below use Windows paths. Replace them with your own; the commands are the same:
+
+| Windows | Linux / macOS |
+|---|---|
+| `.venv\Scripts\activate` | `source .venv/bin/activate` |
+| `C:\tools` (get-tools) | `~/tools` (Linux: Brush only; build COLMAP yourself, [TOOLS_PIN.md](TOOLS_PIN.md#linux)) |
+| `D:/scan/my_building` | `~/scan/my_building` |
+| `D:/capture/corridor.mp4` | `~/capture/corridor.mp4` |
+
+macOS has not been tried at all (no pinned COLMAP or Brush build for it).
+
 ## 1. Install IndoorGS
 
 You need Python 3.10+ (python.org; on Windows tick "Add python.exe to PATH"), an NVIDIA GPU with a recent driver
@@ -21,7 +32,8 @@ scripts in `windows\` need neither.
 ```
 cd 3DGS/indoorgs
 python -m venv .venv
-.venv\Scripts\activate          # Linux: source .venv/bin/activate
+.venv\Scripts\activate          # Windows
+source .venv/bin/activate       # Linux / macOS (instead of the line above)
 pip install -e ".[all]"
 ```
 
@@ -113,6 +125,10 @@ appears. It is only a warning: the run uses the 8 GB budgets, which are safe but
 ```
 warning  : GPU memory unknown (nvidia-smi not found): splat budgets assume 8 GB. Set gpu_profile in project.yaml or INDOORGS_VRAM_GB if your GPU has more
 ```
+No NVIDIA GPU at all: frame extraction (`indoorgs run <project> --until extract`) and the web UI's editor work without
+one. Brush trains through wgpu (WebGPU), not CUDA, but has only been run with NVIDIA GPUs here; other GPUs are
+untested. LichtFeld needs CUDA. A COLMAP build without CUDA is untested (see the requirements in the
+[README](../README.md#requirements)).
 Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
 
 ## 5. Run

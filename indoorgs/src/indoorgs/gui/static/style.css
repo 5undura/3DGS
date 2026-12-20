@@ -333,6 +333,7 @@ iframe{flex:1;border:0;width:100%;background:var(--sub)}
 .fixbar .fx span{flex:1}
 .fixbar .fx button{flex:none;font-size:var(--fs-s)}
 .trustbar{top:56px;bottom:auto;z-index:9;border-color:var(--bad)}
+.demobar{top:56px;bottom:auto;z-index:8;border-color:var(--line)}
 .trustbar code{display:block;font-size:var(--fs-s);color:var(--txt);word-break:break-all}
 .trustbar .trust-shipped{display:flex;gap:6px;align-items:flex-start;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);color:var(--bad)}
 .trustbar .trust-shipped input{margin-top:3px;flex:none}
