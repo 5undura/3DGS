@@ -297,3 +297,20 @@ def test_broken_pipe_in_a_command_is_not_unexpected(tmp_path, capsys, monkeypatc
     monkeypatch.setattr(cli, "quiet_broken_pipe", lambda: 1)   # keep pytest's own stdout
     assert cli.main(["status", str(make_project(tmp_path / "p"))]) == 1
     assert "unexpected error" not in capsys.readouterr().err
+
+
+def test_windows_closed_pipe_einval_is_quiet(monkeypatch):
+    """Windows reports a write to a closed pipe as OSError(EINVAL), not BrokenPipeError."""
+    import errno
+
+    class Dead:
+        def flush(self):
+            raise OSError(errno.EINVAL, "Invalid argument")
+    monkeypatch.setattr(cli.sys, "stdout", Dead())
+    assert cli.stdout_closed(OSError(errno.EINVAL, "Invalid argument"))
+    assert not cli.stdout_closed(OSError(errno.ENOENT, "missing"))
+
+
+def test_einval_with_a_working_stdout_is_not_a_closed_pipe():
+    import errno
+    assert not cli.stdout_closed(OSError(errno.EINVAL, "bad seek"))

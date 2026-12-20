@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -819,11 +820,27 @@ def quiet_broken_pipe() -> int:
     return 1
 
 
+def stdout_closed(e: BaseException) -> bool:
+    """A write to a pipe whose reader is gone: BrokenPipeError on POSIX; on Windows it is often
+    OSError(EINVAL) instead. Only counted when stdout itself can no longer be flushed."""
+    if isinstance(e, BrokenPipeError):
+        return True
+    if not isinstance(e, OSError) or e.errno not in (errno.EPIPE, errno.EINVAL):
+        return False
+    try:
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        return True
+    return False
+
+
 def main(argv=None) -> int:
     try:
         return _main(argv)
-    except BrokenPipeError:
-        return quiet_broken_pipe()
+    except OSError as e:
+        if stdout_closed(e):
+            return quiet_broken_pipe()
+        raise
 
 
 def _main(argv=None) -> int:
@@ -903,6 +920,8 @@ def _main(argv=None) -> int:
         print("stopped (Ctrl+C). Finished stages are kept; run the same command again to continue.", file=sys.stderr)
         return 130
     except Exception as e:  # noqa: BLE001  (unexpected: short message, details with --debug)
+        if stdout_closed(e):
+            return quiet_broken_pipe()
         if a.debug:
             traceback.print_exc()
         print(f"unexpected error: {type(e).__name__}: {e}", file=sys.stderr)
