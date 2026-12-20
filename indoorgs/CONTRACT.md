@@ -6,8 +6,10 @@
 
 ## 1. 코드 위치
 
+이 문서가 가리키는 `experiments/`·`tools/` 경로는 연구 노트라 공개 저장소에는 없음.
+
 ```
-indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스크립트(1_extract, 2_register, 3_train, tools)는 건드리지 않음
+indoorgs/                      패키지 루트 (공개본에서는 저장소 루트)
   pyproject.toml
   CONTRACT.md                  이 문서
   src/indoorgs/
@@ -113,7 +115,12 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   "applied", "n", "yaw_deg", "scale", "shift", "resid_m": {구간: m}, "dropped", "rms_m", "matrix_4x4", "reason"?}}`. 도면 없는 프로젝트는 auto 면 예전 그대로(y-down).
   이어서 이음부 사진 맞춤이 앞 구간(복도 등)에 붙여 다듬음 (시작 배치 3 m·20° 안이면). project.yaml 구간 순서 = 복도 먼저.
   merge 가 쓰는 layout.json (IndoorGS 형식) 의 layout.json 출처 구간에 `input_matrix_4x4` (손 위치·자동 맞춤 전 시작 배치) 를 남기고, 다음 merge 는
-  그것을 시작 배치로 읽음 (손 위치를 두 번 곱하지 않음, 없으면 예전처럼 matrix_4x4). source 가 room_hint 인 항목은 안 읽고 다시 구함. source 가 `auto_*` 인 항목도 (12-17) 손으로 놓은 항목(`"source": "manual"` 등 auto_·room_hint 가 아닌 것)이 하나도 없으면 안 읽고 다시 구함(정합·walls frame·축척이 바뀌었을 수 있음); 하나라도 있으면 auto_* 도 그대로 읽음.
+  그것을 시작 배치로 읽음 (손 위치를 두 번 곱하지 않음, 없으면 예전처럼 matrix_4x4). `matrix_4x4` 가 merge 가 쓴 값(`written_sha1.matrix`)과 다르면 고친 `matrix_4x4` 가 시작 배치(실제 축척 배율은 뺌)이고 `input_matrix_4x4` 는 무시.
+  다시 읽는 것 (12-20): `"source": "manual…"` (손으로 놓음, 다시 `manual` 로 씀), `source` 없는 항목(사용자가 씀), layout_v4 표, 이전 merge 의 `layout.json…` 항목. source 가 `auto_`·`room_hint`·`floorplan`·`single` 로 시작하는 항목은 다른 구간이 손으로 놓여 있어도 늘 다시 구함 (12-20 전엔 manual 하나가 모든 항목을 `layout.json` 으로 굳혔음).
+  merge 가 항목마다 더 씀 (읽을 때는 모두 없어도 됨): `model_identity` (구간 data_clean, 없으면 data 의 sparse/0 `walls.model_identity`), `written_sha1` `{"entry", "matrix"}` (source·pin·matrix_4x4·input_matrix_4x4 / matrix_4x4 의 해시, 숫자는 1e-6 반올림), 손 배치면 `pinned` (항목에 `"pin": false` 가 없으면 true).
+  `model_identity` 가 지금 모델과 다르면: `layout.json…`·사용자 항목은 버리고 자동으로 다시 놓음 (notes); `manual` 항목은 사용자가 확인할 때까지 merge 실패 (항목을 아무거나 고침, 예: `source` 를 다시 `manual` 로, 또는 `model_identity` 삭제). 이 필드가 없는 항목(이전 merge)은 예전대로 읽음.
+  merge 가 쓴 뒤 고친 항목(`written_sha1.entry` 다름)이 있으면 merge 가 안 끝난 것 (`Merge._inputs_changed` "merged/layout.json edited by hand") -> 다음 실행에서 merge·link·joint 가 다시 돔.
+  고정(손 배치) 구간: 이음부 사진 맞춤 안 함 (`seam_image_align.reason` "placed by hand"), link 도 시작 배치 그대로 둠 (`sfm_link.SectionInput.pinned`, init_align `pinned`, link.json `sections.<s>.pinned`, `link/building` 의 그 구간 이미지도 시작 자세로); 다른 구간의 기준으로는 쓰임. `"pin": false` 면 다른 layout.json 항목처럼 다듬음.
 - 방 힌트 배치 (12-05, `merge.room_hint` 기본 켬, `placement.room_hint`): 도면 좌표 아님 + layout.json 에도 없는 구간이 찍은 방(수동)을 고르면
   짐벌 수평(`pair_verify.level_rotation`) -> 카메라 높이(`scale_cue.measure_floor`, `register.route_free_camera_height` 1.4 m)로 축척, 바닥 = 방 floor_z
   -> 벽 띠(바닥 + 0.4~1.9 m) 점 수평 주 방향(1°·0.1° 히스토그램 뾰족함)을 방 가장 긴 변 방향에 맞춘 4방향마다 카메라 평균 = 방 중심에서 시작해
@@ -122,7 +129,7 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   "model_wall_deg", "room_edge_deg", "yaw_deg", "fit", "cameras_outside", "ambiguous" (2등 점수가 0.05 안), "candidates": [{yaw_deg, fit, cameras_outside,
   door_bonus, score, shift}], "register_mode"}`. 그 뒤 이음부 사진 맞춤. 찍은 방이 없으면 예전처럼 "배치가 없는 구간" 실패.
   scope.json 이 building.ply 보다 새것이면 merge 가 안 끝난 것 (손 위치와 같음).
-- 도면 없는 자동 배치 (12-15, `merge.auto_place` 기본 켬, `colmap/auto_place.py`): plan.json 이 없고 사용자 layout.json 도 없으면 구간마다
+- 도면 없는 자동 배치 (12-15, `merge.auto_place` 기본 켬, `colmap/auto_place.py`): plan.json 이 없으면 layout.json 에서 읽지 않은 구간마다 (12-20: 손으로 놓은 구간이 있어도; 그 구간은 붙일 기준이 됨, `auto_place.place(placed=, anchor=)`; 자기 `auto_frame` 은 프로젝트 첫 구간만 = 손 배치의 기준 좌표)
   수평(`pair_verify.level_rotation`) + 카메라 높이 축척(`scale_cue.measure_floor`, `register.route_free_camera_height`; 바닥이 안 보이면 연속 카메라
   간격 = 0.08 m 로 대충) + 바닥 z = 0 + 카메라 중앙 x = y = 0 (`section_frame`). 같은 모델로 만든 walls.detect `planes.json` `frame` 이 있으면 그것을 씀 (12-17, `auto_place.walls_frame`: 검출 바닥 평면에 다시 맞춘 축척, 이전엔 14~17% 작았음). 구간이 하나여도 적용 (source `auto_frame`, 모델이 없으면 `single`).
   둘째 구간부터 project.yaml 순서로, 이미 놓인 구간(최근 것부터)에 이음부 사진 맞춤 "ends" 방식(`seam_register.Opts(select="ends")`: 시작 배치를 안 믿음,
@@ -131,8 +138,9 @@ indoorgs/                      이 폴더만 IndoorGS. 저장소의 기존 스�
   (layout.json notes, report). 작업 폴더 `merged/auto_place/<B>__<A>/`. `layout.json sections.<구간>`: `frame` `{"images", "scale_from", "scale",
   "cam_height_model"?}`, `ref`, `seam` (align_pair 기록), `tried`.
   도면 없이 `auto_beside` 구간을 손으로 고치기 (GUI "Adjust position in the building" 은 도면이 있어야 나옴): `merged/layout.json` 의 그 구간 `matrix_4x4`
-  (구간 -> 건물, 4x4, z 위; 마지막 열이 x, y, z 이동) — `input_matrix_4x4` 가 있으면 그것이 먼저 읽히니 그것 — 를 고치고 `"source": "manual"` 로 바꾼 뒤
-  `indoorgs run <project> --rerun merge` (merge 는 layout.json 수정을 스스로 알아채지 못함; link 와 뒤 단계는 그 뒤에 다시 돔). 이음부 사진 맞춤이 거기서부터 다듬음.
+  (구간 -> 건물, 4x4, z 위; 마지막 열이 x, y, z 이동; 고친 matrix_4x4 가 `input_matrix_4x4` 보다 먼저) 를 고치고 `"source": "manual"` 로 바꾼 뒤
+  `indoorgs run <project>` (12-20: merge 가 수정을 알아챔; `--rerun merge` 도 됨; link 와 뒤 단계는 그 뒤에 다시 돔). 그 구간은 그 자리에 그대로 둠 (이음부 사진·link 가 안 움직임): 정확히 놓거나, 대충 놓고 다듬게 하려면 항목에 `"pin": false` (3 m·20° 안이면 이음부 사진 맞춤이 다듬음).
+  배치가 없는 구간은 원인과 고칠 방법을 말하며 실패 (`merge.unplaced_reason`); 실패한 merge 는 이전 building.ply 를 되돌려 놓음 (`base.restore_prev`).
 - merge 손 위치 (12-02, GUI "Adjust position in the building", 도면이 있을 때만 나옴): `sections/<구간>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
   (도면 좌표, GUI 가 0.1 m·1° 로 반올림해 씀) 이 있으면 구간 변환(plan_align·layout.json) **뒤**, 바닥 수평·이음부 맞춤 **앞**에
   x' = R(yaw)(x - pivot) + pivot + (dx, dy) 를 곱함 (`merge.manual_matrix`). 모두 0 이면 안 곱함. `layout.json sections.<구간>.manual`, source 에 `+manual`.
@@ -626,9 +634,11 @@ fitted 원판: `walls/planes.json` 맞춘 벽(seed 와 같은 source)의 면 뒤
 `fill.wall_floor_ceiling: true` (기본): 같은 기준으로 맞춘 바닥·천장 면에도 원판 (면 아래·위 1.5 cm). 바닥·천장 구멍 바탕층(도면 높이)은 그대로.
 
 ### link/ (link 가 씀, 12-12)
-- `link/link.json`: `{"version":1, "ref", "order", "gauge_fit", "sections": {구간: {"matrix_4x4" (구간 → 건물, 최종), "start_matrix_4x4" (merge 의 layout.json), "vs_start": {scale, yaw_deg, dxy}, "fit", "images", "weak_init", "is_ref"}}, "contacts": [{a, b, xy, kind: door|cameras, tracks}], "reproj_px", "warnings" (qa link gate), "notes" (약한 접점 등 보고만)}`. `init_align.json` 구간마다 `attempts` [{tag: contacts|camera_contacts|broad, registered, fit, rejected}] 와 `used`
+- `link/link.json`: `{"version":1, "ref", "order", "gauge_fit", "sections": {구간: {"matrix_4x4" (구간 → 건물, 최종), "start_matrix_4x4" (merge 의 layout.json), "vs_start": {scale, yaw_deg, dxy}, "fit", "images", "weak_init", "is_ref", "pinned"?}}, "contacts": [{a, b, xy, z?, kind: door|cameras, n, tracks}], "reproj_px", "warnings" (qa link gate), "notes" (약한 접점 등 보고만)}`. `init_align.json` 구간마다 `attempts` [{tag: contacts|camera_contacts|broad, registered, fit, rejected}] 와 `used`
 - `link/building/sparse/0`: 모든 구간 이미지 (`<구간>__<이미지>`), 건물 좌표 (기준 구간을 시작 배치에 다시 맞춘 것)
 - 나머지 (`db.db`, `img_all/`, `align_*`, `full/`, `contacts.json`, `init_align.json`) 는 이어 하기용 작업 파일. merge 배치가 바뀌면 `link_prev_<시각>` 으로 옮기고 처음부터.
+  `start.json` (12-20) `{"version": 2, "start": {구간: 행렬}, "models": {구간: model_identity (이미지 수 + images.bin sha1)}, "pinned": [...]}`: 구간을 다시 정합했거나 고정이 바뀌어도 처음부터 (이전 start.json, 행렬만, 은 행렬만 비교).
+- 접점 (12-20): 카메라 접점은 수평 `contact_m`·높이 1.5 m 안 (`sfm_link.MAX_DZ`; 다른 층은 접점 아님) 이고 `z` 를 가짐; 접점 근처 교차 짝 이미지도 같은 층에서만. 2 x contact_m 보다 긴 가까운 카메라 무리는 주축 방향 2 x contact_m 칸으로 잘라 칸마다 실제 카메라의 medoid 에 접점 하나 (가장 큰 칸의 25% 미만 칸은 가까운 칸에 합침); 작은 무리는 예전처럼 평균에 하나. 첫 차례에 약하게(시작 배치) 남은 구간은 뒤에 놓인 구간에 한 번 더 시도 (`retried`). 접점이 하나도 없는 구간은 경고가 아니라 메모 (qa link gate 실패 아님).
 
 ### joint/ (joint 가 씀, 12-12)
 - `joint/data/`: `images/<구간>__<이미지>` (구간 data_clean 하드링크), `sparse/0` (link 모델, 없으면 merge 배치로 옮긴 구간 모델), `init.ply` (merged/parts 를 구간마다 D = M_link·M_merge⁻¹ 로 옮김, opacity logit ≤ joint.max_opacity_logit, Brush 머리말)

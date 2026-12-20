@@ -109,9 +109,31 @@ def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
         if t < lc.min_tracks:
             notes.append(f"{c['a']}-{c['b']} at {c['xy']}: only {t} shared 3D points (weak contact)")
     for n, r in rep.get("sections", {}).items():
-        if len(rep.get("sections", {})) > 1 and strong.get(n, 0) < lc.min_tracks:
+        if len(rep.get("sections", {})) <= 1 or strong.get(n, 0) >= lc.min_tracks:
+            continue
+        if n not in strong:     # review 12-20: no contact at all (placed apart, or by hand): nothing to measure
+            notes.append(f"{n}: no contact with another section (its tie to the building is not measured)")
+        else:
             out.append(f"{n}: no contact with >= {lc.min_tracks} shared 3D points (weak tie to the building)")
     return out, notes
+
+
+def start_record(secs) -> dict:
+    """start.json: what the link work in link/ was made from. Review 12-20: matrices alone missed a section registered
+    again (same placement, other images) -> resumed on the old model's matches."""
+    from .walls import model_identity
+    return {"version": 2, "start": {s.name: np.asarray(s.start).round(8).tolist() for s in secs},
+            "models": {s.name: model_identity(Path(s.data) / "sparse" / "0") for s in secs},
+            "pinned": sorted(s.name for s in secs if getattr(s, "pinned", False))}
+
+
+def same_start(old, new: dict) -> bool:
+    """old start.json vs new record. An older start.json (only {section: matrix}) is compared on the matrices."""
+    if not isinstance(old, dict):
+        return False
+    if old.get("version") != 2:
+        return old == new["start"]
+    return old == new
 
 
 LINK_SKIP = ("enabled", "keep_work", "warn_shift_m", "warn_yaw_deg", "warn_scale", "ba_backend")   # not part of the result
@@ -161,12 +183,13 @@ class Link(Stage):
             d = section_data(p)
             if not (d / "sparse" / "0").exists():
                 return StageResult(False, f"{s.name}: no registration ({d}/sparse/0)")
-            secs.append(sfm_link.SectionInput(s.name, d, np.array(e["matrix_4x4"], float)))
-        start = {s.name: s.start.round(8).tolist() for s in secs}
+            secs.append(sfm_link.SectionInput(s.name, d, np.array(e["matrix_4x4"], float),
+                                              pinned=bool(e.get("pinned"))))
+        start = start_record(secs)
         sp = pr.link / START
         if pr.link.exists():
             old = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
-            if old != start or pr.link_json.exists():       # placement changed, or a finished (stale) result
+            if not same_start(old, start) or pr.link_json.exists():   # placement/models changed, or a finished result
                 moved = move_aside(pr.link, "prev")
                 ctx.log(f"link: start placement changed -> previous work {moved.name if moved else '-'}")
         pr.link.mkdir(parents=True, exist_ok=True)

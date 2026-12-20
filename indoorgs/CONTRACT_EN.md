@@ -6,8 +6,10 @@ This is the contract between the pipeline's parts. As long as every part keeps t
 
 ## 1. Code location
 
+The `experiments/` and `tools/` paths cited here are research notes, not in the public repo.
+
 ```
-indoorgs/                      Only this folder is IndoorGS. The repository's older scripts (1_extract, 2_register, 3_train, tools) are not touched
+indoorgs/                      package root (the repository root in the public copy)
   pyproject.toml
   CONTRACT.md                  this document
   src/indoorgs/
@@ -113,7 +115,12 @@ Owners in parentheses: **A core·CLI, B space tools, C fill·merge, D GUI**. Bef
   "applied", "n", "yaw_deg", "scale", "shift", "resid_m": {section: m}, "dropped", "rms_m", "matrix_4x4", "reason"?}}`. Projects without a floor plan stay as before (y-down) with auto.
   Seam image alignment then refines by attaching to an earlier section (corridor etc.) (if within 3 m·20° of the start placement). Section order in project.yaml = corridor first.
   In the layout.json merge writes (IndoorGS format), sections whose source is layout.json keep `input_matrix_4x4` (start placement before manual position and auto alignment), and the next merge
-  reads that as its start placement (manual position is not applied twice; if absent, matrix_4x4 as before). Entries whose source is room_hint are not read and are recomputed. Entries whose source is `auto_*` are also not read and are recomputed if there is no manually placed entry at all (`"source": "manual"` etc., anything that is not auto_·room_hint) (registration, walls frame or scale may have changed); if there is at least one, auto_* entries are read as they are.
+  reads that as its start placement (manual position is not applied twice; if absent, matrix_4x4 as before). If `matrix_4x4` differs from what merge wrote there (`written_sha1.matrix`), the edited `matrix_4x4` is the start placement instead (the real-scale factor taken out) and `input_matrix_4x4` is ignored.
+  What is read back (12-20): entries with `"source": "manual"…` (placed by hand, written back as `manual`), entries without `source` (user-written), layout_v4 tables and older merges' `layout.json…` entries. Entries whose source starts with `auto_`, `room_hint`, `floorplan` or `single` are always recomputed (registration, walls frame or scale may have changed), also when other sections are placed by hand (before 12-20 one manual entry froze every entry as `layout.json`).
+  merge also writes per entry (all optional when read): `model_identity` (`walls.model_identity` of the section's data_clean, else data, sparse/0), `written_sha1` `{"entry", "matrix"}` (hash of source, pin, matrix_4x4, input_matrix_4x4 / of matrix_4x4, numbers rounded to 1e-6) and, for hand placements, `pinned` (true unless the entry has `"pin": false`).
+  An entry whose `model_identity` differs from the current model: a `layout.json…`/user entry is dropped and placed again automatically (note); a `manual` one fails merge until the user checks it (any edit of the entry, e.g. `source` set back to `manual`, or deleting its `model_identity`). Entries without them (older merges) are read as before.
+  An entry edited since merge wrote it (`written_sha1.entry` differs) makes merge not done (`Merge._inputs_changed` "merged/layout.json edited by hand"), so merge, link and joint rerun on the next run.
+  Pinned (hand-placed) sections: no seam image alignment (`seam_image_align.reason` "placed by hand"), link keeps them at the start placement (`sfm_link.SectionInput.pinned`, init_align `pinned`, link.json `sections.<s>.pinned`, their images in `link/building` put at the start poses); still references for the other sections. `"pin": false` = refined like any layout.json entry.
 - Room-hint placement (`merge.room_hint` on by default, `placement.room_hint`): when a section that is not in floor plan coordinates and not in layout.json either has captured rooms chosen (manual),
   gimbal leveling (`pair_verify.level_rotation`) -> scale from camera height (`scale_cue.measure_floor`, `register.route_free_camera_height` 1.4 m), floor = room floor_z
   -> the horizontal dominant direction of wall-band points (floor + 0.4–1.9 m) (1°·0.1° histogram peakedness) aligned to the direction of the room's longest edge; for each of 4 directions, start with the camera mean = room center,
@@ -122,7 +129,7 @@ Owners in parentheses: **A core·CLI, B space tools, C fill·merge, D GUI**. Bef
   "model_wall_deg", "room_edge_deg", "yaw_deg", "fit", "cameras_outside", "ambiguous" (second-best score within 0.05), "candidates": [{yaw_deg, fit, cameras_outside,
   door_bonus, score, shift}], "register_mode"}`. Then seam image alignment. With no captured rooms, it fails with "section without placement" as before.
   If scope.json is newer than building.ply, merge is not done (same as manual position).
-- Automatic placement without a floor plan (`merge.auto_place` on by default, `colmap/auto_place.py`): if there is no plan.json and no user layout.json, for each section:
+- Automatic placement without a floor plan (`merge.auto_place` on by default, `colmap/auto_place.py`): if there is no plan.json, for each section not read from layout.json (12-20: also next to hand-placed ones, which are then references to attach to, `auto_place.place(placed=, anchor=)`; only the project's first section gets its own `auto_frame`, the frame hand placements were made in):
   leveling (`pair_verify.level_rotation`) + camera-height scale (`scale_cue.measure_floor`, `register.route_free_camera_height`; if the floor is not visible, roughly from consecutive camera
   spacing = 0.08 m) + floor z = 0 + camera median x = y = 0 (`section_frame`). If walls.detect `planes.json` built from the same model has a `frame`, that is used (`auto_place.walls_frame`: scale refit to the detected floor plane; previously 14–17% too small). Applied even with a single section (source `auto_frame`, `single` if there is no model).
   From the second section on, in project.yaml order, attach to already placed sections (most recent first) with seam image alignment in "ends" mode (`seam_register.Opts(select="ends")`: does not trust the start placement,
@@ -131,8 +138,9 @@ Owners in parentheses: **A core·CLI, B space tools, C fill·merge, D GUI**. Bef
   (layout.json notes, report). Working folder `merged/auto_place/<B>__<A>/`. `layout.json sections.<section>`: `frame` `{"images", "scale_from", "scale",
   "cam_height_model"?}`, `ref`, `seam` (align_pair record), `tried`.
   Fixing an `auto_beside` section by hand without a plan (the GUI "Adjust position in the building" needs a plan): in `merged/layout.json` change that section's `matrix_4x4`
-  (section -> building, 4x4, z up; the last column is the x, y, z shift) — or its `input_matrix_4x4` if it has one, which is read first — set `"source": "manual"`, then
-  `indoorgs run <project> --rerun merge` (merge does not notice an edited layout.json by itself; link and later stages rerun after it). Seam image alignment then refines from there.
+  (section -> building, 4x4, z up; the last column is the x, y, z shift; an edited matrix_4x4 wins over `input_matrix_4x4`), set `"source": "manual"`, then
+  `indoorgs run <project>` (12-20: merge sees the edit; `--rerun merge` also works; link and later stages rerun after it). The section is kept exactly there (not refined by seam images or link): place it accurately, or add `"pin": false` to let seam image alignment refine a rough placement (within 3 m·20°).
+  Sections without a placement fail with the cause and the fix (`merge.unplaced_reason`); a failed merge puts the previous building.ply back (`base.restore_prev`).
 - merge manual position (GUI "Adjust position in the building", shown only with a floor plan): `sections/<section>/manual_offset.json` `{"version": 1, "dx", "dy", "yaw_deg", "pivot": [x, y]}`
   (floor plan coordinates, the GUI writes it rounded to 0.1 m·1°), if present, applies x' = R(yaw)(x - pivot) + pivot + (dx, dy) **after** the section transform (plan_align·layout.json) and **before**
   floor leveling and seam alignment (`merge.manual_matrix`). Not applied if all are 0. `layout.json sections.<section>.manual`, source gets `+manual`.
@@ -626,9 +634,11 @@ have coverage < `wall_min_cover` (including cells seen only by novel views, colo
 `fill.wall_floor_ceiling: true` (default): discs on fitted floor and ceiling planes too, with the same criteria (1.5 cm below/above the plane). The floor/ceiling hole backdrop (at plan height) is unchanged.
 
 ### link/ (written by link)
-- `link/link.json`: `{"version":1, "ref", "order", "gauge_fit", "sections": {section: {"matrix_4x4" (section → building, final), "start_matrix_4x4" (merge's layout.json), "vs_start": {scale, yaw_deg, dxy}, "fit", "images", "weak_init", "is_ref"}}, "contacts": [{a, b, xy, kind: door|cameras, tracks}], "reproj_px", "warnings" (qa link gate), "notes" (weak contacts etc., report only)}`. `init_align.json` has per section `attempts` [{tag: contacts|camera_contacts|broad, registered, fit, rejected}] and `used`
+- `link/link.json`: `{"version":1, "ref", "order", "gauge_fit", "sections": {section: {"matrix_4x4" (section → building, final), "start_matrix_4x4" (merge's layout.json), "vs_start": {scale, yaw_deg, dxy}, "fit", "images", "weak_init", "is_ref", "pinned"?}}, "contacts": [{a, b, xy, z?, kind: door|cameras, n, tracks}], "reproj_px", "warnings" (qa link gate), "notes" (weak contacts etc., report only)}`. `init_align.json` has per section `attempts` [{tag: contacts|camera_contacts|broad, registered, fit, rejected}] and `used`
 - `link/building/sparse/0`: images of all sections (`<section>__<image>`), building coordinates (the reference section refit to its start placement)
 - The rest (`db.db`, `img_all/`, `align_*`, `full/`, `contacts.json`, `init_align.json`) are working files for resuming. If the merge placement changes, they are moved to `link_prev_<time>` and it starts over.
+  `start.json` (12-20) `{"version": 2, "start": {section: matrix}, "models": {section: model_identity (image count + images.bin sha1)}, "pinned": [...]}`: a section registered again or pinned/unpinned also starts over (an older start.json, only matrices, is compared on the matrices).
+- Contacts (12-20): camera contacts need cameras within `contact_m` horizontally and 1.5 m in height (`sfm_link.MAX_DZ`; another floor is no contact) and carry `z`; cross-pair images near a contact are taken on the same floor. A group of close cameras longer than 2 x contact_m is cut into 2 x contact_m cells along its principal axes, one contact per cell at the medoid of its cameras (cells with < 25% of the largest join the nearest); smaller groups are one contact at their mean as before. A section left weak (start placement) after the first pass is tried once more against the sections placed after it (`retried`). A section with no contact at all is a note, not a warning (qa link gate).
 
 ### joint/ (written by joint)
 - `joint/data/`: `images/<section>__<image>` (hard links to section data_clean), `sparse/0` (link model; if absent, section models moved by the merge placement), `init.ply` (merged/parts moved per section by D = M_link·M_merge⁻¹, opacity logit ≤ joint.max_opacity_logit, Brush header)

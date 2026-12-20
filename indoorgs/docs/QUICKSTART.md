@@ -93,8 +93,8 @@ sections, each one is attached to an earlier one by matching photos near the sta
 **let consecutive captures overlap** (start the next video where the last one ended). A section that cannot be
 attached is put beside the others with a warning in `report.html`. To move it: with a floor plan, use **Adjust
 position in the building** in the web UI; without one, edit `merged/layout.json` (change that section's
-`matrix_4x4`: its last column is the x, y, z shift in metres; set `"source": "manual"`), then
-`indoorgs run D:/scan/my_building --rerun merge`.
+`matrix_4x4`: its last column is the x, y, z shift in metres; set `"source": "manual"`; it is then kept exactly
+there, add `"pin": false` to let seam image alignment refine a rough placement), then `indoorgs run D:/scan/my_building`.
 A floor plan (evacuation map photo, DXF, SVG) is optional and helps with look-alike corridors.
 
 `indoorgs init --images` sets `register: {matcher: exhaustive}` by itself for a folder of up to 300 photos (any order

@@ -48,7 +48,7 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 
 **도면 없이 (12-15, `merge.auto_place` 기본 켬)**: 구간마다 수평·바닥 z = 0·카메라 높이(기본 1.4 m, `register.route_free_camera_height`)로 크기를 맞추고,
 둘째 구간부터 앞 구간에 영상 처음·끝 부분 사진을 맞춰 붙임. 그래서 **다음 영상은 앞 영상이 끝난 곳에서 시작해 몇 m 겹치게** 찍으면 됨.
-못 붙은 구간은 옆에 두고 report 에 경고. 화면의 **Adjust position in the building**(건물 안 위치 손보기)은 도면이 있어야 나오므로, 도면이 없으면 `merged\layout.json` 에서 옮김: 그 구간 항목의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터, 대충이면 됨)를 고치고 `"source": "manual"` 로 바꾼 뒤 `indoorgs run <프로젝트> --rerun merge` (merge 는 수정을 스스로 알아채지 못함; link 와 뒤 단계는 그 뒤에 다시 돔). 실제 영상으로는 아직 시험 전 (합성 데이터만).
+못 붙은 구간은 옆에 두고 report 에 경고. 화면의 **Adjust position in the building**(건물 안 위치 손보기)은 도면이 있어야 나오므로, 도면이 없으면 `merged\layout.json` 에서 옮김: 그 구간 항목의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터)를 고치고 `"source": "manual"` 로 바꾼 뒤 `indoorgs run <프로젝트>` (merge 가 수정을 알아챔; link 와 뒤 단계는 그 뒤에 다시 돔). 그 자리에 그대로 두니, 대충 놓았으면 `"pin": false` 를 더해 이음부 사진 맞춤이 다듬게 함. 실제 영상으로는 아직 시험 전 (합성 데이터만).
 
 학습기 옵션 덧붙이기 (`train.extra_args`, 이름은 `--help` 로 확인한 것만): 예 `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — 같은 이름 기본 옵션(`--bg-mode=modulation`)은 빠지고 이게 씀.
 
@@ -265,7 +265,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   같은 사진을 가진 조각은 그 카메라로, 아니면 조각 사이 먼 짝 `register.self_bridge_pairs`(1500)개를 따로 매칭해 3D 점으로 잇되,
   시간상 붙은 사진이 공간에서도 붙어 있고 걸음 길이가 비슷한 가설만 받는다(`colmap/self_join.py`, 결과 `self_pass1/join.json`).
   합성 복도: 기본값은 255장 중 120장이 1 m 넘게 틀림(접힘). self 는 12-17 리뷰 수정 뒤 seed 0·1·2 모두 246·255·246장 등록·1 m 넘게 틀림 0
-  (전에 109장 틀리던 seed 0 포함, FABLE_QUEUE P14-1·P25). COLMAP 매퍼가 실행마다 조금 달라 결과가 흔들릴 수 있으니
+  (전에 109장 틀리던 seed 0 포함, 리뷰 P14-1·P25). COLMAP 매퍼가 실행마다 조금 달라 결과가 흔들릴 수 있으니
   diagnose·SuperSplat 으로 꼭 확인.
   **LingBot 자동 실행 (12-04, "Fast registration" 빠른 정합)**: LingBot 을 따로 설치해 두면(venv·클론·가중치, `experiments/lingbot/README.md` 3절) `register.mode: external` 만으로
   `poses` 단계(사진 뽑기 → 길 계산 → **poses** → 정합)가 LingBot 을 돌려 `sections\<구간>\external\lingbot` 에 쓰고 정합이 그것을 읽음.
@@ -277,7 +277,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
     lingbot_checkpoint: C:/3DGS/lingbot/checkpoints/base-streaming   # model_weights.pt + config.json
   register: {mode: external}
   ```
-  `indoorgs init` 이 기본 위치 `C:\3DGS\lingbot`·`~/lingbot`(또는 `--search` 폴더 아래 lingbot*)에서 찾아 채우고, `indoorgs check` 가 python·torch+CUDA·가중치·flashinfer 대체 모듈을 점검.
+  `indoorgs init` 이 기본 위치 `C:\3DGS\lingbot`·`C:\tools\lingbot`·`~/lingbot`(또는 `--search` 폴더 아래 lingbot*)에서 찾아 채우고, `indoorgs check` 가 python·torch+CUDA·가중치·flashinfer 대체 모듈을 점검.
   Windows 는 `--no-compile` + `experiments\lingbot\flashinfer_shim` 을 자동으로 씀. 1,100장: LingBot 약 5분 + 정합 약 40분 (RTX 5090, COLMAP 기본 약 3시간).
   **기본값은 여전히 `two_pass`** (라이선스·검증 남음). 직접 돌린 결과를 쓰려면 예전처럼 `external_poses`(그러면 poses 단계는 안 돎).
   다시 돌리기: `--rerun poses` (이전 출력은 `lingbot_prev_<시각>`). 시간 제한 `register.lingbot_timeout_min: 180`, 8 GB GPU 는 메모리가 모자랄 수 있음
@@ -373,7 +373,7 @@ merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
    - 막대의 **Adjust position** (또는 Layers 줄 `⋯`, 또는 구간 Properties 의 **Adjust position in the building**): 그 구간의 카메라 길(선)과 3D 결과의 벽 높이 점이 도면 위에 겹쳐 보임
    - 도면 위를 **끌면 옮기기**(0.1 m 단위), 동그라미 **손잡이를 끌면 돌리기**(1° 단위). **X (m)**·**Y (m)**·**Rotation (°)** 에 숫자로 넣어도 됨. 대충 맞추면 나머지는 자동 이음부 맞춤이 다듬음
    - **Save position** → `sections\<구간>\manual_offset.json`. 위 **Build** 를 누르면 합치기만 다시 함 (이전 `building.ply` 는 `building_prev_<시각>.ply`). **Reset** = 0, **Close** = 끝
-3. **도면이 없으면** **Adjust position in the building** 이 없음 (도면 위에서 움직이는 기능이라). "only put beside the others"(다른 구간 옆에만 놓임) 로 나온 구간은 `merged\layout.json` 에서 옮김: 그 구간의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터. 항목에 `input_matrix_4x4` 가 있으면 그것이 먼저 읽히니 그것을 고침)를 고치고 `"source": "manual"` 로 바꿔 저장한 뒤 `indoorgs run <프로젝트> --rerun merge`. 이음부 사진 맞춤이 거기서부터 다듬으니 대충 1 m 안이면 됨
+3. **도면이 없으면** **Adjust position in the building** 이 없음 (도면 위에서 움직이는 기능이라). "only put beside the others"(다른 구간 옆에만 놓임) 로 나온 구간은 `merged\layout.json` 에서 옮김: 그 구간의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터. 고친 `matrix_4x4` 가 `input_matrix_4x4` 보다 먼저)를 고치고 `"source": "manual"` 로 바꿔 저장한 뒤 `indoorgs run <프로젝트>` (merge 가 수정을 알아챔; `--rerun merge` 도 됨). 그 구간은 놓은 자리 그대로 둠(이음부 사진 맞춤·link 가 안 움직임)이니 정확히 놓을 것; 대충(1 m 안) 놓고 이음부 사진 맞춤이 다듬게 하려면 그 항목에 `"pin": false` 도 넣음. 나머지 자동 구간은 계속 자동으로 놓이고, 나중에 더한 구간도 거기에 붙거나 옆에 놓임. 그 구간을 나중에 다시 정합하면 merge 가 멈추고 배치를 확인하라고 함 (맞으면 항목을 고치거나 `"model_identity"` 를 지움)
 - 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity 등 3DGS 를 읽는 엔진에서
 
 ## 문제 해결

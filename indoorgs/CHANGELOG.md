@@ -5,6 +5,29 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Fixed: building assembly (merge / link, 12-20)
+- merged/layout.json: only hand placements (`"source": "manual"`) and user-written / older `layout.json*` entries
+  are read back. `auto_*`, `room_hint`, `floorplan*` and `single` entries are recomputed on every merge, also when
+  another section is placed by hand (before, one manual entry froze every other section as `layout.json` and an
+  `auto_beside` neighbour lost its warning and the qa placement gate). Hand-placed entries keep `"source": "manual"`.
+- Automatic placement without a plan also runs next to hand-placed sections (they are references to attach to; the
+  first section keeps its own frame): adding a section after a manual edit no longer fails with "need plan
+  registration". When a section still cannot be placed, the message names the cause and the fix.
+- A failed merge puts the previous `building.ply` back (it stayed in `building_prev_*`).
+- Each entry records `model_identity` (the section's registration model) and `written_sha1`. After `--rerun
+  register` an older `layout.json` entry is placed again automatically; a `manual` one fails until checked (any edit
+  of the entry, or deleting its `model_identity`, confirms it).
+- An edit of `matrix_4x4` wins over `input_matrix_4x4` (it was silently ignored); an edited layout.json makes merge
+  not done, so merge, link and joint rerun by themselves (link used to rerun on the edit with the old merge).
+- Hand-placed sections are kept where they are: no seam image alignment, link keeps them at the start placement
+  (their cameras in `link/building` too). `"pin": false` in the entry lets merge and link refine them as before.
+- link contacts: a long stretch of close cameras (L-shaped or fully shared corridor) gives one contact per 5 m on a
+  real camera position (its mean lay where no camera was: no cross pairs); small groups are unchanged. Cameras more
+  than 1.5 m apart in height (another floor) are no contact (link and merge seam image candidates). A section left
+  weak tries once more against the sections placed after it.
+- link `start.json` records each section's model identity and image count: a section registered again starts the
+  link work fresh (old work moved to `link_prev_*`). A section without any contact is a note, not a qa link failure.
+
 ### Fixed: training path (12-20)
 - A training whose evaluation or stats crashed is no longer moved to `_failed` and retrained: train writes
   `train_run.json` at launch and `stats.json` last; the next run finishes eval.json / stats.json only (also for an

@@ -84,6 +84,7 @@ class SectionInput:
     data: Path                        # folder with images/ and sparse/0
     start: np.ndarray                 # 4x4 section -> building start placement
     model: cm.Model | None = field(default=None, repr=False)
+    pinned: bool = False              # placed by hand (merged/layout.json source manual): kept at its start placement
 
     def load(self) -> "SectionInput":
         if self.model is None:
@@ -180,6 +181,11 @@ def move_model(m: cm.Model, M: np.ndarray) -> None:
 # ---------------------------------------------------------------- 1 contacts
 def _clusters(P: np.ndarray, radius: float) -> list[np.ndarray]:
     """Group 2D points: cells of size radius, connected through the 8 neighbouring cells."""
+    return [P[g] for g in _cluster_idx(P, radius)]
+
+
+def _cluster_idx(P: np.ndarray, radius: float) -> list[np.ndarray]:
+    """_clusters as row indices of P."""
     if not len(P):
         return []
     cell = np.floor(P / radius).astype(np.int64)
@@ -201,23 +207,74 @@ def _clusters(P: np.ndarray, radius: float) -> list[np.ndarray]:
                     if nb in members and nb not in seen:
                         seen.add(nb)
                         q.append(nb)
-        out.append(P[grp])
+        out.append(np.asarray(grp, np.int64))
+    return out
+
+
+MAX_DZ = 1.5        # cameras this much higher/lower are on another floor: not a contact (review 12-20)
+CHUNK_PTS = 400     # medoid of at most this many cameras per chunk
+
+
+def _medoid(P: np.ndarray) -> np.ndarray:
+    """The point of P with the smallest summed distance to the others (a real camera position)."""
+    Q = P if len(P) <= CHUNK_PTS else P[np.linspace(0, len(P) - 1, CHUNK_PTS).astype(int)]
+    d = np.sqrt(((Q[:, None, :2] - Q[None, :, :2]) ** 2).sum(-1)).sum(1)
+    return Q[int(np.argmin(d))]
+
+
+def contact_chunks(G: np.ndarray, contact_m: float) -> list[tuple[np.ndarray, int]]:
+    """[(contact point, cameras)] for one group of close cameras (N, 2 or 3). A group that fits in 2 x contact_m is one
+    contact at its mean (as before). A longer one (review 12-20: an L-shaped or fully shared corridor: its mean lay
+    where no camera was, so no cross pairs were made) is cut into 2 x contact_m cells along its principal axes, one
+    contact per cell at the medoid of its cameras."""
+    size = 2 * contact_m
+    xy = G[:, :2]
+    if float(np.ptp(xy, 0).max()) <= size:
+        return [(G.mean(0), len(G))]
+    c = xy.mean(0)
+    _, _, Vt = np.linalg.svd(xy - c, full_matrices=False)
+    uv = (xy - c) @ Vt.T
+    cell = np.floor((uv - uv.min(0)) / size).astype(np.int64)
+    keys = sorted({tuple(k) for k in cell})
+    masks = [(cell == k).all(1) for k in keys]
+    counts = np.array([int(m.sum()) for m in masks])
+    big = counts >= max(3, 0.25 * counts.max())          # slivers at the ends / corners join the nearest chunk
+    meds = [_medoid(G[m]) for m, b in zip(masks, big) if b]
+    k = counts[big].copy()
+    for m, b in zip(masks, big):
+        if not b:
+            c0 = G[m][:, :2].mean(0)
+            k[int(np.argmin([np.hypot(*(q[:2] - c0)) for q in meds]))] += int(m.sum())
+    return list(zip(meds, (int(x) for x in k)))
+
+
+def _clusters_3(P: np.ndarray, radius: float, max_dz: float) -> list[np.ndarray]:
+    """_clusters on x, y, each group split again into height bands (gaps over max_dz: floors)."""
+    out = []
+    for idx in _cluster_idx(P[:, :2], radius):
+        H = P[idx]
+        o = np.argsort(H[:, 2], kind="stable")
+        cut = np.flatnonzero(np.diff(H[o, 2]) > max_dz) + 1
+        out += [H[np.sort(part)] for part in np.split(o, cut)]
     return out
 
 
 def find_contacts(cams: dict[str, np.ndarray], contact_m: float, doors: list | None = None,
-                  max_pts: int = 4000) -> list[dict]:
+                  max_pts: int = 4000, max_dz: float = MAX_DZ) -> list[dict]:
     """cams: section -> (N, 3) camera centres in the start placement. Contacts between each pair of sections:
     plan doors that both sections' cameras come near (within 2 x contact_m), and groups of places where their
     cameras come within contact_m. [{a, b, xy, kind, n}]
     doors: (x, y) (any pair of sections) or {"xy": (x, y), "sides": [[sections in one room], [in the other]]}: the
     door is used only for a pair with one section on each side (final_v3: plan rooms not where the sections are ->
-    every pair got the same 4 corridor doors and room3 aligned -46 deg)."""
+    every pair got the same 4 corridor doors and room3 aligned -46 deg).
+    Cameras count as close only within max_dz in height too (another floor is not a contact); camera contacts get
+    "z" (their height) for near_images. A long group of close cameras gives several contacts (contact_chunks)."""
     names = list(cams)
     out = []
     sub = {}
     for n in names:
-        C = np.asarray(cams[n], float)[:, :2]
+        C = np.asarray(cams[n], float)
+        C = C[:, :3] if C.ndim == 2 and C.shape[1] >= 3 else np.c_[C.reshape(-1, 2), np.zeros(len(C))]
         sub[n] = C if len(C) <= max_pts else C[np.linspace(0, len(C) - 1, max_pts).astype(int)]
     for i, a in enumerate(names):
         for b in names[i + 1:]:
@@ -231,25 +288,27 @@ def find_contacts(cams: dict[str, np.ndarray], contact_m: float, doors: list | N
                     if not ((a in sa and b in sb) or (a in sb and b in sa)):
                         continue
                     d = d["xy"]
-                d = np.asarray(d, float)
-                da = np.min(np.hypot(*(A - d).T))
-                db_ = np.min(np.hypot(*(B - d).T))
+                d = np.asarray(d, float)[:2]
+                da = np.min(np.hypot(*(A[:, :2] - d).T))
+                db_ = np.min(np.hypot(*(B[:, :2] - d).T))
                 if da <= 2 * contact_m and db_ <= 2 * contact_m:
                     got.append({"a": a, "b": b, "xy": [round(float(d[0]), 3), round(float(d[1]), 3)], "kind": "door",
                                 "n": 0})
             near = []
-            for k in range(0, len(A), 512):          # A points within contact_m of any B camera
+            for k in range(0, len(A), 512):          # A points within contact_m of any B camera (same floor)
                 blk = A[k:k + 512]
-                dd = np.sqrt(((blk[:, None, :] - B[None, :, :]) ** 2).sum(-1)).min(1)
-                near.append(blk[dd <= contact_m])
-            near = np.concatenate(near) if near else np.zeros((0, 2))
+                dd = np.sqrt(((blk[:, None, :2] - B[None, :, :2]) ** 2).sum(-1))
+                dd[np.abs(blk[:, None, 2] - B[None, :, 2]) > max_dz] = np.inf
+                near.append(blk[dd.min(1) <= contact_m])
+            near = np.concatenate(near) if near else np.zeros((0, 3))
             if len(near):
-                for G in _clusters(near, 2 * contact_m):
-                    c = G.mean(0)
-                    if any(np.hypot(*(np.array(g["xy"]) - c)) <= 2 * contact_m for g in got):
-                        continue                      # same place as a plan door
-                    got.append({"a": a, "b": b, "xy": [round(float(c[0]), 3), round(float(c[1]), 3)],
-                                "kind": "cameras", "n": int(len(G))})
+                for G in _clusters_3(near, 2 * contact_m, max_dz):
+                    prior = list(got)                 # chunks of one group are not merged with each other
+                    for c, k in contact_chunks(G, contact_m):
+                        if any(np.hypot(*(np.array(g["xy"]) - c[:2])) <= 2 * contact_m for g in prior):
+                            continue                  # same place as a plan door (or an earlier chunk)
+                        got.append({"a": a, "b": b, "xy": [round(float(c[0]), 3), round(float(c[1]), 3)],
+                                    "z": round(float(c[2]), 3), "kind": "cameras", "n": int(k)})
             out += got
     return out
 
@@ -335,9 +394,12 @@ def time_pairs(names: list[str], neighbors: int) -> set[tuple[str, str]]:
     return out
 
 
-def near_images(P: dict[str, tuple[np.ndarray, np.ndarray]], xy, radius: float | None, max_n: int) -> list[str]:
-    """Images whose centre is within radius (None = all) of xy, thinned to max_n (one per 0.25 m x 8 headings)."""
-    names = [n for n in P if radius is None or np.hypot(P[n][1][0] - xy[0], P[n][1][1] - xy[1]) <= radius]
+def near_images(P: dict[str, tuple[np.ndarray, np.ndarray]], xy, radius: float | None, max_n: int,
+                z: float | None = None, max_dz: float = MAX_DZ) -> list[str]:
+    """Images whose centre is within radius (None = all) of xy (and within max_dz of height z when given: same
+    floor), thinned to max_n (one per 0.25 m x 8 headings)."""
+    names = [n for n in P if (radius is None or np.hypot(P[n][1][0] - xy[0], P[n][1][1] - xy[1]) <= radius)
+             and (z is None or abs(float(P[n][1][2]) - z) <= max_dz)]
     if not names:
         return []
     C = np.array([P[n][1] for n in names])
@@ -394,7 +456,7 @@ def _link(src: Path, dst: Path) -> None:
 
 # COLMAP 4.1+ (colmap.github.io/faq.html "Use the Caspar GPU bundle adjustment backend"): CERES (default) | CASPAR.
 # 4.2.1 option_manager.cc AddBundleAdjustmentOptions: enum CERES, CASPAR (upper case). A build without Caspar
-# accepts the option and then aborts (LOG(FATAL_THROW)) -> non-zero exit -> Ceres fallback. TODO(PC): exit code on Windows
+# accepts the option and then aborts (LOG(FATAL_THROW)) -> non-zero exit -> Ceres fallback. not verified on Windows yet (exit code)
 OPT_BA_BACKEND = "--BundleAdjustment.backend"
 CASPAR_CAMERAS = {"PINHOLE", "SIMPLE_RADIAL"}    # caspar_model_adapter.h (4.2.1); others are skipped silently
 TRI_ARGS = ["--refine_intrinsics", "0", "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0",
@@ -485,8 +547,8 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
             a, b = c["a"], c["b"]
             # trusted side = placed earlier in the order
             ta, tb = (a, b) if order.index(a) < order.index(b) else (b, a)
-            A = near_images(P0[ta], c["xy"], opts.door_radius, opts.max_cross_a)
-            B = near_images(P0[tb], c["xy"], opts.room_radius, opts.max_cross_b)
+            A = near_images(P0[ta], c["xy"], opts.door_radius, opts.max_cross_a, z=c.get("z"))
+            B = near_images(P0[tb], c["xy"], opts.room_radius, opts.max_cross_b, z=c.get("z"))
             pairs |= {tuple(sorted((bname(ta, x), bname(tb, y)))) for x in A for y in B}
             stat["cross"].append({**c, "trusted": ta, "images_a": len(A), "images_b": len(B)})
         for n in C["unreached"]:
@@ -524,9 +586,33 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         if n in IA:
             cur[n] = np.array(IA[n]["M"])
             continue
-        rec = _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log)
+        if S[n].pinned:         # placed by hand (review 12-20): kept where the user put it, a reference for others
+            rec = {"M": start[n].tolist(), "pinned": True, "vs_start": compare(start[n], start[n]),
+                   "contacts": sum(1 for c in C["contacts"] if n in (c["a"], c["b"]))}
+            log(f"{n} init: placed by hand (pinned), kept at its start placement")
+        else:
+            rec = _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log)
         IA[n] = rec
         cur[n] = np.array(rec["M"])
+        ip.write_text(json.dumps(IA, indent=1), encoding="utf-8")
+    # a section that found nothing to attach to among the sections before it tries once more against the ones
+    # placed after it (its contacts there were matched in step 3)
+    for n in order[1:]:
+        r = IA[n]
+        if not r.get("weak") or r.get("retried") or S[n].pinned:
+            continue
+        others = [x for x in order if x != n and x in cur and not IA.get(x, {}).get("weak")]
+        later = {x for x in others if order.index(x) > order.index(n)}
+        if not any({c["a"], c["b"]} & later and n in (c["a"], c["b"]) for c in C["contacts"]):
+            continue
+        rec = _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log,
+                         placed=others, retry=True)
+        if rec.get("weak"):
+            IA[n]["retried"] = True
+        else:
+            IA[n] = {**rec, "retried": True}
+            cur[n] = np.array(rec["M"])
+            log(f"{n}: attached on retry against the sections placed after it")
         ip.write_text(json.dumps(IA, indent=1), encoding="utf-8")
 
     # 5 full BA
@@ -654,24 +740,32 @@ def judge_fit(f: dict | None, M: np.ndarray | None, start: np.ndarray, opts: Lin
     return None
 
 
-def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log) -> dict:
+def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log,
+               placed: list[str] | None = None, retry: bool = False) -> dict:
     """Initial alignment of section n to the placed sections. Tries, in order, until one passes judge_fit:
-    all contacts -> camera contacts only (if plan doors were among them) -> broad pairs. Else start ("weak")."""
+    all contacts -> camera contacts only (if plan doors were among them) -> broad pairs. Else start ("weak").
+    placed: reference sections (default: those before n in order); retry: contacts only, work dirs retry_*."""
     db, img_all = work / "db.db", work / "img_all"
-    placed = [x for x in order[:order.index(n)] if x in cur]
+    if placed is None:
+        placed = [x for x in order[:order.index(n)] if x in cur]
     mine = [c for c in C["contacts"] if n in (c["a"], c["b"]) and (c["b"] if c["a"] == n else c["a"]) in placed]
     rec: dict = {"contacts": len(mine), "attempts": []}
     own = poses(S[n].model)
 
     def attempt(tag: str, contacts: list[dict] | None) -> tuple[np.ndarray | None, dict | None, int]:
-        w = work / f"align_{n}_{tag}"
+        w = work / f"{'retry_' if retry else ''}align_{n}_{tag}"
         if contacts:
             pts = np.array([c["xy"] for c in contacts])
+            zs = np.array([c.get("z", np.nan) for c in contacts], float)
             placed_poses = {s: poses(S[s].model, cur[s]) for s in placed}      # once, not per image
 
             def near(s, nm):
                 Cc = placed_poses[s].get(nm)
-                return Cc is not None and np.min(np.hypot(*(pts - Cc[1][:2]).T)) <= opts.fixed_radius
+                if Cc is None:
+                    return False
+                ok = np.hypot(*(pts - Cc[1][:2]).T) <= opts.fixed_radius
+                ok &= np.isnan(zs) | (np.abs(zs - Cc[1][2]) <= MAX_DZ)          # same floor as the contact
+                return bool(ok.any())
         else:
             def near(s, nm):
                 return True
@@ -723,7 +817,7 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
         cams_only = [c for c in mine if c.get("kind") != "door"]
         if cams_only and len(cams_only) < len(mine):
             plan.append(("camera_contacts", cams_only))
-    if opts.broad_fallback or not mine:
+    if (opts.broad_fallback or not mine) and not retry:
         plan.append(("broad", None))
     broad_matched = not mine            # unreached sections got broad pairs in step 3
     for tag, cts in plan:
@@ -763,13 +857,22 @@ def gauge_and_report(J: cm.Model, S: dict, start: dict, ref: str, IA: dict, C: d
         nm = [x for x in Jp if x.startswith(n + SEP)]
         if n == ref:
             Mf, ff = start[n], gfit
+        elif S[n].pinned:       # placed by hand: kept; its cameras in the building model put back where it says
+            Mf, ff = start[n], {"pinned": True}
+            Ps = poses(S[n].model, start[n])
+            for im in J.images.values():
+                if im.name.startswith(n + SEP):
+                    R, Cc = Ps[split_bname(im.name)[1]]
+                    im.q = plyio.mat_to_quat(R[None])[0]
+                    im.t = -R @ Cc
         else:
             Mf, ff = fit_sim3([own[split_bname(x)[1]][0] for x in nm], [own[split_bname(x)[1]][1] for x in nm],
                               [Jp[x][0] for x in nm], [Jp[x][1] for x in nm], rot_tol=2.0, pos_tol=0.10)
         rep["sections"][n] = {"matrix_4x4": [[round(float(v), 10) for v in r] for r in Mf],
                               "start_matrix_4x4": [[round(float(v), 10) for v in r] for r in start[n]],
                               "vs_start": compare(Mf, start[n]), "fit": ff, "images": len(nm),
-                              "weak_init": bool(IA.get(n, {}).get("weak", False)), "is_ref": n == ref}
+                              "weak_init": bool(IA.get(n, {}).get("weak", False)), "is_ref": n == ref,
+                              **({"pinned": True} if S[n].pinned else {})}
     # cross-section tracks near each contact (how strongly sections are tied)
     sec_of = {im.id: split_bname(im.name)[0] for im in J.images.values()}
     for c in rep["contacts"]:
@@ -780,6 +883,7 @@ def gauge_and_report(J: cm.Model, S: dict, start: dict, ref: str, IA: dict, C: d
         if len(ss) < 2:
             continue
         for c in rep["contacts"]:
-            if c["a"] in ss and c["b"] in ss and np.hypot(p.xyz[0] - c["xy"][0], p.xyz[1] - c["xy"][1]) <= 2.5:
+            if c["a"] in ss and c["b"] in ss and np.hypot(p.xyz[0] - c["xy"][0], p.xyz[1] - c["xy"][1]) <= 2.5 \
+                    and ("z" not in c or abs(p.xyz[2] - c["z"]) <= MAX_DZ + 0.5):
                 c["tracks"] += 1
     return rep

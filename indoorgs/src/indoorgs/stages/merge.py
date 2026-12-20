@@ -22,6 +22,10 @@ Section transform (model coordinates -> building coordinates, 4x4):
      map them with top-level "section_keys": {"<section>": "<key>"}. p_building = M[:3,:3] p + M[:3,3]
      (same formula as realign_layout.py).
      unity_fix_4x4 (a correction applied later in Unity coordinates) is not applied; noted in layout.json notes.
+   - merge's own result is read back only for hand placements ("source": "manual": pinned, not moved by seam images
+     or link unless "pin": false) and user/older entries; auto_*, room_hint, floorplan*, single are recomputed
+     (read_layout). model_identity / written_sha1 per entry: a re-registered section's old matrix is not reused
+     silently, an edited matrix_4x4 wins over input_matrix_4x4, and an edited layout.json makes merge not done.
 3. A single section gets the identity.
 Split (merge.split = trajectory, default, 2+ sections): each splat is kept only by the section whose registered camera
 centers are horizontally closer. Seams within split_band (0.5 m) of distance difference go to the section with more
@@ -72,6 +76,31 @@ ICP_MAX_PTS = 20000
 ICP_MIN_PTS = 200
 
 
+def section_identity(paths) -> dict | None:
+    """walls.model_identity of the section's training input model (data_clean, else data; cached)."""
+    from .walls import model_identity
+    src = paths.data_clean if (paths.data_clean / "sparse" / "0").exists() else paths.data
+    try:
+        return model_identity(src / "sparse" / "0")
+    except OSError:
+        return None
+
+
+def unplaced_reason(lost: list[str], has_plan: bool, auto_on: bool, no_model: list[str]) -> str:
+    """Why sections have no placement and what to do (review 12-20: the message did not say)."""
+    hand = ("or place it by hand: in merged/layout.json give it an entry {\"matrix_4x4\": [[..]], \"source\": "
+            "\"manual\"} (section -> building, last column = x, y, z shift in metres)")
+    if has_plan:
+        return ("not in floor plan coordinates and no captured room chosen. Fix: register it to the plan (plan.json "
+                "+ pose_prior_mapper), pick its room in the GUI (\"Which room is this video?\"), " + hand)
+    if not auto_on:
+        return "automatic placement is off (merge.auto_place: false). Fix: turn merge.auto_place on, " + hand
+    if no_model:
+        return (f"no registration model for automatic placement ({', '.join(no_model)}: sparse/0 missing). Fix: run "
+                "register for it, " + hand)
+    return "automatic placement found no model to start from. Fix: check register's result, " + hand
+
+
 def section_ply(project, sec, paths) -> Path:
     """Valid fine-tune result (train/<run>/finetune/splat_ft.ply) > fill/holes_backdrop.ply > newest training (_2, _3 ...):
     filled > cleaned > wall-snapped > splat.ply (checks settings, time and inputs, stages/finetune.section_ply)."""
@@ -79,8 +108,61 @@ def section_ply(project, sec, paths) -> Path:
     return pick(project, paths)
 
 
-def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], list[str]]:
-    """{section: 4x4}, notes. Format in the module docstring."""
+RECOMPUTED = ("auto_", "room_hint", "floorplan", "single")   # merge-made placements: worked out again on every run
+
+
+def _mat_sha1(M) -> str:
+    """Hash of a 4x4 as numbers (rounded to 1e-6, -0 = 0): reformatting the JSON does not change it."""
+    import hashlib
+    import json
+    a = np.round(np.asarray(M, float), 6) + 0.0
+    return hashlib.sha1(json.dumps(a.tolist()).encode()).hexdigest()[:16]
+
+
+def entry_sha1(e: dict) -> str:
+    """Hash of what a layout.json entry says about placement (source, pin, matrix_4x4, input_matrix_4x4). merge
+    stores it as written_sha1.entry; a different value later = the user edited the entry."""
+    import hashlib
+    parts = [str(e.get("source", "")), str(e.get("pin", "")), _mat_sha1(e["matrix_4x4"]) if "matrix_4x4" in e else "",
+             _mat_sha1(e["input_matrix_4x4"]) if e.get("input_matrix_4x4") else ""]
+    return hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
+
+
+def entry_kind(e: dict) -> str:
+    """"manual" (source manual*: placed by hand, kept where it is), "recompute" (auto_*, room_hint, floorplan*,
+    single: merge works it out again), else "layout" (read as start placement and refined: a user-written entry
+    without source, layout_v4, and older merges' "layout.json*")."""
+    src = str(e.get("source", ""))
+    if src.startswith("manual"):
+        return "manual"
+    if src.startswith(RECOMPUTED):
+        return "recompute"
+    return "layout"
+
+
+def edited_entries(d: dict) -> list[str]:
+    """Sections whose layout.json entry differs from what merge last wrote there (written_sha1.entry). Entries
+    without written_sha1 (older merges, user-written) are not counted."""
+    out = []
+    for n, e in ((d or {}).get("sections") or {}).items():
+        w = (e or {}).get("written_sha1") if isinstance(e, dict) else None
+        if isinstance(w, dict) and w.get("entry") and "matrix_4x4" in e:
+            try:
+                if entry_sha1(e) != w["entry"]:
+                    out.append(n)
+            except (ValueError, TypeError):
+                out.append(n)
+    return out
+
+
+def read_layout(path: Path, names: list[str], info: dict | None = None,
+                identity: dict | None = None) -> tuple[dict[str, np.ndarray], list[str]]:
+    """{section: 4x4}, notes. Format in the module docstring.
+    info: filled with {section: {"kind", "pinned", "edited"}} for the entries read.
+    identity: {section: current walls.model_identity or None}. An entry whose recorded model_identity differs (the
+    section was registered again since merge wrote it) no longer fits its model: a "layout" entry is dropped (placed
+    again automatically, note), a "manual" one raises ValueError unless the user touched it since (entry edited or its
+    model_identity deleted)."""
     d = schemas.read_json(path)
     notes = []
     if isinstance(d.get("sections"), dict):
@@ -96,28 +178,46 @@ def read_layout(path: Path, names: list[str]) -> tuple[dict[str, np.ndarray], li
     sc = d.get("scale") if fmt == "indoorgs" and isinstance(d.get("scale"), dict) else {}
     unscale = np.diag([1.0 / float(sc["factor"])] * 3 + [1.0]) \
         if sc.get("applied") and isinstance(sc.get("factor"), (int, float)) and sc["factor"] > 0 else None
-    # automatic (no-plan) placements are recomputed each time: registration, walls frame or scale may have changed
-    # (12-17: a rerun kept a 14% too small auto scale). auto_place only runs when no section is placed by hand, so
-    # with any hand-placed entry ("source": "manual" or anything not auto_/room_hint) the auto_* ones are kept too
-    def _auto(e):
-        return fmt == "indoorgs" and str(e.get("source", "")).startswith("auto_")
-    hand = any(not _auto(e) and not str(e.get("source", "")).startswith("room_hint")
-               for e in (table.get(keys[n]) for n in names) if isinstance(e, dict))
+    # review 12-20: only hand placements ("source": "manual") and user/older entries are read back. Automatic ones
+    # (auto_*, room_hint, floorplan*, single) are recomputed every run, also next to a hand-placed section
+    # (auto_place then attaches to it), so registration, walls frame or scale changes reach them
     for n in names:
         e = table.get(keys[n])
-        if e is None:
+        if not isinstance(e, dict):
             continue
-        if fmt == "indoorgs" and str(e.get("source", "")).startswith("room_hint"):
-            continue                          # room-hint placements are recomputed each time (captured room may change)
-        if _auto(e) and not hand:
+        kind = entry_kind(e) if fmt == "indoorgs" else "layout"
+        if kind == "recompute":
             continue
-        # re-reading the last merge result: start placement before manual position / auto alignment
-        # (else the final matrix, as before)
-        M = np.array(e.get("input_matrix_4x4") or e["matrix_4x4"], float)
-        if unscale is not None and not e.get("input_matrix_4x4"):
+        w = e.get("written_sha1") if isinstance(e.get("written_sha1"), dict) else {}
+        edited = bool(w.get("entry")) and entry_sha1(e) != w["entry"]
+        rec_id, cur = e.get("model_identity"), (identity or {}).get(n)
+        if rec_id and cur and rec_id != cur:
+            if kind == "layout":
+                notes.append(f"{n}: registration changed since merged/layout.json was written; placed again "
+                             "automatically (its old matrix was for the old model)")
+                continue
+            if not edited:
+                raise ValueError(
+                    f"{n}: placed by hand (\"source\": \"manual\"), but its registration model changed since "
+                    "(register was run again), so that matrix_4x4 was made for the old model. Check the placement "
+                    "against the new model: fix matrix_4x4 if needed and set \"source\" back to \"manual\" (any "
+                    "edit of the entry, or deleting its \"model_identity\", confirms it), or delete the entry to "
+                    "place the section automatically; then run merge again")
+        # start placement: input_matrix_4x4 (before manual position / auto alignment) unless the user edited
+        # matrix_4x4 since merge wrote it (review 12-20: an edit of matrix_4x4 was silently ignored)
+        mat_edited = bool(w.get("matrix")) and _mat_sha1(e["matrix_4x4"]) != w["matrix"]
+        use_input = bool(e.get("input_matrix_4x4")) and not mat_edited
+        M = np.array(e["input_matrix_4x4"] if use_input else e["matrix_4x4"], float)
+        if unscale is not None and not use_input:
             M = unscale @ M                   # (input_matrix_4x4 is from before the factor)
         plyio.similarity_parts(M)             # check it is a similarity (else ValueError)
         out[n] = M
+        if info is not None:
+            info[n] = {"kind": kind, "pinned": kind == "manual" and e.get("pin", True) is not False,
+                       "edited": edited, "matrix_edited": mat_edited}
+        if mat_edited and e.get("input_matrix_4x4"):
+            notes.append(f"{n}: matrix_4x4 edited since the last merge -> used as start placement "
+                         "(input_matrix_4x4 ignored)")
         if "unity_fix_4x4" in e:
             notes.append(f"{n}: unity_fix_4x4 not applied (correction applied separately in Unity coordinates)")
     notes.insert(0, f"input layout format: {fmt}")
@@ -696,6 +796,24 @@ def _seam_leaves_room(n: str, cams_start, lay: dict, M_new: np.ndarray, plan, mi
     return None
 
 
+MAX_DZ = 1.5      # cameras this much higher or lower are on another floor (not a seam, review 12-20)
+
+
+def close_cameras(A: np.ndarray, B: np.ndarray, dist: float, max_dz: float = MAX_DZ, k: int = 16) -> int:
+    """Number of B cameras with an A camera within dist horizontally and max_dz in height (building frame)."""
+    from scipy.spatial import cKDTree
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    if not len(A) or not len(B):
+        return 0
+    k = min(k, len(A))
+    d, j = cKDTree(A[:, :2]).query(B[:, :2], k=k, distance_upper_bound=dist)
+    d, j = d.reshape(len(B), k), j.reshape(len(B), k)
+    ok = np.isfinite(d) & (d < dist)
+    jj = np.where(ok, j, 0)
+    ok &= np.abs(A[jj, 2] - B[:, None, 2]) <= max_dz
+    return int(ok.any(1).sum())
+
+
 def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: Path,
                 log=lambda m: None) -> dict[str, tuple[str, np.ndarray]]:
     """Seam image alignment (module docstring, colmap/seam_register.py). For each later section, try up to two
@@ -703,7 +821,6 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
     the same plan door), most nearby cameras first.
     Returns {section: (reference section, S = section model -> reference model 4x4)}.
     Recorded in layout[n]["seam_image_align"]."""
-    from scipy.spatial import cKDTree
     mc = cfg.merge
     out: dict[str, tuple[str, np.ndarray]] = {}
     if not mc.seam_image_align or len(names) < 2:
@@ -729,11 +846,15 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
         if str(layout[n].get("source", "")).startswith("auto_images"):
             layout[n]["seam_image_align"] = {"applied": False, "reason": "already placed from images (auto_place)"}
             continue
+        if layout[n].get("pinned"):           # review 12-20: a hand placement was snapped up to 3 m / 20 deg away
+            layout[n]["seam_image_align"] = {"applied": False, "reason": "placed by hand (source manual; set "
+                                             "\"pin\": false in its layout.json entry to let merge refine it)"}
+            continue
         cand = []
         for m in names[:i]:
             if cams[m] is None:
                 continue
-            close = int((cKDTree(cams[m][:, :2]).query(cams[n][:, :2])[0] < opts.dist).sum())
+            close = close_cameras(cams[m], cams[n], opts.dist, MAX_DZ)
             if close or (near_door(cams[m]) & near_door(cams[n])):
                 cand.append((close, m))
         if not cand:
@@ -1958,9 +2079,13 @@ class Merge(Stage):
         another PLY (rerun train, cleanup or fill toggled), or its PLY newer than building.ply. None = up to date or
         unknown (layout.json from before it recorded source_ply)."""
         try:
-            lay = (schemas.read_json(ctx.project.layout_json) or {}).get("sections") or {}
+            d = schemas.read_json(ctx.project.layout_json) or {}
+            lay = d.get("sections") or {}
         except Exception:  # noqa: BLE001
             return None
+        ed = edited_entries(d)        # review 12-20: an edited layout.json left merge "done" (link used the edit)
+        if ed:
+            return f"merged/layout.json edited by hand ({', '.join(ed)})"
         secs = ctx.project.sections()
         if not lay or not all(isinstance(e, dict) and e.get("source_ply") for e in lay.values()):
             return None
@@ -1982,6 +2107,20 @@ class Merge(Stage):
         return [ctx.project.building_ply]
 
     def run(self, ctx: StageContext) -> StageResult:
+        from .base import Cancelled, restore_prev
+        moved: list[tuple[Path, Path]] = []
+        try:
+            res = self._run(ctx, moved)
+        except Cancelled:
+            raise
+        except Exception:
+            restore_prev(self, ctx, moved)
+            raise
+        if not res.ok:          # review 12-20: a failed merge left the project without its previous building.ply
+            restore_prev(self, ctx, moved)
+        return res
+
+    def _run(self, ctx: StageContext, moved: list) -> StageResult:
         pr = ctx.project
         secs = pr.sections()
         names = [s.name for s, _ in secs]
@@ -1993,6 +2132,8 @@ class Merge(Stage):
             from ..colmap.runner import move_aside
             old = move_aside(pr.building_ply, "prev")
             ctx.log(f"previous result {pr.building_ply.name} -> {old.name}")
+            if old is not None:
+                moved.append((pr.building_ply, old))
         source_plys = dict(plys)                          # what each section gave (plys[n] may be rewritten below)
         for n in names:                                   # NaN/inf splats (diverged training) -> finite copy
             plys[n] = finite_copy(plys[n], pr.merged / "finite", n, ctx.log)
@@ -2002,9 +2143,12 @@ class Merge(Stage):
         secmap = {s.name: (s, p) for s, p in secs}
         plan_any = schemas.load_plan(pr.plan_json) if pr.has_space else None
         layout_input = None
+        idents = {s.name: section_identity(p) for s, p in secs}
+        lay_info: dict[str, dict] = {}
         if pr.layout_json.exists():
             try:
-                user_layout, notes = read_layout(pr.layout_json, [n for n in names if n not in on_plan])
+                user_layout, notes = read_layout(pr.layout_json, [n for n in names if n not in on_plan], lay_info,
+                                                 idents)
                 user_layout, layout_input = convert_input_layout(pr, user_layout, plan_any, secmap, ctx.log)
             except (ValueError, KeyError) as e:
                 return StageResult(False, f"merged/layout.json read failed: {e}")
@@ -2045,7 +2189,13 @@ class Merge(Stage):
                 else:
                     layout[n] = {"matrix": np.eye(4), "source": "floorplan", "plan_align": why}
             elif n in user_layout:
-                layout[n] = {"matrix": user_layout[n], "source": "layout.json", "input": user_layout[n].copy()}
+                li = lay_info.get(n) or {}
+                layout[n] = {"matrix": user_layout[n], "input": user_layout[n].copy(),
+                             "source": "manual" if li.get("kind") == "manual" else "layout.json"}
+                if li.get("kind") == "manual":
+                    layout[n]["pinned"] = bool(li.get("pinned"))
+                    if not li.get("pinned"):
+                        layout[n]["pin"] = False
             elif len(names) == 1 and (plan_any is not None or not pr.cfg.merge.auto_place):
                 layout[n] = {"matrix": np.eye(4), "source": "single"}
             elif plan_any is not None and pr.cfg.merge.room_hint:
@@ -2053,12 +2203,21 @@ class Merge(Stage):
                 if M is not None:
                     layout[n] = {"matrix": M, "source": "room_hint", "room_hint": hrec}
         lost = [n for n in names if n not in layout]
-        if lost and plan_any is None and pr.cfg.merge.auto_place and not user_layout:
+        no_model = []
+        if lost and plan_any is None and pr.cfg.merge.auto_place:
+            # review 12-20: also next to hand-placed sections (they are references to attach to); before, any
+            # manual entry turned auto placement off and a new section failed with "need plan registration"
             from ..colmap import auto_place
             mc0 = pr.cfg.merge
             opts = seam_register.Opts(max_images=int(mc0.auto_place_images), min_images=int(mc0.seam_image_min),
                                       max_resid=float(mc0.seam_image_max_resid))
             srcs = {n: seam_register.section_source(n, secmap[n][1]) for n in lost}
+            no_model = [n for n in lost if srcs[n] is None]
+            refs = {}
+            for n in names:
+                if n in layout:
+                    src = seam_register.section_source(n, secmap[n][1])
+                    refs[n] = (layout[n]["matrix"], src)
             given = {}
             for n in lost:
                 g = _walls_frame(secmap[n][1], srcs.get(n))
@@ -2067,7 +2226,8 @@ class Merge(Stage):
             placed = auto_place.place(lost, srcs, pr.cfg.tools.colmap, pr.merged, opts,
                                       pr.cfg.register.route_free_camera_height, pr.cfg.register.extract_args,
                                       pr.cfg.register.match_args, ctx.log, given=given,
-                                      extents={n: _xyz_sample(plys[n]) for n in lost})
+                                      extents={n: _xyz_sample(plys[n]) for n in [*lost, *refs]},
+                                      placed=refs or None, anchor=names[0] if refs else None)
             for n, rec in placed.items():
                 layout[n] = rec
                 if rec.get("warning"):
@@ -2076,10 +2236,9 @@ class Merge(Stage):
                 layout[names[0]] = {"matrix": np.eye(4), "source": "single"}
             lost = [n for n in names if n not in layout]
         if lost:
-            return StageResult(False, f"sections without placement {lost}: need plan registration (plan.json + "
-                                      "pose_prior_mapper), per-section matrix_4x4 in merged/layout.json, a captured "
-                                      "room picked in the GUI (\"Which room is this video?\"), or (no plan) a "
-                                      "registration model for automatic placement (merge.auto_place)")
+            return StageResult(False, f"sections without placement {lost}: "
+                                      + unplaced_reason(lost, plan_any is not None, bool(pr.cfg.merge.auto_place),
+                                                        [n for n in lost if n in no_model]))
         # room scale from splat camera height (merge.room_scale_splats), before the manual position
         if pr.cfg.merge.room_scale_splats and on_plan and any(
                 layout[n].get("source") == "room_hint" for n in names):
@@ -2278,5 +2437,9 @@ class Merge(Stage):
                                   **{a: b for a, b in e.items() if a not in ("matrix", "source", "input")}}
             if e.get("input") is not None:      # next merge reads it as start placement (manual position not applied twice)
                 out["sections"][n]["input_matrix_4x4"] = [[round(float(v), 10) for v in row] for row in e["input"]]
+            o = out["sections"][n]
+            if idents.get(n):                   # review 12-20: a later --rerun register makes this matrix stale
+                o["model_identity"] = idents[n]
+            o["written_sha1"] = {"entry": entry_sha1(o), "matrix": _mat_sha1(o["matrix_4x4"])}
         schemas.write_json(pr.layout_json, out)
         return StageResult(True, f"{len(names)} sections, {res['count']:,} splats", [pr.building_ply, pr.layout_json])

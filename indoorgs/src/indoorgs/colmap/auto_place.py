@@ -87,21 +87,35 @@ def walls_frame(m: cmodel.Model, F: np.ndarray, m_per_unit: float | None = None)
 def _extent(M: np.ndarray, C: np.ndarray, X: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Placed bounds of the cameras C, widened to the bulk (1-99 %) of the section's splats X when given (review
     12-17: from the cameras alone a 5 m room walked in a 2 m loop was put 2 m beside the next and the two overlapped)."""
-    P = C @ M[:3, :3].T + M[:3, 3]
-    lo, hi = P.min(0), P.max(0)
+    P = np.asarray(C, float).reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
+    lo, hi = (P.min(0), P.max(0)) if len(P) else (np.full(3, np.inf), np.full(3, -np.inf))
     if X is not None and len(X):
         Q = np.quantile(X @ M[:3, :3].T + M[:3, 3], [0.01, 0.99], axis=0)
         lo, hi = np.minimum(lo, Q[0]), np.maximum(hi, Q[1])
     return lo, hi
 
 
+def _placed_cams(src) -> np.ndarray | None:
+    if src is None:
+        return None
+    try:
+        return seam_register.cam_table(cmodel.read_model(src.model_dir))[2]
+    except (FileNotFoundError, OSError, ValueError):
+        return None
+
+
 def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: seam_register.Opts,
           cam_height: float = 1.4, extract_args=(), match_args=(), log=lambda m: None,
-          given: dict | None = None, extents: dict | None = None) -> dict[str, dict]:
+          given: dict | None = None, extents: dict | None = None, placed: dict | None = None,
+          anchor: str | None = None) -> dict[str, dict]:
     """{name: {"matrix": 4x4, "source": "auto_images"|"auto_frame"|"auto_beside", ...}} for sections with a model.
     sources: {name: seam_register.Source | None}. given: {name: (4x4 frame, m_per_unit)} from walls.detect planes.json
     (same model) used instead of measuring the floor again. extents: {name: (N, 3) splat centres in model coords} so
-    sections put side by side do not overlap."""
+    sections put side by side do not overlap.
+    placed: {name: (4x4, seam_register.Source | None)} sections already placed (by hand or layout.json): references
+    to attach to (not returned). With placed, only `anchor` (the project's first section) gets its own frame
+    (auto_frame, it defines the building frame the hand placements were made in); the others attach or go beside."""
+    placed = {k: v for k, v in (placed or {}).items() if k not in names}
     out: dict[str, dict] = {}
     frames, cams = {}, {}
     for n in names:
@@ -125,19 +139,19 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         if n not in frames:
             continue
         M0, frec = frames[n]
-        if not out:
+        if (not out and not placed) or n == anchor:
             out[n] = {"matrix": M0, "source": "auto_frame", "frame": frec}
             continue
         tried = []
-        for ref in reversed(list(out)):
-            if out[ref]["source"] == "auto_beside":
-                continue
+        refs = [(k, v[0], v[1]) for k, v in placed.items() if v[1] is not None] + \
+            [(k, o["matrix"], sources[k]) for k, o in out.items() if o["source"] != "auto_beside"]
+        for ref, M_ref, src_ref in reversed(refs):
             guess = str(frec.get("scale_from", "")).startswith(("camera step", "none"))
-            S, rec = seam_register.align_pair(exe, sources[ref], sources[n], out[ref]["matrix"], M0,
+            S, rec = seam_register.align_pair(exe, src_ref, sources[n], M_ref, M0,
                                               root / WORK / f"{n}__{ref}", ends, log, extract_args, match_args,
                                               b_scale_guess=guess)
             if S is not None:
-                out[n] = {"matrix": out[ref]["matrix"] @ S, "source": "auto_images", "ref": ref, "frame": frec,
+                out[n] = {"matrix": M_ref @ S, "source": "auto_images", "ref": ref, "frame": frec,
                           "seam": rec}
                 log(f"{n}: attached to {ref} from images ({rec.get('inliers')} of {rec.get('registered_b')} images, "
                     f"resid {rec['resid_cm']['rms']} cm)")
@@ -146,7 +160,15 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             log(f"{n}: not attached to {ref}: {rec.get('reason')}")
         else:
             ex = extents or {}
-            hi = max(_extent(o["matrix"], cams[k], ex.get(k))[1][0] for k, o in out.items())
+            his = [_extent(o["matrix"], cams[k], ex.get(k))[1][0] for k, o in out.items()]
+            for k, (Mk, sk) in placed.items():
+                Ck = _placed_cams(sk)
+                if Ck is not None or ex.get(k) is not None:
+                    his.append(_extent(Mk, Ck if Ck is not None else np.zeros((0, 3)), ex.get(k))[1][0])
+            if not his:                          # nothing placed has a model or splats: keep its own frame
+                out[n] = {"matrix": M0, "source": "auto_frame", "frame": frec}
+                continue
+            hi = max(his)
             lo = _extent(M0, cams[n], ex.get(n))[0][0]
             M = M0.copy()
             M[0, 3] += hi + GAP - lo

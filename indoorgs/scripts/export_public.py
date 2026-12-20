@@ -40,12 +40,7 @@ INTERNAL = [r"\bFable\b", r"FABLE_QUEUE", r"REVIEW_LINGBOT", r"TODO\(PC\)"]
 # TEMPORARY (12-20): files another session was editing when --strict was added; their known hits are reported but do
 # not fail --strict. Remove an entry as soon as the file is fixed (paths in the research tree; "scan" = PERSONAL or
 # INTERNAL hit, "ref" = path to a file the export leaves out).
-TEMP_ALLOW = {
-    ("src/indoorgs/colmap/sfm_link.py", "scan"): "TODO(PC) note on the Windows exit code",
-    ("docs/USAGE.md", "scan"): "FABLE_QUEUE P14-1 citation",
-    ("CONTRACT.md", "ref"): "research layout and experiments/ citations",
-    ("CONTRACT_EN.md", "ref"): "research layout and tools/ citations",
-}
+TEMP_ALLOW: dict = {}
 # Markdown files that say, once, that the research paths they cite are not published: their references are listed
 # but do not fail --strict (code comments are covered by the same note in CONTRIBUTING.md)
 ACK = re.compile(r"not in the public repo|are not published|공개 저장소에는 없")
