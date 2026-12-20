@@ -31,9 +31,10 @@ def test_seam_mask_ignores_far_point():
     rng = np.random.default_rng(1)
     ref = rng.uniform(0, 10, (3000, 2))
     X = np.vstack([rng.uniform(0, 10, (2000, 2)), [[2e4, 2e4]]])
-    t = time.time()
+    t = time.perf_counter()
     m = _dilated_mask(X, ref, reach=1.0)
-    assert time.time() - t < 2
+    # a grid spanning the far point would take minutes and GBs; the real mask takes ms. Generous for slow CI runners
+    assert time.perf_counter() - t < 10
     assert m[:-1].all() and not m[-1]
 
 
@@ -45,9 +46,9 @@ def test_manhattan_angle_ignores_far_point():
     a = math.radians(20)
     xy = xy @ np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]).T
     xy = np.vstack([xy, [[1e7, 1e7]]])
-    t = time.time()
+    t = time.perf_counter()
     got = manhattan_angle(xy)
-    assert time.time() - t < 10
+    assert time.perf_counter() - t < 10
     assert min(abs(got - 20), abs(got - 20 - 90), abs(got - 20 + 90)) < 1.0
 
 

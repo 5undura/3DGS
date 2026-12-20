@@ -293,13 +293,15 @@ class SpaceModel:
     def set_door(self, did: str, width: float | None = None, height: float | None = None,
                  rooms: list[str] | None = None) -> str:
         d = self.door(did)
-        if width is not None:
-            d.width = float(width)
-        if height is not None:
-            d.height = float(height)
+        w = d.width if width is None else float(width)
+        h = d.height if height is None else float(height)
+        if not (w > 0 and h > 0):
+            raise ValueError("door width and height must be positive")
         if rooms is not None:
             for x in rooms:
-                self.room(x)
+                self.room(x)                     # check every room before changing anything
+        d.width, d.height = w, h
+        if rooms is not None:
             d.rooms = list(rooms)
         return did
 

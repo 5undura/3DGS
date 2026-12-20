@@ -66,9 +66,12 @@ class SectionPaths:
 
     def latest_train_run(self, trainer: str, preset: str) -> Path:
         """Latest training folder (shared by fill, merge, report, train): highest number with splat.ply.
+        A run with a launch record (train_run.json, 12-20) also needs stats.json, which train writes last: one that
+        crashed before it is not finished. Runs of earlier versions have no record and count as before.
         Else the highest-numbered folder (unfinished); else the default folder (may not exist yet)."""
         runs = self.train_runs(trainer, preset)
-        done = [d for _, d in runs if (d / "splat.ply").exists()]
+        done = [d for _, d in runs if (d / "splat.ply").exists()
+                and ((d / "stats.json").exists() or not (d / "train_run.json").exists())]
         if done:
             return done[-1]
         return runs[-1][1] if runs else self.train_run(trainer, preset)

@@ -32,14 +32,25 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[all,dev]"
+      # ffmpeg/ffprobe: tests/test_z_front.py writes VFR and HDR test videos with it (skipped without it)
+      - name: ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      - name: ffmpeg (Windows, when the runner image has none)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y --no-progress }
       - name: pycolmap (full entry only)
         if: matrix.full
         run: python -m pip install pycolmap
       - run: python -m pytest -q -rs --junitxml=junit.xml -m "${{ matrix.full && 'slow or not slow' || 'not slow' }}"
-      # skips: pycolmap 4 (not on the full entry), tomllib 1 on 3.10, symlink/POSIX-only 2-3 on Windows.
-      # min passed: 1166 pass on the full entry, 1157 without the slow tests (Linux, 12-19); margin for merged tests
+      # skips: pycolmap 4 (not on the full entry), tomllib 1 on 3.10, POSIX/Linux-only 4-5 on Windows (ffmpeg is
+      # installed above, so its 2 tests run).
+      # min passed: 1332 pass on the full entry, 1318 without the slow tests (Linux, 12-20); the minimums are
+      # about 20 below that. MAINTAINERS: when you add tests, raise both numbers to ~20 below the new counts
+      # (python -m pytest -q -m "not slow" | tail -1), or a dependency silently dropping a file goes unnoticed.
       - name: skipped tests stay under the cap
-        run: python scripts/skip_cap.py junit.xml 10 ${{ matrix.full && 1130 || 1120 }}
+        run: python scripts/skip_cap.py junit.xml ${{ matrix.full && 3 || 10 }} ${{ matrix.full && 1312 || 1298 }}
 
   public-copy:
     # the renamed public copy (scripts/export_public.py): installs and passes its own tests
@@ -59,7 +70,7 @@ jobs:
         run: python -m pytest -q -rs -m "not slow" --junitxml=junit.xml
       - name: skipped tests stay under the cap (same numbers as the public workflow)
         working-directory: ${{ runner.temp }}/pub
-        run: python scripts/skip_cap.py junit.xml 14 1110
+        run: python scripts/skip_cap.py junit.xml 14 1290
 
   wheel:
     # a wheel installed in a fresh venv (not editable): command, init, GUI page and bundled three.js from package data
@@ -83,3 +94,45 @@ jobs:
           cp scripts/wheel_smoke.py "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           PATH="$RUNNER_TEMP/v/bin:$PATH" "$RUNNER_TEMP/v/bin/python" wheel_smoke.py
+
+  windows-scripts:
+    # the Windows double-click files run for real (other tests only read their text). `< NUL` answers their `pause`
+    # (they have no other prompt on these paths), so nothing waits for a key. Then the wheel smoke test on Windows.
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: indoorgs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install.bat makes .venv and installs IndoorGS into it
+        shell: cmd
+        run: call windows\install.bat < NUL
+      - name: the installed command runs
+        shell: cmd
+        run: .venv\Scripts\indoorgs.exe --version
+      - name: IndoorGS.bat refuses a folder without project.yaml (exit 1, its message)
+        shell: cmd
+        run: |
+          call windows\IndoorGS.bat "%RUNNER_TEMP%\no_project" < NUL > "%RUNNER_TEMP%\bat.txt" 2>&1
+          set CODE=%ERRORLEVEL%
+          type "%RUNNER_TEMP%\bat.txt"
+          if not "%CODE%"=="1" exit /b 1
+          findstr /c:"project.yaml not found" "%RUNNER_TEMP%\bat.txt"
+      - name: wheel in a fresh venv, smoke test from outside the source tree
+        shell: pwsh
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir "$env:RUNNER_TEMP\dist" .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m venv "$env:RUNNER_TEMP\v"
+          $whl = (Get-ChildItem "$env:RUNNER_TEMP\dist\*.whl").FullName
+          & "$env:RUNNER_TEMP\v\Scripts\python.exe" -m pip install "$whl[gui]" httpx
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item scripts\wheel_smoke.py $env:RUNNER_TEMP
+          Set-Location $env:RUNNER_TEMP
+          $env:PATH = "$env:RUNNER_TEMP\v\Scripts;$env:PATH"
+          & "$env:RUNNER_TEMP\v\Scripts\python.exe" wheel_smoke.py
+          exit $LASTEXITCODE

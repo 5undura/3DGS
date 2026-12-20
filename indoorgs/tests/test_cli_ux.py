@@ -133,7 +133,7 @@ def test_estimate_never_negative(tmp_path):
 
 
 def test_real_video_is_readable(tmp_path):
-    from test_a_extract import make_video
+    from a_fixtures import make_video
     make_video(tmp_path / "ok.avi", n=5)
     assert videoprobe.frame_count(tmp_path / "ok.avi") == 5
 

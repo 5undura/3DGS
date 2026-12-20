@@ -6,18 +6,20 @@ import json
 import numpy as np
 import pytest
 
-from a_fixtures import make_model
+from a_fixtures import done_until_train as _done_until_train, fake_brush as _fake_brush, make_model, \
+    train_setup as setup
 from indoorgs import schemas
 from indoorgs.colmap import model as cm
 from indoorgs.stages import register
 from indoorgs.stages.base import Cancelled, StageResult, run_all
 from indoorgs.stages.walls import model_identity
-from test_a_train import setup
-from test_f_rerun import _done_until_train, _fake_brush
 
 
-def test_cut_off_register_rerun_does_not_keep_old_training(tmp_path, monkeypatch):
-    """1 [high]: --rerun register cancelled, then a plain run -> diagnose and train ran on the old registration."""
+@pytest.mark.parametrize("real_diagnose", [False, True])
+def test_cut_off_register_rerun_does_not_keep_old_training(tmp_path, monkeypatch, real_diagnose):
+    """1 [high]: --rerun register cancelled, then a plain run -> diagnose and train ran on the old registration.
+    Register.run is replaced (cancel, then a new model written as COLMAP would). Diagnose.run is replaced by a stand-in
+    that only copies data -> data_clean (real_diagnose False) or is the real stage (True)."""
     p, ctx, _ = setup(tmp_path)
     _done_until_train(ctx)
     d = schemas.read_json(ctx.paths.diagnose)
@@ -33,6 +35,9 @@ def test_cut_off_register_rerun_does_not_keep_old_training(tmp_path, monkeypatch
         if mode["v"] == "cancel":
             raise Cancelled
         cm.write_model(make_model(10, start=(100.0, 50.0, 1.4)), c.paths.data / "sparse" / "0")
+        if real_diagnose and not (c.paths.data / "images").is_dir():     # undistorted images, as image_undistorter
+            import shutil
+            shutil.copytree(c.paths.data_clean / "images", c.paths.data / "images")
         return StageResult(True, "new registration")
     monkeypatch.setattr(register.Register, "run", fake_register)
     from indoorgs.stages import diagnose
@@ -48,7 +53,8 @@ def test_cut_off_register_rerun_does_not_keep_old_training(tmp_path, monkeypatch
         schemas.write_json(c.paths.diagnose, {"version": 1, "excluded": [],
                                               "input_model": model_identity(c.paths.data_model)})
         return StageResult(True, "diagnosed")
-    monkeypatch.setattr(diagnose.Diagnose, "run", fake_diagnose)
+    if not real_diagnose:
+        monkeypatch.setattr(diagnose.Diagnose, "run", fake_diagnose)
     assert not run_all(p, until="train", echo=None, rerun="register")
     mode["v"] = "ok"
     lines = []

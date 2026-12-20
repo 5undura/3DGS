@@ -49,3 +49,15 @@ def verify(tool: str, path: str | Path | None) -> tuple[str, str]:
     return "different", (f"{tool}: SHA256 {h[:16]}… of {f.name} is not a pinned build (docs/TOOLS_PIN.md). Fine for "
                          "a newer or self-built tool (Linux builds are not pinned); otherwise download it again from "
                          "the release page")
+
+
+def pinned_version(tool: str) -> str:
+    """Version number of the pinned build of tool ("0.3.0" for brush), from the PINS descriptions; "" if not pinned.
+    Train logs a warning when the detected version differs (the hash check stays in check --verify)."""
+    import re
+    for name, desc in PINS.values():
+        if name == tool:
+            m = re.search(r"\b(\d+\.\d+(?:\.\d+)*)\b", desc)
+            if m:
+                return m.group(1)
+    return ""

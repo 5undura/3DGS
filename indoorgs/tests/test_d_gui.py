@@ -200,8 +200,9 @@ def test_run_in_background(client, proj):
         if not s["running"]:
             break
         time.sleep(0.05)
-    assert s["ok"] is False                             # extract is still a stub or the video is fake
-    assert any("extract" in line for line in s["lines"])
+    assert not s["running"], s                         # finished within the polling time
+    assert s["ok"] is False and s["finished"]           # the video is fake (1 KB of bytes)
+    assert any("extract: failed" in line and "cannot open video" in line for line in s["lines"]), s["lines"]
     assert client.post("/api/run", json={"section": "nope"}).status_code == 404
     assert client.post("/api/run", json={"until": "zzz"}).status_code == 400
 

@@ -281,7 +281,7 @@ def _stranger_run(tmp_path, monkeypatch, photos: bool):
         _photos(root / "photos", n=25, portrait=0)
         sec = "  - name: room\n    images: photos\n"
     else:
-        from test_a_extract import make_video
+        from a_fixtures import make_video
         make_video(root / "walk.mp4")
         sec = "  - name: room\n    video: walk.mp4\n"
     y = (root / "project.yaml").read_text(encoding="utf-8")
@@ -304,7 +304,7 @@ def _stranger_run(tmp_path, monkeypatch, photos: bool):
             return ToolResult(0, [" ".join(b.required_options + b.finetune_options)])
         ep = Path(arg(cmd, "--export-path"))
         ep.mkdir(parents=True, exist_ok=True)
-        write_brush_ply(ep / "export_5000.ply", 200)
+        write_brush_ply(ep / f"export_{arg(cmd, '--total-steps')}.ply", 200)   # the requested iteration count
         return 0
     fake = FakeRunner(h)
     fake.key = lambda cmd: "brush" if "brush" in str(cmd[0]) else (cmd[1] if len(cmd) > 1 else cmd[0])

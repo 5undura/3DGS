@@ -168,6 +168,7 @@ def project_without_x0_wall(tmp_path):
     return pr, paths, int(keep.sum())
 
 
+@pytest.mark.slow    # 5-10 s (plan photo detection / fill backdrop on a synthetic room); CI runs it on the full entry
 def test_fill_stage_fitted_walls(tmp_path):
     pr, paths, n_train = project_without_x0_wall(tmp_path)
     write_planes(paths, {})
@@ -184,6 +185,7 @@ def test_fill_stage_fitted_walls(tmp_path):
     assert ((add["z"] < 0.05) & (np.abs(add["x"] - 1.0) < 0.6)).any()
 
 
+@pytest.mark.slow    # 5-10 s (plan photo detection / fill backdrop on a synthetic room); CI runs it on the full entry
 def test_fill_stage_fitted_skips_unfitted_and_stale_planes(tmp_path):
     pr, paths, n_train = project_without_x0_wall(tmp_path)
     write_planes(paths, {"r:w3": "plan"})                                # x0 wall not fitted -> nothing laid

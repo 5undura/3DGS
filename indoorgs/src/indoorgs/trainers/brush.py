@@ -53,6 +53,11 @@ class Brush(TrainerAdapter):
     finetune_options = [OPT_START_ITER, OPT_LR_MEAN, OPT_LR_MEAN_END, OPT_LR_SCALE, OPT_LR_SCALE_END,
                         OPT_GROWTH_STOP, OPT_REFINE_EVERY]
     finetune_unsupported = ""
+    iters_option = "--total-steps"
+    interval_options = ["--export-every", "--eval-every"]   # both set to the iteration count in command()
+    cap_option = "--max-splats"
+    width_option = "--max-resolution"
+    finetune_passthrough = ["--sh-degree", "--max-resolution"]   # finetune_command uses both
 
     def presets(self) -> dict[str, Preset]:
         return {
@@ -72,7 +77,7 @@ class Brush(TrainerAdapter):
                 eval_split: bool = True) -> list[str]:
         return [exe, str(data_dir),
                 "--max-splats", str(self.clamp_cap(preset, gpu)), "--sh-degree", str(preset.sh),
-                "--max-resolution", str(preset.width), "--total-steps", str(preset.iters),
+                "--max-resolution", str(self.clamp_width(preset, gpu)), "--total-steps", str(preset.iters),
                 "--export-every", str(preset.iters), "--export-path", str(out_dir),
                 *self.eval_args(preset.iters, eval_split), *preset.extra]
 

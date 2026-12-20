@@ -146,6 +146,7 @@ def test_auto_corners_finds_tilted_sign():
     assert auto_corners(np.full((300, 300, 3), 128, np.uint8)) is None
 
 
+@pytest.mark.slow    # 5-10 s (plan photo detection / fill backdrop on a synthetic room); CI runs it on the full entry
 def test_import_auto_corners_option(client, proj):
     """Floor plan image pasted obliquely like a wall photo -> auto_corners rectifies it and finds the room."""
     plan = draw_plan()

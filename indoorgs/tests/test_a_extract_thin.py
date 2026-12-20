@@ -10,7 +10,7 @@ from indoorgs.project import Project
 from indoorgs.stages.base import StageContext
 from indoorgs.stages.extract import Extract, PickArgs, pick_frames, thin_candidates
 
-from test_a_extract import make_video
+from a_fixtures import make_video
 
 
 def _cands(n=3000, fps=30.0, step=2, seed=0):

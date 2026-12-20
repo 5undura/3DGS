@@ -6,20 +6,7 @@ import numpy as np
 from indoorgs.project import Project
 from indoorgs.stages.base import StageContext
 from indoorgs.stages.extract import Extract, PickArgs, pick_frames
-
-
-def make_video(path, n=60, fps=10.0, size=(160, 120)):
-    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, size)
-    assert w.isOpened()
-    rng = np.random.default_rng(1)
-    base = (rng.random((size[1] * 2, size[0] * 4)) * 255).astype(np.uint8)
-    for i in range(n):
-        x = i * 4                                    # pattern moving sideways
-        fr = cv2.cvtColor(base[:size[1], x:x + size[0]].copy(), cv2.COLOR_GRAY2BGR)
-        if i == 30:
-            fr = cv2.GaussianBlur(fr, (15, 15), 5)   # blurred frame
-        w.write(fr)
-    w.release()
+from a_fixtures import make_video
 
 
 def test_pick_frames(tmp_path):

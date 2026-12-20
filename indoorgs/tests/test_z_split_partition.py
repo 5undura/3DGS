@@ -61,3 +61,41 @@ def test_widest_axis_uses_placed_scale(monkeypatch):
     M = np.diag([2.0, 2.0, 2.0, 1.0])
     ax = merge.widest_xy_axis("x.ply", M, 2.0)
     assert np.allclose(np.abs(ax), [[0.4, 0.0], [0.0, 0.8]])
+
+
+def test_split_partition_wrapper_on_two_plys(tmp_path):
+    """merge.split_partition itself (PLY files, layout matrices, masks, notes): the room's copy of the corridor floor
+    is dropped, each section keeps its own floor and walls, and an existing mask is ANDed in."""
+    from types import SimpleNamespace
+
+    from indoorgs import plyio
+    pts, _, cams = _scene()
+    names, plys, layout = ["corridor", "room"], {}, {}
+    for n in names:
+        P = pts[n]
+        ply = plyio.make(len(P), plyio.brush_names(0))
+        d = ply.data
+        d["x"], d["y"], d["z"] = P[:, 0], P[:, 1], P[:, 2]
+        d["opacity"] = 5.0                                          # opaque
+        for k in ("scale_0", "scale_1", "scale_2"):
+            d[k] = np.log(0.005)                                    # tiny splats: no reach across a wall
+        d["rot_0"] = 1.0
+        plys[n] = plyio.write(tmp_path / f"{n}.ply", ply)
+        layout[n] = {"matrix": np.eye(4).tolist()}
+    cam_list = [(np.c_[cams[n], np.full(len(cams[n]), 1.4)],) for n in names]
+    pre = np.ones(len(pts["corridor"]), bool)
+    pre[:10] = False                                                 # an earlier step already dropped 10 rows
+    masks, notes, logs = {"corridor": pre}, [], []
+    merge.split_partition(names, plys, layout, cam_list, masks, SimpleNamespace(), notes, logs.append)
+    room = pts["room"]
+    assert not masks["room"][room[:, 0] < 3.9].any()                # its view of the corridor floor is gone
+    assert masks["room"][(room[:, 0] > 4.3) & (room[:, 0] < 6.9)].mean() > 0.99
+    assert not masks["corridor"][:10].any() and masks["corridor"][10:].mean() > 0.99
+    for n in names:
+        s = layout[n]["split"]
+        assert s["applied"] and s["mode"] == "partition" and s["sigma"] == 2.0
+        assert s["kept"] == int(masks[n].sum()) and s["kept"] + s["dropped"] == len(pts[n])
+    assert layout["room"]["split"]["dropped"] >= int((room[:, 0] < 3.9).sum())
+    assert [m.split(":")[0] for m in notes] == names and all("partition split kept" in m for m in notes)
+    assert set(notes) <= set(logs) and any(m.startswith("partition: owner map") for m in logs)
+    assert "dropped 10,000" in notes[1]                             # the room's 125 x 80 corridor floor copy

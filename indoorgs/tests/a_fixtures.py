@@ -150,3 +150,79 @@ def colmap_handlers(n_images=30, teleport_at=None, start=(0.0, 0.0, 1.4)):
 
     return {"feature_extractor": feat, "mapper": mapper, "pose_prior_mapper": mapper,
             "image_undistorter": undist}
+
+
+# ---------------- helpers shared by several test modules (were imported from other test_*.py files) ----------------
+def ctx_of(root):
+    """StageContext of the first section of the project at root, and the list its log lines go to."""
+    from indoorgs.project import Project
+    from indoorgs.stages.base import StageContext
+    p = Project(root)
+    sec, paths = p.sections()[0]
+    logs = []
+    return StageContext(p, sec, paths, logs.append), logs
+
+
+def make_video(path, n=60, fps=10.0, size=(160, 120)):
+    """MJPG video of a pattern moving sideways; frame 30 is blurred."""
+    import cv2
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, size)
+    assert w.isOpened()
+    rng = np.random.default_rng(1)
+    base = (rng.random((size[1] * 2, size[0] * 4)) * 255).astype(np.uint8)
+    for i in range(n):
+        x = i * 4                                    # pattern moving sideways
+        fr = cv2.cvtColor(base[:size[1], x:x + size[0]].copy(), cv2.COLOR_GRAY2BGR)
+        if i == 30:
+            fr = cv2.GaussianBlur(fr, (15, 15), 5)   # blurred frame
+        w.write(fr)
+    w.release()
+
+
+def brush_help() -> str:
+    """--help text a fake Brush prints: every option the Brush trainer requires (same as test_a_train.BRUSH_HELP)."""
+    from indoorgs.trainers import REGISTRY
+    return " ".join(REGISTRY["brush"].required_options) + " brush 0.3.0"
+
+
+def train_setup(tmp_path, preset="fast", eval_split=True):
+    """Project ready for the train stage (copy of test_a_train.setup): data_clean model of 10 images + JPEGs."""
+    import cv2
+    from indoorgs.project import Project
+    from indoorgs.stages.base import StageContext
+    root = make_project(tmp_path / "p", extra_yaml=f"train: {{trainer: brush, preset: {preset}, "
+                                                   f"eval_split: {str(eval_split).lower()}}}\n")
+    p = Project(root)
+    sec, paths = p.sections()[0]
+    cm.write_model(make_model(10), paths.data_clean / "sparse" / "0")
+    img = np.dstack([np.tile(np.linspace(0, 255, 64), (48, 1))] * 3).astype(np.uint8)   # smooth image (little JPEG loss)
+    (paths.data_clean / "images").mkdir()
+    for i in range(10):
+        cv2.imencode(".jpg", img)[1].tofile(str(paths.data_clean / "images" / f"f_{i + 1:05d}_{i * 10:06d}.jpg"))
+    return p, StageContext(p, sec, paths, lambda m: None), img
+
+
+def done_until_train(ctx):
+    """Mark register and diagnose done (data model = data_clean model, nothing excluded)."""
+    import json
+    ps = ctx.paths
+    cm.write_model(cm.read_model(ps.data_clean / "sparse" / "0"), ps.data / "sparse" / "0")
+    ps.diagnose.write_text(json.dumps({"version": 1, "excluded": []}), encoding="utf-8")
+
+
+def fake_brush(monkeypatch, steps):
+    """runner.run -> a fake Brush that writes a PLY per run and appends the output folder name to steps."""
+    from indoorgs.colmap import runner
+
+    def brush(cmd):
+        if "--help" in cmd:
+            return ToolResult(0, [brush_help()])
+        out = Path(arg(cmd, "--export-path"))
+        steps.append(out.name)
+        write_brush_ply(out / "export_5000.ply", 10 + len(steps), opacity_logit=2.0)
+        return 0
+    fake = FakeRunner()
+    fake.key = lambda cmd: "brush"
+    fake.handlers = {"brush": brush}
+    monkeypatch.setattr(runner, "run", fake)
+    return fake

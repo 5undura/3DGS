@@ -87,8 +87,11 @@ def in_plan_coords(ctx: StageContext) -> bool:
 def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: schemas.Plan | None,
               holes_only: bool = True, log=lambda m: None, step: int = VIEW_STEP,
               thr: float = COVER_THR, rmul: float = RADIUS_MUL, wall_planes: list | None = None,
-              wall_ids=None, wall_opts: dict | None = None) -> tuple[plyio.GaussianPly, dict]:
+              wall_ids=None, wall_opts: dict | None = None,
+              exclude: set[str] | None = None) -> tuple[plyio.GaussianPly, dict]:
     """Training PLY + COLMAP model (+ floor plan) -> (merged PLY, info).
+    exclude: image names not used for colours (the training's held-out eval images, so the backdrop does not carry
+    their colours into the scene the PSNR is measured on; geometry still uses every camera).
     If wall_planes is given (fill.walls = fitted), the old wall backdrop is dropped (holes_only ignored) and
     wall_backdrop.wall_backdrop discs are added behind the wall_ids walls. wall_planes = all planes for occlusion
     tests (model coords)."""
@@ -106,25 +109,54 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
         down = np.array([im["R"].T @ [0, 1, 0] for im in ims])
         sm = bd.samples_from_points(C, down, pts["xyz"], pts["err"], log=log)
     log(f"backdrop samples {len(sm.P):,} (mode {sm.info['mode']})")
-    col = bd.colorize(sm, ims, cams[ims[0]["cam"]], image_dir, step, log, cams=cams)
+    ims_col = [im for im in ims if im["name"] not in exclude] if exclude else ims
+    if exclude and not ims_col:
+        log("warning: every image is an eval image; colouring the backdrop from all of them")
+        ims_col = ims
+    col = bd.colorize(sm, ims_col, cams[ims_col[0]["cam"]], image_dir, step, log, cams=cams)
     back = bd.to_splats(sm, col, train.names)
     fitted = wall_planes is not None
     hole = bd.hole_mask(train, back.xyz, sm.kind, thr, rmul, keep_walls=not (holes_only or fitted), log=log)
     parts = [train.data, back.data[hole]]
     info = dict(sm.info, samples=int(len(sm.P)), added=int(hole.sum()), train=int(train.n), holes_only=holes_only,
-                walls="fitted" if fitted else ("off" if holes_only else "legacy"))
+                walls="fitted" if fitted else ("off" if holes_only else "legacy"),
+                eval_images_excluded=len(ims) - len(ims_col))
     if fitted:
         from ..colmap import model as cmodel
         from ..fillcore import wall_backdrop as wb
         m = cmodel.read_model(model)
         opts = dict(wall_opts or {})
         ids = wall_ids if wall_ids is not None else [p.id for p in wall_planes if p.kind in opts.get("kinds", ("wall",))]
-        wback, winfo = wb.wall_backdrop(train, wall_planes, ids, m, image_dir, log=log, **opts)
+        wback, winfo = wb.wall_backdrop(train, wall_planes, ids, m, image_dir, log=log, exclude_names=exclude, **opts)
         parts.append(wback.data)
         info["wall_backdrop"] = winfo
         info["added"] += int(wback.n)
     out = plyio.GaussianPly(np.concatenate(parts), list(train.comments))
     return out, info
+
+
+def eval_images(project, paths, model: Path) -> tuple[set[str], str]:
+    """(names, how) of the images the latest training held out for evaluation; empty when it trained on all.
+    From its eval.json (eval_split, eval_list, eval_every); without one, from train.eval_split. The every-N rule
+    counts registered images sorted by name, as Brush / LichtFeld do (trainers/evalsplit.py)."""
+    t = project.cfg.train
+    run = paths.latest_train_run(t.trainer, t.preset)
+    try:
+        ev = schemas.read_json(run / "eval.json") if (run / "eval.json").exists() else None
+    except Exception:  # noqa: BLE001
+        ev = None
+    ev = ev if isinstance(ev, dict) else {}
+    if not (ev["eval_split"] if "eval_split" in ev else t.eval_split):
+        return set(), ""
+    rec = ev.get("eval_list")
+    if isinstance(rec, dict):
+        return set(rec.get("stable", [])) | set(rec.get("extra", [])) | set(rec.get("dropped", [])), "pinned eval list"
+    try:
+        every = max(1, int(ev.get("eval_every") or 8))
+    except (TypeError, ValueError):
+        every = 8
+    names = sorted(im["name"] for im in colmap_io.read_images(model / "images.bin"))
+    return {n for i, n in enumerate(names) if i % every == 0}, f"every {every}th image"
 
 
 def fitted_wall_planes(ctx: StageContext, model: Path) -> tuple[list | None, list[str] | None, str]:
@@ -266,7 +298,11 @@ class Fill(Stage):
                     band=float(fc.wall_refit_band), log=ctx.log)
                 del P, ms
                 ctx.log(f"walls refit from splats: {len(wall_ids) - n0}, backdrop planes: {len(wall_ids)}")
+            excl, how = eval_images(ctx.project, ctx.paths, model)
+            if excl:
+                ctx.log(f"backdrop colours: {len(excl)} eval images left out ({how}, train.eval_split)")
             out, info = make_fill(train, model, image_dir, plan, fc.holes_only or mode != "legacy", ctx.log,
+                                  exclude=excl or None,
                                   wall_planes=wall_planes, wall_ids=wall_ids,
                                   wall_opts=dict(behind=fc.wall_behind, spacing=fc.wall_spacing,
                                                  min_cover=fc.wall_min_cover, judge=fc.wall_judge,

@@ -57,7 +57,7 @@ def test_run_until_train_end_to_end(tmp_path, monkeypatch):
     import shutil
     from pathlib import Path
 
-    from test_a_extract import make_video
+    from a_fixtures import make_video
     from a_fixtures import FakeRunner, arg, colmap_handlers, write_brush_ply
     from indoorgs.colmap import model as cm
     from indoorgs.trainers import REGISTRY

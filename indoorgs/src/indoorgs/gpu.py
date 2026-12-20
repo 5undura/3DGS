@@ -3,6 +3,9 @@
 Measured points (Brush 0.3.0, 1920 px): 8 GB (RTX 3060 Ti) section training 3M splats; 32 GB (RTX 5090) joint
 training 15M splats over 7,192 images. The 12/16/24 GB joint budgets are interpolated, not measured: lower them in
 project.yaml (joint.max_splats) if Brush runs out of memory, and please report what worked.
+The 4gb / 6gb profiles (12-20) are guesses scaled down from the 8 GB measurement, NOT tested on real 4-6 GB cards:
+fewer splats and a lower training resolution ("width", the longest image side the trainer is given). They are only
+picked when the detected GPU has less than 8 GB (or set on purpose); 8 GB and up keep the measured settings.
 """
 from __future__ import annotations
 
@@ -12,6 +15,8 @@ import subprocess
 
 # section: cap for per-section training (min with the preset cap); joint: whole-building training budget
 PROFILES: dict[str, dict[str, int]] = {
+    "4gb": {"section": 1_000_000, "joint": 1_000_000, "width": 1280},     # untested guess (see above)
+    "6gb": {"section": 2_000_000, "joint": 2_000_000, "width": 1600},     # untested guess (see above)
     "8gb": {"section": 3_000_000, "joint": 3_000_000},
     "12gb": {"section": 4_000_000, "joint": 5_000_000},
     "16gb": {"section": 4_000_000, "joint": 7_000_000},
@@ -20,6 +25,7 @@ PROFILES: dict[str, dict[str, int]] = {
 }
 NAMES = tuple(PROFILES) + ("auto",)
 FALLBACK = "8gb"
+SMALL = ("4gb", "6gb")          # below the measured 8 GB baseline (untested on real hardware)
 
 _cache: dict[str, int | None] = {}
 
@@ -55,6 +61,10 @@ def detect_vram_gb(run=subprocess.run) -> int | None:
 def profile_for(gb: int | None) -> str | None:
     if gb is None:
         return None
+    if gb < 5:
+        return "4gb"
+    if gb < 8:
+        return "6gb"
     if gb < 11:
         return "8gb"
     if gb < 15:
@@ -83,3 +93,8 @@ def joint_budget(profile: str, detect=detect_vram_gb) -> tuple[int, str]:
     found = profile_for(detect())
     used = found or resolve(profile, detect=lambda: None)
     return PROFILES[used]["joint"], used
+
+
+def max_width(profile: str) -> int | None:
+    """Training resolution limit of a (resolved) profile; None = no limit (8 GB and up: the preset's 1920)."""
+    return PROFILES.get(profile, {}).get("width")

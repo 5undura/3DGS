@@ -816,7 +816,7 @@ class ScaleCfg:
 class ProjectConfig:
     sections: list[Section]
     tools: Tools = field(default_factory=Tools)
-    gpu_profile: str = "auto"        # auto (nvidia-smi) | 8gb | 12gb | 16gb | 24gb | 32gb (gpu.py)
+    gpu_profile: str = "auto"        # auto (nvidia-smi) | 4gb | 6gb | 8gb | 12gb | 16gb | 24gb | 32gb (gpu.py; 4gb/6gb: untested)
     extract: ExtractCfg = field(default_factory=ExtractCfg)
     register: RegisterCfg = field(default_factory=RegisterCfg)
     diagnose: DiagnoseCfg = field(default_factory=DiagnoseCfg)
@@ -836,7 +836,7 @@ class ProjectConfig:
 
 
 _ENUMS = {
-    ("gpu_profile",): {"auto", "8gb", "12gb", "16gb", "24gb", "32gb"},
+    ("gpu_profile",): {"auto", "4gb", "6gb", "8gb", "12gb", "16gb", "24gb", "32gb"},
     ("register", "matcher"): {"sequential", "exhaustive"},
     ("register", "mapper"): {"incremental", "global"},
     ("register", "pass2_mapper"): {"incremental", "global"},

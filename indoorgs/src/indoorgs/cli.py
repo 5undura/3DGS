@@ -82,7 +82,7 @@ tools:
   colmap: null               # path to COLMAP 4.2.1 (COLMAP.bat on Windows, colmap on Linux)
   brush: null                # path to Brush 0.3.0 (brush_app.exe / brush_app)
   lichtfeld: null            # optional (GPL, separate program). Enables train.trainer: lichtfeld
-gpu_profile: auto            # auto (nvidia-smi) / 8gb / 12gb / 16gb / 24gb / 32gb
+gpu_profile: auto            # auto (nvidia-smi) / 4gb / 6gb / 8gb / 12gb / 16gb / 24gb / 32gb
 sections:
   - name: section1           # letters, digits, _ and - (folder name)
     video: videos/1.mp4      # replace: a video, or `images: <photo folder>` instead (docs/QUICKSTART.md)
@@ -404,8 +404,11 @@ def cmd_check(a) -> int:
           f"gpu_profile {p.cfg.gpu_profile}: section cap {gpu.PROFILES[used]['section']:,} ({used}), "
           f"joint budget {jb:,} splats ({jused}" + (", detected GPU wins" if jused != used else "") + ")")
     if vram and vram < 8:
-        print(f"warning  : {vram} GB GPU: the smallest profile (8gb: 3M splats, 1920 px) was measured on 8 GB and may run "
-              f"out of memory. Lower train.extra_args --max-splats / --max-resolution if training fails")
+        w = gpu.max_width(used)
+        print(f"warning  : {vram} GB GPU: profile {used} ({gpu.PROFILES[used]['section']:,} splats"
+              + (f", {w} px" if w else "") + ") is below the 8 GB measurement and untested on real hardware. If "
+              "training runs out of memory, lower train.extra_args --max-splats / --max-resolution (LichtFeld "
+              "--max-cap / --max-width) or set gpu_profile: 4gb")
     if not vram:
         print("warning  : GPU memory unknown (nvidia-smi not found): splat budgets assume 8 GB. Set gpu_profile in "
               "project.yaml or INDOORGS_VRAM_GB if your GPU has more")

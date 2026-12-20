@@ -46,6 +46,7 @@ def test_import_flat_without_scale_estimates():
     assert sum(1 for x in res.extra["items"] if x["kind"] == "room") >= 8
 
 
+@pytest.mark.slow    # 5-10 s (plan photo detection / fill backdrop on a synthetic room); CI runs it on the full entry
 def test_import_photo_corners_only():
     p = render("T", "thick", ppm=20, seed=0)
     ph, c = photograph(p, seed=0)
@@ -83,6 +84,7 @@ def test_rect_size_pinhole_aspect():
     assert how2 == "sides"
 
 
+@pytest.mark.slow    # 5-10 s (plan photo detection / fill backdrop on a synthetic room); CI runs it on the full entry
 def test_gui_import_photo_auto(tmp_path):
     from fastapi.testclient import TestClient
     import json

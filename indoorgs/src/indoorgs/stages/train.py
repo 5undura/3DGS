@@ -21,7 +21,17 @@
   axis', but it is stated to be the same definition, so the actual tool is followed)
 - train.lichtfeld_overrides (12-05): previous run's training_config.json + changed keys -> run/lichtfeld_config.json,
   --config= (trainers/lichtfeld.py)
-- on failure the run folder is moved aside to <name>_failed_<time>
+- on failure the run folder is moved aside to <name>_failed_<time> (never deleted; when more than FAILED_KEEP of
+  them pile up, the log lists the older ones and their size for the user to remove)
+- write order (12-20): train_run.json (launch record) -> training -> splat.ply -> eval.json -> stats.json last.
+  stats.json marks a finished run (SectionPaths.latest_train_run). A run whose training finished (splat.ply + the
+  trainer's export at the requested iteration) but whose eval.json / stats.json are missing (crash or a failing
+  evaluation) is finished on the next run without retraining, if its record matches the current settings and input
+- the trainer's export must reach the requested iteration count ("stopped early" otherwise, even with exit code 0)
+- train.extra_args changing the iteration count also moves the export / eval intervals the command sets with it
+- gpu_profile: the resolved profile, splat cap and resolution are logged and recorded (stats.json "gpu"); 4gb / 6gb
+  (only below 8 GB) are untested guesses. Out-of-memory output gets a hint naming the settings to lower
+- trainer version: a warning when it differs from the pinned (docs/TOOLS_PIN.md) or verified one (stats "trainer")
 - rerun (--rerun train): a finished latest folder is not overwritten; new folder <trainer>_<preset>_2, _3 ...
   (SectionPaths.latest_train_run / new_train_run). fill, merge and report use the latest folder
 """
@@ -108,10 +118,115 @@ def ad_every(ad) -> int:
 
 
 def link_or_copy(src: Path, dst: Path) -> None:
+    """Hard link, else a copy written to <dst>.tmp and moved into place (an interrupted copy never leaves a short
+    file under the final name)."""
     try:
         os.link(src, dst)
+        return
     except OSError:
-        shutil.copy2(src, dst)
+        pass
+    from ..fsutil import replace_retry
+    tmp = Path(dst).with_name(Path(dst).name + ".tmp")
+    try:
+        shutil.copy2(src, tmp)
+        replace_retry(tmp, dst)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+RUN_JSON = "train_run.json"      # launch record: settings, input, command (finishing a run without retraining)
+FAILED_KEEP = 3                  # failed run folders per trainer/preset before the log suggests removing older ones
+
+
+def cmd_value(cmd: list, flag: str) -> str | None:
+    """Value of an option in a command line (`--x v` or `--x=v`; the last one counts), None if absent."""
+    if not flag:
+        return None
+    val = None
+    for i, c in enumerate(cmd):
+        if not isinstance(c, str):
+            continue
+        if c == flag and i + 1 < len(cmd) and not _opt(cmd[i + 1]):
+            val = str(cmd[i + 1])
+        elif c.startswith(flag + "="):
+            val = c.split("=", 1)[1]
+    return val
+
+
+def set_value(cmd: list, flag: str, value) -> list:
+    """Command line with every value of flag replaced (same form as written)."""
+    out = list(cmd)
+    for i, c in enumerate(out):
+        if not isinstance(c, str):
+            continue
+        if c == flag and i + 1 < len(out) and not _opt(out[i + 1]):
+            out[i + 1] = str(value)
+        elif c.startswith(flag + "="):
+            out[i] = f"{flag}={value}"
+    return out
+
+
+def align_intervals(ad, cmd: list, extra: list, preset_iters: int, log=lambda m: None) -> list:
+    """train.extra_args set another iteration count: the export / eval intervals the command sets to the iteration
+    count (Brush --export-every / --eval-every) follow it, unless extra_args sets them too. Otherwise the export
+    would come at the old count (never reached, or too early)."""
+    n = cmd_value(cmd, ad.iters_option)
+    if n is None or n == str(preset_iters):
+        return cmd
+    given = {str(a).partition("=")[0] for a in extra if _opt(a)}
+    moved = [o for o in ad.interval_options if o not in given and cmd_value(cmd, o) is not None]
+    for o in moved:
+        cmd = set_value(cmd, o, n)
+    if moved:
+        log(f"train.extra_args {ad.iters_option} {n}: {' '.join(moved)} set to {n} as well")
+    return cmd
+
+
+def oom_hint(ad, lines, cap, width) -> str:
+    """' - looks like the GPU ran out of memory ...' when the trainer output says so, else ''."""
+    from ..trainers.base import looks_oom
+    if not looks_oom(lines):
+        return ""
+    lower = []
+    if ad.cap_option:
+        try:
+            lower.append(f"{ad.cap_option}={max(100_000, int(cap) // 2)}" if cap else ad.cap_option)
+        except ValueError:
+            lower.append(ad.cap_option)
+    if ad.width_option:
+        lower.append(f"{ad.width_option}={min(int(width), 1280) if str(width).isdigit() else 1280}")
+    return (f" - looks like the GPU ran out of memory (splat cap {cap or '?'}, resolution {width or '?'} px). Lower it: "
+            f"gpu_profile: 6gb or 4gb in project.yaml, or train.extra_args [{', '.join(lower)}]"
+            " (joint training: joint.max_splats)")
+
+
+def failed_folders_note(train_dir: Path, base: str, keep: int = FAILED_KEEP) -> str | None:
+    """More than keep failed folders of one trainer/preset (<base>[_N]_failed_<time>): a line naming the older ones and
+    their size, for the user to delete by hand (results are never deleted automatically)."""
+    import re
+    if not Path(train_dir).is_dir():
+        return None
+    pat = re.compile(re.escape(base) + r"(?:_\d+)?_failed_\d{8}_\d{6}(?:_\d+)?")
+    fails = sorted((d for d in Path(train_dir).iterdir() if d.is_dir() and pat.fullmatch(d.name)),
+                   key=lambda d: (d.stat().st_mtime, d.name))
+    if len(fails) <= keep:
+        return None
+    older = fails[:-keep]
+    size = 0
+    for d in older:
+        for dp, _, fs in os.walk(d):
+            for fn in fs:
+                try:
+                    size += os.lstat(os.path.join(dp, fn)).st_size
+                except OSError:
+                    pass
+    return (f"{len(fails)} failed {base} training folders in {train_dir}; the {len(older)} oldest "
+            f"({', '.join(d.name for d in older)}) take {size / 1e9:.2f} GB. Delete them by hand if you no longer "
+            f"need them (IndoorGS never deletes results)")
 
 
 def _opt(c) -> bool:
@@ -164,8 +279,20 @@ class Train(Stage):
     uses_gpu = True
 
     def _run_dir(self, ctx: StageContext) -> Path:
+        """Latest finished run; but a higher-numbered run whose training finished and only its eval.json /
+        stats.json are missing is the one to finish (run then completes it without retraining)."""
         t = ctx.project.cfg.train
-        return ctx.paths.latest_train_run(t.trainer, t.preset)
+        run = ctx.paths.latest_train_run(t.trainer, t.preset)
+        runs = ctx.paths.train_runs(t.trainer, t.preset)
+        if runs and runs[-1][1] != run and self._half_done(runs[-1][1]):
+            return runs[-1][1]
+        return run
+
+    @classmethod
+    def _half_done(cls, run: Path) -> bool:
+        """Trained (splat.ply) with a record (train_run.json, or an older version's stats.json) but not all files."""
+        return ((run / "splat.ply").exists() and ((run / RUN_JSON).exists() or (run / "stats.json").exists())
+                and not all(p.exists() for p in cls._files(run)))
 
     @staticmethod
     def _files(run: Path) -> list[Path]:
@@ -334,39 +461,137 @@ class Train(Stage):
             data_dir = p.data_eval
 
         run = self._target(ctx)
+        if run.exists() and not ctx.rerun:
+            rec, why = self._finishable(ctx, run, ad)
+            if rec is not None:
+                ctx.log(f"{run.name}: training had finished but eval.json / stats.json were not written -> "
+                        f"finishing them now (no retraining)")
+                return self._finish(ctx, run, ad, data_dir, es, split, prep_rec, rec)
+            if why:
+                ctx.log(f"{run.name}: cannot be finished without retraining ({why})")
         if run.exists():
-            ctx.log(f"unfinished {run.name} -> {move_aside(run).name}")
+            ctx.log(f"unfinished {run.name} -> {self._aside(ctx, run)}")
         run.mkdir(parents=True)
         cmd = ad.command(exe, data_dir, run, preset, cfg.gpu_profile, eval_split=es)
         extra = section_args(cfg.train.extra_args, ctx.section.name, ctx.log)
         if extra:
             cmd = override_args(cmd, extra)
             ctx.log(f"train.extra_args: {' '.join(extra)}")
+            cmd = align_intervals(ad, cmd, extra, preset.iters, ctx.log)
         lfo = None
         if cfg.train.lichtfeld_overrides:
             try:
                 cmd, lfo = self._lichtfeld_config(ctx, run, cmd)
             except (OSError, ValueError) as e:
-                old = move_aside(run)
                 msg = str(e) if str(e).startswith("train.lichtfeld_overrides") else f"train.lichtfeld_overrides: {e}"
-                return StageResult(False, f"{msg} -> {old.name if old else '-'}")
+                return StageResult(False, f"{msg} -> {self._aside(ctx, run)}")
         ctx.log(f"{ad.name} {info.version or ''} preset {cfg.train.preset}: {preset.note}")
+        trainer = self._trainer_record(ctx, ad, info)
+        ginfo = self._gpu_record(ctx, ad, cmd)
         if not es:
             ctx.log("train.eval_split: false -> training on all images (final). No eval images, so no PSNR")
+        try:
+            iters = int(cmd_value(cmd, ad.iters_option) or preset.iters)
+        except ValueError:
+            iters = preset.iters
+        rec = {"version": schemas.VERSION, "settings": self.settings(ctx), "input_model": self.input_identity(ctx),
+               "eval_split": es, "iters": iters, "gpu": ginfo, "trainer": trainer, "lichtfeld_overrides": lfo,
+               "command": [str(c) for c in cmd]}
+        schemas.write_json(run / RUN_JSON, rec)
         r = runner.run(cmd, log_file=run / "train_log.txt")
         result = ad.find_result(run)
-        if not r.ok or result is None:
+        from ..trainers.base import result_iteration
+        n = result_iteration(result)
+        early = r.ok and result is not None and n is not None and n < iters
+        if not r.ok or result is None or early:
             tail = " / ".join(r.tail[-3:])
-            old = move_aside(run)
-            return StageResult(False, f"training failed (code {r.code}, PLY {'present' if result else 'missing'}): {tail} "
-                                      f"-> {old.name if old else '-'}")
+            hint = oom_hint(ad, r.tail, ginfo.get("max_splats"), ginfo.get("max_resolution"))
+            if early:
+                head = f"training stopped early at iteration {n} of {iters} (exit code 0, last export {result.name})"
+            else:
+                head = f"training failed (code {r.code}, PLY {'present' if result else 'missing'}): {tail}"
+            return StageResult(False, f"{head}{hint} -> {self._aside(ctx, run)}")
+        link_or_copy(result, run / "splat.ply")
+        return self._finish(ctx, run, ad, data_dir, es, split, prep_rec, rec)
+
+    def _aside(self, ctx: StageContext, run: Path) -> str:
+        """Move a failed run folder aside; mention older failed folders piling up. Returns the new name (or '-')."""
+        old = move_aside(run)
+        t = ctx.project.cfg.train
+        note = failed_folders_note(run.parent, f"{t.trainer}_{t.preset}")
+        if note:
+            ctx.log(note)
+        return old.name if old else "-"
+
+    def _finishable(self, ctx: StageContext, run: Path, ad) -> tuple[dict | None, str]:
+        """(launch record, "") if run's training finished and only eval.json / stats.json are missing and its record
+        matches the current settings and input; else (None, reason) ("" = nothing to finish)."""
+        from ..trainers.base import result_iteration
+        if not (run / "splat.ply").exists() or all(p.exists() for p in self._files(run)):
+            return None, ""
+        rec = None
+        for name in (RUN_JSON, "stats.json"):        # stats.json: an older version wrote it before evaluating
+            try:
+                rec = schemas.read_json(run / name) if (run / name).exists() else None
+            except Exception:  # noqa: BLE001
+                rec = None
+            if isinstance(rec, dict):
+                break
+        if not isinstance(rec, dict):
+            return None, "no launch record"
+        result = ad.find_result(run)
+        if result is None:
+            return None, f"no {ad.name} export in the folder"
+        it, want = result_iteration(result), rec.get("iters")
+        if it is not None and isinstance(want, int) and it < want:
+            return None, f"export stopped at iteration {it} of {want}"
+        diff = settings_diff(rec.get("settings"), self.settings(ctx)) if "settings" in rec else "no settings record"
+        if diff:
+            return None, f"settings changed since: {diff}"
+        if rec.get("input_model") is not None and rec.get("input_model") != self.input_identity(ctx):
+            return None, "trained on another registration"
+        return rec, ""
+
+    @staticmethod
+    def _trainer_record(ctx: StageContext, ad, info) -> dict:
+        pin = ad.pinned_version()
+        ver = info.version or ""
+        if pin and ver != pin:
+            ctx.log(f"warning: {ad.name} version {ver or 'unknown'} is not the pinned / verified {pin} "
+                    f"(docs/TOOLS_PIN.md): option names were checked with --help, but results and output files may "
+                    f"differ from the measurements")
+        return {"name": ad.name, "version": ver or None, "pinned": pin or None,
+                "matches_pin": (ver == pin) if pin else None}
+
+    @staticmethod
+    def _gpu_record(ctx: StageContext, ad, cmd: list) -> dict:
+        """Resolved GPU profile and the splat cap / resolution actually on the command line (extra_args included)."""
+        from .. import gpu
+        conf = ctx.project.cfg.gpu_profile
+        prof = gpu.resolve(conf)
+        vram = gpu.detect_vram_gb()
+
+        def num(v):
+            return int(v) if v is not None and str(v).isdigit() else v
+        cap, width = num(cmd_value(cmd, ad.cap_option)), num(cmd_value(cmd, ad.width_option))
+        ctx.log(f"GPU profile {prof} (gpu_profile: {conf}, GPU {f'{vram} GB' if vram else 'not detected'}): splat cap "
+                f"{cap if not isinstance(cap, int) else f'{cap:,}'}, max resolution {width} px"
+                + (" - smaller than the measured 8 GB baseline, untested on real hardware" if prof in gpu.SMALL else ""))
+        if vram and vram < 8 and prof not in gpu.SMALL:
+            ctx.log(f"note: {vram} GB GPU with gpu_profile {conf} -> {prof} (measured on 8 GB); if training runs out "
+                    f"of memory use gpu_profile: auto (picks {gpu.profile_for(vram)})")
+        return {"configured": conf, "profile": prof, "vram_gb": vram, "max_splats": cap, "max_resolution": width}
+
+    def _finish(self, ctx: StageContext, run: Path, ad, data_dir: Path, es: bool, split, prep_rec,
+                rec: dict) -> StageResult:
+        """splat.ply -> stats (PLY, see-through) -> evaluation -> eval.json -> stats.json (written last: it marks the
+        run finished). A failing evaluation keeps the trained run in place (the next run only evaluates again)."""
         splat = run / "splat.ply"
-        link_or_copy(result, splat)
+        lfo = rec.get("lichtfeld_overrides")
         try:
             stats = ply_stats(splat)
         except Exception as e:  # noqa: BLE001
-            old = move_aside(run)
-            return StageResult(False, f"PLY read failed: {e} -> {old.name if old else '-'}")
+            return StageResult(False, f"PLY read failed: {e} -> {self._aside(ctx, run)}")
         from .walls import seethrough_stats
         see = seethrough_stats(ctx, splat)
         if see is not None:
@@ -384,14 +609,21 @@ class Train(Stage):
         if lfo is not None:
             stats["lichtfeld_overrides"] = lfo
         if prep_rec is not None:
+            from ..trainers import prep
             stats["prep"] = prep.summary(prep_rec)
         stats["input_model"] = self.input_identity(ctx)
         stats["settings"] = self.settings(ctx)
-        schemas.write_json(run / "stats.json", stats)
+        for k in ("gpu", "trainer"):
+            if rec.get(k) is not None:
+                stats[k] = rec[k]
         only = None
         if split is not None:
             only = {Path(new).stem for new, old in split["rename"].items() if old in set(split["eval_stable"])}
-        ev = ad.evaluate(run, data_dir, only=only) if es else None
+        try:
+            ev = ad.evaluate(run, data_dir, only=only) if es else None
+        except Exception as e:  # noqa: BLE001
+            return StageResult(False, f"evaluation failed ({type(e).__name__}: {e}); the trained PLY is kept in "
+                                      f"{run.name}: run again to redo only the evaluation (no retraining)")
         if ev is None:
             if es:
                 ctx.log("warning: no evaluation result (psnr=null in eval.json)")
@@ -405,6 +637,7 @@ class Train(Stage):
         if lfo is not None:
             ev["lichtfeld_overrides"] = lfo
         schemas.write_json(run / "eval.json", {"version": schemas.VERSION, **ev, "eval_split": es})
+        schemas.write_json(run / "stats.json", stats)
         msg = (f"{stats['count']:,} splats, semi-transparent {stats['translucent_ratio'] * 100:.1f}%, "
                f"PSNR {ev['psnr'] if ev['psnr'] is not None else '-'}")
         return StageResult(True, f"{run.name}: {msg}", self._files(run))

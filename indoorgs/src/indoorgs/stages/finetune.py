@@ -80,13 +80,67 @@ def _rel(p: Path, root: Path) -> str:
         return str(p)
 
 
+def pick_args(extra, keys) -> list[str]:
+    """The options of extra named in keys (`--x=v`, or `--x v` with its value), in order."""
+    out, extra, i = [], [str(a) for a in (extra or [])], 0
+    while i < len(extra):
+        a = extra[i]
+        if a.startswith("--") and a.partition("=")[0] in keys:
+            out.append(a)
+            if "=" not in a and i + 1 < len(extra) and not extra[i + 1].startswith("--"):
+                out.append(extra[i + 1])
+                i += 1
+        i += 1
+    return out
+
+
+def passthrough_args(project, extra=None) -> list[str]:
+    """train.extra_args options the original training used that finetune_command also sets (Brush --sh-degree,
+    --max-resolution): finetune must train at the same SH degree and resolution (12-20 review)."""
+    ad = REGISTRY.get(project.cfg.train.trainer)
+    keys = getattr(ad, "finetune_passthrough", []) if ad is not None else []
+    return pick_args(project.cfg.train.extra_args if extra is None else extra, keys) if keys else []
+
+
 def fingerprint(project) -> dict:
     """Settings that decide whether the result can be reused (retrain if they change)."""
     f, t = project.cfg.finetune, project.cfg.train
     fp = {"trainer": t.trainer, "preset": t.preset, "iters": int(f.iters), "lr_mean": float(f.lr_mean),
           "lr_scale": float(f.lr_scale), "refine": bool(f.refine)}
     fp["eval_split"] = bool(t.eval_split)    # recorded since 12-03 (default false); missing in old records = true
+    ex = passthrough_args(project)
+    if ex:                                   # 12-20; left out when empty so finished finetunes stay valid
+        fp["extra_args"] = ex
     return fp
+
+
+def eval_mismatch(run: Path, project, paths) -> str | None:
+    """Why finetune must not report a PSNR, or None: the held-out images of the original training (its eval.json
+    eval_split / eval_list) are not the ones the current settings would hold out, so finetune would score on images
+    the trained PLY has already seen (12-20 review)."""
+    t = project.cfg.train
+    if not t.eval_split:
+        return None
+    try:
+        ev = schemas.read_json(run / "eval.json")
+    except Exception:  # noqa: BLE001
+        ev = None
+    if not isinstance(ev, dict) or "eval_split" not in ev:
+        return f"{run.name}/eval.json is missing or has no eval_split (held-out images unknown)"
+    if not ev.get("eval_split"):
+        return f"{run.name} was trained on all images (eval_split false), so every eval image was trained on"
+    rec = ev.get("eval_list")
+    if (rec is None) != (t.eval_list is None):
+        return (f"{run.name} used {'a pinned eval list' if rec else 'every 8th image'} but train.eval_list is now "
+                f"{t.eval_list!r}")
+    if rec is not None:
+        try:
+            sp = schemas.read_json(paths.data_eval / "split.json")
+        except Exception:  # noqa: BLE001
+            sp = None
+        if not isinstance(sp, dict) or sorted(sp.get("eval_stable", [])) != sorted(rec.get("stable", [])):
+            return f"data_eval/split.json eval images differ from those {run.name} held out"
+    return None
 
 
 def _same_config(rec_cfg, project) -> bool:
@@ -255,7 +309,11 @@ class Finetune(Stage):
         presets = ad.presets()
         if cfg.train.preset not in presets:
             return StageResult(False, f"unknown preset: {cfg.train.preset} (available: {list(presets)})")
+        import dataclasses
         preset = presets[cfg.train.preset]
+        w = ad.clamp_width(preset, cfg.gpu_profile)     # 4gb / 6gb profiles only; same as the training command
+        if w != preset.width:
+            preset = dataclasses.replace(preset, width=w)
         # images/cameras only -> data_clean (data_seed = same images/cameras plus points; init.ply replaces start splats)
         data_src = next((d for d in (p.data_clean, p.data) if (d / "sparse" / "0").exists()), None)
         prep_dir = p.root / "data_prep"
@@ -287,7 +345,17 @@ class Finetune(Stage):
             return StageResult(False, f"data view folder failed: {e} -> {old.name if old else '-'}")
         s0 = start_iter(run, preset.iters)
         es = cfg.train.eval_split
+        no_eval = eval_mismatch(run, pr, p)
+        if no_eval:
+            ctx.log(f"warning: finetune PSNR off: {no_eval}. Training on all images instead; to measure it, rerun "
+                    f"train with the current train.eval_split / eval_list")
+            es = False
         cmd = ad.finetune_command(exe, view, d, preset, s0, fc.iters, fc.lr_mean, fc.lr_scale, fc.refine, eval_split=es)
+        from .train import override_args, section_args
+        ex = passthrough_args(pr, extra=section_args(cfg.train.extra_args, ctx.section.name, lambda m: None))
+        if ex:
+            cmd = override_args(cmd, ex)
+            ctx.log(f"train.extra_args passed to finetune: {' '.join(ex)}")
         ctx.log(f"input {_rel(src, p.root)} -> iter {s0} -> {s0 + fc.iters} (data {data_src.name}, "
                 f"position lr {fc.lr_mean:g}, scale {fc.lr_scale:g} fixed, no growth"
                 f"{'' if fc.refine else ', no prune/resample'})")
@@ -296,11 +364,17 @@ class Finetune(Stage):
         finally:                      # also on cancel / Ctrl+C: the view holds links into the training data
             remove_data_view(view)
         result = ad.find_result(d)
-        if not r.ok or result is None:
+        from ..trainers.base import result_iteration
+        n_it = result_iteration(result)
+        early = r.ok and result is not None and n_it is not None and n_it < s0 + fc.iters
+        if not r.ok or result is None or early:
             tail = " / ".join(r.tail[-3:])
             old = move_aside(d)
-            return StageResult(False, f"finetune failed (code {r.code}, PLY {'present' if result else 'missing'}): {tail} "
-                                      f"-> {old.name if old else '-'}")
+            from .train import cmd_value, oom_hint
+            hint = oom_hint(ad, r.tail, None, cmd_value(cmd, ad.width_option))
+            head = (f"finetune stopped early at iteration {n_it} of {s0 + fc.iters} (exit code 0)" if early else
+                    f"finetune failed (code {r.code}, PLY {'present' if result else 'missing'}): {tail}")
+            return StageResult(False, f"{head}{hint} -> {old.name if old else '-'}")
         out = d / FT_PLY
         link_or_copy(result, out)
         try:
@@ -330,7 +404,7 @@ class Finetune(Stage):
             "input_size": src.stat().st_size, "config": fingerprint(pr), "data": _rel(data_src, p.root),
             "data_view": modes, "start_iter": s0, "end_iter": s0 + fc.iters, "result": result.name,
             "count_before": stats_in["count"], "translucent_before": stats_in["translucent_ratio"],
-            "psnr_train": ev0, "command": cmd})
+            "psnr_train": ev0, "command": cmd, **({"eval_off": no_eval} if no_eval else {})})
         msg = (f"{stats_in['count']:,} -> {stats['count']:,} splats, "
                f"semi-transparent {stats_in['translucent_ratio'] * 100:.1f} -> "
                f"{stats['translucent_ratio'] * 100:.1f}%, PSNR {ev0 if ev0 is not None else '-'} (train) -> "

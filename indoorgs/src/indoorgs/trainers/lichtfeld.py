@@ -61,6 +61,10 @@ class LichtFeld(TrainerAdapter):
                             "and a fixed learning rate (--init restarts the schedule from 0) -> finetune skipped")
     # All long options used in commands/presets (tests/test_a_train.py checks). -d and -o are short, so no --help text
     # check. --eval appears in 3_train/lfs_eval.ps1 (a command that ran on v0.5.4.3)
+    iters_option = "--iter"            # no export / eval interval options in the command
+    cap_option = "--max-cap"
+    width_option = "--max-width"
+    verified_version = "0.5.4.3"       # not in docs/TOOLS_PIN.md; option names verified on this version
     required_options = ["--strategy", "--max-cap", "--iter", "--sh-degree", "--max-width",
                         "--bg-mode", "--export", "--pose-opt", "--eval", "--test-every", "--headless"]
 
@@ -78,7 +82,7 @@ class LichtFeld(TrainerAdapter):
         ev = ["--eval", f"--test-every={EVAL_EVERY}"] if eval_split else []
         return [exe, "-d", str(data_dir), "-o", str(out_dir),
                 f"--max-cap={self.clamp_cap(preset, gpu)}", f"--iter={preset.iters}",
-                f"--sh-degree={preset.sh}", f"--max-width={preset.width}",
+                f"--sh-degree={preset.sh}", f"--max-width={self.clamp_width(preset, gpu)}",
                 "--bg-mode=modulation", "--export=ply", *ev, "--headless",
                 *preset.extra]
 

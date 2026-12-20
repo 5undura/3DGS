@@ -5,6 +5,31 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Fixed: training path (12-20)
+- A training whose evaluation or stats crashed is no longer moved to `_failed` and retrained: train writes
+  `train_run.json` at launch and `stats.json` last; the next run finishes eval.json / stats.json only (also for an
+  older version's run with splat.ply + stats.json but no eval.json), when settings and input are unchanged. A
+  failing evaluation is a clean failure that keeps the trained PLY. Fill / merge / report take the latest run with
+  `splat.ply` and `stats.json` (every finished run of earlier versions has both).
+- New `gpu_profile` values `4gb` (1M splats, 1280 px) and `6gb` (2M splats, 1600 px), picked by `auto` only below
+  8 GB. Untested guesses on real 4-6 GB cards; 8 GB and up keep the measured 3M / 1920 command. stats.json `gpu`
+  records the resolved profile, cap and resolution (not "auto"); the log says the same.
+- Out-of-memory trainer output adds a hint naming `gpu_profile` and `train.extra_args` `--max-splats` /
+  `--max-resolution` (LichtFeld `--max-cap` / `--max-width`).
+- An export below the requested iteration count fails as "stopped early" even with exit code 0 (train and finetune).
+- `train.extra_args` changing `--total-steps` moves Brush's `--export-every` / `--eval-every` with it.
+- `--help` output is read whole; a trainer that cannot run `--help` is reported as such, not as missing options.
+- A trainer version other than the pinned one (docs/TOOLS_PIN.md; LichtFeld: the verified 0.5.4.3) is warned in the
+  train log and recorded in stats.json `trainer`.
+- Finetune passes `train.extra_args` `--sh-degree` / `--max-resolution` through (and records them in its fingerprint
+  only when set, so finished finetunes stay valid), and turns its PSNR off when the training's held-out images
+  (eval.json) differ from what the current settings would hold out.
+- Fill backdrop colours (and fitted-wall textures) leave out the training's eval images.
+- Trainers and COLMAP no longer run on when IndoorGS is killed: Linux parent-death signal, Windows kill-on-close job
+  object (both fall back silently). Ctrl+C / Cancel still kill the process tree.
+- More than 3 failed training folders per trainer/preset: the log lists the older ones and their size (never deleted).
+- The splat.ply copy fallback writes a temporary file and renames it.
+
 ### Fixed: front of the pipeline (12-20)
 - two_pass with route priors: when pair verification is skipped (pass-1 reference poses under half, or reading them
   / verifying fails) after a strided pass 1 (`register.pass1_stride` > 1), all images are now mapped on db.db

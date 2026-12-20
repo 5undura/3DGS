@@ -63,8 +63,129 @@ def cancel_scope(ev: threading.Event | None):
 
 def _popen_kw() -> dict:
     """So children can be killed together. POSIX: new session (process group) -> killpg. Windows: taskkill /T finds and
-    kills children (CREATE_NEW_PROCESS_GROUP is not used: it ignores Ctrl+C and may leave COLMAP.bat behind)."""
-    return {} if os.name == "nt" else {"start_new_session": True}
+    kills children (CREATE_NEW_PROCESS_GROUP is not used: it ignores Ctrl+C and may leave COLMAP.bat behind).
+    Linux also gets preexec_fn = parent-death signal (_pdeathsig), so a trainer does not run on for hours when
+    IndoorGS itself is killed (12-20 review). subprocess runs setsid (start_new_session) before preexec_fn in the
+    child; the two do not interfere (the death signal follows the parent process, not the session)."""
+    if os.name == "nt":
+        return {}
+    kw: dict = {"start_new_session": True}
+    fn = _pdeathsig_fn()
+    if fn is not None:
+        kw["preexec_fn"] = fn
+    return kw
+
+
+_PR_SET_PDEATHSIG = 1
+
+
+def _pdeathsig_fn():
+    """Linux only: a preexec_fn asking the kernel to send SIGTERM to the child when this process dies. None elsewhere
+    or when libc's prctl cannot be loaded (the child then runs as before). libc and prctl are looked up here in the
+    parent, so the child runs only the one call (no imports between fork and exec). The parent-death signal follows
+    the thread that started the child; runner.run waits in that thread until the child exits."""
+    import sys
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        import ctypes
+        import signal
+        prctl = ctypes.CDLL(None, use_errno=True).prctl
+        prctl.restype = ctypes.c_int
+        prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+        sig, parent, getppid, kill, getpid = int(signal.SIGTERM), os.getpid(), os.getppid, os.kill, os.getpid
+    except (OSError, AttributeError, ImportError):
+        return None
+
+    def child() -> None:
+        try:
+            prctl(_PR_SET_PDEATHSIG, sig, 0, 0, 0)
+            if getppid() != parent:          # the parent died before prctl: the signal would never come
+                kill(getpid(), sig)
+        except Exception:  # noqa: BLE001  (never stop the program from starting)
+            pass
+    return child
+
+
+_job = None          # Windows: one job object per IndoorGS process, children assigned to it (_assign_job)
+
+
+def _win_job():
+    """Windows job object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: when IndoorGS exits or is killed, Windows closes
+    its handle and kills every process assigned to it (trainer, COLMAP.bat -> colmap.exe started after assignment).
+    None if it cannot be made (then children run as before). Cached per process."""
+    global _job
+    if _job is not None:
+        return _job or None
+    _job = 0
+    try:
+        import ctypes
+        from ctypes import c_uint32, c_void_p
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = c_void_p
+        k32.CreateJobObjectW.argtypes = [c_void_p, c_void_p]
+        k32.SetInformationJobObject.restype = ctypes.c_int
+        k32.SetInformationJobObject.argtypes = [c_void_p, ctypes.c_int, c_void_p, c_uint32]
+        h = k32.CreateJobObjectW(None, None)
+        if not h:
+            return None
+        info = _job_limit_info()()
+        info.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(h, _JOB_EXTENDED_LIMIT_INFO, ctypes.byref(info), ctypes.sizeof(info)):
+            k32.CloseHandle(c_void_p(h))
+            return None
+        _job = h
+        return h
+    except Exception:  # noqa: BLE001  (not Windows, old Windows, restricted token: run as before)
+        return None
+
+
+_KILL_ON_JOB_CLOSE = 0x2000           # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+_JOB_EXTENDED_LIMIT_INFO = 9          # JobObjectExtendedLimitInformation
+
+
+def _job_limit_info():
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION as a ctypes structure (144 bytes on 64-bit Windows). Plain ctypes types
+    only (no ctypes.wintypes), so it can be built and size-checked on any OS."""
+    import ctypes
+    from ctypes import c_int64, c_size_t, c_uint32, c_uint64
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", c_int64), ("PerJobUserTimeLimit", c_int64),
+                    ("LimitFlags", c_uint32), ("MinimumWorkingSetSize", c_size_t),
+                    ("MaximumWorkingSetSize", c_size_t), ("ActiveProcessLimit", c_uint32),
+                    ("Affinity", c_size_t), ("PriorityClass", c_uint32), ("SchedulingClass", c_uint32)]
+
+    class Io(ctypes.Structure):
+        _fields_ = [(n, c_uint64) for n in ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                                            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Io), ("ProcessMemoryLimit", c_size_t),
+                    ("JobMemoryLimit", c_size_t), ("PeakProcessMemoryLimit", c_size_t),
+                    ("PeakJobMemoryLimit", c_size_t)]
+    return Extended
+
+
+def _assign_job(p: subprocess.Popen) -> bool:
+    """Windows: put the child in the kill-on-close job. Any failure is ignored (Windows 8+ allows nested jobs, so a
+    console or IDE that already runs IndoorGS in a job is fine; older Windows may refuse: the child runs as before).
+    A grandchild started before the assignment (within milliseconds) is not in the job; taskkill /T still covers
+    cancel and Ctrl+C."""
+    if os.name != "nt":
+        return False
+    h = _win_job()
+    handle = getattr(p, "_handle", None)
+    if not h or handle is None:
+        return False
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.AssignProcessToJobObject.restype = ctypes.c_int
+        k32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        return bool(k32.AssignProcessToJobObject(ctypes.c_void_p(h), ctypes.c_void_p(int(handle))))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def which_on_path(name: str) -> str | None:
@@ -171,6 +292,7 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
             if f:
                 f.write(msg + "\n")
             return ToolResult(127, [msg])
+        _assign_job(p)             # Windows: killed with IndoorGS (no-op elsewhere)
         assert p.stdout is not None
         hit = [False, False]
         done = threading.Event()

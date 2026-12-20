@@ -42,7 +42,7 @@ the test building the defaults were measured on.
 
 ## `gpu_profile`
 
-Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 8gb / auto. auto (nvidia-smi) \| 8gb \| 12gb \| 16gb \| 24gb \| 32gb (gpu.py)
+Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 4gb / 6gb / 8gb / auto. auto (nvidia-smi) \| 4gb \| 6gb \| 8gb \| 12gb \| 16gb \| 24gb \| 32gb (gpu.py; 4gb/6gb: untested)
 
 ## `extract`
 

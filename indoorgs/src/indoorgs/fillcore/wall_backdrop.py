@@ -128,13 +128,14 @@ def wall_backdrop(train: plyio.GaussianPly, planes: list[Plane], use_ids, model,
                   dilate: int = DILATE, max_view_dist: float = 12.0, tex_max_cameras: int = 300,
                   names: list[str] | None = None, textures: dict | None = None, judge: str = "novel",
                   views: dict | None = None, novel_frac: float = NOVEL_FRAC, judge_cell: float = JUDGE_CELL,
-                  novel_edge: float = NOVEL_EDGE, kinds=(WALL,), log: Callable = lambda m: None) -> tuple[plyio.GaussianPly, dict]:
+                  novel_edge: float = NOVEL_EDGE, kinds=(WALL,), log: Callable = lambda m: None,
+                  exclude_names: set[str] | None = None) -> tuple[plyio.GaussianPly, dict]:
     """planes: all planes (for occlusion tests, model coords). use_ids: ids of planes to put backdrop on (fitted
     planes, kinds only). model: colmap.model.Model. cameras: camera centers (M,3); None uses model photo centers.
     textures: passing {id: FaceTexture} skips photo projection (for tests). judge: "novel" (training + novel views) |
     "train" (training views only, up to 12-03). views: repair.novel_views output; if None, built from model photos
     (centers/directions; if cameras is given, those centers + path direction). Returns (backdrop PLY (names order),
-    info)."""
+    info). exclude_names: photos left out of the textures (held-out eval images); visibility still uses them."""
     from ..walls import facetex, repair
 
     if judge not in JUDGES:
@@ -187,7 +188,12 @@ def wall_backdrop(train: plyio.GaussianPly, planes: list[Plane], use_ids, model,
         if len(uv):
             per.append((pl, uv))
     if per and textures is None:
-        textures = facetex.build_face_textures(planes, model, image_dir, res=spacing, inpaint=False,
+        tex_model = model
+        if exclude_names:
+            from dataclasses import replace
+            kept = {k: im for k, im in model.images.items() if im.name not in exclude_names}
+            tex_model = replace(model, images=kept) if kept else model
+        textures = facetex.build_face_textures(planes, tex_model, image_dir, res=spacing, inpaint=False,
                                                faces=[p.id for p, _ in per], max_cameras=tex_max_cameras)
     Ps, Ns, Us, Vs, Cs = [], [], [], [], []
     for pl, uv in per:
